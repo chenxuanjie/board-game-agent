@@ -15,6 +15,7 @@ class RuleCitation {
     this.fileSha256,
     this.edition,
     this.publicationRevision,
+    this.knowledgeReleaseId,
   });
 
   final String sourceType;
@@ -31,6 +32,7 @@ class RuleCitation {
   final String? fileSha256;
   final String? edition;
   final int? publicationRevision;
+  final String? knowledgeReleaseId;
 
   Map<String, dynamic> toMap({bool includeQuote = true}) => <String, dynamic>{
     'sourceType': sourceType,
@@ -47,6 +49,7 @@ class RuleCitation {
     if (fileSha256 != null) 'fileSha256': fileSha256,
     if (edition != null) 'edition': edition,
     if (publicationRevision != null) 'publicationRevision': publicationRevision,
+    if (knowledgeReleaseId != null) 'knowledgeReleaseId': knowledgeReleaseId,
   };
 
   factory RuleCitation.fromMap(Map<String, dynamic> map) => RuleCitation(
@@ -64,5 +67,6 @@ class RuleCitation {
     fileSha256: map['fileSha256'] as String?,
     edition: map['edition'] as String?,
     publicationRevision: (map['publicationRevision'] as num?)?.toInt(),
+    knowledgeReleaseId: map['knowledgeReleaseId'] as String?,
   );
 }

@@ -13,6 +13,25 @@ import 'assistant_context_menu.dart';
 
 export 'assistant_motion.dart';
 
+class AssistantRuleSearchNotice extends StatelessWidget {
+  const AssistantRuleSearchNotice({super.key, required this.copy});
+
+  final AppCopy copy;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      copy.localized(
+        '当前使用新版 RAG，通过关键词检索规则资料。',
+        'This assistant uses the new RAG system to find rules by keyword.',
+      ),
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+        color: AppPalette.of(context).textSecondary,
+      ),
+    );
+  }
+}
+
 class AssistantWelcome extends StatelessWidget {
   const AssistantWelcome({
     super.key,

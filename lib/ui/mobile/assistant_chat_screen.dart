@@ -139,6 +139,9 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     final palette = AppPalette.of(context);
     final canGoBack = ModalRoute.of(context)?.canPop ?? false;
     final headerInset = MediaQuery.paddingOf(context).top + 76;
+    final showRuleSearchNotice = controller.usesIndexedRulesForContext(
+      useGlobalMode: _useGlobalMode,
+    );
 
     return Scaffold(
       extendBodyBehindAppBar: true,
@@ -226,6 +229,14 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
             ),
             child: Column(
               children: <Widget>[
+                if (showRuleSearchNotice)
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(20, headerInset, 20, 0),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: AssistantRuleSearchNotice(copy: copy),
+                    ),
+                  ),
                 Expanded(
                   child: Stack(
                     children: <Widget>[
@@ -259,7 +270,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                             animateMessage: _knownMessages.add,
                             messageKeys: _messageKeys,
                             highlightedId: _searchHighlight,
-                            headerInset: headerInset,
+                            headerInset: showRuleSearchNotice ? 0 : headerInset,
                             onMetricsChanged: () {
                               if (_followNewMessages) {
                                 _scheduleContentScroll();

@@ -451,6 +451,10 @@ extension AppAssistantController on AppController {
     }
     _lastPromptSaveError = null;
     final AiApiConfig requestConfig = _aiApiConfig;
+    final GameInfo game = featuredGame;
+    final bool useCurrentGameKnowledge = useGlobalMode
+        ? globalUseCurrentGameKnowledge
+        : assistantKnowledgeAvailable;
     final AiAnswerMode answerMode = chatAnswerMode(
       useGlobalMode: useGlobalMode,
     );
@@ -547,7 +551,6 @@ extension AppAssistantController on AppController {
       _notifyAssistantContent();
     });
 
-    final GameInfo game = featuredGame;
     debugPrint(
       '[chat] send prompt game=${game.slug} global=$useGlobalMode mode=${answerMode.code}',
     );
@@ -583,9 +586,7 @@ extension AppAssistantController on AppController {
           conversationHistory: List<ChatMessage>.unmodifiable(
             messages.where((ChatMessage item) => item.id != draftId),
           ),
-          useCurrentGameKnowledge: useGlobalMode
-              ? globalUseCurrentGameKnowledge
-              : assistantKnowledgeAvailable,
+          useCurrentGameKnowledge: useCurrentGameKnowledge,
           abortTrigger: generationAbort.future,
         ),
         generationAbort.future,

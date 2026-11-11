@@ -99,6 +99,9 @@ class RemoteAssetService {
     Uri uri, {
     String method = 'GET',
     Completer<void>? abort,
+    Future<void>? abortTrigger,
+    String? jsonBody,
+    Duration? timeout,
     int maxBytes = 4 * 1024 * 1024,
   }) async {
     if (_closed || abort?.isCompleted == true) {
@@ -106,10 +109,10 @@ class RemoteAssetService {
     }
     final cancellation = Completer<void>();
     _active.add(cancellation);
-    final timer = Timer(requestTimeout, () {
+    final timer = Timer(timeout ?? requestTimeout, () {
       if (!cancellation.isCompleted) cancellation.complete();
     });
-    abort?.future.then((_) {
+    (abortTrigger ?? abort?.future)?.then((_) {
       if (!cancellation.isCompleted) cancellation.complete();
     });
     final request = http.AbortableRequest(
@@ -117,6 +120,10 @@ class RemoteAssetService {
       uri,
       abortTrigger: cancellation.future,
     )..followRedirects = false;
+    if (jsonBody != null) {
+      request.headers['Content-Type'] = 'application/json';
+      request.bodyBytes = utf8.encode(jsonBody);
+    }
     Future<http.StreamedResponse>? pendingResponse;
     var responseClaimed = false;
     try {
@@ -154,6 +161,30 @@ class RemoteAssetService {
       if (!cancellation.isCompleted) cancellation.complete();
       _active.remove(cancellation);
     }
+  }
+
+  /// The public assistant lookup shares the catalog's anonymous app origin.
+  Future<Object?> searchRuleEvidence(
+    Map<String, Object> query, {
+    Future<void>? abortTrigger,
+  }) async {
+    final origin = serviceOrigin;
+    if (origin == null) throw StateError('Rule evidence origin unavailable');
+    final uri = origin.resolve(
+      '${browser ? '/api' : ''}/v1/apps/board_game_agent/rules/evidence/search',
+    );
+    final response = await _request(
+      uri,
+      method: 'POST',
+      jsonBody: jsonEncode(query),
+      abortTrigger: abortTrigger,
+      timeout: const Duration(seconds: 8),
+      maxBytes: 512 * 1024,
+    );
+    if (!_current(origin) || response.statusCode != 200) {
+      throw StateError('Rule evidence service unavailable');
+    }
+    return jsonDecode(utf8.decode(response.bodyBytes));
   }
 
   Future<Map<String, dynamic>> _json(Uri uri, Completer<void> abort) async {

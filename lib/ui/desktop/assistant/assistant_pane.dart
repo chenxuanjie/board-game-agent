@@ -164,6 +164,13 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
                 ],
               ),
             ),
+            if (controller.usesIndexedRulesForContext(
+              useGlobalMode: useGlobalMode,
+            ))
+              Padding(
+                padding: EdgeInsets.fromLTRB(contentInset, 10, contentInset, 0),
+                child: AssistantRuleSearchNotice(copy: controller.copy),
+              ),
             Expanded(
               child: Stack(
                 children: <Widget>[

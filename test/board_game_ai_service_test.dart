@@ -15,9 +15,273 @@ import 'package:board_game_agent/features/library/services/remote_asset_service.
 import 'package:board_game_agent/features/assistant/services/responses_rules_workflow.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final (useResponses, global, mode) in [
+    (false, true, AiAnswerMode.knowledgeOnly),
+    (true, true, AiAnswerMode.knowledgeOnly),
+    (false, false, AiAnswerMode.knowledgeOnly),
+    (true, false, AiAnswerMode.knowledgeThenDirect),
+  ]) {
+    test(
+      'indexed evidence keeps provider transport ($useResponses, $global, $mode)',
+      () async {
+        const output =
+            '{"status":"answered","evidence":["chunk-test"],"answer":"合成答案"}';
+        final client = _FakeAiClient(
+          responses: [const AiResponse(text: output, model: 'test-model')],
+          streams: [
+            [const AiStreamEvent(delta: output)],
+          ],
+        );
+        final responses = _FakeResponsesClient(
+          responses: [
+            const ResponsesResponse(text: output, model: 'test-model'),
+            const ResponsesResponse(text: output, model: 'test-model'),
+          ],
+        );
+        final service = BoardGameAiService(
+          aiClient: client,
+          responsesWorkflow: useResponses
+              ? ResponsesRulesWorkflow(responsesClient: responses)
+              : null,
+        );
+        addTearDown(service.dispose);
+        var lookups = 0;
+        final remote = RemoteAssetService(
+          client: MockClient((request) async {
+            lookups++;
+            expect(request.method, 'POST');
+            expect(
+              request.url.path,
+              '/api/v1/apps/board_game_agent/rules/evidence/search',
+            );
+            expect(request.headers['Authorization'], isNull);
+            expect(jsonDecode(request.body), {
+              'game_id': 'exploding-kittens',
+              'query': '2025 英文版？',
+            });
+            return _indexedEvidenceResponse();
+          }),
+          serviceOrigin: () => Uri.parse('https://example.test'),
+          browser: true,
+        );
+        addTearDown(remote.dispose);
+        final config = AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6');
+        final game = _gameInfo(id: 'exploding-kittens');
+        final answer = await service.generateReply(
+          prompt: '2025 英文版？',
+          language: AppLanguage.zhHans,
+          game: game,
+          answerMode: mode,
+          useGlobalMode: global,
+          useCurrentGameKnowledge: global,
+          config: config,
+          assetSourceConfigs: const [],
+          remoteAssetService: remote,
+          conversationHistory: const [],
+        );
+        final events = await service
+            .streamReply(
+              prompt: '2025 英文版？',
+              language: AppLanguage.zhHans,
+              game: game,
+              answerMode: mode,
+              useGlobalMode: global,
+              useCurrentGameKnowledge: global,
+              config: config,
+              assetSourceConfigs: const [],
+              remoteAssetService: remote,
+              conversationHistory: const [],
+            )
+            .toList();
+        expect(lookups, 2);
+        expect(client.requestCount, useResponses ? 0 : 1);
+        expect(client.streamRequestCount, useResponses ? 0 : 1);
+        expect(responses.completeRequestCount, useResponses ? 1 : 0);
+        for (final result in [answer, events.last.answer!]) {
+          expect(result.source, AnswerSource.rulebook);
+          expect(result.text, '合成答案');
+          final citation = result.citations.single;
+          expect(citation.edition, '2025 English');
+          expect(citation.sourceId, 'original-test');
+          expect(citation.page, 2);
+          expect(citation.knowledgeReleaseId, '1' * 64);
+          expect(citation.url, 'https://example.test/test.pdf#page=2');
+        }
+      },
+    );
+  }
+
+  test(
+    'missing pilot index makes no model or legacy knowledge request',
+    () async {
+      final client = _FakeAiClient();
+      final service = BoardGameAiService(aiClient: client);
+      addTearDown(service.dispose);
+      var lookups = 0;
+      final remote = RemoteAssetService(
+        client: MockClient((request) async {
+          lookups++;
+          return http.Response('{"detail":"rule_evidence_unavailable"}', 503);
+        }),
+        serviceOrigin: () => Uri.parse('https://example.test'),
+      );
+      addTearDown(remote.dispose);
+      final answer = await service.generateReply(
+        prompt: '2025 英文版？',
+        language: AppLanguage.zhHans,
+        game: _gameInfo(id: 'exploding-kittens'),
+        answerMode: AiAnswerMode.knowledgeOnly,
+        useGlobalMode: true,
+        useCurrentGameKnowledge: true,
+        config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6'),
+        assetSourceConfigs: const [],
+        remoteAssetService: remote,
+        conversationHistory: const [],
+      );
+      expect(lookups, 1);
+      expect(client.requestCount, 0);
+      expect(answer.source, AnswerSource.insufficient);
+      expect(answer.text, contains('暂不可用'));
+    },
+  );
+
+  test('unbound global and other games keep legacy evidence', () async {
+    final client = _FakeAiClient(
+      responses: List.filled(
+        2,
+        const AiResponse(
+          text: '{"status":"unknown","answer":"原链路"}',
+          model: 'test-model',
+        ),
+      ),
+    );
+    final service = BoardGameAiService(aiClient: client);
+    final remote = _FakeRemoteAssetService();
+    addTearDown(service.dispose);
+    addTearDown(remote.dispose);
+    for (final global in [true, false]) {
+      final result = await service.generateReply(
+        prompt: '炸弹猫规则',
+        language: AppLanguage.zhHans,
+        game: _gameInfo(id: global ? 'exploding-kittens' : 'cabo'),
+        answerMode: AiAnswerMode.knowledgeOnly,
+        useGlobalMode: global,
+        useCurrentGameKnowledge: !global,
+        config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6'),
+        assetSourceConfigs: const [],
+        remoteAssetService: remote,
+        conversationHistory: const [],
+      );
+      expect(result.text, '原链路');
+    }
+    expect(remote.loadCount, 4);
+  });
+
+  test(
+    'dedicated smart supplement labels fallback after one evidence lookup',
+    () async {
+      final responses = _FakeResponsesClient(
+        responses: [
+          const ResponsesResponse(text: '智能补充内容', model: 'test-model'),
+          const ResponsesResponse(text: '流式智能补充内容', model: 'test-model'),
+        ],
+      );
+      final service = BoardGameAiService(
+        aiClient: _FakeAiClient(),
+        responsesWorkflow: ResponsesRulesWorkflow(responsesClient: responses),
+      );
+      var lookups = 0;
+      final remote = RemoteAssetService(
+        client: MockClient((request) async {
+          lookups++;
+          expect(
+            request.url.path,
+            '/v1/apps/board_game_agent/rules/evidence/search',
+          );
+          return http.Response('{"detail":"rule_evidence_unavailable"}', 503);
+        }),
+        serviceOrigin: () => Uri.parse('https://example.test'),
+      );
+      addTearDown(service.dispose);
+      addTearDown(remote.dispose);
+      final game = _gameInfo(id: 'exploding-kittens');
+      final config = AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6');
+      final reply = await service.generateReply(
+        prompt: '规则？',
+        language: AppLanguage.zhHans,
+        game: game,
+        answerMode: AiAnswerMode.knowledgeThenDirect,
+        useGlobalMode: false,
+        config: config,
+        assetSourceConfigs: const [],
+        remoteAssetService: remote,
+        conversationHistory: const [],
+      );
+      final events = await service
+          .streamReply(
+            prompt: '规则？',
+            language: AppLanguage.zhHans,
+            game: game,
+            answerMode: AiAnswerMode.knowledgeThenDirect,
+            useGlobalMode: false,
+            config: config,
+            assetSourceConfigs: const [],
+            remoteAssetService: remote,
+            conversationHistory: const [],
+          )
+          .toList();
+      expect(lookups, 2);
+      for (final result in [reply, events.last.answer!]) {
+        expect(result.source, AnswerSource.generalAdvice);
+        expect(result.text, startsWith('以下是智能补充，缺少已验证的规则依据。'));
+        expect(result.citations, isEmpty);
+      }
+      expect(
+        events.map((event) => event.delta).join(),
+        events.last.answer!.text,
+      );
+    },
+  );
+
+  test('indexed answer discards unrecognized model citations', () async {
+    const output =
+        '{"status":"answered","evidence":["invented"],"answer":"未经引用的答案"}';
+    final service = BoardGameAiService(
+      aiClient: _FakeAiClient(
+        streams: [
+          [const AiStreamEvent(delta: output)],
+        ],
+      ),
+    );
+    final remote = RemoteAssetService(
+      client: MockClient((_) async => _indexedEvidenceResponse()),
+      serviceOrigin: () => Uri.parse('https://example.test'),
+    );
+    addTearDown(service.dispose);
+    addTearDown(remote.dispose);
+    final events = await service
+        .streamReply(
+          prompt: '规则？',
+          language: AppLanguage.zhHans,
+          game: _gameInfo(id: 'exploding-kittens'),
+          answerMode: AiAnswerMode.knowledgeOnly,
+          useGlobalMode: true,
+          useCurrentGameKnowledge: true,
+          config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6'),
+          assetSourceConfigs: const [],
+          remoteAssetService: remote,
+          conversationHistory: const [],
+        )
+        .toList();
+    expect(events.map((event) => event.delta).join(), isNot(contains('未经引用')));
+    expect(events.last.answer?.source, AnswerSource.insufficient);
+    expect(events.last.answer?.citations, isEmpty);
+  });
 
   test('connection probe uses a bounded timeout without retries', () async {
     final _FakeAiClient client = _FakeAiClient();
@@ -321,9 +585,38 @@ void main() {
   });
 }
 
-GameInfo _gameInfo() {
+http.Response _indexedEvidenceResponse() => http.Response(
+  jsonEncode({
+    'protocol': 1,
+    'game_id': 'exploding-kittens',
+    'release_id': '1' * 64,
+    'matches': [
+      {
+        'id': 'chunk-test',
+        'content': 'A synthetic excerpt.',
+        'edition_ids': ['test-edition'],
+        'revisions': [
+          {'id': 'test-revision', 'label': '2025 English'},
+        ],
+        'sources': [
+          {
+            'source_id': 'original-test',
+            'title': 'Synthetic PDF',
+            'url': 'https://example.test/test.pdf',
+            'language': 'en',
+            'page': 2,
+            'file_sha256': '2' * 64,
+          },
+        ],
+      },
+    ],
+  }),
+  200,
+);
+
+GameInfo _gameInfo({String id = 'cabo'}) {
   return GameInfo(
-    id: 'cabo',
+    id: id,
     slug: 'cabo',
     title: 'Cabo',
     subtitle: 'Cabo',

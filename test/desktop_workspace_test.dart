@@ -147,6 +147,28 @@ void main() {
     expect(controller.messagesForContext(useGlobalMode: true), isEmpty);
   });
 
+  testWidgets(
+    'desktop assistant shows the keyword notice for Exploding Kittens',
+    (tester) async {
+      expect(controller.openGameAssistant('exploding-kittens'), isTrue);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildDesktopTheme(),
+          home: Scaffold(body: DesktopAssistantPane(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final notice = find.text('当前使用新版 RAG，通过关键词检索规则资料。');
+      expect(notice.hitTestable(), findsOneWidget);
+      controller.openGlobalAssistant();
+      await tester.pumpAndSettle();
+      expect(notice, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('AI hero banner opens a visible assistant on a wide desktop', (
     tester,
   ) async {

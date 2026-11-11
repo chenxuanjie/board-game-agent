@@ -40,6 +40,7 @@ import '../../features/games/models/search_history_record.dart';
 import '../../features/assistant/models/evidence_chunk.dart';
 import '../../features/assistant/models/rule_citation.dart';
 import '../../features/assistant/services/ai_service.dart';
+import '../../features/assistant/services/rule_evidence_client.dart';
 import '../../features/assistant/services/conversation_store.dart';
 import '../../features/settings/services/preferences_service.dart';
 import '../../features/games/services/daily_game_recommender.dart';
@@ -663,6 +664,14 @@ class AppController extends ChangeNotifier {
   bool allowSmartSupplement({required bool useGlobalMode}) =>
       chatAnswerMode(useGlobalMode: useGlobalMode) ==
       AiAnswerMode.knowledgeThenDirect;
+
+  bool usesIndexedRulesForContext({required bool useGlobalMode}) =>
+      usesIndexedRuleEvidence(
+        gameId: featuredGame.id,
+        answerMode: chatAnswerMode(useGlobalMode: useGlobalMode),
+        useGlobalMode: useGlobalMode,
+        useCurrentGameKnowledge: globalUseCurrentGameKnowledge,
+      );
 
   static const int _maxActivities = 50;
 
