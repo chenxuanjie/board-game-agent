@@ -150,6 +150,38 @@ void main() {
     },
   );
 
+  test(
+    'explicit missing edition is reported without a model fallback',
+    () async {
+      final client = _FakeAiClient();
+      final service = BoardGameAiService(aiClient: client);
+      final remote = RemoteAssetService(
+        client: MockClient(
+          (_) async => http.Response('{"detail":"ruleset_unavailable"}', 422),
+        ),
+        serviceOrigin: () => Uri.parse('https://example.test'),
+      );
+      addTearDown(service.dispose);
+      addTearDown(remote.dispose);
+      final events = await service
+          .streamReply(
+            prompt: '2022 英文版，5 人局放回几张额外拆除牌？',
+            language: AppLanguage.zhHans,
+            game: _gameInfo(id: 'exploding-kittens'),
+            answerMode: AiAnswerMode.knowledgeThenDirect,
+            useGlobalMode: false,
+            config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6'),
+            assetSourceConfigs: const [],
+            remoteAssetService: remote,
+            conversationHistory: const [],
+          )
+          .toList();
+      expect(events.single.answer!.text, '当前知识库未收录你指定的规则印次。');
+      expect(events.single.answer!.source, AnswerSource.insufficient);
+      expect(client.streamRequestCount, 0);
+    },
+  );
+
   test('unbound global and other games keep legacy evidence', () async {
     final client = _FakeAiClient(
       responses: List.filled(

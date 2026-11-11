@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../models/ai_answer_mode.dart';
 import '../models/evidence_chunk.dart';
 import '../models/rule_citation.dart';
@@ -22,17 +24,31 @@ class RuleEvidenceMatch {
   final List<RuleCitation> citations;
 }
 
+class RuleEvidenceRevisionUnavailable implements Exception {
+  const RuleEvidenceRevisionUnavailable();
+}
+
 /// The published evidence contract, independent of the selected AI provider.
 Future<Map<String, RuleEvidenceMatch>> searchRuleEvidence({
   required RemoteAssetService transport,
   required String query,
   Future<void>? abortTrigger,
 }) async {
-  final response = await transport.searchRuleEvidence({
+  final httpResponse = await transport.searchRuleEvidence({
     'game_id': explodingKittensEvidenceGameId,
     'query': query,
   }, abortTrigger: abortTrigger);
+  if (httpResponse.statusCode != 200 && httpResponse.statusCode != 422) {
+    throw StateError('Rule evidence service unavailable');
+  }
+  final response = jsonDecode(utf8.decode(httpResponse.bodyBytes));
+  if (httpResponse.statusCode == 422 &&
+      response is Map<String, dynamic> &&
+      response['detail'] == 'ruleset_unavailable') {
+    throw const RuleEvidenceRevisionUnavailable();
+  }
   if (response is! Map<String, dynamic> ||
+      httpResponse.statusCode != 200 ||
       response['protocol'] != 1 ||
       response['game_id'] != explodingKittensEvidenceGameId ||
       response['matches'] is! List ||

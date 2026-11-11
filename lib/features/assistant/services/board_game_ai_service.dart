@@ -418,6 +418,20 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
         query: prompt,
         abortTrigger: abortTrigger,
       );
+    } on RuleEvidenceRevisionUnavailable {
+      if (cancelled) return;
+      final answer = BoardGameAiAnswer(
+        text: language == AppLanguage.zhHans
+            ? '当前知识库未收录你指定的规则印次。'
+            : 'The current knowledge base does not cover the requested rule edition.',
+        source: AnswerSource.insufficient,
+      );
+      yield BoardGameAiStreamEvent(
+        delta: answer.text,
+        answer: answer,
+        isDone: true,
+      );
+      return;
     } on Object catch (error) {
       if (error is! Exception && error is! StateError) rethrow;
       if (cancelled) return;

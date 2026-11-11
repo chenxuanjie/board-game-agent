@@ -164,7 +164,7 @@ class RemoteAssetService {
   }
 
   /// The public assistant lookup shares the catalog's anonymous app origin.
-  Future<Object?> searchRuleEvidence(
+  Future<http.Response> searchRuleEvidence(
     Map<String, Object> query, {
     Future<void>? abortTrigger,
   }) async {
@@ -181,10 +181,10 @@ class RemoteAssetService {
       timeout: const Duration(seconds: 8),
       maxBytes: 512 * 1024,
     );
-    if (!_current(origin) || response.statusCode != 200) {
+    if (!_current(origin)) {
       throw StateError('Rule evidence service unavailable');
     }
-    return jsonDecode(utf8.decode(response.bodyBytes));
+    return response;
   }
 
   Future<Map<String, dynamic>> _json(Uri uri, Completer<void> abort) async {
