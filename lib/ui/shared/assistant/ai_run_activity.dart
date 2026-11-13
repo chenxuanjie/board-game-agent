@@ -411,6 +411,9 @@ class _AiRunActivityState extends State<AiRunActivity> {
           break;
         case AiRunEventType.toolStarted:
           final String tool = event.toolName?.trim() ?? '';
+          if (tool == 'open_rankings' || tool == 'get_favorite_rankings') {
+            startStage(tool);
+          }
           if (tool == 'web_search') {
             if (active == null || active!.key == 'stage:web') {
               startStage(
@@ -422,6 +425,18 @@ class _AiRunActivityState extends State<AiRunActivity> {
           break;
         case AiRunEventType.toolCompleted:
           final String tool = event.toolName?.trim() ?? '';
+          if (tool == 'open_rankings' || tool == 'get_favorite_rankings') {
+            completeStage(
+              tool,
+              AiStageResult(
+                stageId: tool,
+                scope: const AiKnowledgeScope.general(),
+                status: event.status == 'unavailable'
+                    ? AiStageStatus.unavailable
+                    : AiStageStatus.answered,
+              ),
+            );
+          }
           if (tool == 'web_search' && active?.key == 'stage:web') {
             updateActive(_citationSummary(active!.citationCount, 'web'));
           }
@@ -670,6 +685,20 @@ class _AiRunActivityState extends State<AiRunActivity> {
         failedTitle: _text('回答未完成', 'Answer incomplete'),
         runningDetail: _text('整合已确认的信息', 'Combining confirmed information'),
         icon: Icons.edit_note_rounded,
+      ),
+      'open_rankings' => _StageMeta(
+        runningTitle: _text('正在打开排行榜', 'Opening rankings'),
+        completedTitle: _text('已打开排行榜', 'Rankings opened'),
+        failedTitle: _text('未能打开排行榜', 'Could not open rankings'),
+        runningDetail: '',
+        icon: Icons.leaderboard_outlined,
+      ),
+      'get_favorite_rankings' => _StageMeta(
+        runningTitle: _text('正在查询收藏排行榜', 'Looking up favorite rankings'),
+        completedTitle: _text('已查询收藏排行榜', 'Favorite rankings checked'),
+        failedTitle: _text('排行榜查询未完成', 'Rankings lookup incomplete'),
+        runningDetail: '',
+        icon: Icons.leaderboard_outlined,
       ),
       _ => null,
     };

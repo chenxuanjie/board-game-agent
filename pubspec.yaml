@@ -23,6 +23,7 @@ dependencies:
   flutter_svg: ^2.3.0
   flutter_tts: ^4.2.3
   http: ^1.6.0
+  openai_dart: 8.0.0
   package_info_plus: ^8.3.0
   remote_update:
     path: ../shared_packages/remote_update

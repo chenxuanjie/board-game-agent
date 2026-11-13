@@ -14,6 +14,8 @@ import 'package:window_manager/window_manager.dart';
 import 'features/assistant/services/board_game_ai_service.dart';
 import 'features/assistant/services/web_ai_http_client.dart';
 import 'features/assistant/services/account_ai_http_client.dart';
+import 'features/assistant/services/ag_ui_conversation.dart';
+import 'features/assistant/services/ag_ui_transport.dart';
 // ignore: implementation_imports
 import 'package:app_ai_client/src/default_http_client.dart';
 import 'features/games/services/game_manifest_service.dart';
@@ -42,6 +44,7 @@ import 'ui/mobile/home_screen.dart';
 import 'ui/mobile/settings_screen.dart';
 import 'ui/mobile/game_detail_screen.dart';
 import 'ui/shared/game_ranking_screen.dart';
+import 'ui/shared/ranking_navigation.dart';
 import 'ui/shared/account_scope.dart';
 import 'ui/shared/account_screen.dart';
 import 'ui/desktop/workspace.dart';
@@ -71,6 +74,7 @@ Future<void> main() async {
     byok: kIsWeb ? WebAiHttpClient() : createDefaultAiHttpClient(),
   );
   final modelHttpClient = aiTransport();
+  final rankingNavigation = RankingNavigation();
   final AppController controller = AppController(
     preferencesService: preferencesService,
     initialColorScheme: initialColorScheme,
@@ -82,6 +86,12 @@ Future<void> main() async {
       ),
       onDispose: modelHttpClient.close,
       responsesWorkflow: ResponsesRulesWorkflow(
+        agentConversation: const bool.fromEnvironment('BOARD_AGENT_AG_UI')
+            ? AgUiConversation(
+                AgUiTransport(modelHttpClient),
+                openRankings: rankingNavigation.open,
+              )
+            : null,
         responsesClient: OpenAiDartResponsesAiClient(
           httpClient: modelHttpClient,
           streamClientFactory: aiTransport,
@@ -105,6 +115,7 @@ Future<void> main() async {
       controller: controller,
       updateSettingsController: updateSettingsController,
       accountService: accountService,
+      rankingNavigation: rankingNavigation,
     ),
   );
 }
@@ -145,11 +156,13 @@ class BoardGameAgentApp extends StatefulWidget {
     required this.controller,
     required this.updateSettingsController,
     this.accountService,
+    this.rankingNavigation,
   });
 
   final AppController controller;
   final WebDavSettingsController updateSettingsController;
   final AccountService? accountService;
+  final RankingNavigation? rankingNavigation;
 
   @override
   State<BoardGameAgentApp> createState() => _BoardGameAgentAppState();
@@ -200,6 +213,8 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   @override
   void initState() {
     super.initState();
+    widget.rankingNavigation?.resolveNavigator = () =>
+        _navigatorKey.currentState;
     WidgetsBinding.instance.addObserver(this);
     widget.controller.addListener(_handleControllerChange);
     widget.accountService?.addListener(_handleAccountChange);
@@ -209,6 +224,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
 
   @override
   void dispose() {
+    widget.rankingNavigation?.resolveNavigator = null;
     WidgetsBinding.instance.removeObserver(this);
     widget.controller.removeListener(_handleControllerChange);
     widget.accountService?.removeListener(_handleAccountChange);
@@ -304,29 +320,36 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
               );
             },
             routes: {
-              GameRankingScreen.routeName: (context) => desktopLayout
-                  ? DesktopWorkspace(
-                      controller: widget.controller,
-                      webDavSettingsController: widget.updateSettingsController,
-                      transferService: _transferService,
-                      initialPage: 'rankings',
-                      onOpenAbout: _openAbout,
-                      onCheckUpdates: () => _openAbout(checkOnOpen: true),
-                    )
-                  : GameRankingScreen(
-                      controller: widget.controller,
-                      onOpenGame: (game) {
-                        unawaited(widget.controller.recordRecentlyViewed(game));
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => GameDetailScreen(
-                              controller: widget.controller,
-                              game: game,
-                            ),
+              GameRankingScreen.routeName: (context) =>
+                  RankingNavigation.observe(
+                    context,
+                    desktopLayout
+                        ? DesktopWorkspace(
+                            controller: widget.controller,
+                            webDavSettingsController:
+                                widget.updateSettingsController,
+                            transferService: _transferService,
+                            initialPage: 'rankings',
+                            onOpenAbout: _openAbout,
+                            onCheckUpdates: () => _openAbout(checkOnOpen: true),
+                          )
+                        : GameRankingScreen(
+                            controller: widget.controller,
+                            onOpenGame: (game) {
+                              unawaited(
+                                widget.controller.recordRecentlyViewed(game),
+                              );
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => GameDetailScreen(
+                                    controller: widget.controller,
+                                    game: game,
+                                  ),
+                                ),
+                              );
+                            },
                           ),
-                        );
-                      },
-                    ),
+                  ),
               '/settings/ai': (_) => MobileSettingsScreen(
                 controller: widget.controller,
                 transferService: _transferService,
