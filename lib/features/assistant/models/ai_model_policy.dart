@@ -8,7 +8,7 @@ import 'ai_api_config.dart';
 class AiModelPolicy {
   const AiModelPolicy._();
 
-  static const String catalogVersion = '2026-09-29';
+  static const String catalogVersion = '2026-11-13';
 
   static const List<AiReasoningEffort> _standardEfforts = <AiReasoningEffort>[
     AiReasoningEffort.none,
@@ -18,13 +18,14 @@ class AiModelPolicy {
     AiReasoningEffort.xhigh,
     AiReasoningEffort.max,
   ];
-  static const List<AiReasoningEffort> _astraEfforts = <AiReasoningEffort>[
-    AiReasoningEffort.low,
-    AiReasoningEffort.medium,
-    AiReasoningEffort.high,
-    AiReasoningEffort.xhigh,
-    AiReasoningEffort.max,
-  ];
+  static const List<AiReasoningEffort> _requiredReasoningEfforts =
+      <AiReasoningEffort>[
+        AiReasoningEffort.low,
+        AiReasoningEffort.medium,
+        AiReasoningEffort.high,
+        AiReasoningEffort.xhigh,
+        AiReasoningEffort.max,
+      ];
 
   static const Map<String, AiModelCapability>
   _catalog = <String, AiModelCapability>{
@@ -49,7 +50,7 @@ class AiModelPolicy {
           'https://developers.openai.com/api/docs/models/gpt-5.6-luna',
     ),
     'gpt-6-astra': AiModelCapability(
-      apiEfforts: _astraEfforts,
+      apiEfforts: _requiredReasoningEfforts,
       documentationUrl:
           'https://developers.openai.com/api/docs/models/gpt-6-astra',
     ),
@@ -57,6 +58,16 @@ class AiModelPolicy {
       apiEfforts: _standardEfforts,
       documentationUrl:
           'https://developers.openai.com/api/docs/models/gpt-6-sol',
+    ),
+    'gpt-6.1-sol': AiModelCapability(
+      apiEfforts: _requiredReasoningEfforts,
+      documentationUrl:
+          'https://developers.openai.com/api/docs/models/gpt-6.1-sol',
+    ),
+    'gpt-6.1-terra': AiModelCapability(
+      apiEfforts: _standardEfforts,
+      documentationUrl:
+          'https://developers.openai.com/api/docs/models/gpt-6.1-terra',
     ),
     'gpt-6-luna': AiModelCapability(
       apiEfforts: _standardEfforts,

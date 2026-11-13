@@ -11,7 +11,9 @@ void main() {
       'gpt-5.6-luna',
       'gpt-6-astra',
       'gpt-6-sol',
+      'gpt-6.1-sol',
       'gpt-6-luna',
+      'gpt-6.1-terra',
     ]) {
       expect(AiModelPolicy.allowsModel(id), isTrue, reason: id);
     }
@@ -48,6 +50,7 @@ void main() {
       'gpt-5.6-luna',
       'gpt-6-sol',
       'gpt-6-luna',
+      'gpt-6.1-terra',
     ]) {
       final AiModelCapability capability = AiModelPolicy.capabilityFor(id)!;
       expect(capability.apiEfforts, standard, reason: id);
@@ -60,12 +63,13 @@ void main() {
         ...standard,
       ]);
     }
-    expect(
-      AiModelPolicy.capabilityFor('gpt-6-astra')!.apiEfforts,
-      standard.where(
-        (AiReasoningEffort effort) => effort != AiReasoningEffort.none,
-      ),
-    );
+    for (final id in ['gpt-6-astra', 'gpt-6.1-sol']) {
+      expect(
+        AiModelPolicy.capabilityFor(id)!.apiEfforts,
+        standard.where((effort) => effort != AiReasoningEffort.none),
+        reason: id,
+      );
+    }
     expect(
       AiModelPolicy.capabilityFor(
         'gpt-6-luna',
@@ -95,12 +99,15 @@ void main() {
     expect(
       AiModelPolicy.resolve(
         config.copyWith(
-          model: 'gpt-6-astra',
+          model: 'gpt-6.1-sol',
           reasoningEffort: AiReasoningEffort.none,
         ),
       ).issue,
       AiModelIssue.unsupportedEffort,
     );
+    final sol61 = AiModelPolicy.resolve(config.copyWith(model: 'gpt-6.1-sol'));
+    expect(sol61.modelId, 'gpt-6.1-sol');
+    expect(sol61.reasoningEffort, 'xhigh');
     expect(
       AiModelPolicy.resolve(config.copyWith(model: 'gpt-5.5')).issue,
       AiModelIssue.modelNotAllowed,
