@@ -2381,7 +2381,7 @@ class ResponsesRulesWorkflow {
     required GameInfo game,
     required bool useGlobalMode,
   }) async {
-    _agentConversation?.reset(conversationId);
+    await _agentConversation?.reset(conversationId);
     final String scope = _scopeKey(game, useGlobalMode, conversationId);
     // Invalidate in-flight snapshots before any asynchronous store operation.
     _compactionEpochByScope[scope] = (_compactionEpochByScope[scope] ?? 0) + 1;

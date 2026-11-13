@@ -59,24 +59,27 @@ final class AgUiTransport {
     yield* const SseParser().parse(bounded);
   }
 
-  Future<void> cancel(String thread, String run) async {
+  Future<void> cancel(String thread, String run) =>
+      _cleanup('POST', '$thread/runs/$run/cancel');
+
+  Future<void> deleteThread(String thread) => _cleanup('DELETE', thread);
+
+  Future<void> _cleanup(String method, String path) async {
     final abort = Completer<void>();
     final timer = Timer(const Duration(seconds: 3), abort.complete);
     try {
       final response = await _client
           .send(
             http.AbortableRequest(
-              'POST',
-              _endpoint.replace(
-                path: '${_endpoint.path}/$thread/runs/$run/cancel',
-              ),
+              method,
+              _endpoint.replace(path: '${_endpoint.path}/$path'),
               abortTrigger: abort.future,
             ),
           )
           .timeout(const Duration(seconds: 3));
       await response.stream.drain<void>().timeout(const Duration(seconds: 3));
     } on Exception {
-      // A disconnected active stream also cancels server-side.
+      // The server also expires abandoned threads.
     } finally {
       timer.cancel();
       if (!abort.isCompleted) abort.complete();

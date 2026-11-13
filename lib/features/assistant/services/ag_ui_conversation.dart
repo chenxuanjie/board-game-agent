@@ -24,9 +24,10 @@ final class AgUiConversation {
 
   bool hasThread(String conversation) => _threads.containsKey(conversation);
 
-  void reset(String conversation) {
-    _threads.remove(conversation);
+  Future<void> reset(String conversation) async {
+    final thread = _threads.remove(conversation);
     _active[conversation]?.call();
+    if (thread != null) await _transport.deleteThread(thread);
   }
 
   void close() {

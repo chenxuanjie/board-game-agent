@@ -35,10 +35,12 @@ final class AccountAiHttpClient extends http.BaseClient {
     final operation = request.url.path.replaceFirst(RegExp(r'^/v1/'), '');
     final agent =
         request.method == 'POST' &&
-        (operation == 'agent' ||
-            RegExp(
-              r'^agent/[A-Za-z0-9_-]{1,96}/runs/[A-Za-z0-9_-]{1,96}/cancel$',
-            ).hasMatch(operation));
+            (operation == 'agent' ||
+                RegExp(
+                  r'^agent/[A-Za-z0-9_-]{1,96}/runs/[A-Za-z0-9_-]{1,96}/cancel$',
+                ).hasMatch(operation)) ||
+        request.method == 'DELETE' &&
+            RegExp(r'^agent/[A-Za-z0-9_-]{1,96}$').hasMatch(operation);
     if ((!agent &&
             !{
               'models',
@@ -47,7 +49,7 @@ final class AccountAiHttpClient extends http.BaseClient {
               'chat/completions',
             }.contains(operation)) ||
         request.url.hasQuery ||
-        !{'GET', 'POST'}.contains(request.method)) {
+        (!agent && !{'GET', 'POST'}.contains(request.method))) {
       throw http.ClientException('Loomex operation is unavailable');
     }
     bool valid() =>
