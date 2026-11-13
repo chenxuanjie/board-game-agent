@@ -43,6 +43,9 @@ class DesktopWorkspace extends StatefulWidget {
     this.webDavSettingsController,
     this.transferService,
     this.initialPage = 'home',
+    this.navigationEntry = false,
+    this.initialSearch = false,
+    this.initialGame,
   });
   final AppController controller;
   final VoidCallback onOpenAbout;
@@ -50,6 +53,9 @@ class DesktopWorkspace extends StatefulWidget {
   final WebDavSettingsController? webDavSettingsController;
   final SettingsTransferService? transferService;
   final String initialPage;
+  final bool navigationEntry;
+  final bool initialSearch;
+  final GameInfo? initialGame;
   @override
   State<DesktopWorkspace> createState() => _DesktopWorkspaceState();
 }
@@ -80,10 +86,15 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   bool _accountRouteOpen = false;
   bool _clearingSearch = false;
   String _localPage = 'home';
+  GameInfo? _initialDetailGame;
+  GameInfo get _detailGame =>
+      _initialDetailGame ?? widget.controller.selectedGame;
   String get _page => _localPage;
   set _page(String value) {
     _localPage = value;
-    widget.controller.browseSession.destination = value;
+    if (!widget.navigationEntry) {
+      widget.controller.browseSession.destination = value;
+    }
   }
 
   bool _focusAiSettings = false;
@@ -104,7 +115,8 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   void initState() {
     super.initState();
     final session = widget.controller.browseSession;
-    _page = widget.initialPage == 'home'
+    _initialDetailGame = widget.initialGame;
+    _page = widget.initialPage == 'home' && !widget.navigationEntry
         ? session.destination
         : widget.initialPage;
     if (!_routes.contains(_page) && _page != 'gameDetail') _page = 'home';
@@ -113,6 +125,12 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     widget.controller.addListener(_refresh);
     _search.addListener(_refreshSearch);
     _searchFocus.addListener(_handleSearchFocusChanged);
+    if (widget.initialSearch) {
+      _searchOpen = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _searchOpen) _searchFocus.requestFocus();
+      });
+    }
     if (_page == 'games') {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _page == 'games') _checkGameUpdates();
@@ -149,7 +167,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     }
     setState(() {
       _page = page;
-      widget.controller.browseSession.destination = page;
+      _initialDetailGame = null;
       _focusAiSettings = focusAiSettings;
       if (page == 'library') {
         _libraryGameSlug = null;
@@ -198,10 +216,11 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     final origin = _page == 'gameDetail' ? _gameDetailReturnPage : _page;
     setState(() {
       _gameDetailReturnPage = origin == 'gameDetail' ? 'games' : origin;
+      _initialDetailGame = null;
       _page = 'gameDetail';
-      widget.controller.browseSession
-        ..destination = 'gameDetail'
-        ..detailReturn = _gameDetailReturnPage;
+      if (!widget.navigationEntry) {
+        widget.controller.browseSession.detailReturn = _gameDetailReturnPage;
+      }
     });
     _restorePageOffset('gameDetail', offset: 0);
     if (source?.matches(game.coverAssetPath) == true &&
@@ -613,6 +632,9 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.navigationEntry &&
+            (_page != 'gameDetail' || _initialDetailGame == null))
+          const Align(alignment: Alignment.centerLeft, child: BackButton()),
         if (_page != 'gameDetail' &&
             (_page == 'home' || _page == 'games' || narrow))
           _topBar(compact: compact, narrow: narrow),
@@ -621,10 +643,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
         Expanded(
           child: AppPageTransition(
             key: ValueKey('desktop-page-transition'),
-            identity: (
-              _page,
-              _page == 'gameDetail' ? widget.controller.selectedGame.id : null,
-            ),
+            identity: (_page, _page == 'gameDetail' ? _detailGame.id : null),
             child: Stack(
               key: _coverLayerKey,
               fit: StackFit.expand,
@@ -706,40 +725,46 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                               'gameDetail' => DesktopGameDetailPane(
                                 coverKey: _detailHeroKey,
                                 favoriteSaving: _favoriteSaving.contains(
-                                  widget.controller.selectedGame.id,
+                                  _detailGame.id,
                                 ),
                                 favoritePreview:
-                                    _favoritePreview[widget
-                                        .controller
-                                        .selectedGame
-                                        .id],
+                                    _favoritePreview[_detailGame.id],
                                 controller: widget.controller,
-                                game: widget.controller.selectedGame,
-                                backTooltip: switch (_gameDetailReturnPage) {
-                                  'rankings' =>
-                                    widget.controller.copy.localized(
-                                      '返回喜欢榜',
-                                      'Back to Most liked',
-                                    ),
-                                  'home' => widget.controller.copy.localized(
-                                    '返回首页',
-                                    'Back to Home',
-                                  ),
-                                  'favorites' =>
-                                    widget.controller.copy.localized(
-                                      '返回我的喜欢',
-                                      'Back to My Likes',
-                                    ),
-                                  _ => widget.controller.copy.localized(
-                                    '返回游戏库',
-                                    'Back to Game Library',
-                                  ),
+                                game: _detailGame,
+                                backTooltip: _initialDetailGame != null
+                                    ? MaterialLocalizations.of(
+                                        context,
+                                      ).backButtonTooltip
+                                    : switch (_gameDetailReturnPage) {
+                                        'rankings' =>
+                                          widget.controller.copy.localized(
+                                            '返回喜欢榜',
+                                            'Back to Most liked',
+                                          ),
+                                        'home' =>
+                                          widget.controller.copy.localized(
+                                            '返回首页',
+                                            'Back to Home',
+                                          ),
+                                        'favorites' =>
+                                          widget.controller.copy.localized(
+                                            '返回我的喜欢',
+                                            'Back to My Likes',
+                                          ),
+                                        _ => widget.controller.copy.localized(
+                                          '返回游戏库',
+                                          'Back to Game Library',
+                                        ),
+                                      },
+                                onBack: () {
+                                  if (_initialDetailGame != null) {
+                                    Navigator.of(context).maybePop();
+                                  } else {
+                                    _navigate(_gameDetailReturnPage);
+                                  }
                                 },
-                                onBack: () => _navigate(_gameDetailReturnPage),
-                                onOpenRules: () =>
-                                    _openRules(widget.controller.selectedGame),
-                                onAskAi: () =>
-                                    _askAi(widget.controller.selectedGame),
+                                onOpenRules: () => _openRules(_detailGame),
+                                onAskAi: () => _askAi(_detailGame),
                                 onToggleFavorite: _toggleFavorite,
                                 onOpenGame: _game,
                               ),
@@ -806,8 +831,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                     ),
                   ),
                 if (_coverFlight case final flight?)
-                  if (_page == 'gameDetail' &&
-                      flight.game.id == widget.controller.selectedGame.id)
+                  if (_page == 'gameDetail' && flight.game.id == _detailGame.id)
                     Positioned.fill(
                       child: ClipRect(
                         child: GameCoverFlight(

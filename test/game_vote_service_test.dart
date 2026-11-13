@@ -9,6 +9,34 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
+    'explicit votes leave the durable ballot unchanged on replay or cancellation',
+    () async {
+      final prefs = _Preferences();
+      final votes = GameVoteService(preferences: prefs);
+      addTearDown(votes.dispose);
+      await votes.load();
+      expect(
+        await votes.setVote('splendor', true, stillAllowed: () => true),
+        isTrue,
+      );
+      final committed = prefs.data;
+      final revision = votes.selectionRevision;
+      prefs.failWrite = true;
+      expect(
+        await votes.setVote('splendor', true, stillAllowed: () => true),
+        isTrue,
+      );
+      expect(
+        await votes.setVote('splendor', false, stillAllowed: () => false),
+        isFalse,
+      );
+      expect(prefs.data, committed);
+      expect(votes.selectionRevision, revision);
+      expect(votes.hasVoted('splendor'), isTrue);
+    },
+  );
+
+  test(
     'public aggregate cannot overwrite an unreadable ballot cache',
     () async {
       final prefs = _Preferences()..data = '{';

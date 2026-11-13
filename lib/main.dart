@@ -45,6 +45,13 @@ import 'ui/mobile/settings_screen.dart';
 import 'ui/mobile/game_detail_screen.dart';
 import 'ui/shared/game_ranking_screen.dart';
 import 'ui/shared/ranking_navigation.dart';
+import 'features/assistant/services/app_agent_tools.dart';
+import 'features/assistant/services/app_navigation_intent.dart';
+import 'ui/shared/assistant/agent_write_confirmation.dart';
+import 'features/games/models/game_info.dart';
+import 'ui/mobile/assistant_chat_screen.dart';
+import 'ui/mobile/game_search_screen.dart';
+import 'ui/mobile/library_content.dart';
 import 'ui/shared/account_scope.dart';
 import 'ui/shared/account_screen.dart';
 import 'ui/desktop/workspace.dart';
@@ -74,8 +81,26 @@ Future<void> main() async {
     byok: kIsWeb ? WebAiHttpClient() : createDefaultAiHttpClient(),
   );
   final modelHttpClient = aiTransport();
+  final remoteAssets = RemoteAssetService(
+    serviceOrigin: () => accountService.serviceConfiguration?.origin,
+  );
+  final responsesClient = OpenAiDartResponsesAiClient(
+    httpClient: modelHttpClient,
+    streamClientFactory: aiTransport,
+  );
   final rankingNavigation = RankingNavigation();
-  final AppController controller = AppController(
+  final writeConfirmation = AgentWriteConfirmation();
+  late final AppController controller;
+  String? activeAccountScope() {
+    final scope = accountService.currentAccountScope;
+    return accountService.dataScopeReady &&
+            scope != null &&
+            scope == controller.identityUserId
+        ? scope
+        : null;
+  }
+
+  controller = AppController(
     preferencesService: preferencesService,
     initialColorScheme: initialColorScheme,
     gameVotes: GameVoteService(preferences: preferencesService),
@@ -90,20 +115,28 @@ Future<void> main() async {
             ? AgUiConversation(
                 AgUiTransport(modelHttpClient),
                 openRankings: rankingNavigation.open,
+                bindTools: (conversation, prompt, language, history) =>
+                    bindAppAgentTools(
+                      controller: controller,
+                      account: accountService,
+                      navigation: rankingNavigation,
+                      confirmation: writeConfirmation,
+                      accountScope: activeAccountScope,
+                      conversation: conversation,
+                      prompt: prompt,
+                      language: language,
+                      history: history,
+                      remoteAssets: remoteAssets,
+                    ),
               )
             : null,
-        responsesClient: OpenAiDartResponsesAiClient(
-          httpClient: modelHttpClient,
-          streamClientFactory: aiTransport,
-        ),
+        responsesClient: responsesClient,
         compactionStore: SecureResponsesCompactionStore(),
         telemetrySink: SharedPreferencesAiRunTelemetrySink(),
       ),
     ),
     gameManifestService: GameManifestService(),
-    remoteAssetService: RemoteAssetService(
-      serviceOrigin: () => accountService.serviceConfiguration?.origin,
-    ),
+    remoteAssetService: remoteAssets,
     speechService: SpeechService(),
     ttsService: TtsService(),
     realtimeVoiceService: const UnconfiguredRealtimeVoiceService(),
@@ -116,6 +149,7 @@ Future<void> main() async {
       updateSettingsController: updateSettingsController,
       accountService: accountService,
       rankingNavigation: rankingNavigation,
+      writeConfirmation: writeConfirmation,
     ),
   );
 }
@@ -157,12 +191,14 @@ class BoardGameAgentApp extends StatefulWidget {
     required this.updateSettingsController,
     this.accountService,
     this.rankingNavigation,
+    this.writeConfirmation,
   });
 
   final AppController controller;
   final WebDavSettingsController updateSettingsController;
   final AccountService? accountService;
   final RankingNavigation? rankingNavigation;
+  final AgentWriteConfirmation? writeConfirmation;
 
   @override
   State<BoardGameAgentApp> createState() => _BoardGameAgentAppState();
@@ -177,6 +213,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   );
   late Future<void> _initialization;
   GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final _spatialNavigatorKey = GlobalKey<NavigatorState>();
   final _windowChrome = DesktopWindowChromeObserver(
     workspaceRouteNames: {GameRankingScreen.routeName},
   );
@@ -213,8 +250,8 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   @override
   void initState() {
     super.initState();
-    widget.rankingNavigation?.resolveNavigator = () =>
-        _navigatorKey.currentState;
+    widget.rankingNavigation?.resolveNavigator = _rankingNavigator;
+    widget.writeConfirmation?.resolveNavigator = _agentRootNavigator;
     WidgetsBinding.instance.addObserver(this);
     widget.controller.addListener(_handleControllerChange);
     widget.accountService?.addListener(_handleAccountChange);
@@ -222,9 +259,131 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     _initialization = _initialize();
   }
 
+  NavigatorState? _agentRootNavigator() {
+    final root = _navigatorKey.currentState;
+    if (root == null ||
+        !_initializationComplete ||
+        _showAccountLoginAtRoot ||
+        widget.accountService?.dataScopeReady == false) {
+      return null;
+    }
+    return root;
+  }
+
+  NavigatorState? _rankingNavigator() {
+    final root = _agentRootNavigator();
+    if (root == null) return null;
+    if (widget.controller.colorScheme != ColorSchemeOption.spatialCinema) {
+      return root;
+    }
+    // The nested navigator is interactive only while the root workspace is on top.
+    return RankingNavigation.currentRoute(root)?.settings.name == '/'
+        ? _spatialNavigatorKey.currentState
+        : null;
+  }
+
+  Route<void>? _agentPageRoute(
+    RouteSettings settings, {
+    required bool desktop,
+  }) {
+    final args = settings.arguments;
+    if (settings.name != AppPagePresentation.routeName ||
+        args is! AppPagePresentation) {
+      return null;
+    }
+    return MaterialPageRoute<void>(
+      settings: settings,
+      builder: (context) => RankingPresentation.observe(
+        context,
+        _agentPage(context, args, desktop: desktop),
+      ),
+    );
+  }
+
+  Widget _agentPage(
+    BuildContext context,
+    AppPagePresentation args, {
+    required bool desktop,
+  }) {
+    final controller = widget.controller;
+    final page = args.intent.page;
+    if (desktop) {
+      return DesktopWorkspace(
+        controller: controller,
+        webDavSettingsController: widget.updateSettingsController,
+        transferService: _transferService,
+        initialPage: switch (page) {
+          AppNavigationPage.search => 'home',
+          AppNavigationPage.gameDetail => 'gameDetail',
+          AppNavigationPage.gameAssistant => 'assistant',
+          _ => page.id,
+        },
+        navigationEntry: true,
+        initialSearch: page == AppNavigationPage.search || args.focusSearch,
+        initialGame: page == AppNavigationPage.gameDetail ? args.game : null,
+        onOpenAbout: _openAbout,
+        onCheckUpdates: () => _openAbout(checkOnOpen: true),
+      );
+    }
+
+    void openGame(GameInfo game) {
+      unawaited(controller.recordRecentlyViewed(game));
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => GameDetailScreen(controller: controller, game: game),
+        ),
+      );
+    }
+
+    return switch (page) {
+      AppNavigationPage.home => HomeScreen(
+        controller: controller,
+        initialDestination: 'home',
+        onOpenAbout: _openAbout,
+        onCheckUpdates: () => _openAbout(checkOnOpen: true),
+        transferService: _transferService,
+      ),
+      AppNavigationPage.settings => MobileSettingsScreen(
+        controller: controller,
+        onOpenAbout: _openAbout,
+        transferService: _transferService,
+      ),
+      AppNavigationPage.library => Scaffold(
+        appBar: AppBar(
+          title: Text(controller.copy.localized(page.zh, page.en)),
+        ),
+        body: SafeArea(
+          child: MobileLibraryContent(
+            controller: controller,
+            onOpenGame: openGame,
+          ),
+        ),
+      ),
+      AppNavigationPage.search ||
+      AppNavigationPage.favorites => MobileGameSearchScreen(
+        controller: controller,
+        favoritesOnly: page == AppNavigationPage.favorites,
+        onOpenGame: openGame,
+      ),
+      AppNavigationPage.gameDetail => GameDetailScreen(
+        controller: controller,
+        game: args.game!,
+      ),
+      AppNavigationPage.globalAssistant ||
+      AppNavigationPage.gameAssistant => AssistantChatScreen(
+        controller: controller,
+        useGlobalMode: page == AppNavigationPage.globalAssistant,
+        customTitle: page == AppNavigationPage.globalAssistant
+            ? controller.copy.globalAiTitle
+            : null,
+      ),
+    };
+  }
+
   @override
   void dispose() {
     widget.rankingNavigation?.resolveNavigator = null;
+    widget.writeConfirmation?.resolveNavigator = null;
     WidgetsBinding.instance.removeObserver(this);
     widget.controller.removeListener(_handleControllerChange);
     widget.accountService?.removeListener(_handleAccountChange);
@@ -321,7 +480,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
             },
             routes: {
               GameRankingScreen.routeName: (context) =>
-                  RankingNavigation.observe(
+                  RankingPresentation.observe(
                     context,
                     desktopLayout
                         ? DesktopWorkspace(
@@ -357,6 +516,8 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
                 onOpenAbout: _openAbout,
               ),
             },
+            onGenerateRoute: (settings) =>
+                _agentPageRoute(settings, desktop: desktopLayout),
             navigatorKey: _navigatorKey,
             navigatorObservers: [_windowChrome],
             title: widget.controller.copy.appTitle,
@@ -401,6 +562,9 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
                 if (widget.controller.colorScheme ==
                     ColorSchemeOption.spatialCinema) {
                   return SpatialWorkspace(
+                    navigatorKey: _spatialNavigatorKey,
+                    onGenerateRoute: (settings) =>
+                        _agentPageRoute(settings, desktop: false),
                     key: ValueKey(widget.accountService?.nicknameKey),
                     controller: widget.controller,
                     transferService: _transferService,

@@ -193,7 +193,19 @@ class GameVoteService extends ChangeNotifier {
   }
 
   /// The pressed state changes only after the local write succeeds.
-  Future<bool> toggle(String slug) async {
+  Future<bool> toggle(String slug) => _changeVote(slug);
+
+  Future<bool> setVote(
+    String slug,
+    bool selected, {
+    required bool Function() stillAllowed,
+  }) => _changeVote(slug, desired: selected, stillAllowed: stillAllowed);
+
+  Future<bool> _changeVote(
+    String slug, {
+    bool? desired,
+    bool Function()? stillAllowed,
+  }) async {
     if (_disposed ||
         canMutate?.call() == false ||
         externalGames != null ||
@@ -205,11 +217,23 @@ class GameVoteService extends ChangeNotifier {
     saving = true;
     _notify();
     var saved = false;
+    var unchanged = false;
     try {
       await _serialize(() async {
+        if (_disposed ||
+            canMutate?.call() == false ||
+            stillAllowed?.call() == false) {
+          return;
+        }
         final current = _cache!;
         final games = {...current.ballot.games};
-        games.contains(slug) ? games.remove(slug) : games.add(slug);
+        final wasSelected = games.contains(slug);
+        final selected = desired ?? !wasSelected;
+        if (selected == wasSelected) {
+          unchanged = true;
+          return;
+        }
+        selected ? games.add(slug) : games.remove(slug);
         if (games.length > 256) throw StateError('Ballot limit exceeded');
         final next = GameVoteCache(
           ballot: GameVoteBallot(
@@ -239,7 +263,7 @@ class GameVoteService extends ChangeNotifier {
       }
       unawaited(publish());
     }
-    return saved;
+    return saved || unchanged;
   }
 
   /// Coalesce refreshes; a newer local vote gets another upload after this run.

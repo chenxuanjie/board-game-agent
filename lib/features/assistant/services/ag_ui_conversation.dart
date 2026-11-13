@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:uuid/uuid.dart';
 
@@ -6,23 +7,35 @@ import '../../../core/localization/app_language.dart';
 import '../models/ai_run.dart';
 import '../models/answer_source.dart';
 import '../models/board_game_ai_answer.dart';
+import '../models/chat_message.dart';
+import '../models/rule_citation.dart';
 import 'ag_ui_transport.dart';
+import 'agent_tool_dispatcher.dart';
 import 'ai_service.dart';
 
 enum RankingOpenResult { opened, alreadyOpen, unavailable }
 
 final class AgUiConversation {
-  AgUiConversation(this._transport, {required this.openRankings});
+  AgUiConversation(
+    this._transport, {
+    required this.openRankings,
+    this.bindTools,
+  });
 
   final AgUiTransport _transport;
+  final AgentToolDispatcher Function(
+    String conversation,
+    String prompt,
+    AppLanguage language,
+    List<ChatMessage> history,
+  )?
+  bindTools;
   final Future<RankingOpenResult> Function(Future<void>) openRankings;
   final _threads = <String, String>{};
   final _active = <String, void Function()>{};
   static const _uuid = Uuid();
   static const _navigation = 'open_rankings';
   static const _ranking = 'get_favorite_rankings';
-
-  bool hasThread(String conversation) => _threads.containsKey(conversation);
 
   Future<void> reset(String conversation) async {
     final thread = _threads.remove(conversation);
@@ -43,7 +56,11 @@ final class AgUiConversation {
     required String prompt,
     required AppLanguage language,
     required Future<void>? abortTrigger,
+    List<ChatMessage> history = const [],
   }) async* {
+    final dispatcher = bindTools?.call(conversation, prompt, language, history);
+    final names = {_navigation, ...?dispatcher?.names};
+    final citations = <String, RuleCitation>{};
     final cancelled = Completer<void>();
     var timedOut = false;
     void stop() {
@@ -97,7 +114,7 @@ final class AgUiConversation {
     try {
       yield activity(AiRunEventType.runStarted);
       var answering = false;
-      while (!cancelled.isCompleted && requests < 5) {
+      while (!cancelled.isCompleted && requests < 9) {
         requests++;
         final run = activeRun = _uuid.v4();
         Map<String, dynamic>? finish;
@@ -117,16 +134,15 @@ final class AgUiConversation {
                     {'id': messageId, 'role': 'user', 'content': prompt},
                   ]
                 : [],
-            'tools': [
-              {
-                'name': _navigation,
-                'description': 'Open the favorite rankings page.',
-                'parameters': {
-                  'type': 'object',
-                  'properties': <String, Object?>{},
-                },
-              },
-            ],
+            if (resume == null)
+              'tools': [
+                for (final name in names)
+                  {
+                    'name': name,
+                    'description': name,
+                    'parameters': {'type': 'object'},
+                  },
+              ],
             if (resume != null) 'resume': [resume],
           };
           await for (final event in _transport.run(
@@ -174,9 +190,11 @@ final class AgUiConversation {
                 }
               case 'TOOL_CALL_START' when started:
                 final id = event['toolCallId'], name = event['toolCallName'];
-                if (id is String && (name == _navigation || name == _ranking)) {
+                if (id is String &&
+                    name is String &&
+                    (names.contains(name) || name == _ranking)) {
                   if (!toolNames.containsKey(id)) {
-                    toolNames[id] = name as String;
+                    toolNames[id] = name;
                     yield activity(AiRunEventType.toolStarted, tool: name);
                   }
                 }
@@ -226,7 +244,10 @@ final class AgUiConversation {
           yield BoardGameAiStreamEvent(
             answer: BoardGameAiAnswer(
               text: text,
-              source: AnswerSource.generalAdvice,
+              source: citations.isEmpty
+                  ? AnswerSource.generalAdvice
+                  : AnswerSource.rulebook,
+              citations: citations.values.toList(),
             ),
             isDone: true,
           );
@@ -244,33 +265,75 @@ final class AgUiConversation {
         if (id is! String ||
             callId is! String ||
             interrupt['reason'] != 'client_tool' ||
-            toolNames[callId] != _navigation ||
+            !names.contains(toolNames[callId]) ||
             !executed.add(callId)) {
           throw const FormatException('agent_protocol');
         }
         if (cancelled.isCompleted) return;
-        if (requests == 5) {
+        if (requests == 9) {
           throw const _AgentFailure('timeout');
         }
-        final result = await openRankings(cancelled.future);
+        final name = toolNames[callId]!;
+        final Map<String, Object?> payload;
+        final String status;
+        if (name == _navigation) {
+          if (dispatcher != null && dispatcher.names.contains(_navigation)) {
+            final receipt = await dispatcher
+                .prepare(_navigation, callId, const {})
+                .execute(cancelled.future);
+            status = receipt.succeeded ? receipt.code : 'unavailable';
+          } else {
+            final result = await openRankings(cancelled.future);
+            status = switch (result) {
+              RankingOpenResult.opened => 'opened',
+              RankingOpenResult.alreadyOpen => 'already_open',
+              RankingOpenResult.unavailable => 'unavailable',
+            };
+          }
+          payload = {'status': status};
+        } else {
+          final metadata = interrupt['metadata'];
+          final raw = metadata is Map && metadata['langgraph'] is Map
+              ? (metadata['langgraph'] as Map)['raw']
+              : null;
+          if (raw is! Map ||
+              raw['tool'] != name ||
+              raw['arguments'] is! Map<String, dynamic>) {
+            throw const FormatException('agent_tool_arguments');
+          }
+          final prepared = dispatcher!.prepare(
+            name,
+            callId,
+            raw['arguments'] as Map<String, dynamic>,
+          );
+          final result = await prepared.execute(cancelled.future);
+          payload = result.toJson();
+          if (utf8.encode(jsonEncode(payload)).length > 90 * 1024) {
+            throw const FormatException('agent_tool_result_size');
+          }
+          status = result.succeeded ? result.code : 'unavailable';
+          if (result.code == 'rule_evidence' &&
+              result.data?['matches'] is List) {
+            for (final match in result.data!['matches'] as List) {
+              if (match is! Map || match['citations'] is! List) continue;
+              for (final item in match['citations'] as List) {
+                if (item is Map<String, dynamic>) {
+                  final citation = RuleCitation.fromMap(item);
+                  citations['${citation.sourceId}:${citation.page}'] = citation;
+                }
+              }
+            }
+          }
+        }
         checkAbort();
         if (cancelled.isCompleted) return;
-        final status = switch (result) {
-          RankingOpenResult.opened => 'opened',
-          RankingOpenResult.alreadyOpen => 'already_open',
-          RankingOpenResult.unavailable => 'unavailable',
-        };
         completedTools.add(callId);
         yield activity(
           AiRunEventType.toolCompleted,
-          tool: _navigation,
+          tool: name,
           status: status,
         );
-        resume = {
-          'interruptId': id,
-          'status': 'resolved',
-          'payload': {'status': status},
-        };
+        resume = {'interruptId': id, 'status': 'resolved', 'payload': payload};
       }
     } catch (error) {
       if (cancelled.isCompleted && !timedOut) return;

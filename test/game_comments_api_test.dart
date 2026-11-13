@@ -17,6 +17,59 @@ void main() {
         applicationId: 'board_game_agent',
         client: MockClient(handler),
       );
+  test(
+    'agent replay keeps one persistent comment and checks the commit guard',
+    () async {
+      final api = client((_) async => throw StateError('No network expected'));
+      addTearDown(api.close);
+      GameCommentsService make() => GameCommentsService(
+        client: api,
+        scope: 'agent-test-alice',
+        uid: 'alice',
+        token: () async => 'test-token',
+        isActive: () => true,
+        displayName: () => 'Alice',
+      );
+      const id = 'c00000000000000000000000000000001';
+      final service = make();
+      addTearDown(service.dispose);
+      await expectLater(
+        service.publish(
+          game: 'cabo',
+          text: '原文',
+          operationId: id,
+          stillAllowed: () => false,
+        ),
+        throwsStateError,
+      );
+      expect(service.pendingIds, isEmpty);
+      await service.publish(
+        game: 'cabo',
+        text: '原文',
+        operationId: id,
+        stillAllowed: () => true,
+      );
+      final restarted = make();
+      addTearDown(restarted.dispose);
+      await restarted.publish(
+        game: 'cabo',
+        text: '原文',
+        operationId: id,
+        stillAllowed: () => true,
+      );
+      expect(restarted.pendingIds, [id]);
+      await expectLater(
+        restarted.publish(
+          game: 'cabo',
+          text: '被改写',
+          operationId: id,
+          stillAllowed: () => true,
+        ),
+        throwsStateError,
+      );
+      expect(restarted.pendingIds, [id]);
+    },
+  );
   test('failed drafts retry actual content after scope invalidation', () async {
     final store = FailingPreferencesStore()..install();
     store.reject = (key) => key.contains('.draft.');

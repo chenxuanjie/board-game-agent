@@ -219,14 +219,21 @@ final class GameCommentsService extends ChangeNotifier {
   Future<void> _enqueue(
     Map<String, dynamic> command, {
     Map<String, dynamic>? optimistic,
+    bool Function()? stillAllowed,
   }) async {
     await initialize();
     await _local(() async {
       if (!canWrite) throw StateError('请先登录');
+      if (stillAllowed?.call() == false) throw StateError('操作已取消');
       final old = _commands.where((c) => c['id'] == command['id']).firstOrNull;
       if (old != null) {
         if (jsonEncode(old) != jsonEncode(command)) throw StateError('请先重试原内容');
         return;
+      }
+      if (stillAllowed != null && command['action'] == 'publish') {
+        final id = command['id'] as String;
+        if (_withdrawn.contains(id)) throw StateError('原评论已撤回');
+        if (_rows.containsKey(id)) return;
       }
       _commands.add(command);
       if (optimistic != null) {
@@ -250,13 +257,12 @@ final class GameCommentsService extends ChangeNotifier {
     int? rating,
     String? parent,
     String? operationId,
+    bool Function()? stillAllowed,
   }) async {
     final id = operationId ?? newId();
     if (!CommentOperation.gamePattern.hasMatch(game) ||
         !CommentOperation.idPattern.hasMatch(id) ||
-        text.trim().isEmpty ||
-        text.contains('\u0000') ||
-        text.length > 1000 ||
+        !validText(text) ||
         (rating != null && (rating < 1 || rating > 10))) {
       throw StateError('评论内容无效');
     }
@@ -271,6 +277,7 @@ final class GameCommentsService extends ChangeNotifier {
         'rating': rating,
         'parent_id': parent,
       },
+      stillAllowed: stillAllowed,
       optimistic: {
         'id': id,
         'author_id': uid,
@@ -289,15 +296,23 @@ final class GameCommentsService extends ChangeNotifier {
     return id;
   }
 
-  Future<void> delete(GameComment comment) async {
+  static bool validText(String text) =>
+      text.trim().isNotEmpty && !text.contains('\u0000') && text.length <= 1000;
+
+  Future<void> delete(
+    GameComment comment, {
+    String? operationId,
+    bool Function()? stillAllowed,
+    bool waitForSync = true,
+  }) async {
     if (comment.operation.uid != uid) throw StateError('只能删除自己的评论');
     await _enqueue({
-      'id': const Uuid().v4(),
+      'id': operationId ?? const Uuid().v4(),
       'action': 'delete',
       'game_slug': comment.operation.game,
       'comment_id': comment.id,
-    });
-    await synchronize();
+    }, stillAllowed: stillAllowed);
+    if (waitForSync) await synchronize();
   }
 
   Future<void> toggleLike(GameComment comment) async {

@@ -284,6 +284,20 @@ class ResponsesRulesWorkflow {
           config.model == defaults.model &&
           config.reasoningEffort == defaults.reasoningEffort &&
           config.responseSpeed == defaults.responseSpeed;
+      if (agentEligible) {
+        final message = conversationHistory.lastOrNull;
+        if (message != null && message.role == ChatRole.user) {
+          yield* agent.stream(
+            conversation: conversationId,
+            messageId: message.id,
+            prompt: prompt,
+            language: language,
+            abortTrigger: abortTrigger,
+            history: conversationHistory,
+          );
+          return;
+        }
+      }
       final BoardGameQuestionRoutingDecision localRouting = _questionRouter
           .decide(
             prompt: prompt,
@@ -291,38 +305,20 @@ class ResponsesRulesWorkflow {
             useGlobalMode: useGlobalMode,
             useCurrentGameKnowledge: useCurrentGameKnowledge,
           );
-      final followsAgent =
-          agentEligible &&
-          localRouting.needsModelClassification &&
-          agent.hasThread(conversationId);
-      if (localRouting.needsModelClassification && !followsAgent) {
+      if (localRouting.needsModelClassification) {
         yield const BoardGameAiStreamEvent(status: 'routing');
       }
-      final BoardGameQuestionRoutingDecision routing = followsAgent
-          ? _questionRouter.fallback(useGlobalMode: true)
-          : await _resolveQuestionRoute(
-              context: context,
-              language: language,
-              game: game,
-              useGlobalMode: useGlobalMode,
-              useCurrentGameKnowledge: useCurrentGameKnowledge,
-              localDecision: localRouting,
-              abortTrigger: abortTrigger,
-            );
+      final BoardGameQuestionRoutingDecision routing =
+          await _resolveQuestionRoute(
+            context: context,
+            language: language,
+            game: game,
+            useGlobalMode: useGlobalMode,
+            useCurrentGameKnowledge: useCurrentGameKnowledge,
+            localDecision: localRouting,
+            abortTrigger: abortTrigger,
+          );
       if (routing.route == BoardGameQuestionRoute.general) {
-        if (agentEligible) {
-          final message = conversationHistory.lastOrNull;
-          if (message != null && message.role == ChatRole.user) {
-            yield* agent.stream(
-              conversation: conversationId,
-              messageId: message.id,
-              prompt: prompt,
-              language: language,
-              abortTrigger: abortTrigger,
-            );
-            return;
-          }
-        }
         yield* _streamOrchestrated(
           context: context,
           runId: _runId(),

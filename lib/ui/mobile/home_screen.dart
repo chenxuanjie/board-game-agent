@@ -36,12 +36,14 @@ class HomeScreen extends StatefulWidget {
     required this.onOpenAbout,
     this.onCheckUpdates,
     this.transferService,
+    this.initialDestination,
   });
 
   final AppController controller;
   final VoidCallback onOpenAbout;
   final VoidCallback? onCheckUpdates;
   final SettingsTransferService? transferService;
+  final String? initialDestination;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -56,10 +58,12 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     final session = widget.controller.browseSession;
-    final openingDetail = session.destination == 'gameDetail';
+    final requestedDestination =
+        widget.initialDestination ?? session.destination;
+    final openingDetail = requestedDestination == 'gameDetail';
     final destination = openingDetail
         ? session.detailReturn
-        : session.destination;
+        : requestedDestination;
     _tab = switch (destination) {
       'games' || 'gameDetail' => 1,
       'assistant' => 2,

@@ -4,6 +4,9 @@ import 'dart:convert';
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/features/assistant/services/ag_ui_conversation.dart';
 import 'package:board_game_agent/features/assistant/services/ag_ui_transport.dart';
+import 'package:board_game_agent/features/assistant/services/agent_tool_dispatcher.dart';
+import 'package:board_game_agent/features/assistant/services/app_query_tools.dart';
+import 'package:board_game_agent/features/assistant/models/chat_message.dart';
 import 'package:board_game_agent/ui/shared/game_ranking_screen.dart';
 import 'package:board_game_agent/ui/shared/ranking_navigation.dart';
 import 'package:flutter/material.dart';
@@ -109,6 +112,137 @@ void main() {
     expect(opens, 1);
     client.close();
   });
+
+  test(
+    'filtered reads and navigation can compose through two interrupts',
+    () async {
+      final payloads = <Map<String, dynamic>>[];
+      final executed = <String>[];
+      http.Response pause(
+        Map input,
+        String name,
+        String id,
+        Map<String, Object?> arguments,
+      ) => sse(
+        input,
+        [
+          {'type': 'TOOL_CALL_START', 'toolCallId': id, 'toolCallName': name},
+        ],
+        outcome: {
+          'type': 'interrupt',
+          'interrupts': [
+            {
+              'id': 'pause-$id',
+              'toolCallId': id,
+              'reason': 'client_tool',
+              'metadata': {
+                'langgraph': {
+                  'raw': {'tool': name, 'arguments': arguments},
+                },
+              },
+            },
+          ],
+        },
+      );
+      final client = MockClient((request) async {
+        final input = jsonDecode(request.body) as Map<String, dynamic>;
+        payloads.add(input);
+        return switch (payloads.length) {
+          1 => pause(input, 'list_favorites', 'read', {'players': 4}),
+          2 => pause(input, 'navigate_to_page', 'open', {'game_id': 'cabo'}),
+          _ => sse(input, [
+            {'type': 'TEXT_MESSAGE_CONTENT', 'delta': 'Opened Cabo.'},
+          ]),
+        };
+      });
+      addTearDown(client.close);
+      final agent = AgUiConversation(
+        AgUiTransport(client),
+        openRankings: (_) async => RankingOpenResult.unavailable,
+        bindTools: (_, _, _, _) => AgentToolDispatcher([
+          AgentTool(
+            name: 'list_favorites',
+            validate: (args) => args['players'] == 4,
+            authorize: () => true,
+            execute: (args, _) async {
+              executed.add('read');
+              return const AgentToolResult.success(
+                'data_read',
+                data: {'game_id': 'cabo'},
+              );
+            },
+          ),
+          AgentTool(
+            name: 'navigate_to_page',
+            validate: (args) => args['game_id'] == 'cabo',
+            authorize: () => true,
+            execute: (args, _) async {
+              executed.add('open');
+              return const AgentToolResult.success('opened');
+            },
+          ),
+        ]),
+      );
+      final updates = await agent
+          .stream(
+            conversation: 'account:chat',
+            messageId: 'message',
+            prompt: '从我的收藏里找一款四人桌游并打开',
+            language: AppLanguage.zhHans,
+            abortTrigger: null,
+          )
+          .toList();
+      expect(executed, ['read', 'open']);
+      expect(updates.last.answer?.text, 'Opened Cabo.');
+      expect(payloads[1]['resume'].single['payload']['data'], {
+        'game_id': 'cabo',
+      });
+      expect(payloads[2]['resume'].single['payload']['code'], 'opened');
+      expect(payloads.map((p) => p['threadId']).toSet(), hasLength(1));
+    },
+  );
+
+  test(
+    'history counts retained questions and rejects stale account scope',
+    () async {
+      var scope = 'alice';
+      ChatMessage message(String id, ChatRole role, String text) => ChatMessage(
+        id: id,
+        role: role,
+        text: text,
+        timestamp: DateTime.utc(2026),
+      );
+      final tools = AppQueryTools(
+        catalog: () => [],
+        favorites: () => [],
+        rankings: () => [],
+        isCurrentRun: (_) => true,
+        accountScope: () => scope,
+      );
+      final dispatcher = AgentToolDispatcher(
+        tools.bind(
+          conversationId: 'chat',
+          prompt: '多少个问题？',
+          history: [
+            message('1', ChatRole.user, 'How many players?'),
+            message('2', ChatRole.assistant, 'Four.'),
+            message('3', ChatRole.user, '多少个问题？'),
+          ],
+        ),
+      );
+      final stop = Completer<void>();
+      final count = await dispatcher
+          .prepare('get_conversation_history', 'one', {'limit': 0})
+          .execute(stop.future);
+      expect(count.data?['total'], 1);
+      expect(count.data?['turns'], isNull);
+      scope = 'bob';
+      final stale = await dispatcher
+          .prepare('get_conversation_history', 'two', {})
+          .execute(stop.future);
+      expect(stale.code, 'permission_denied');
+    },
+  );
 
   test(
     'cancellation during navigation closes paused run without resuming',

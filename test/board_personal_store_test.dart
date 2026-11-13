@@ -275,6 +275,32 @@ void main() {
       );
     },
   );
+  test(
+    'chat reload preserves question order across timestamp precision and ties',
+    () async {
+      final conversation = session('order', 'unused')
+        ..['messages'] = [
+          for (final (id, role, timestamp) in [
+            ('z-question-1', 'user', '2026-10-26T00:00:00.123Z'),
+            ('a-answer-1', 'assistant', '2026-10-26T00:00:00.123001Z'),
+            ('z-question-2', 'user', '2026-10-26T00:00:00.124Z'),
+            ('a-answer-2', 'assistant', '2026-10-26T00:00:00.124Z'),
+          ])
+            {'id': id, 'role': role, 'text': id, 'timestamp': timestamp},
+        ];
+      await store.loadConversationChanges();
+      await store.saveConversationChanges({'order': conversation}, {});
+      final snapshot = jsonDecode(await store.loadConversations()) as Map;
+      final messages = snapshot['conversations']['order']['messages'] as List;
+      expect(messages.map((message) => message['id']), [
+        'z-question-1',
+        'a-answer-1',
+        'z-question-2',
+        'a-answer-2',
+      ]);
+    },
+  );
+
   test('unseen remote rows survive a stale UI snapshot', () async {
     await store.loadCollection('favorites');
     // A row arrives after this UI loaded its empty snapshot.

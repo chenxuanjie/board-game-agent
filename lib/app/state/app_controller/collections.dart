@@ -20,14 +20,25 @@ extension AppCollectionController on AppController {
       '${copy.localized('国庆聚会 · 桌游清单', 'National Day · Games to play')}\n'
       '${nationalDayGames.map((game) => '• ${game.title}｜${game.playerCount}｜${game.playTime}').join('\n')}';
 
-  Future<bool> toggleFavorite(GameInfo game) async {
+  Future<bool> toggleFavorite(GameInfo game) => _changeFavorite(game);
+
+  Future<bool> setFavorite(
+    GameInfo game,
+    bool selected, {
+    required bool Function() stillAllowed,
+  }) => _changeFavorite(game, desired: selected, stillAllowed: stillAllowed);
+
+  Future<bool> _changeFavorite(
+    GameInfo game, {
+    bool? desired,
+    bool Function()? stillAllowed,
+  }) async {
     if (_requirePersonalAccount && identityUserId == null) return false;
     if (_identityScopeRequests > 0 ||
         (_switchingIdentityScope && _personalReloadWork == null)) {
       return false;
     }
     final epoch = _identityScopeEpoch;
-    bool? desired;
     final deadline = DateTime.now().add(const Duration(seconds: 15));
     // Wait before joining the mutation queue. Joining first would deadlock a
     // projection that is draining that queue. Keep the user's intended state.
@@ -50,20 +61,36 @@ extension AppCollectionController on AppController {
         .catchError((Object _) {})
         .then<bool>(
           (_) => epoch == _identityScopeEpoch && !_controllerDisposed
-              ? _toggleFavoriteNow(game, desired: desired)
+              ? _toggleFavoriteNow(
+                  game,
+                  desired: desired,
+                  stillAllowed: () =>
+                      epoch == _identityScopeEpoch &&
+                      !_controllerDisposed &&
+                      (stillAllowed?.call() ?? true),
+                  idempotent: stillAllowed != null,
+                )
               : false,
         );
     _favoriteMutationQueue = operation.then<void>((_) {});
     return operation;
   }
 
-  Future<bool> _toggleFavoriteNow(GameInfo game, {bool? desired}) async {
+  Future<bool> _toggleFavoriteNow(
+    GameInfo game, {
+    bool? desired,
+    required bool Function() stillAllowed,
+    required bool idempotent,
+  }) async {
     final slug = game.slug.trim();
     if (slug.isEmpty) return false;
     if (!await _ensureFavoriteRecords()) return false;
+    if (!stillAllowed()) return false;
 
+    final current = _favoriteCreatedAtBySlug.containsKey(slug);
+    final selected = desired ?? !current;
+    if (idempotent && selected == current) return true;
     final previous = Map<String, DateTime>.of(_favoriteCreatedAtBySlug);
-    final selected = desired ?? !_favoriteCreatedAtBySlug.containsKey(slug);
     if (!selected) {
       _favoriteCreatedAtBySlug.remove(slug);
     } else {
