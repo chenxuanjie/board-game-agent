@@ -7,6 +7,8 @@ import 'package:board_game_agent/features/assistant/services/ag_ui_transport.dar
 import 'package:board_game_agent/features/assistant/services/agent_tool_dispatcher.dart';
 import 'package:board_game_agent/features/assistant/services/app_query_tools.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
+import 'package:board_game_agent/features/assistant/services/app_write_tools.dart';
+import 'package:board_game_agent/ui/shared/assistant/agent_write_confirmation.dart';
 import 'package:board_game_agent/ui/shared/game_ranking_screen.dart';
 import 'package:board_game_agent/ui/shared/ranking_navigation.dart';
 import 'package:flutter/material.dart';
@@ -48,6 +50,45 @@ const interrupted = {
 };
 
 void main() {
+  test('only destructive comment deletion needs a second confirmation', () {
+    expect(AppWriteKind.values.where((kind) => kind.requiresConfirmation), [
+      AppWriteKind.deleteComment,
+    ]);
+  });
+
+  testWidgets(
+    'comment deletion displays the target and waits for confirmation',
+    (tester) async {
+      final key = GlobalKey<NavigatorState>();
+      final confirmation = AgentWriteConfirmation()
+        ..resolveNavigator = () => key.currentState;
+      await tester.pumpWidget(
+        MaterialApp(navigatorKey: key, home: const Scaffold()),
+      );
+
+      Future<bool?> ask() => confirmation.showDeleteComment(
+        gameTitle: 'Cabo',
+        comment: 'Original comment',
+        language: AppLanguage.en,
+        abort: Completer<void>().future,
+      );
+
+      final declined = ask();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Cabo'), findsOneWidget);
+      expect(find.text('Original comment'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(await declined, isFalse);
+
+      final accepted = ask();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(await accepted, isTrue);
+    },
+  );
+
   test('queries and opens rankings only on a correlated interrupt', () async {
     final payloads = <Map<String, dynamic>>[];
     var opens = 0;

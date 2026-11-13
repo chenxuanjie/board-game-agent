@@ -385,20 +385,23 @@ AgentToolDispatcher bindAppAgentTools({
                   !controller.gameVotes.hasVoted(game.slug)) {
             return const AgentToolResult.success('already_in_requested_state');
           }
-          final confirmed = await confirmation.show(
-            AppWriteIntent(kind, game, comment: body),
-            language,
-            abort,
-          );
-          if (!allowed()) return const AgentToolResult.failure('cancelled');
-          if (confirmed != true) {
-            return AgentToolResult.failure(
-              confirmed == null ? 'confirmation_unavailable' : 'not_confirmed',
+          if (kind.requiresConfirmation) {
+            final confirmed = await confirmation.showDeleteComment(
+              gameTitle: game.title,
+              comment: entry!.operation.text,
+              language: language,
+              abort: abort,
             );
+            if (!allowed()) return const AgentToolResult.failure('cancelled');
+            if (confirmed != true) {
+              return AgentToolResult.failure(
+                confirmed == null
+                    ? 'confirmation_unavailable'
+                    : 'not_confirmed',
+              );
+            }
           }
-          if (!onBallot()) {
-            return const AgentToolResult.failure('not_on_ballot');
-          }
+          if (!allowed()) return const AgentToolResult.failure('cancelled');
           bool canSave() => allowed() && onBallot();
           final (saved, code) = switch (kind) {
             AppWriteKind.addFavorite => (
@@ -475,7 +478,9 @@ AgentToolDispatcher bindAppAgentTools({
                 )
               : const AgentToolResult.failure('write_not_saved');
         },
-        timeout: const Duration(seconds: 120),
+        timeout: kind.requiresConfirmation
+            ? const Duration(seconds: 120)
+            : const Duration(seconds: 20),
       ),
     );
   }
