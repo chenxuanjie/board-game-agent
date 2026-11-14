@@ -3,6 +3,13 @@ import 'package:board_game_agent/features/assistant/models/ai_model_policy.dart'
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Loomex defaults to GPT-6.1 Sol with low reasoning', () {
+    final config = AiApiConfig.defaultLoomex;
+    expect(config.model, 'gpt-6.1-sol');
+    expect(config.reasoningEffort, AiReasoningEffort.low);
+    expect(AiModelPolicy.resolve(config).reasoningEffort, 'low');
+  });
+
   test('catalog admits only documented general text model IDs', () {
     for (final String id in <String>[
       'gpt-5.6',

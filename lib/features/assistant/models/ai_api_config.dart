@@ -96,11 +96,13 @@ class AiApiConfig {
       accountService ? '$accountTransportOrigin/v1' : baseUrl;
   String get clientApiKey => accountService ? 'account-session' : apiKey;
 
+  static const defaultLoomexModel = 'gpt-6.1-sol';
+
   static const defaultLoomex = AiApiConfig(
     name: 'Loomex',
     baseUrl: 'https://www.loomex.lol/v1',
     apiKey: '',
-    model: 'gpt-6-sol',
+    model: defaultLoomexModel,
     apiKeyHeader: 'Authorization',
     reasoningEffort: AiReasoningEffort.low,
     responseSpeed: AiResponseSpeed.standard,

@@ -131,7 +131,7 @@ class AppController extends ChangeNotifier {
       invalidateAiModels();
       if (scope != null) {
         _availableAiModels = const [
-          AiModel(id: 'gpt-6-sol', ownedBy: 'loomex'),
+          AiModel(id: AiApiConfig.defaultLoomexModel, ownedBy: 'loomex'),
         ];
       }
       _aiConnectivityStatus = ConnectivityStatus.unknown(

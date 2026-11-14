@@ -90,7 +90,12 @@ class _AiServiceCard extends StatelessWidget {
                   fieldKey: ValueKey<String>('desktop-settings-ai-model'),
                   label: copy.localized('模型', 'Model'),
                   models: managed && controller.availableAiModels.isEmpty
-                      ? const [AiModel(id: 'gpt-6-sol', ownedBy: 'loomex')]
+                      ? const [
+                          AiModel(
+                            id: AiApiConfig.defaultLoomexModel,
+                            ownedBy: 'loomex',
+                          ),
+                        ]
                       : controller.availableAiModels,
                   selectedModel: modelController.text,
                   loadState: controller.aiModelLoadState,

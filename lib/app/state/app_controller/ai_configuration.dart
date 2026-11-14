@@ -46,7 +46,7 @@ extension AppAiConfigurationController on AppController {
       invalidateAiModels();
       if (next.accountService && accountAiAvailable) {
         _availableAiModels = const [
-          AiModel(id: 'gpt-6-sol', ownedBy: 'loomex'),
+          AiModel(id: AiApiConfig.defaultLoomexModel, ownedBy: 'loomex'),
         ];
       }
     }
