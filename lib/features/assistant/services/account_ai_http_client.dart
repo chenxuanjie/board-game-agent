@@ -33,7 +33,10 @@ final class AccountAiHttpClient extends http.BaseClient {
       throw http.ClientException('请先登录后使用 Loomex');
     }
     final operation = request.url.path.replaceFirst(RegExp(r'^/v1/'), '');
-    final agent = switch (request.method) {
+    final route = operation == 'models' && request.method == 'GET'
+        ? 'agent/models'
+        : operation;
+    final allowed = switch (request.method) {
       'POST' =>
         operation == 'agent' ||
             RegExp(r'^agent/[a-f0-9]{64}/renew$').hasMatch(operation) ||
@@ -41,11 +44,10 @@ final class AccountAiHttpClient extends http.BaseClient {
               r'^agent/[A-Za-z0-9_-]{1,96}/runs/[A-Za-z0-9_-]{1,96}/cancel$',
             ).hasMatch(operation),
       'GET' ||
-      'DELETE' => RegExp(r'^agent/[A-Za-z0-9_-]{1,96}$').hasMatch(operation),
+      'DELETE' => RegExp(r'^agent/[A-Za-z0-9_-]{1,96}$').hasMatch(route),
       _ => false,
     };
-    if (request.url.hasQuery ||
-        (!agent && !(request.method == 'GET' && operation == 'models'))) {
+    if (request.url.hasQuery || !allowed) {
       throw http.ClientException('Loomex operation is unavailable');
     }
     bool valid() =>
@@ -100,7 +102,7 @@ final class AccountAiHttpClient extends http.BaseClient {
       }
       final prefix = service.usesWebAccount ? '/api' : '';
       final target = origin.resolve(
-        '$prefix/v1/apps/board_game_agent/ai/${agent ? operation : 'loomex/v1/$operation'}',
+        '$prefix/v1/apps/board_game_agent/ai/$route',
       );
       final forward =
           http.AbortableRequest(

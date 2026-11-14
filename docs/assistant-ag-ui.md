@@ -5,7 +5,7 @@
 - Flutter 使用现有聊天界面，导航、目录、收藏、投票和评论沿用业务服务及同步队列。明确可验证的收藏、投票和评论指令直接执行。发布评论需要用户明确给出正文。删除评论会确认。
 - 新运行按应用会话生成稳定的线程键。API 重启后，配置 PostgreSQL 的后台能恢复已提交的状态。客户端可用原消息 ID 查询等待中断或已完成结果。断线重试提交已保存的回执。用户显式停止会丢弃当前运行，显式清空会更换线程版本。
 - 每条线程最多 32 个用户轮次，单个用户轮允许 8 次工具恢复。空闲回收或达到轮次上限后，Flutter 可用最近的有界聊天历史继续。工具调用和结果成对进入模型上下文。
-- 账号 Loomex 模型发现仍通过 `GET /ai/loomex/v1/models`。原 `responses`、`responses/compact`、`chat/completions` 生成转发已退出。需要配套更新 FastAPI 与 Flutter。BYOK 仍用用户配置的服务。
+- 账号 Loomex 模型发现使用 `GET /ai/agent/models`。旧 `/ai/loomex/v1/*` 路径统一退役。需要配套更新 FastAPI 与 Flutter。BYOK 仍用用户配置的服务。
 - 炸弹猫索引资料沿用现有检索、印次、结构化引用校验。账号模式的模型调用也经过 AG-UI。其他游戏可通过规则证据工具读取文本。登记且允许 AI 使用的 PDF 在账号模式下按整体文件预算校验后交由同一 Agent 生成。BYOK 仍使用原有文档工作流。
 
 SSE parser 使用锁定的 `openai_dart`，中断和恢复使用当前 AG-UI Python 适配器的 `resume[]`、`RUN_FINISHED.outcome`。升级时复验 SSE 收尾、工具标识关联、取消和恢复。NAS 登录、代理 SSE 和容器重启属于现场验证。
