@@ -13,6 +13,7 @@ import 'package:board_game_agent/ui/shared/game_ranking_screen.dart';
 import 'package:board_game_agent/ui/shared/ranking_navigation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -50,6 +51,74 @@ const interrupted = {
 };
 
 void main() {
+  test(
+    'a rebuilt client resumes a saved receipt without executing navigation again',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      FlutterSecureStorage.setMockInitialValues({});
+      const storage = FlutterSecureStorage();
+      final threads = <String>[];
+      var navigations = 0;
+      var posts = 0;
+      final client = MockClient((request) async {
+        if (request.method == 'GET') {
+          threads.add(request.url.pathSegments.last);
+          return posts == 0
+              ? http.Response('{}', 404)
+              : http.Response(
+                  jsonEncode({
+                    'state': 'waiting',
+                    'messageId': 'user',
+                    'interrupt': {'id': 'pause'},
+                  }),
+                  200,
+                );
+        }
+        final input = jsonDecode(request.body) as Map;
+        posts++;
+        if (posts == 1) return sse(input, navigation, outcome: interrupted);
+        if (posts == 2) {
+          throw http.ClientException('connection lost');
+        }
+        expect(input['resume'], [
+          {
+            'interruptId': 'pause',
+            'status': 'resolved',
+            'payload': {'status': 'opened'},
+          },
+        ]);
+        return sse(input, [
+          {'type': 'TEXT_MESSAGE_CONTENT', 'delta': 'Opened'},
+        ]);
+      });
+      AgUiConversation create() => AgUiConversation(
+        AgUiTransport(client),
+        receiptStorage: storage,
+        openRankings: (_) async {
+          navigations++;
+          return RankingOpenResult.opened;
+        },
+      );
+      Future<String?> chat(AgUiConversation agent) async =>
+          (await agent
+                  .stream(
+                    conversation: 'alice:conversation',
+                    messageId: 'user',
+                    prompt: 'Open rankings',
+                    language: AppLanguage.en,
+                    abortTrigger: null,
+                  )
+                  .last)
+              .answer
+              ?.text;
+      expect(await chat(create()), isNull);
+      expect(await chat(create()), 'Opened');
+      expect(threads.toSet(), hasLength(1));
+      expect(navigations, 1);
+      client.close();
+    },
+  );
+
   test('only destructive comment deletion needs a second confirmation', () {
     expect(AppWriteKind.values.where((kind) => kind.requiresConfirmation), [
       AppWriteKind.deleteComment,

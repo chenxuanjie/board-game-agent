@@ -280,7 +280,9 @@ extension AppIdentityScopeController on AppController {
     final scope = PreferencesService.identityStorageId(identityUserId);
     // ResponsesRulesWorkflow._scopeKey honors custom IDs only with this prefix;
     // it scopes session/context/compaction/telemetry identifiers together.
-    return scope == null ? localId : 'conversation:personal_v1:$scope:$localId';
+    final version = _conversations[localId]?.agentThreadVersion;
+    final id = version == null ? localId : '$localId:$version';
+    return scope == null ? id : 'conversation:personal_v1:$scope:$id';
   }
 }
 

@@ -11,6 +11,9 @@ import 'package:board_game_agent/features/assistant/models/chat_message.dart';
 import 'package:board_game_agent/features/games/models/game_info.dart';
 import 'package:board_game_agent/features/assistant/services/board_game_ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
+import 'package:board_game_agent/features/assistant/services/ag_ui_conversation.dart';
+import 'package:board_game_agent/features/assistant/services/ag_ui_transport.dart';
+import 'package:board_game_agent/features/assistant/services/app_write_tools.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/assistant/services/responses_rules_workflow.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +22,113 @@ import 'package:http/testing.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'account generation uses AG-UI for alternate settings and non-streaming callers',
+    () async {
+      final model = _FakeAiClient();
+      final calls = <Map<String, dynamic>>[];
+      final agent = AgUiConversation(
+        AgUiTransport(
+          MockClient((request) async {
+            final input = jsonDecode(request.body) as Map<String, dynamic>;
+            calls.add(input);
+            final ids = {
+              'threadId': input['threadId'],
+              'runId': input['runId'],
+            };
+            final events = [
+              {'type': 'RUN_STARTED', ...ids},
+              {'type': 'TEXT_MESSAGE_CONTENT', 'delta': 'Agent answer'},
+              {'type': 'RUN_FINISHED', ...ids},
+            ];
+            return http.Response(
+              events.map((event) => 'data: ${jsonEncode(event)}\n\n').join(),
+              200,
+              headers: {'content-type': 'text/event-stream'},
+            );
+          }),
+        ),
+        openRankings: (_) async => RankingOpenResult.opened,
+      );
+      final service = BoardGameAiService(
+        aiClient: model,
+        agentConversation: agent,
+      );
+      final answer = await service.generateReply(
+        prompt: 'A prompt',
+        language: AppLanguage.en,
+        game: _gameInfo(),
+        answerMode: AiAnswerMode.knowledgeThenDirect,
+        useGlobalMode: true,
+        config: AiApiConfig.defaultLoomex.copyWith(
+          model: 'gpt-6.1-terra',
+          reasoningEffort: AiReasoningEffort.medium,
+          responseSpeed: AiResponseSpeed.fast,
+        ),
+        assetSourceConfigs: [],
+        remoteAssetService: RemoteAssetService(),
+        conversationHistory: [],
+        conversationId: 'account-conversation',
+      );
+      expect(answer.text, 'Agent answer');
+      expect(calls.single['options'], {
+        'model': 'gpt-6.1-terra',
+        'effort': 'medium',
+        'tier': 'fast',
+        'knowledge_only': false,
+      });
+    },
+  );
+
+  test(
+    'a write proposal needs the current user command, target and exact comment',
+    () {
+      final game = _gameInfo();
+      expect(
+        authorizesAgentWrite(
+          AppWriteKind.addFavorite,
+          prompt: '帮我把 Cabo 添加到收藏',
+          game: game,
+        ),
+        isTrue,
+      );
+      expect(
+        authorizesAgentWrite(
+          AppWriteKind.addFavorite,
+          prompt: '解释“收藏 Cabo”是什么意思',
+          game: game,
+        ),
+        isFalse,
+      );
+      expect(
+        authorizesAgentWrite(
+          AppWriteKind.addFavorite,
+          prompt: '收藏 Azul',
+          game: game,
+        ),
+        isFalse,
+      );
+      expect(
+        authorizesAgentWrite(
+          AppWriteKind.comment,
+          prompt: '在 Cabo 下发一条评论：这很好。',
+          game: game,
+          comment: '这很好。',
+        ),
+        isTrue,
+      );
+      expect(
+        authorizesAgentWrite(
+          AppWriteKind.comment,
+          prompt: '在 Cabo 下发一条评论：这很好。',
+          game: game,
+          comment: '这是其他正文。',
+        ),
+        isFalse,
+      );
+    },
+  );
 
   for (final (useResponses, global, mode) in [
     (false, true, AiAnswerMode.knowledgeOnly),

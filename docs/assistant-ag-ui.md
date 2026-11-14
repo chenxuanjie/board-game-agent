@@ -1,13 +1,11 @@
-# Flutter AG-UI 联调
+# 账号 Loomex 与 Flutter AG-UI
 
-本地启动时传入 `--dart-define=BOARD_AGENT_AG_UI=true`，并连接已包含阶段 3 的桌游后台。原生端选择本地账号服务地址，Web 使用同源 `/api/`。登录后选择默认 Loomex 模型、低推理强度和标准速度，在独立助手中关闭当前桌游资料，使用「知识不足时智能补充」模式。
+账号 Loomex 从正式客户端入口直接使用 AG-UI。原生端连接已登录的账号服务，Web 通过同源 `/api/` 转发。默认使用 GPT‑6.1 Sol Low。用户选择的模型与档位随新用户轮提交，由后端校验，续接工具时沿用同轮设置。
 
-```powershell
-flutter run -d windows --dart-define=BOARD_AGENT_AG_UI=true
-```
+- Flutter 使用现有聊天界面，导航、目录、收藏、投票和评论沿用业务服务及同步队列。明确可验证的收藏、投票和评论指令直接执行。发布评论需要用户明确给出正文。删除评论会确认。
+- 新运行按应用会话生成稳定的线程键。API 重启后，配置 PostgreSQL 的后台能恢复已提交的状态。客户端可用原消息 ID 查询等待中断或已完成结果。断线重试提交已保存的回执。用户显式停止会丢弃当前运行，显式清空会更换线程版本。
+- 每条线程最多 32 个用户轮次，单个用户轮允许 8 次工具恢复。空闲回收或达到轮次上限后，Flutter 可用最近的有界聊天历史继续。工具调用和结果成对进入模型上下文。
+- 账号 Loomex 模型发现仍通过 `GET /ai/loomex/v1/models`。原 `responses`、`responses/compact`、`chat/completions` 生成转发已退出。需要配套更新 FastAPI 与 Flutter。BYOK 仍用用户配置的服务。
+- 炸弹猫索引资料沿用现有检索、印次、结构化引用校验。账号模式的模型调用也经过 AG-UI。其他游戏可通过规则证据工具读取文本。登记且允许 AI 使用的 PDF 在账号模式下按整体文件预算校验后交由同一 Agent 生成。BYOK 仍使用原有文档工作流。
 
-使用现有聊天界面验证「打开排行榜」「查询收藏排行榜前三项」「打开排行榜，然后告诉我第一名」。导航确认后回传结果。停止生成、切换账号和清空会话会结束对应操作。线程映射仅在本次客户端进程内有效，服务端 Checkpoint 也使用内存。
-
-SSE 解析复用已锁定的 [openai_dart 8.0.0](https://pub.dev/packages/openai_dart/versions/8.0.0)（MIT）。传输层按 [AG-UI Python 适配器](https://pypi.org/project/ag-ui-langgraph/0.0.47/) 的标准字段发送 `resume[]` 并读取 `RUN_FINISHED.outcome`。核对的 [Dart 社区 SDK 0.3.0](https://pub.dev/packages/ag_ui/versions/0.3.0) 缺少这两个类型字段。升级依赖时复验 SSE 收尾、工具调用标识关联、取消和恢复。
-
-2026-11-13 在 Windows 上使用 Flutter 导航测试壳连接真实 FastAPI、Loomex 和隔离 PostgreSQL，三条请求均通过。Flutter 静态分析和全量 767 项测试通过。Chrome 测试停在加载阶段。完整应用的现场登录、Web 同源联调和 Android 实机验收仍待完成。NAS 上线安排在部署阶段。
+SSE parser 使用锁定的 `openai_dart`，中断和恢复使用当前 AG-UI Python 适配器的 `resume[]`、`RUN_FINISHED.outcome`。升级时复验 SSE 收尾、工具标识关联、取消和恢复。NAS 登录、代理 SSE 和容器重启属于现场验证。

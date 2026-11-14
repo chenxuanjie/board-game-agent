@@ -28,7 +28,6 @@ import '../models/responses_context_window.dart';
 import 'ai_run_orchestrator.dart';
 import 'ai_run_telemetry.dart';
 import 'ai_error_presenter.dart';
-import 'ag_ui_conversation.dart';
 
 typedef _AiStageResultBuilder = AiStageResult Function(_CollectedStream stream);
 
@@ -51,7 +50,6 @@ class ResponsesRulesWorkflow {
     BoardGameQuestionRouter? questionRouter,
     BoardGameQuestionClassifier? questionClassifier,
     AiRunTelemetrySink? telemetrySink,
-    AgUiConversation? agentConversation,
   }) : _responsesClient = responsesClient,
        _promptBuilder = promptBuilder ?? BoardGamePromptBuilder(),
        _compactionStore = compactionStore ?? InMemoryResponsesCompactionStore(),
@@ -59,7 +57,6 @@ class ResponsesRulesWorkflow {
        _questionClassifier =
            questionClassifier ?? BoardGameQuestionClassifier(),
        _telemetrySink = telemetrySink ?? InMemoryAiRunTelemetrySink(),
-       _agentConversation = agentConversation,
        _orchestrator = const AiRunOrchestrator();
 
   final ResponsesAiClient _responsesClient;
@@ -69,7 +66,6 @@ class ResponsesRulesWorkflow {
   final BoardGameQuestionClassifier _questionClassifier;
   final AiRunTelemetrySink _telemetrySink;
   final AiRunOrchestrator _orchestrator;
-  final AgUiConversation? _agentConversation;
   final Map<String, ResponsesContextWindow> _contextWindows =
       <String, ResponsesContextWindow>{};
   final Map<String, String> _activeCompactionContextByScope =
@@ -79,7 +75,6 @@ class ResponsesRulesWorkflow {
   bool _compactionLoaded = false;
 
   void close() {
-    _agentConversation?.close();
     _contextWindows.clear();
     _activeCompactionContextByScope.clear();
     _compactionEpochByScope.clear();
@@ -273,31 +268,6 @@ class ResponsesRulesWorkflow {
     );
 
     if (answerMode == AiAnswerMode.knowledgeThenDirect) {
-      final agent = _agentConversation;
-      final defaults = AiApiConfig.defaultLoomex;
-      final agentEligible =
-          agent != null &&
-          conversationId != null &&
-          useGlobalMode &&
-          !useCurrentGameKnowledge &&
-          config.accountService &&
-          config.model == defaults.model &&
-          config.reasoningEffort == defaults.reasoningEffort &&
-          config.responseSpeed == defaults.responseSpeed;
-      if (agentEligible) {
-        final message = conversationHistory.lastOrNull;
-        if (message != null && message.role == ChatRole.user) {
-          yield* agent.stream(
-            conversation: conversationId,
-            messageId: message.id,
-            prompt: prompt,
-            language: language,
-            abortTrigger: abortTrigger,
-            history: conversationHistory,
-          );
-          return;
-        }
-      }
       final BoardGameQuestionRoutingDecision localRouting = _questionRouter
           .decide(
             prompt: prompt,
@@ -2377,7 +2347,6 @@ class ResponsesRulesWorkflow {
     required GameInfo game,
     required bool useGlobalMode,
   }) async {
-    await _agentConversation?.reset(conversationId);
     final String scope = _scopeKey(game, useGlobalMode, conversationId);
     // Invalidate in-flight snapshots before any asynchronous store operation.
     _compactionEpochByScope[scope] = (_compactionEpochByScope[scope] ?? 0) + 1;

@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:uuid/uuid.dart';
+import 'package:crypto/crypto.dart';
+import 'package:app_ai_client/app_ai_client.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../core/localization/app_language.dart';
 import '../models/ai_run.dart';
@@ -20,9 +23,11 @@ final class AgUiConversation {
     this._transport, {
     required this.openRankings,
     this.bindTools,
+    this.receiptStorage,
   });
 
   final AgUiTransport _transport;
+  final FlutterSecureStorage? receiptStorage;
   final AgentToolDispatcher Function(
     String conversation,
     String prompt,
@@ -31,20 +36,43 @@ final class AgUiConversation {
   )?
   bindTools;
   final Future<RankingOpenResult> Function(Future<void>) openRankings;
-  final _threads = <String, String>{};
+  String _thread(String conversation) =>
+      sha256.convert(utf8.encode(conversation)).toString();
+
+  String _receiptKey(String thread) => 'board_agent_receipt.$thread';
+
+  Future<AiHealthResult> checkConnection() async {
+    final watch = Stopwatch()..start();
+    try {
+      final info = await _transport.status('health');
+      final ready = info?['status'] == 'ready';
+      return AiHealthResult(
+        success: ready,
+        message: ready ? 'Agent ready' : 'Agent unavailable',
+        latency: watch.elapsed,
+      );
+    } on Exception {
+      return AiHealthResult(
+        success: false,
+        message: 'Agent unavailable',
+        latency: watch.elapsed,
+      );
+    }
+  }
+
   final _active = <String, void Function()>{};
   static const _uuid = Uuid();
   static const _navigation = 'open_rankings';
   static const _ranking = 'get_favorite_rankings';
 
   Future<void> reset(String conversation) async {
-    final thread = _threads.remove(conversation);
+    final thread = _thread(conversation);
     _active[conversation]?.call();
-    if (thread != null) await _transport.deleteThread(thread);
+    await _transport.deleteThread(thread);
+    await receiptStorage?.delete(key: _receiptKey(thread));
   }
 
   void close() {
-    _threads.clear();
     for (final stop in _active.values.toList()) {
       stop();
     }
@@ -57,12 +85,22 @@ final class AgUiConversation {
     required AppLanguage language,
     required Future<void>? abortTrigger,
     List<ChatMessage> history = const [],
+    Map<String, Object?>? options,
   }) async* {
     final dispatcher = bindTools?.call(conversation, prompt, language, history);
-    final names = {_navigation, ...?dispatcher?.names};
+    final only = options?['knowledge_only'] == true;
+    final names = options?['indexed_context'] != null
+        ? <String>{}
+        : only
+        ? {
+            if (dispatcher?.names.contains('get_rule_evidence') == true)
+              'get_rule_evidence',
+          }
+        : {_navigation, ...?dispatcher?.names};
     final citations = <String, RuleCitation>{};
     final cancelled = Completer<void>();
     var timedOut = false;
+    var explicitlyStopped = false;
     void stop() {
       if (!cancelled.isCompleted) cancelled.complete();
     }
@@ -76,16 +114,20 @@ final class AgUiConversation {
       if (timedOut) throw const _AgentFailure('timeout');
     }
 
-    if (abortTrigger != null) unawaited(abortTrigger.then((_) => stop()));
+    void cancelRun() {
+      explicitlyStopped = true;
+      stop();
+    }
+
+    if (abortTrigger != null) unawaited(abortTrigger.then((_) => cancelRun()));
     _active[conversation]?.call();
-    _active[conversation] = stop;
-    final original = _threads.remove(conversation);
-    var thread = original ?? _uuid.v4();
+    _active[conversation] = cancelRun;
+    final thread = _thread(conversation);
+    final receiptKey = _receiptKey(thread);
     final clientRun = _uuid.v4();
     String? activeRun;
     String? pausedRun;
     var sequence = 0;
-    var retryExpiredThread = original != null;
     var requests = 0;
     final output = StringBuffer();
     final toolNames = <String, String>{};
@@ -93,6 +135,32 @@ final class AgUiConversation {
     final completedTools = <String>{};
     final localized = language == AppLanguage.zhHans;
     var done = false;
+    var receivedEvidence = false;
+    var rulesetUnavailable = false;
+    void recordCitations(Object? entries) {
+      if (entries is! List) return;
+      for (final item in entries) {
+        if (item is! Map<String, dynamic>) continue;
+        final citation = RuleCitation.fromMap(item);
+        citations['${citation.sourceId}:${citation.page}'] = citation;
+      }
+    }
+
+    void recordEvidence(Object? payload) {
+      if (payload is! Map) return;
+      rulesetUnavailable |= payload['code'] == 'ruleset_unavailable';
+      if (payload['code'] != 'rule_evidence' ||
+          payload['status'] != 'succeeded') {
+        return;
+      }
+      receivedEvidence = true;
+      final data = payload['data'];
+      if (data is Map && data['matches'] is List) {
+        for (final match in data['matches'] as List) {
+          if (match is Map) recordCitations(match['citations']);
+        }
+      }
+    }
 
     BoardGameAiStreamEvent activity(
       AiRunEventType type, {
@@ -114,6 +182,55 @@ final class AgUiConversation {
     try {
       yield activity(AiRunEventType.runStarted);
       var answering = false;
+      if (receiptStorage != null) {
+        final state = await _transport.status(thread);
+        if (cancelled.isCompleted) return;
+        if (state?['messageId'] == messageId) {
+          if (state?['state'] == 'completed' && state?['text'] is String) {
+            recordCitations(state!['citations']);
+            final unavailable = state['evidenceError'] == 'ruleset_unavailable';
+            final text = unavailable
+                ? _unavailableEdition(language)
+                : only && citations.isEmpty
+                ? _insufficientText(language)
+                : state['text'] as String;
+            done = true;
+            yield BoardGameAiStreamEvent(
+              delta: text,
+              answer: BoardGameAiAnswer(
+                text: text,
+                source: citations.isNotEmpty
+                    ? AnswerSource.rulebook
+                    : (only || unavailable
+                          ? AnswerSource.insufficient
+                          : AnswerSource.generalAdvice),
+                citations: citations.values.toList(),
+              ),
+              isDone: true,
+            );
+            return;
+          }
+          if (state?['state'] == 'expired') {
+            throw const _AgentFailure('expired');
+          }
+          if (state?['state'] == 'waiting') {
+            final saved = await receiptStorage!.read(key: receiptKey);
+            final pending = state?['interrupt'] as Map?;
+            final cached = saved == null ? null : jsonDecode(saved) as Map;
+            if (state?['receipt'] case final Map<String, dynamic> receipt) {
+              resume = receipt;
+            } else if (cached?['messageId'] == messageId &&
+                cached?['receipt'] is Map<String, dynamic> &&
+                cached?['receipt']['interruptId'] == pending?['id']) {
+              resume = cached!['receipt'] as Map<String, dynamic>;
+            } else if (pending?['id'] case final String id) {
+              resume = {'interruptId': id, 'status': 'cancelled'};
+            }
+          }
+        }
+        recordEvidence(resume?['payload']);
+      }
+      var renewed = false;
       while (!cancelled.isCompleted && requests < 9) {
         requests++;
         final run = activeRun = _uuid.v4();
@@ -134,6 +251,9 @@ final class AgUiConversation {
                     {'id': messageId, 'role': 'user', 'content': prompt},
                   ]
                 : [],
+            if (resume == null && options != null) 'options': options,
+            if (resume == null && history.isNotEmpty)
+              'history': _priorHistory(history, messageId),
             if (resume == null)
               'tools': [
                 for (final name in names)
@@ -181,6 +301,9 @@ final class AgUiConversation {
               case 'TEXT_MESSAGE_CONTENT' when started:
                 final delta = event['delta'];
                 if (delta is String && delta.isNotEmpty) {
+                  if ((only && !receivedEvidence) || rulesetUnavailable) {
+                    continue;
+                  }
                   if (!answering) {
                     answering = true;
                     yield activity(AiRunEventType.stageStarted);
@@ -217,9 +340,11 @@ final class AgUiConversation {
           }
         } on AgUiHttpError catch (error) {
           activeRun = null;
-          if (retryExpiredThread && error.status == 410 && resume == null) {
-            retryExpiredThread = false;
-            thread = _uuid.v4();
+          if (error.detail == 'agent_thread_limit' &&
+              resume == null &&
+              !renewed) {
+            renewed = true;
+            await _transport.deleteThread(thread, rotate: true);
             continue;
           }
           rethrow;
@@ -235,18 +360,28 @@ final class AgUiConversation {
           if (outcome is Map && outcome['type'] != 'success') {
             throw const FormatException('agent_protocol');
           }
-          final text = output.toString().trim();
+          final text = rulesetUnavailable
+              ? _unavailableEdition(language)
+              : only && !receivedEvidence
+              ? _insufficientText(language)
+              : output.toString().trim();
           if (text.isEmpty) throw const FormatException('agent_protocol');
-          _threads[conversation] = thread;
-          if (_threads.length > 64) _threads.remove(_threads.keys.first);
           done = true;
+          unawaited(
+            receiptStorage?.delete(key: receiptKey).catchError((Object _) {}),
+          );
+          if (rulesetUnavailable || (only && !receivedEvidence)) {
+            yield BoardGameAiStreamEvent(delta: text);
+          }
           yield activity(AiRunEventType.stageCompleted);
           yield BoardGameAiStreamEvent(
             answer: BoardGameAiAnswer(
               text: text,
-              source: citations.isEmpty
-                  ? AnswerSource.generalAdvice
-                  : AnswerSource.rulebook,
+              source: receivedEvidence
+                  ? AnswerSource.rulebook
+                  : (only || rulesetUnavailable
+                        ? AnswerSource.insufficient
+                        : AnswerSource.generalAdvice),
               citations: citations.values.toList(),
             ),
             isDone: true,
@@ -312,18 +447,7 @@ final class AgUiConversation {
             throw const FormatException('agent_tool_result_size');
           }
           status = result.succeeded ? result.code : 'unavailable';
-          if (result.code == 'rule_evidence' &&
-              result.data?['matches'] is List) {
-            for (final match in result.data!['matches'] as List) {
-              if (match is! Map || match['citations'] is! List) continue;
-              for (final item in match['citations'] as List) {
-                if (item is Map<String, dynamic>) {
-                  final citation = RuleCitation.fromMap(item);
-                  citations['${citation.sourceId}:${citation.page}'] = citation;
-                }
-              }
-            }
-          }
+          recordEvidence(payload);
         }
         checkAbort();
         if (cancelled.isCompleted) return;
@@ -334,6 +458,10 @@ final class AgUiConversation {
           status: status,
         );
         resume = {'interruptId': id, 'status': 'resolved', 'payload': payload};
+        await receiptStorage?.write(
+          key: receiptKey,
+          value: jsonEncode({'messageId': messageId, 'receipt': resume}),
+        );
       }
     } catch (error) {
       if (cancelled.isCompleted && !timedOut) return;
@@ -344,6 +472,7 @@ final class AgUiConversation {
               AgUiHttpError(status: 404) => 'unavailable',
               AgUiHttpError(status: 409 || 429 || 503) => 'busy',
               TimeoutException() || _AgentFailure(code: 'timeout') => 'timeout',
+              _AgentFailure(code: 'expired') => 'expired',
               _ => 'failed',
             };
       final message = switch (code) {
@@ -353,6 +482,10 @@ final class AgUiConversation {
           localized ? '当前后台尚未提供助手接口' : 'The agent endpoint is unavailable.',
         'busy' =>
           localized ? '助手暂时不可用，请稍后重试' : 'The agent is busy. Try again shortly.',
+        'expired' =>
+          localized
+              ? '工具操作已过期。若已执行，请先在相应页面查看结果。'
+              : 'The tool action expired. Check the app for its result before trying again.',
         'timeout' =>
           localized ? '助手请求超时，请重试' : 'The agent timed out. Try again.',
         _ =>
@@ -364,9 +497,15 @@ final class AgUiConversation {
     } finally {
       deadline.cancel();
       stop();
-      if (identical(_active[conversation], stop)) _active.remove(conversation);
+      if (identical(_active[conversation], cancelRun)) {
+        _active.remove(conversation);
+      }
       final pending = pausedRun ?? activeRun;
-      if (!done && pending != null) await _transport.cancel(thread, pending);
+      if (!done &&
+          pending != null &&
+          (explicitlyStopped || receiptStorage == null)) {
+        await _transport.cancel(thread, pending);
+      }
     }
   }
 }
@@ -375,3 +514,37 @@ final class _AgentFailure implements Exception {
   const _AgentFailure(this.code);
   final String code;
 }
+
+String _insufficientText(AppLanguage language) => language == AppLanguage.zhHans
+    ? '现有规则资料不足，无法确认。'
+    : 'The available rules do not establish an answer.';
+
+List<Map<String, String>> _priorHistory(
+  List<ChatMessage> history,
+  String currentId,
+) {
+  final messages = <Map<String, String>>[];
+  var bytes = 0;
+  final previous = history.takeWhile((message) => message.id != currentId);
+  for (final message in previous.toList().reversed) {
+    if (message.state != ChatMessageState.complete ||
+        message.text.trim().isEmpty ||
+        !RegExp(r'^[A-Za-z0-9_-]{1,96}$').hasMatch(message.id)) {
+      continue;
+    }
+    final size = utf8.encode(message.text).length;
+    if (size > 8000 || bytes + size > 24000 || messages.length == 12) break;
+    bytes += size;
+    messages.add({
+      'id': message.id,
+      'role': message.role.name,
+      'content': message.text,
+    });
+  }
+  return messages.reversed.toList();
+}
+
+String _unavailableEdition(AppLanguage language) =>
+    language == AppLanguage.zhHans
+    ? '当前知识库未收录你指定的规则印次。'
+    : 'The current knowledge base does not cover the requested rule edition.';

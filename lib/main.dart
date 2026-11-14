@@ -5,6 +5,7 @@ import 'ui/shared/spatial/spatial_workspace.dart';
 
 import 'package:app_about/app_about.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/foundation.dart';
 import 'package:app_ai_client/app_ai_client.dart';
@@ -110,26 +111,25 @@ Future<void> main() async {
         streamClientFactory: aiTransport,
       ),
       onDispose: modelHttpClient.close,
+      agentConversation: AgUiConversation(
+        AgUiTransport(modelHttpClient),
+        openRankings: rankingNavigation.open,
+        receiptStorage: const FlutterSecureStorage(),
+        bindTools: (conversation, prompt, language, history) =>
+            bindAppAgentTools(
+              controller: controller,
+              account: accountService,
+              navigation: rankingNavigation,
+              confirmation: writeConfirmation,
+              accountScope: activeAccountScope,
+              conversation: conversation,
+              prompt: prompt,
+              language: language,
+              history: history,
+              remoteAssets: remoteAssets,
+            ),
+      ),
       responsesWorkflow: ResponsesRulesWorkflow(
-        agentConversation: const bool.fromEnvironment('BOARD_AGENT_AG_UI')
-            ? AgUiConversation(
-                AgUiTransport(modelHttpClient),
-                openRankings: rankingNavigation.open,
-                bindTools: (conversation, prompt, language, history) =>
-                    bindAppAgentTools(
-                      controller: controller,
-                      account: accountService,
-                      navigation: rankingNavigation,
-                      confirmation: writeConfirmation,
-                      accountScope: activeAccountScope,
-                      conversation: conversation,
-                      prompt: prompt,
-                      language: language,
-                      history: history,
-                      remoteAssets: remoteAssets,
-                    ),
-              )
-            : null,
         responsesClient: responsesClient,
         compactionStore: SecureResponsesCompactionStore(),
         telemetrySink: SharedPreferencesAiRunTelemetrySink(),

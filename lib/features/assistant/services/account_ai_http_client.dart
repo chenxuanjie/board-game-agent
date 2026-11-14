@@ -33,23 +33,19 @@ final class AccountAiHttpClient extends http.BaseClient {
       throw http.ClientException('请先登录后使用 Loomex');
     }
     final operation = request.url.path.replaceFirst(RegExp(r'^/v1/'), '');
-    final agent =
-        request.method == 'POST' &&
-            (operation == 'agent' ||
-                RegExp(
-                  r'^agent/[A-Za-z0-9_-]{1,96}/runs/[A-Za-z0-9_-]{1,96}/cancel$',
-                ).hasMatch(operation)) ||
-        request.method == 'DELETE' &&
-            RegExp(r'^agent/[A-Za-z0-9_-]{1,96}$').hasMatch(operation);
-    if ((!agent &&
-            !{
-              'models',
-              'responses',
-              'responses/compact',
-              'chat/completions',
-            }.contains(operation)) ||
-        request.url.hasQuery ||
-        (!agent && !{'GET', 'POST'}.contains(request.method))) {
+    final agent = switch (request.method) {
+      'POST' =>
+        operation == 'agent' ||
+            RegExp(r'^agent/[a-f0-9]{64}/renew$').hasMatch(operation) ||
+            RegExp(
+              r'^agent/[A-Za-z0-9_-]{1,96}/runs/[A-Za-z0-9_-]{1,96}/cancel$',
+            ).hasMatch(operation),
+      'GET' ||
+      'DELETE' => RegExp(r'^agent/[A-Za-z0-9_-]{1,96}$').hasMatch(operation),
+      _ => false,
+    };
+    if (request.url.hasQuery ||
+        (!agent && !(request.method == 'GET' && operation == 'models'))) {
       throw http.ClientException('Loomex operation is unavailable');
     }
     bool valid() =>

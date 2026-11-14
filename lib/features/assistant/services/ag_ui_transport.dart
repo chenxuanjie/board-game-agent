@@ -36,8 +36,21 @@ final class AgUiTransport {
           },
         );
     if (response.statusCode != 200) {
-      stop();
-      throw AgUiHttpError(response.statusCode);
+      String? detail;
+      try {
+        final body = await response.stream.bytesToString().timeout(
+          const Duration(seconds: 3),
+        );
+        final decoded = jsonDecode(body);
+        if (decoded is Map && decoded['detail'] is String) {
+          detail = decoded['detail'] as String;
+        }
+      } on Exception {
+        // Older backends may not return a JSON error.
+      } finally {
+        stop();
+      }
+      throw AgUiHttpError(response.statusCode, detail);
     }
     if (!(response.headers['content-type'] ?? '').startsWith(
       'text/event-stream',
@@ -59,10 +72,36 @@ final class AgUiTransport {
     yield* const SseParser().parse(bounded);
   }
 
+  Future<Map<String, dynamic>?> status(String thread) async {
+    final abort = Completer<void>();
+    final timer = Timer(const Duration(seconds: 5), abort.complete);
+    try {
+      final response = await _client
+          .send(
+            http.AbortableRequest(
+              'GET',
+              _endpoint.replace(path: '${_endpoint.path}/$thread'),
+              abortTrigger: abort.future,
+            ),
+          )
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 404 || response.statusCode == 410) return null;
+      if (response.statusCode != 200) throw AgUiHttpError(response.statusCode);
+      final body = await response.stream.bytesToString().timeout(
+        const Duration(seconds: 5),
+      );
+      return jsonDecode(body) as Map<String, dynamic>;
+    } finally {
+      timer.cancel();
+      if (!abort.isCompleted) abort.complete();
+    }
+  }
+
   Future<void> cancel(String thread, String run) =>
       _cleanup('POST', '$thread/runs/$run/cancel');
 
-  Future<void> deleteThread(String thread) => _cleanup('DELETE', thread);
+  Future<void> deleteThread(String thread, {bool rotate = false}) =>
+      rotate ? _cleanup('POST', '$thread/renew') : _cleanup('DELETE', thread);
 
   Future<void> _cleanup(String method, String path) async {
     final abort = Completer<void>();
@@ -88,6 +127,7 @@ final class AgUiTransport {
 }
 
 final class AgUiHttpError implements Exception {
-  const AgUiHttpError(this.status);
+  const AgUiHttpError(this.status, [this.detail]);
   final int status;
+  final String? detail;
 }

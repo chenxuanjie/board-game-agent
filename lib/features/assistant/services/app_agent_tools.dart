@@ -35,10 +35,17 @@ AgentToolDispatcher bindAppAgentTools({
   required RemoteAssetService remoteAssets,
 }) {
   final scope = accountScope();
+  final userMessage = history.reversed
+      .where(
+        (message) =>
+            message.role == ChatRole.user &&
+            message.text.trim() == prompt.trim(),
+      )
+      .firstOrNull;
   bool current() =>
       scope != null &&
       scope == accountScope() &&
-      controller.isCurrentAgentRun(conversation);
+      controller.isCurrentAgentRun(conversation, messageId: userMessage?.id);
 
   final queries = AppQueryTools(
     catalog: () =>
@@ -344,6 +351,26 @@ AgentToolDispatcher bindAppAgentTools({
           if (game == null) {
             return const AgentToolResult.failure('game_not_found_or_ambiguous');
           }
+          final matchingTitles = controller.games.where(
+            (candidate) => authorizesAgentWrite(
+              kind,
+              prompt: prompt,
+              game: candidate,
+              comment: args['text'] as String?,
+            ),
+          );
+          if (matchingTitles.take(2).length > 1) {
+            return const AgentToolResult.failure('game_not_found_or_ambiguous');
+          }
+          if (userMessage == null ||
+              !authorizesAgentWrite(
+                kind,
+                prompt: userMessage.text,
+                game: game,
+                comment: args['text'] as String?,
+              )) {
+            return const AgentToolResult.failure('user_authorization_required');
+          }
           final comments = account.comments;
           if ((kind == AppWriteKind.comment ||
                   kind == AppWriteKind.deleteComment) &&
@@ -439,6 +466,7 @@ AgentToolDispatcher bindAppAgentTools({
                       jsonEncode([
                         scope,
                         conversation,
+                        userMessage.id,
                         kind.tool,
                         game.slug,
                         body,

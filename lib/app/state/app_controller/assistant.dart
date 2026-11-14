@@ -178,13 +178,15 @@ extension AppAssistantController on AppController {
     _notifyListeners();
   }
 
-  bool isCurrentAgentRun(String? providerConversationId) {
+  bool isCurrentAgentRun(String? providerConversationId, {String? messageId}) {
     final source = selectedConversation;
     return !_controllerDisposed &&
         !_switchingIdentityScope &&
         source != null &&
         providerConversationId == _providerConversationId(source.id) &&
-        _generationStates[source.id]?.isSending == true;
+        _generationStates[source.id]?.isSending == true &&
+        (messageId == null ||
+            _generationStates[source.id]?.userMessageId == messageId);
   }
 
   /// Moves the visible assistant to a new scope while its source run finishes.
@@ -470,6 +472,7 @@ extension AppAssistantController on AppController {
     final providerId = _providerConversationId(conversationId);
     await stopGenerating(useGlobalMode: useGlobalMode);
     messages.clear();
+    _conversations[conversationId]?.rotateAgentThread();
     if (_aiService is AiConversationContextReset) {
       await (_aiService as AiConversationContextReset).resetConversationContext(
         conversationId: providerId,
@@ -489,7 +492,11 @@ extension AppAssistantController on AppController {
     _notifyListeners();
   }
 
-  Future<bool> sendPrompt(String prompt, {bool useGlobalMode = false}) async {
+  Future<bool> sendPrompt(
+    String prompt, {
+    bool useGlobalMode = false,
+    String? retryMessageId,
+  }) async {
     if (_switchingIdentityScope) return false;
     final trimmed = prompt.trim();
     final _ChatGenerationState generation = _generationStateForContext(
@@ -538,7 +545,7 @@ extension AppAssistantController on AppController {
     );
 
     final userMessage = ChatMessage(
-      id: '${const Uuid().v4()}-user',
+      id: retryMessageId ?? '${const Uuid().v4()}-user',
       role: ChatRole.user,
       text: trimmed,
       timestamp: _nextMessageTimestamp(messages.lastOrNull?.timestamp),
@@ -571,7 +578,8 @@ extension AppAssistantController on AppController {
     generation
       ..useGlobalMode = useGlobalMode
       ..requestConfig = requestConfig
-      ..contextKey = conversationId;
+      ..contextKey = conversationId
+      ..userMessageId = userMessage.id;
     _startRunPresentation(generation);
     final Completer<void> generationAbort = Completer<void>();
     generation.abort = generationAbort;
@@ -875,10 +883,12 @@ extension AppAssistantController on AppController {
     final int failedIndex = messages.indexWhere(
       (ChatMessage item) => item.id == message.id,
     );
+    String? retryMessageId;
     if (failedIndex >= 0) {
       if (failedIndex > 0 &&
           messages[failedIndex - 1].role == ChatRole.user &&
           messages[failedIndex - 1].text.trim() == prompt.trim()) {
+        retryMessageId = messages[failedIndex - 1].id;
         messages.removeRange(failedIndex - 1, failedIndex + 1);
       } else {
         messages.removeAt(failedIndex);
@@ -886,7 +896,11 @@ extension AppAssistantController on AppController {
       _queueConversationSave(conversationId: conversationId);
       _notifyListeners();
     }
-    await sendPrompt(prompt, useGlobalMode: useGlobalMode);
+    await sendPrompt(
+      prompt,
+      useGlobalMode: useGlobalMode,
+      retryMessageId: retryMessageId,
+    );
   }
 
   DateTime _nextMessageTimestamp(DateTime? previous) {

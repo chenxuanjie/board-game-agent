@@ -1212,6 +1212,7 @@ class _StreamTextBatcher {
 }
 
 class _ChatGenerationState {
+  String? userMessageId;
   Completer<void>? finished;
   AiApiConfig? requestConfig;
   bool isSending = false;
