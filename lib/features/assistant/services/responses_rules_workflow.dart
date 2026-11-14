@@ -81,6 +81,76 @@ class ResponsesRulesWorkflow {
     _responsesClient.close();
   }
 
+  Future<String> completeIndexedAnswer(
+    AiApiConfig config,
+    String instructions,
+    List<AiMessage> conversation,
+  ) async {
+    final response = await _responsesClient.complete(
+      _indexedRequest(config, instructions, conversation),
+    );
+    return response.text;
+  }
+
+  Stream<String> streamIndexedAnswer(
+    AiApiConfig config,
+    String instructions,
+    List<AiMessage> conversation, {
+    Future<void>? abortTrigger,
+  }) async* {
+    var receivedDelta = false;
+    await for (final event in _responsesClient.stream(
+      _indexedRequest(config, instructions, conversation),
+      abortTrigger: abortTrigger,
+    )) {
+      switch (event.type) {
+        case ResponsesStreamEventType.textDelta:
+          receivedDelta = receivedDelta || event.delta.isNotEmpty;
+          yield event.delta;
+        case ResponsesStreamEventType.completed:
+          if (!receivedDelta && event.response != null) {
+            yield event.response!.text;
+          }
+        case ResponsesStreamEventType.failed:
+        case ResponsesStreamEventType.incomplete:
+        case ResponsesStreamEventType.error:
+          throw StateError('Indexed rule answer did not complete');
+        default:
+          break;
+      }
+    }
+  }
+
+  ResponsesRequest _indexedRequest(
+    AiApiConfig config,
+    String instructions,
+    List<AiMessage> conversation,
+  ) {
+    final request = ResponsesRequest(
+      endpoint: _endpoint(config),
+      instructions: instructions,
+      input: [
+        for (final message in conversation)
+          ResponsesTextInput(
+            message.content,
+            role: message.role == AiMessageRole.assistant
+                ? ResponsesInputRole.assistant
+                : ResponsesInputRole.user,
+          ),
+      ],
+      maxOutputTokens: 1200,
+      reasoningEffort: config.reasoningEffort.requestValue,
+      serviceTier: config.responseSpeed.serviceTier,
+    );
+    final budget = config.accountService
+        ? ResponsesRequestBudget.accountBytes
+        : ResponsesRequestBudget.byokBytes;
+    if (!ResponsesRequestBudget.fits(request, budget)) {
+      throw const ResponsesRequestTooLarge();
+    }
+    return request;
+  }
+
   Future<void> _recordTelemetry(AiRunResult result) async {
     try {
       await _telemetrySink.record(result);

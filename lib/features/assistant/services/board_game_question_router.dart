@@ -288,6 +288,9 @@ class BoardGameQuestionRouter {
     'code',
     'programming',
     'weather',
+    '排行榜',
+    'leaderboard',
+    'rankings',
   };
 }
 

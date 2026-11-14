@@ -489,7 +489,7 @@ packages:
     source: hosted
     version: "4.7.0"
   openai_dart:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: openai_dart
       sha256: "5d991631235e79fbda823377760243eb8af82b17ce55f37db0a5f6d269b29a30"

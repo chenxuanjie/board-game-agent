@@ -3,6 +3,13 @@ import 'package:board_game_agent/features/assistant/models/ai_model_policy.dart'
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Loomex defaults to GPT-6.1 Sol with low reasoning', () {
+    final config = AiApiConfig.defaultLoomex;
+    expect(config.model, 'gpt-6.1-sol');
+    expect(config.reasoningEffort, AiReasoningEffort.low);
+    expect(AiModelPolicy.resolve(config).reasoningEffort, 'low');
+  });
+
   test('catalog admits only documented general text model IDs', () {
     for (final String id in <String>[
       'gpt-5.6',
@@ -11,7 +18,9 @@ void main() {
       'gpt-5.6-luna',
       'gpt-6-astra',
       'gpt-6-sol',
+      'gpt-6.1-sol',
       'gpt-6-luna',
+      'gpt-6.1-terra',
     ]) {
       expect(AiModelPolicy.allowsModel(id), isTrue, reason: id);
     }
@@ -48,6 +57,7 @@ void main() {
       'gpt-5.6-luna',
       'gpt-6-sol',
       'gpt-6-luna',
+      'gpt-6.1-terra',
     ]) {
       final AiModelCapability capability = AiModelPolicy.capabilityFor(id)!;
       expect(capability.apiEfforts, standard, reason: id);
@@ -60,12 +70,13 @@ void main() {
         ...standard,
       ]);
     }
-    expect(
-      AiModelPolicy.capabilityFor('gpt-6-astra')!.apiEfforts,
-      standard.where(
-        (AiReasoningEffort effort) => effort != AiReasoningEffort.none,
-      ),
-    );
+    for (final id in ['gpt-6-astra', 'gpt-6.1-sol']) {
+      expect(
+        AiModelPolicy.capabilityFor(id)!.apiEfforts,
+        standard.where((effort) => effort != AiReasoningEffort.none),
+        reason: id,
+      );
+    }
     expect(
       AiModelPolicy.capabilityFor(
         'gpt-6-luna',
@@ -95,12 +106,15 @@ void main() {
     expect(
       AiModelPolicy.resolve(
         config.copyWith(
-          model: 'gpt-6-astra',
+          model: 'gpt-6.1-sol',
           reasoningEffort: AiReasoningEffort.none,
         ),
       ).issue,
       AiModelIssue.unsupportedEffort,
     );
+    final sol61 = AiModelPolicy.resolve(config.copyWith(model: 'gpt-6.1-sol'));
+    expect(sol61.modelId, 'gpt-6.1-sol');
+    expect(sol61.reasoningEffort, 'xhigh');
     expect(
       AiModelPolicy.resolve(config.copyWith(model: 'gpt-5.5')).issue,
       AiModelIssue.modelNotAllowed,

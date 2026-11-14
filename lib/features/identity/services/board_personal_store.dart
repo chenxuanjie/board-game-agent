@@ -434,9 +434,26 @@ class BoardPersonalStore extends ChangeNotifier {
         final c = _record('conversations', row);
         cRows[id] = c;
         final rows = await tx.getAll(
-          'SELECT * FROM messages WHERE conversation_id=? AND deleted_at IS NULL ORDER BY created_at,id',
+          'SELECT * FROM messages WHERE conversation_id=? AND deleted_at IS NULL',
           [id],
         );
+        // ISO strings can use different fractional precision or offsets. Older
+        // clients can also give a question and its answer the same timestamp.
+        final orderedMessages =
+            [
+              for (final row in rows)
+                (
+                  row: row,
+                  timestamp: DateTime.parse(row['created_at'] as String),
+                ),
+            ]..sort((a, b) {
+              final chronological = a.timestamp.compareTo(b.timestamp);
+              if (chronological != 0) return chronological;
+              final aUser = a.row['role'] == 'user';
+              final bUser = b.row['role'] == 'user';
+              if (aUser != bUser) return aUser ? -1 : 1;
+              return (a.row['id'] as String).compareTo(b.row['id'] as String);
+            });
         final checkpoint = await tx.getOptional(
           'SELECT * FROM run_checkpoints WHERE id=?',
           [id],
@@ -456,9 +473,9 @@ class BoardPersonalStore extends ChangeNotifier {
           'opened': c['opened'],
           if (localRun) 'lastRun': jsonDecode(checkpoint['payload'] as String),
           'messages': [
-            for (final row in rows)
+            for (final message in orderedMessages)
               (() {
-                final m = _record('messages', row);
+                final m = _record('messages', message.row);
                 mRows[m['id'] as String] = m;
                 return {
                   'id': (m['id'] as String).substring('$id|'.length),

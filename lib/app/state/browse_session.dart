@@ -59,15 +59,16 @@ class LibraryBrowseState {
     revealed.clear();
   }
 
+  static const categories = [
+    'all',
+    'strategy',
+    'family',
+    'party',
+    'cooperative',
+    'two_player',
+  ];
+
   List<GameInfo> filter(List<GameInfo> source) {
-    const categories = [
-      'all',
-      'strategy',
-      'family',
-      'party',
-      'cooperative',
-      'two_player',
-    ];
     final needle = query.trim().toLowerCase();
     final result = source.where((game) {
       if (category > 0 &&

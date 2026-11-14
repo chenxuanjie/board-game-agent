@@ -1,3 +1,5 @@
+import 'package:uuid/uuid.dart';
+
 import 'chat_message.dart';
 import 'ai_run.dart';
 
@@ -19,6 +21,7 @@ class AiConversation {
     this.gameId,
     this.opened = true,
     this.lastRun,
+    this.agentThreadVersion,
     List<ChatMessage> messages = const <ChatMessage>[],
   }) : messages = List<ChatMessage>.from(messages);
 
@@ -37,6 +40,9 @@ class AiConversation {
 
   /// Latest local Run checkpoint, restored for activity continuity.
   AiRunCheckpoint? lastRun;
+  String? agentThreadVersion;
+
+  void rotateAgentThread() => agentThreadVersion = const Uuid().v4();
   final DateTime createdAt;
   DateTime updatedAt;
   final List<ChatMessage> messages;
@@ -85,6 +91,7 @@ class AiConversation {
       scope: scope ?? this.scope,
       gameId: gameId ?? this.gameId,
       opened: opened ?? this.opened,
+      agentThreadVersion: agentThreadVersion,
       lastRun: clearLastRun ? null : (lastRun ?? this.lastRun),
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -99,6 +106,7 @@ class AiConversation {
       'scope': scope.name,
       if (gameId != null) 'gameId': gameId,
       'opened': opened,
+      if (agentThreadVersion != null) 'agentThreadVersion': agentThreadVersion,
       if (lastRun != null) 'lastRun': lastRun!.toMap(),
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
@@ -148,6 +156,7 @@ class AiConversation {
       scope: scope,
       gameId: gameId?.isEmpty == true ? null : gameId,
       opened: opened,
+      agentThreadVersion: map['agentThreadVersion'] as String?,
       lastRun: map['lastRun'] is Map
           ? AiRunCheckpoint.fromMap(
               Map<String, dynamic>.from(map['lastRun'] as Map),

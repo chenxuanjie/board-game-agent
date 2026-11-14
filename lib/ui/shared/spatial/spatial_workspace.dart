@@ -20,6 +20,7 @@ import '../account_screen.dart';
 import '../library_catalog_status.dart';
 import '../account_menu.dart';
 import '../game_ranking_screen.dart';
+import '../ranking_navigation.dart';
 import '../library_update_review.dart';
 import '../app_modals.dart';
 import '../app_failure_notice.dart';
@@ -45,17 +46,23 @@ class SpatialWorkspace extends StatefulWidget {
     required this.onOpenAbout,
     this.onCheckUpdates,
     this.transferService,
+    this.navigatorKey,
+    this.onGenerateRoute,
   });
   final AppController controller;
   final VoidCallback onOpenAbout;
   final VoidCallback? onCheckUpdates;
   final SettingsTransferService? transferService;
+  final GlobalKey<NavigatorState>? navigatorKey;
+  final RouteFactory? onGenerateRoute;
   @override
   State<SpatialWorkspace> createState() => _SpatialWorkspaceState();
 }
 
 class _SpatialWorkspaceState extends State<SpatialWorkspace> {
-  final _navigator = GlobalKey<NavigatorState>();
+  final _localNavigator = GlobalKey<NavigatorState>();
+  GlobalKey<NavigatorState> get _navigator =>
+      widget.navigatorKey ?? _localNavigator;
   final _assistantPane = GlobalKey<DesktopAssistantPaneState>();
   final _search = TextEditingController();
   String _menu = 'home';
@@ -285,61 +292,67 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
                 child: LayoutBuilder(
                   builder: (context, contentBox) => DesktopMetricsScope(
                     metrics: DesktopResponsive.metricsFor(contentBox.biggest),
-                    child: Navigator(
-                      key: _navigator,
-                      onGenerateRoute: (settings) {
-                        if (settings.name == '/settings/ai') {
-                          return MaterialPageRoute<void>(
-                            settings: settings,
-                            builder: (context) => LayoutBuilder(
-                              builder: (_, box) => _settingsPage(
-                                wide: MediaQuery.sizeOf(context).width >= 760,
-                                focusAi: true,
+                    child: NavigatorPopHandler<void>(
+                      onPopWithResult: (_) => _navigator.currentState?.pop(),
+                      child: Navigator(
+                        key: _navigator,
+                        onGenerateRoute: (settings) {
+                          if (settings.name == '/settings/ai') {
+                            return MaterialPageRoute<void>(
+                              settings: settings,
+                              builder: (context) => LayoutBuilder(
+                                builder: (_, box) => _settingsPage(
+                                  wide: MediaQuery.sizeOf(context).width >= 760,
+                                  focusAi: true,
+                                ),
                               ),
-                            ),
-                          );
-                        }
-                        if (settings.name == GameRankingScreen.routeName) {
-                          return MaterialPageRoute<void>(
-                            settings: settings,
-                            builder: (_) => GameRankingScreen(
-                              controller: c,
-                              onOpenGame: _openGame,
-                            ),
-                          );
-                        }
-                        return null;
-                      },
-                      pages: [
-                        MaterialPage<void>(
-                          key: const ValueKey('spatial-home-route'),
-                          child: _home(mobile: mobile, tablet: tablet),
-                        ),
-                        if (_page != null)
+                            );
+                          }
+                          if (settings.name == GameRankingScreen.routeName) {
+                            return MaterialPageRoute<void>(
+                              settings: settings,
+                              builder: (context) => RankingPresentation.observe(
+                                context,
+                                GameRankingScreen(
+                                  controller: c,
+                                  onOpenGame: _openGame,
+                                ),
+                              ),
+                            );
+                          }
+                          return widget.onGenerateRoute?.call(settings);
+                        },
+                        pages: [
                           MaterialPage<void>(
-                            key: ValueKey('spatial-$_page-route'),
-                            child: _businessPage(wide: !mobile),
+                            key: const ValueKey('spatial-home-route'),
+                            child: _home(mobile: mobile, tablet: tablet),
                           ),
-                        if (_detail != null)
-                          MaterialPage<void>(
-                            key: ValueKey('spatial-detail-${_detail!.id}'),
-                            child: _detailPage(wide: !mobile),
-                          ),
-                      ],
-                      onDidRemovePage: (page) {
-                        if (!mounted) return;
-                        if (_detail != null &&
-                            page.key ==
-                                ValueKey('spatial-detail-${_detail!.id}')) {
-                          setState(() => _detail = null);
-                        } else if (_page != null &&
-                            page.key == ValueKey('spatial-$_page-route')) {
-                          setState(() {
-                            _page = null;
-                            _menu = 'home';
-                          });
-                        }
-                      },
+                          if (_page != null)
+                            MaterialPage<void>(
+                              key: ValueKey('spatial-$_page-route'),
+                              child: _businessPage(wide: !mobile),
+                            ),
+                          if (_detail != null)
+                            MaterialPage<void>(
+                              key: ValueKey('spatial-detail-${_detail!.id}'),
+                              child: _detailPage(wide: !mobile),
+                            ),
+                        ],
+                        onDidRemovePage: (page) {
+                          if (!mounted) return;
+                          if (_detail != null &&
+                              page.key ==
+                                  ValueKey('spatial-detail-${_detail!.id}')) {
+                            setState(() => _detail = null);
+                          } else if (_page != null &&
+                              page.key == ValueKey('spatial-$_page-route')) {
+                            setState(() {
+                              _page = null;
+                              _menu = 'home';
+                            });
+                          }
+                        },
+                      ),
                     ),
                   ),
                 ),

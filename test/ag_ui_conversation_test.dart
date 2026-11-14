@@ -1,0 +1,416 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:board_game_agent/core/localization/app_language.dart';
+import 'package:board_game_agent/features/assistant/services/ag_ui_conversation.dart';
+import 'package:board_game_agent/features/assistant/services/ag_ui_transport.dart';
+import 'package:board_game_agent/features/assistant/services/agent_tool_dispatcher.dart';
+import 'package:board_game_agent/features/assistant/services/app_query_tools.dart';
+import 'package:board_game_agent/features/assistant/models/chat_message.dart';
+import 'package:board_game_agent/features/assistant/services/app_write_tools.dart';
+import 'package:board_game_agent/ui/shared/assistant/agent_write_confirmation.dart';
+import 'package:board_game_agent/ui/shared/game_ranking_screen.dart';
+import 'package:board_game_agent/ui/shared/ranking_navigation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+http.Response sse(
+  Map input,
+  List<Map<String, Object?>> frames, {
+  Object? outcome,
+}) {
+  final ids = {'threadId': input['threadId'], 'runId': input['runId']};
+  return http.Response(
+    [
+      {'type': 'RUN_STARTED', ...ids},
+      ...frames,
+      {'type': 'RUN_FINISHED', ...ids, 'outcome': ?outcome},
+    ].map((frame) => 'data: ${jsonEncode(frame)}\r\n\r\n').join(),
+    200,
+    headers: {'content-type': 'text/event-stream; charset=utf-8'},
+  );
+}
+
+const navigation = [
+  {
+    'type': 'TOOL_CALL_START',
+    'toolCallId': 'nav',
+    'toolCallName': 'open_rankings',
+  },
+  {'type': 'TOOL_CALL_ARGS', 'toolCallId': 'nav', 'delta': '{}'},
+  {'type': 'TOOL_CALL_END', 'toolCallId': 'nav'},
+];
+const interrupted = {
+  'type': 'interrupt',
+  'interrupts': [
+    {'id': 'pause', 'toolCallId': 'nav', 'reason': 'client_tool'},
+  ],
+};
+
+void main() {
+  test(
+    'a rebuilt client resumes a saved receipt without executing navigation again',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      FlutterSecureStorage.setMockInitialValues({});
+      const storage = FlutterSecureStorage();
+      final threads = <String>[];
+      var navigations = 0;
+      var posts = 0;
+      final client = MockClient((request) async {
+        if (request.method == 'GET') {
+          threads.add(request.url.pathSegments.last);
+          return posts == 0
+              ? http.Response('{}', 404)
+              : http.Response(
+                  jsonEncode({
+                    'state': 'waiting',
+                    'messageId': 'user',
+                    'interrupt': {'id': 'pause'},
+                  }),
+                  200,
+                );
+        }
+        final input = jsonDecode(request.body) as Map;
+        posts++;
+        if (posts == 1) return sse(input, navigation, outcome: interrupted);
+        if (posts == 2) {
+          throw http.ClientException('connection lost');
+        }
+        expect(input['resume'], [
+          {
+            'interruptId': 'pause',
+            'status': 'resolved',
+            'payload': {'status': 'opened'},
+          },
+        ]);
+        return sse(input, [
+          {'type': 'TEXT_MESSAGE_CONTENT', 'delta': 'Opened'},
+        ]);
+      });
+      AgUiConversation create() => AgUiConversation(
+        AgUiTransport(client),
+        receiptStorage: storage,
+        openRankings: (_) async {
+          navigations++;
+          return RankingOpenResult.opened;
+        },
+      );
+      Future<String?> chat(AgUiConversation agent) async =>
+          (await agent
+                  .stream(
+                    conversation: 'alice:conversation',
+                    messageId: 'user',
+                    prompt: 'Open rankings',
+                    language: AppLanguage.en,
+                    abortTrigger: null,
+                  )
+                  .last)
+              .answer
+              ?.text;
+      expect(await chat(create()), isNull);
+      expect(await chat(create()), 'Opened');
+      expect(threads.toSet(), hasLength(1));
+      expect(navigations, 1);
+      client.close();
+    },
+  );
+
+  test('only destructive comment deletion needs a second confirmation', () {
+    expect(AppWriteKind.values.where((kind) => kind.requiresConfirmation), [
+      AppWriteKind.deleteComment,
+    ]);
+  });
+
+  testWidgets(
+    'comment deletion displays the target and waits for confirmation',
+    (tester) async {
+      final key = GlobalKey<NavigatorState>();
+      final confirmation = AgentWriteConfirmation()
+        ..resolveNavigator = () => key.currentState;
+      await tester.pumpWidget(
+        MaterialApp(navigatorKey: key, home: const Scaffold()),
+      );
+
+      Future<bool?> ask() => confirmation.showDeleteComment(
+        gameTitle: 'Cabo',
+        comment: 'Original comment',
+        language: AppLanguage.en,
+        abort: Completer<void>().future,
+      );
+
+      final declined = ask();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Cabo'), findsOneWidget);
+      expect(find.text('Original comment'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(await declined, isFalse);
+
+      final accepted = ask();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(await accepted, isTrue);
+    },
+  );
+
+  test('queries and opens rankings only on a correlated interrupt', () async {
+    final payloads = <Map<String, dynamic>>[];
+    var opens = 0;
+    final client = MockClient((request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      payloads.add(body);
+      return switch (payloads.length) {
+        1 => sse(body, navigation, outcome: interrupted),
+        2 => sse(body, [
+          {
+            'type': 'TOOL_CALL_START',
+            'toolCallId': 'rank',
+            'toolCallName': 'get_favorite_rankings',
+          },
+          {'type': 'TOOL_CALL_RESULT', 'toolCallId': 'rank'},
+          {'type': 'TEXT_MESSAGE_CONTENT', 'delta': 'Cabo 第一名'},
+        ]),
+        _ => sse(body, [
+          ...navigation,
+          {'type': 'TEXT_MESSAGE_CONTENT', 'delta': '1 人收藏'},
+        ]),
+      };
+    });
+    final agent = AgUiConversation(
+      AgUiTransport(client),
+      openRankings: (_) async {
+        opens++;
+        return RankingOpenResult.opened;
+      },
+    );
+    final first = await agent
+        .stream(
+          conversation: 'alice:chat',
+          messageId: 'message-one',
+          prompt: '打开排行榜，然后告诉我第一名',
+          language: AppLanguage.zhHans,
+          abortTrigger: null,
+        )
+        .toList();
+    expect(first.last.answer?.text, 'Cabo 第一名');
+    expect(opens, 1);
+    expect(payloads[1]['messages'], isEmpty);
+    expect(payloads[1]['runId'], isNot(payloads[0]['runId']));
+    expect(payloads[1]['resume'], [
+      {
+        'interruptId': 'pause',
+        'status': 'resolved',
+        'payload': {'status': 'opened'},
+      },
+    ]);
+    final second = await agent
+        .stream(
+          conversation: 'alice:chat',
+          messageId: 'message-two',
+          prompt: '有多少人收藏？',
+          language: AppLanguage.zhHans,
+          abortTrigger: null,
+        )
+        .toList();
+    expect(second.last.answer?.text, '1 人收藏');
+    expect(payloads.map((p) => p['threadId']).toSet(), hasLength(1));
+    expect(opens, 1);
+    client.close();
+  });
+
+  test(
+    'filtered reads and navigation can compose through two interrupts',
+    () async {
+      final payloads = <Map<String, dynamic>>[];
+      final executed = <String>[];
+      http.Response pause(
+        Map input,
+        String name,
+        String id,
+        Map<String, Object?> arguments,
+      ) => sse(
+        input,
+        [
+          {'type': 'TOOL_CALL_START', 'toolCallId': id, 'toolCallName': name},
+        ],
+        outcome: {
+          'type': 'interrupt',
+          'interrupts': [
+            {
+              'id': 'pause-$id',
+              'toolCallId': id,
+              'reason': 'client_tool',
+              'metadata': {
+                'langgraph': {
+                  'raw': {'tool': name, 'arguments': arguments},
+                },
+              },
+            },
+          ],
+        },
+      );
+      final client = MockClient((request) async {
+        final input = jsonDecode(request.body) as Map<String, dynamic>;
+        payloads.add(input);
+        return switch (payloads.length) {
+          1 => pause(input, 'list_favorites', 'read', {'players': 4}),
+          2 => pause(input, 'navigate_to_page', 'open', {'game_id': 'cabo'}),
+          _ => sse(input, [
+            {'type': 'TEXT_MESSAGE_CONTENT', 'delta': 'Opened Cabo.'},
+          ]),
+        };
+      });
+      addTearDown(client.close);
+      final agent = AgUiConversation(
+        AgUiTransport(client),
+        openRankings: (_) async => RankingOpenResult.unavailable,
+        bindTools: (_, _, _, _) => AgentToolDispatcher([
+          AgentTool(
+            name: 'list_favorites',
+            validate: (args) => args['players'] == 4,
+            authorize: () => true,
+            execute: (args, _) async {
+              executed.add('read');
+              return const AgentToolResult.success(
+                'data_read',
+                data: {'game_id': 'cabo'},
+              );
+            },
+          ),
+          AgentTool(
+            name: 'navigate_to_page',
+            validate: (args) => args['game_id'] == 'cabo',
+            authorize: () => true,
+            execute: (args, _) async {
+              executed.add('open');
+              return const AgentToolResult.success('opened');
+            },
+          ),
+        ]),
+      );
+      final updates = await agent
+          .stream(
+            conversation: 'account:chat',
+            messageId: 'message',
+            prompt: '从我的收藏里找一款四人桌游并打开',
+            language: AppLanguage.zhHans,
+            abortTrigger: null,
+          )
+          .toList();
+      expect(executed, ['read', 'open']);
+      expect(updates.last.answer?.text, 'Opened Cabo.');
+      expect(payloads[1]['resume'].single['payload']['data'], {
+        'game_id': 'cabo',
+      });
+      expect(payloads[2]['resume'].single['payload']['code'], 'opened');
+      expect(payloads.map((p) => p['threadId']).toSet(), hasLength(1));
+    },
+  );
+
+  test(
+    'history counts retained questions and rejects stale account scope',
+    () async {
+      var scope = 'alice';
+      ChatMessage message(String id, ChatRole role, String text) => ChatMessage(
+        id: id,
+        role: role,
+        text: text,
+        timestamp: DateTime.utc(2026),
+      );
+      final tools = AppQueryTools(
+        catalog: () => [],
+        favorites: () => [],
+        rankings: () => [],
+        isCurrentRun: (_) => true,
+        accountScope: () => scope,
+      );
+      final dispatcher = AgentToolDispatcher(
+        tools.bind(
+          conversationId: 'chat',
+          prompt: '多少个问题？',
+          history: [
+            message('1', ChatRole.user, 'How many players?'),
+            message('2', ChatRole.assistant, 'Four.'),
+            message('3', ChatRole.user, '多少个问题？'),
+          ],
+        ),
+      );
+      final stop = Completer<void>();
+      final count = await dispatcher
+          .prepare('get_conversation_history', 'one', {'limit': 0})
+          .execute(stop.future);
+      expect(count.data?['total'], 1);
+      expect(count.data?['turns'], isNull);
+      scope = 'bob';
+      final stale = await dispatcher
+          .prepare('get_conversation_history', 'two', {})
+          .execute(stop.future);
+      expect(stale.code, 'permission_denied');
+    },
+  );
+
+  test(
+    'cancellation during navigation closes paused run without resuming',
+    () async {
+      final stop = Completer<void>();
+      final paths = <String>[];
+      final client = MockClient((request) async {
+        paths.add(request.url.path);
+        if (request.url.path.endsWith('/cancel')) return http.Response('', 204);
+        final body = jsonDecode(request.body) as Map;
+        return sse(body, navigation, outcome: interrupted);
+      });
+      final agent = AgUiConversation(
+        AgUiTransport(client),
+        openRankings: (abort) async {
+          stop.complete();
+          await abort;
+          return RankingOpenResult.unavailable;
+        },
+      );
+      final updates = await agent
+          .stream(
+            conversation: 'alice:chat',
+            messageId: 'message',
+            prompt: '打开排行榜',
+            language: AppLanguage.zhHans,
+            abortTrigger: stop.future,
+          )
+          .toList();
+      expect(updates.every((event) => !event.isDone), isTrue);
+      expect(paths, ['/v1/agent', matches(r'^/v1/agent/.+/runs/.+/cancel$')]);
+      client.close();
+    },
+  );
+
+  testWidgets('navigation confirms the existing route after a visible frame', (
+    tester,
+  ) async {
+    final navigator = GlobalKey<NavigatorState>();
+    final navigation = RankingNavigation()
+      ..resolveNavigator = () => navigator.currentState;
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        home: const Scaffold(body: Text('Chat')),
+        routes: {
+          GameRankingScreen.routeName: (context) => RankingNavigation.observe(
+            context,
+            const Scaffold(body: Text('Rankings')),
+          ),
+        },
+      ),
+    );
+    final abort = Completer<void>();
+    final opened = navigation.open(abort.future);
+    await tester.pumpAndSettle();
+    expect(await opened, RankingOpenResult.opened);
+    expect(find.text('Rankings'), findsOneWidget);
+    expect(await navigation.open(abort.future), RankingOpenResult.alreadyOpen);
+  });
+}

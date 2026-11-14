@@ -898,6 +898,36 @@ void main() {
     expect(controller.selectedGame.id, game.id);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('Exploding Kittens detail opens assistant with keyword notice', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final controller = _controller(ttsService: _UnavailableTtsService());
+    addTearDown(controller.dispose);
+    await tester.runAsync(controller.reloadGames);
+    final game = controller.games.firstWhere(
+      (game) => game.id == 'exploding-kittens',
+    );
+    await tester.binding.setSurfaceSize(const Size(320, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(controller.palette),
+        home: GameDetailScreen(controller: controller, game: game),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final button = find.byKey(const ValueKey('mobile-detail-ask-ai'));
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.byType(AssistantChatScreen), findsOneWidget);
+    expect(find.text('当前使用新版 RAG，通过关键词检索规则资料。').hitTestable(), findsOneWidget);
+    expect(controller.messagesForContext(useGlobalMode: false), isEmpty);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('detail gallery indicator stays fixed while images move', (
     tester,
   ) async {

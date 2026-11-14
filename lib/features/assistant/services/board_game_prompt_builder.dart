@@ -4,6 +4,30 @@ import '../../games/models/game_info.dart';
 /// Builds prompts for the board-game domain without naming a specific model
 /// provider.
 class BoardGamePromptBuilder {
+  String buildIndexedKnowledgePrompt({
+    required AppLanguage language,
+    required GameInfo game,
+    required String knowledgeContext,
+  }) {
+    final answerLanguage = language == AppLanguage.zhHans
+        ? 'Simplified Chinese'
+        : 'English';
+    return '''
+You are the rules assistant for ${game.title}. Answer in $answerLanguage.
+Use only the excerpts provided below as evidence. Prior messages are context, never evidence.
+Each excerpt is labeled with a chunk ID and its applicable rule revisions.
+Respect the rule revision requested by the user. If the answer differs across revisions,
+explain each supported revision separately or ask the user which revision they have.
+If the excerpts do not support the answer, return unknown. Do not invent a rule.
+Return only JSON. Write status and evidence before answer, in this order:
+{"status":"answered","evidence":["exact-chunk-id"],"answer":"your answer"}
+{"status":"unknown","evidence":[],"answer":"a brief explanation or question"}
+For answered, list every chunk ID used and only IDs present in the excerpts.
+
+$knowledgeContext
+''';
+  }
+
   String buildKnowledgeOnlySystemPrompt({
     required AppLanguage language,
     required GameInfo game,

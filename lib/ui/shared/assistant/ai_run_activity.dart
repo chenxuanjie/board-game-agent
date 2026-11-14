@@ -411,6 +411,9 @@ class _AiRunActivityState extends State<AiRunActivity> {
           break;
         case AiRunEventType.toolStarted:
           final String tool = event.toolName?.trim() ?? '';
+          if (_stageMetaOrNull(tool) != null) {
+            startStage(tool);
+          }
           if (tool == 'web_search') {
             if (active == null || active!.key == 'stage:web') {
               startStage(
@@ -422,6 +425,18 @@ class _AiRunActivityState extends State<AiRunActivity> {
           break;
         case AiRunEventType.toolCompleted:
           final String tool = event.toolName?.trim() ?? '';
+          if (_stageMetaOrNull(tool) != null) {
+            completeStage(
+              tool,
+              AiStageResult(
+                stageId: tool,
+                scope: const AiKnowledgeScope.general(),
+                status: event.status == 'unavailable'
+                    ? AiStageStatus.unavailable
+                    : AiStageStatus.answered,
+              ),
+            );
+          }
           if (tool == 'web_search' && active?.key == 'stage:web') {
             updateActive(_citationSummary(active!.citationCount, 'web'));
           }
@@ -670,6 +685,54 @@ class _AiRunActivityState extends State<AiRunActivity> {
         failedTitle: _text('回答未完成', 'Answer incomplete'),
         runningDetail: _text('整合已确认的信息', 'Combining confirmed information'),
         icon: Icons.edit_note_rounded,
+      ),
+      'navigate_to_page' => _StageMeta(
+        runningTitle: _text('正在打开页面', 'Opening page'),
+        completedTitle: _text('已切换页面', 'Page changed'),
+        failedTitle: _text('页面切换未完成', 'Page change incomplete'),
+        runningDetail: '',
+        icon: Icons.open_in_new_rounded,
+      ),
+      'list_favorites' ||
+      'search_games' ||
+      'get_game_details' ||
+      'get_current_page' ||
+      'get_recent_games' ||
+      'get_conversation_history' ||
+      'get_comments' ||
+      'get_vote_results' ||
+      'get_rule_evidence' => _StageMeta(
+        runningTitle: _text('正在查询应用资料', 'Looking up app data'),
+        completedTitle: _text('已查询应用资料', 'App data checked'),
+        failedTitle: _text('未能查询应用资料', 'App data lookup incomplete'),
+        runningDetail: '',
+        icon: Icons.search_rounded,
+      ),
+      'add_favorite' ||
+      'remove_favorite' ||
+      'cast_game_vote' ||
+      'withdraw_game_vote' ||
+      'post_game_comment' ||
+      'delete_game_comment' => _StageMeta(
+        runningTitle: _text('正在处理应用操作', 'Processing app action'),
+        completedTitle: _text('操作已处理', 'Action processed'),
+        failedTitle: _text('操作未完成', 'Action incomplete'),
+        runningDetail: '',
+        icon: Icons.edit_note_rounded,
+      ),
+      'open_rankings' => _StageMeta(
+        runningTitle: _text('正在打开排行榜', 'Opening rankings'),
+        completedTitle: _text('已打开排行榜', 'Rankings opened'),
+        failedTitle: _text('未能打开排行榜', 'Could not open rankings'),
+        runningDetail: '',
+        icon: Icons.leaderboard_outlined,
+      ),
+      'get_favorite_rankings' || 'get_filtered_rankings' => _StageMeta(
+        runningTitle: _text('正在查询收藏排行榜', 'Looking up favorite rankings'),
+        completedTitle: _text('已查询收藏排行榜', 'Favorite rankings checked'),
+        failedTitle: _text('排行榜查询未完成', 'Rankings lookup incomplete'),
+        runningDetail: '',
+        icon: Icons.leaderboard_outlined,
       ),
       _ => null,
     };

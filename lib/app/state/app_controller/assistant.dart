@@ -133,7 +133,9 @@ extension AppAssistantController on AppController {
   }
 
   /// Opens the game-scoped assistant, using an unsent workspace when needed.
-  bool openGameAssistant(String gameId) {
+  bool openGameAssistant(String gameId) => _openGameAssistant(gameId);
+
+  bool _openGameAssistant(String gameId, {bool preserveCurrentRun = false}) {
     if (_switchingIdentityScope) return false;
     final GameInfo? game = _games
         .where((GameInfo item) => item.id == gameId)
@@ -145,7 +147,7 @@ extension AppAssistantController on AppController {
 
     final String previousConversationId = _selectedConversationId ?? '';
     final String nextConversationId = _conversationKeyForGameId(game.id);
-    if (previousConversationId != nextConversationId) {
+    if (!preserveCurrentRun && previousConversationId != nextConversationId) {
       _invalidateGenerationForKey(previousConversationId);
     }
     _selectedGameId = game.id;
@@ -159,11 +161,14 @@ extension AppAssistantController on AppController {
   }
 
   /// Opens the cross-game assistant without persisting an empty conversation.
-  void openGlobalAssistant() {
+  void openGlobalAssistant() => _openGlobalAssistant();
+
+  void _openGlobalAssistant({bool preserveCurrentRun = false}) {
     if (_switchingIdentityScope) return;
     final String previousConversationId = _selectedConversationId ?? '';
-    if (previousConversationId !=
-        AppConversationController._globalConversationKey) {
+    if (!preserveCurrentRun &&
+        previousConversationId !=
+            AppConversationController._globalConversationKey) {
       _invalidateGenerationForKey(previousConversationId);
     }
     final AiConversation conversation = _ensureConversationForContext(
@@ -171,6 +176,52 @@ extension AppAssistantController on AppController {
     );
     _selectConversationInternal(conversation.id);
     _notifyListeners();
+  }
+
+  bool isCurrentAgentRun(String? providerConversationId, {String? messageId}) {
+    final source = selectedConversation;
+    return !_controllerDisposed &&
+        !_switchingIdentityScope &&
+        source != null &&
+        providerConversationId == _providerConversationId(source.id) &&
+        _generationStates[source.id]?.isSending == true &&
+        (messageId == null ||
+            _generationStates[source.id]?.userMessageId == messageId);
+  }
+
+  /// Moves the visible assistant to a new scope while its source run finishes.
+  /// Returns a restoration callback for the route, or null for a stale request.
+  VoidCallback? openAssistantFromAgent(
+    String? providerConversationId, {
+    String? gameId,
+  }) {
+    if (!isCurrentAgentRun(providerConversationId)) return null;
+    final source = selectedConversation!;
+    if ((gameId == null && source.isGlobal) ||
+        (gameId != null && source.gameId == gameId && !source.isGlobal)) {
+      return () {};
+    }
+    final epoch = _identityScopeEpoch;
+    final sourceGame = _selectedGameId;
+    if (gameId == null) {
+      _openGlobalAssistant(preserveCurrentRun: true);
+    } else if (!_openGameAssistant(gameId, preserveCurrentRun: true)) {
+      return null;
+    }
+    final destination = _selectedConversationId;
+    return () {
+      if (_controllerDisposed ||
+          _switchingIdentityScope ||
+          epoch != _identityScopeEpoch ||
+          _selectedConversationId != destination ||
+          !_conversations.containsKey(source.id) ||
+          !_isConversationAvailable(source)) {
+        return;
+      }
+      _selectedGameId = sourceGame;
+      _selectConversationInternal(source.id);
+      _notifyListeners();
+    };
   }
 
   /// Selects a saved conversation or transient workspace by its stable ID.
@@ -421,6 +472,7 @@ extension AppAssistantController on AppController {
     final providerId = _providerConversationId(conversationId);
     await stopGenerating(useGlobalMode: useGlobalMode);
     messages.clear();
+    _conversations[conversationId]?.rotateAgentThread();
     if (_aiService is AiConversationContextReset) {
       await (_aiService as AiConversationContextReset).resetConversationContext(
         conversationId: providerId,
@@ -440,7 +492,11 @@ extension AppAssistantController on AppController {
     _notifyListeners();
   }
 
-  Future<bool> sendPrompt(String prompt, {bool useGlobalMode = false}) async {
+  Future<bool> sendPrompt(
+    String prompt, {
+    bool useGlobalMode = false,
+    String? retryMessageId,
+  }) async {
     if (_switchingIdentityScope) return false;
     final trimmed = prompt.trim();
     final _ChatGenerationState generation = _generationStateForContext(
@@ -451,6 +507,10 @@ extension AppAssistantController on AppController {
     }
     _lastPromptSaveError = null;
     final AiApiConfig requestConfig = _aiApiConfig;
+    final GameInfo game = featuredGame;
+    final bool useCurrentGameKnowledge = useGlobalMode
+        ? globalUseCurrentGameKnowledge
+        : assistantKnowledgeAvailable;
     final AiAnswerMode answerMode = chatAnswerMode(
       useGlobalMode: useGlobalMode,
     );
@@ -485,10 +545,10 @@ extension AppAssistantController on AppController {
     );
 
     final userMessage = ChatMessage(
-      id: '${const Uuid().v4()}-user',
+      id: retryMessageId ?? '${const Uuid().v4()}-user',
       role: ChatRole.user,
       text: trimmed,
-      timestamp: DateTime.now(),
+      timestamp: _nextMessageTimestamp(messages.lastOrNull?.timestamp),
     );
 
     try {
@@ -518,7 +578,8 @@ extension AppAssistantController on AppController {
     generation
       ..useGlobalMode = useGlobalMode
       ..requestConfig = requestConfig
-      ..contextKey = conversationId;
+      ..contextKey = conversationId
+      ..userMessageId = userMessage.id;
     _startRunPresentation(generation);
     final Completer<void> generationAbort = Completer<void>();
     generation.abort = generationAbort;
@@ -527,7 +588,7 @@ extension AppAssistantController on AppController {
       id: draftId,
       role: ChatRole.assistant,
       text: '',
-      timestamp: DateTime.now(),
+      timestamp: _nextMessageTimestamp(userMessage.timestamp),
       state: ChatMessageState.streaming,
     );
     messages.add(draftMessage);
@@ -547,7 +608,6 @@ extension AppAssistantController on AppController {
       _notifyAssistantContent();
     });
 
-    final GameInfo game = featuredGame;
     debugPrint(
       '[chat] send prompt game=${game.slug} global=$useGlobalMode mode=${answerMode.code}',
     );
@@ -583,9 +643,7 @@ extension AppAssistantController on AppController {
           conversationHistory: List<ChatMessage>.unmodifiable(
             messages.where((ChatMessage item) => item.id != draftId),
           ),
-          useCurrentGameKnowledge: useGlobalMode
-              ? globalUseCurrentGameKnowledge
-              : assistantKnowledgeAvailable,
+          useCurrentGameKnowledge: useCurrentGameKnowledge,
           abortTrigger: generationAbort.future,
         ),
         generationAbort.future,
@@ -825,10 +883,12 @@ extension AppAssistantController on AppController {
     final int failedIndex = messages.indexWhere(
       (ChatMessage item) => item.id == message.id,
     );
+    String? retryMessageId;
     if (failedIndex >= 0) {
       if (failedIndex > 0 &&
           messages[failedIndex - 1].role == ChatRole.user &&
           messages[failedIndex - 1].text.trim() == prompt.trim()) {
+        retryMessageId = messages[failedIndex - 1].id;
         messages.removeRange(failedIndex - 1, failedIndex + 1);
       } else {
         messages.removeAt(failedIndex);
@@ -836,7 +896,20 @@ extension AppAssistantController on AppController {
       _queueConversationSave(conversationId: conversationId);
       _notifyListeners();
     }
-    await sendPrompt(prompt, useGlobalMode: useGlobalMode);
+    await sendPrompt(
+      prompt,
+      useGlobalMode: useGlobalMode,
+      retryMessageId: retryMessageId,
+    );
+  }
+
+  DateTime _nextMessageTimestamp(DateTime? previous) {
+    final now = DateTime.now();
+    // Web's wall clock can return the same millisecond for both messages.
+    if (previous != null && !now.isAfter(previous)) {
+      return previous.add(const Duration(microseconds: 1));
+    }
+    return now;
   }
 
   ChatMessage? _messageById(List<ChatMessage> messages, String id) {
