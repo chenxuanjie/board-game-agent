@@ -2,8 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
-// ignore: implementation_imports
-import 'package:app_ai_client/src/default_http_client.dart';
+import '../../../core/network/app_http_client.dart';
 import '../../identity/services/account_service.dart';
 import '../models/ai_api_config.dart';
 
@@ -56,7 +55,7 @@ final class AccountAiHttpClient extends http.BaseClient {
         service.currentAccountScope == scope &&
         service.dataScopeReady &&
         service.isSignedIn;
-    final transport = createDefaultAiHttpClient();
+    final transport = createAppHttpClient();
     final abort = Completer<void>();
     void Function()? release;
     void cancel() {

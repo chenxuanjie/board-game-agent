@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'package:app_about/app_about.dart';
-// ignore: implementation_imports
-import 'package:app_ai_client/src/default_http_client.dart';
+import '../../../core/network/app_http_client.dart';
 import 'package:http/http.dart' as http;
 import 'package:remote_update/remote_update.dart';
 import 'package:webdav_settings/webdav_settings.dart';
@@ -41,7 +40,7 @@ class WindowsWebDavUpdateService extends WebDavAppUpdateService {
     Duration requestTimeout = const Duration(seconds: 30),
     Duration downloadTimeout = const Duration(minutes: 10),
   }) : super(
-         clientFactory: clientFactory ?? createDefaultAiHttpClient,
+         clientFactory: clientFactory ?? createAppHttpClient,
          isSupported: isWindows ?? Platform.isWindows,
          config: WebDavAppUpdateConfig(
            appId: 'board_game_agent',

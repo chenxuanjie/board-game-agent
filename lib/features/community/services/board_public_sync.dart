@@ -3,8 +3,7 @@ import 'dart:convert';
 import 'package:app_client/app_client.dart';
 import 'package:crypto/crypto.dart';
 import 'package:powersync/powersync.dart';
-// ignore: implementation_imports
-import 'package:app_ai_client/src/default_http_client.dart';
+import '../../../core/network/app_http_client.dart';
 import '../../identity/services/board_sync_database.dart';
 import 'public_publication.dart';
 
@@ -275,7 +274,7 @@ class BoardPublicSync {
             .connect(
               connector: _PublicConnector(client, () => !_closed && active()),
               options: SyncOptions(
-                httpClient: httpClient ?? createDefaultAiHttpClient,
+                httpClient: httpClient ?? createAppHttpClient,
               ),
             )
             .timeout(const Duration(seconds: 15));

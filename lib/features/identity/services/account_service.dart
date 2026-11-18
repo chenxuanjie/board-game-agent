@@ -8,8 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 // Use the existing platform proxy policy instead of an ad-hoc HTTP client.
-// ignore: implementation_imports
-import 'package:app_ai_client/src/default_http_client.dart';
+import '../../../core/network/app_http_client.dart';
 import '../../../app/state/app_controller.dart';
 import '../models/service_configuration.dart';
 import '../../community/services/game_comments_service.dart';
@@ -41,7 +40,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
        _savedLogins = SavedLoginStore(storage: savedLoginStorage),
        _gatewayFactory = gatewayFactory,
        _storeFactory = sessionStoreFactory,
-       _httpClientFactory = httpClientFactory ?? createDefaultAiHttpClient,
+       _httpClientFactory = httpClientFactory ?? createAppHttpClient,
        _publicSyncFactory = publicSyncFactory ?? BoardPublicSync.open,
        _personalStoreFactory = personalStoreFactory ?? BoardPersonalStore.open,
        _switchScope = switchScope,

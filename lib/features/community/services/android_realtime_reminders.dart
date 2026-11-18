@@ -1,8 +1,7 @@
 import 'dart:async';
 
 import 'package:app_client/app_client.dart';
-// ignore: implementation_imports
-import 'package:app_ai_client/src/default_http_client.dart';
+import '../../../core/network/app_http_client.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -43,7 +42,7 @@ Future<void> runAndroidRealtimeReminders() async {
         final nextClient = AppJsonClient(
           origin,
           applicationId: 'board_game_agent',
-          client: createDefaultAiHttpClient(),
+          client: createAppHttpClient(),
           requestTimeout: const Duration(seconds: 20),
         );
         client = nextClient;

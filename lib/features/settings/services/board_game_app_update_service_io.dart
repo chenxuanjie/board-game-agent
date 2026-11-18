@@ -3,8 +3,7 @@ import 'package:app_about/app_about.dart';
 import 'package:app_client/app_client.dart';
 import 'package:app_client/updates.dart';
 import 'package:remote_update/remote_update.dart' show WindowsUpdateInstaller;
-// ignore: implementation_imports
-import 'package:app_ai_client/src/default_http_client.dart';
+import '../../../core/network/app_http_client.dart';
 import 'package:webdav_settings/webdav_settings.dart';
 import '../../library/services/board_game_remote_layout.dart';
 import 'windows_update_service_io.dart';
@@ -55,7 +54,7 @@ AppUpdateService createBoardGameUpdateService({
     service = NativeAppUpdateService(
       connections: connections,
       config: config,
-      clientFactory: createDefaultAiHttpClient,
+      clientFactory: createAppHttpClient,
       beforeInstall: beforeInstall,
       failureMessage: failure,
       installer: WindowsUpdateInstaller(
@@ -70,7 +69,7 @@ AppUpdateService createBoardGameUpdateService({
   final inner = createNativeAndroidUpdateService(
     connections: connections,
     config: config,
-    clientFactory: createDefaultAiHttpClient,
+    clientFactory: createAppHttpClient,
     failureMessage: failure,
     beforeInstall: () => service.beforeInstall(beforeInstall),
   );
@@ -102,7 +101,7 @@ AppUpdateService createBoardGameWebDavUpdateService({
     settingsProvider: settingsProvider,
     settingsCandidates: settingsCandidates,
     beforeInstall: () => service.beforeInstall(beforeInstall),
-    clientFactory: createDefaultAiHttpClient,
+    clientFactory: createAppHttpClient,
     config: const WebDavAndroidUpdateConfig(
       appId: 'board_game_agent',
       manifestPath: BoardGameRemoteLayout.updateManifestPath,

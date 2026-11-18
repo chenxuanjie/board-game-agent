@@ -4,8 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-// ignore: implementation_imports
-import 'package:app_ai_client/src/default_http_client.dart';
+import '../../../core/network/app_http_client.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../../core/models/connectivity_status.dart';
 import '../models/asset_source_config.dart';
@@ -27,7 +26,7 @@ class RemoteAssetService {
     this.requestTimeout = const Duration(seconds: 20),
     this.browser = kIsWeb,
     this.cacheDirectory,
-  }) : _client = client ?? createDefaultAiHttpClient(),
+  }) : _client = client ?? createAppHttpClient(),
        _origin = serviceOrigin ?? (() => kIsWeb ? Uri.base : null);
 
   final http.Client _client;

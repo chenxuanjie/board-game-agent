@@ -17,8 +17,7 @@ import 'features/assistant/services/web_ai_http_client.dart';
 import 'features/assistant/services/account_ai_http_client.dart';
 import 'features/assistant/services/ag_ui_conversation.dart';
 import 'features/assistant/services/ag_ui_transport.dart';
-// ignore: implementation_imports
-import 'package:app_ai_client/src/default_http_client.dart';
+import 'core/network/app_http_client.dart';
 import 'features/games/services/game_manifest_service.dart';
 import 'features/games/services/game_vote_service.dart';
 import 'features/settings/services/preferences_service.dart';
@@ -79,7 +78,7 @@ Future<void> main() async {
   late final AccountService accountService;
   AccountAiHttpClient aiTransport() => AccountAiHttpClient(
     account: () => accountService,
-    byok: kIsWeb ? WebAiHttpClient() : createDefaultAiHttpClient(),
+    byok: kIsWeb ? WebAiHttpClient() : createAppHttpClient(),
   );
   final modelHttpClient = aiTransport();
   final remoteAssets = RemoteAssetService(

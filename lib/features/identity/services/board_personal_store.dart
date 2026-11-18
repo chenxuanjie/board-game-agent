@@ -6,8 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:powersync/powersync.dart';
 import 'package:sqlite_async/sqlite_async.dart';
 import 'package:uuid/uuid.dart';
-// ignore: implementation_imports
-import 'package:app_ai_client/src/default_http_client.dart';
+import '../../../core/network/app_http_client.dart';
 import 'board_sync_database.dart';
 
 const _fields = <String, List<String>>{
@@ -141,7 +140,7 @@ class BoardPersonalStore extends ChangeNotifier {
     });
     await database.connect(
       connector: connector,
-      options: SyncOptions(httpClient: httpClient ?? createDefaultAiHttpClient),
+      options: SyncOptions(httpClient: httpClient ?? createAppHttpClient),
     );
   }
 
