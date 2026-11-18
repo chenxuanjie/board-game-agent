@@ -2,6 +2,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -9,12 +10,44 @@ from unittest.mock import MagicMock, patch
 import urllib.error
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
 spec = importlib.util.spec_from_file_location("ghcr_web", ROOT / "scripts/ghcr_web_release.py")
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
+delivery_spec = importlib.util.spec_from_file_location("write_delivery", ROOT / "scripts/write-ghcr-delivery.py")
+delivery = importlib.util.module_from_spec(delivery_spec)
+delivery_spec.loader.exec_module(delivery)
 
 
 class GhcrWebTests(unittest.TestCase):
+    def test_build_only_delivery_accepts_unpushed_images_and_has_no_deployment_compose(self):
+        source = "a" * 40
+        labels = {"org.opencontainers.image.revision": source, "org.opencontainers.image.version": "5.0.1+56",
+                  "io.board-game-agent.build-inputs": "b" * 64}
+        inspect = json.dumps([{"Id": "sha256:" + "c" * 64, "Os": "linux", "Architecture": "amd64",
+                               "RepoDigests": [], "Config": {"Labels": labels}}])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / delivery.LOCK).parent.mkdir(parents=True)
+            (root / delivery.LOCK).write_text('{"packages": []}', encoding="utf-8")
+            output = root / "output"
+            output.mkdir()
+            (output / "validation.json").write_text('{"passed": true}', encoding="utf-8")
+            args = ["write-ghcr-delivery.py", "--output", str(output), "--build-only", "--web-image",
+                    "ghcr.io/example/site:source", "--ai-image", "ghcr.io/example/relay:source"]
+            with (patch.object(delivery, "ROOT", root), patch.object(sys, "argv", args),
+                  patch.object(delivery, "git", side_effect=lambda _, operation, *rest: source if operation == "rev-parse" else ""),
+                  patch.object(delivery, "ai_input_digest", return_value="b" * 64),
+                  patch.object(delivery.subprocess, "check_output", return_value=inspect),
+                  patch.object(delivery.subprocess, "run") as compose_command, patch("sys.stdout", io.StringIO())):
+                delivery.main()
+                compose_command.assert_not_called()
+            record = json.loads((output / "release.json").read_text(encoding="utf-8"))
+            self.assertFalse(record["published"])
+            self.assertFalse(record["nasChannelPublished"])
+            self.assertNotIn("reference", record["images"]["web"])
+            self.assertEqual({path.name for path in output.iterdir()}, {"validation.json", "checksums.sha256", "release.json"})
+
     def test_registry_rejects_a_frozen_dependency_or_version_mismatch(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -88,7 +121,9 @@ class GhcrWebTests(unittest.TestCase):
             self.assertTrue(release.ai_image_exists(image))
 
     def test_compose_has_new_ports_and_no_old_nas_data_dependencies(self):
-        text = release.compose("ghcr.io/example/board-game-agent:5.0.0-54-test", "ghcr.io/example/board-game-agent-web-ai:5.0.0-54-test")
+        web = "ghcr.io/chenxuanjie/board-game-agent@sha256:" + "a" * 64
+        relay = "ghcr.io/chenxuanjie/board-game-agent-web-ai@sha256:" + "b" * 64
+        text = release.compose(web, relay)
         document = release.yaml.safe_load(text)
         services = document['services']
         self.assertEqual(set(services), {'board-game-agent', 'web-ai'})
@@ -105,6 +140,29 @@ class GhcrWebTests(unittest.TestCase):
         self.assertNotIn("volumes", text)
         self.assertNotIn("${", text)
         self.assertNotIn("build:", text)
+        channel = release.yaml.safe_load(release.nas_compose())
+        channel["services"]["board-game-agent"]["image"] = web
+        channel["services"]["web-ai"]["image"] = relay
+        self.assertEqual(document, channel)
+
+    def test_renderer_accepts_an_unrelated_static_project_and_rejects_wrong_images(self):
+        template = """\
+name: sample-site
+services:
+  site:
+    image: ghcr.io/example/sample-site:nas
+    platform: linux/arm64
+    pull_policy: always
+    ports: ['8091:80']
+"""
+        reference = "ghcr.io/example/sample-site@sha256:" + "a" * 64
+        rendered = release.yaml.safe_load(release.render_compose(template, {"site": reference}))
+        original = release.yaml.safe_load(template)
+        original["services"]["site"]["image"] = reference
+        self.assertEqual(rendered, original)
+        for references in ({}, {"site": reference.replace("sample-site", "other-site")}):
+            with self.assertRaises(ValueError):
+                release.render_compose(template, references)
 
     def test_reusable_nas_compose_tracks_both_images_without_changing_ports(self):
         text = release.nas_compose()

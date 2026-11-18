@@ -1,19 +1,22 @@
-"""Record pushed image identities and generate the matching immutable Compose."""
+"""Record verified images and generate Compose for published registry digests."""
 import argparse
 import hashlib
 import json
 from pathlib import Path
 import re
 import subprocess
+from urllib.parse import urlsplit
+
+import yaml
 
 from ghcr_web_release import LOCK, ROOT, ai_input_digest, compose, git, nas_compose
 
 
-def published(image, *, relay=False, reused=False):
+def published(image, *, relay=False, reused=False, build_only=False):
     info = json.loads(subprocess.check_output(["docker", "image", "inspect", image], text=True))[0]
     repository = image.rsplit(":", 1)[0]
     reference = next((ref for ref in info.get("RepoDigests", []) if ref.startswith(repository + "@sha256:")), None)
-    if reference is None:
+    if not build_only and reference is None:
         raise ValueError("Pushed image has no matching registry digest")
     if info["Os"] != "linux" or info["Architecture"] != "amd64":
         raise ValueError("Unexpected image platform")
@@ -24,7 +27,8 @@ def published(image, *, relay=False, reused=False):
         raise ValueError("Relay image does not match its declared source inputs")
     if not reused and source != git(ROOT, "rev-parse", "HEAD"):
         raise ValueError("Image source differs from the checked-out commit")
-    return {"tag": image, "reference": reference, "imageId": info["Id"], "sourceRevision": source,
+    return {"tag": image, "imageId": info["Id"], "sourceRevision": source,
+            **({} if build_only else {"reference": reference}),
             **({"inputDigest": ai_input_digest(), "reused": reused} if relay else {})}
 
 
@@ -34,24 +38,31 @@ def main():
     parser.add_argument("--ai-image", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--reuse-ai", action="store_true")
-    parser.add_argument("--nas-channel", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--build-only", action="store_true")
+    mode.add_argument("--nas-channel", action="store_true")
     args = parser.parse_args()
     if git(ROOT, "status", "--porcelain"):
         raise ValueError("Sources changed during image construction")
-    web, ai = published(args.web_image), published(args.ai_image, relay=True, reused=args.reuse_ai)
+    web = published(args.web_image, build_only=args.build_only)
+    ai = published(args.ai_image, relay=True, reused=args.reuse_ai, build_only=args.build_only)
     args.output.mkdir(parents=True, exist_ok=True)
-    configuration = args.output / "docker-compose.yml"
-    configuration.write_text(compose(web["reference"], ai["reference"]), encoding="utf-8")
-    subprocess.run(["docker", "compose", "-f", str(configuration), "config", "--quiet"], check=True)
+    if not args.build_only:
+        configuration = args.output / "docker-compose.yml"
+        configuration.write_text(compose(web["reference"], ai["reference"]), encoding="utf-8")
+        subprocess.run(["docker", "compose", "-f", str(configuration), "config", "--quiet"], check=True)
     if args.nas_channel:
         reusable = args.output / "docker-compose.nas.yml"
         reusable.write_text(nas_compose(), encoding="utf-8")
         subprocess.run(["docker", "compose", "-f", str(reusable), "config", "--quiet"], check=True)
     dependencies = json.loads((ROOT / LOCK).read_text(encoding="utf-8"))
+    services = yaml.safe_load(nas_compose())["services"]
+    http_port = int(services["board-game-agent"]["ports"][0].rsplit(":", 2)[-2])
+    browser_origin = services["web-ai"]["environment"]["WEB_PUBLIC_ORIGIN"]
     record = {"schemaVersion": 1, "sourceRevision": git(ROOT, "rev-parse", "HEAD"),
               "dirtySource": False, "platform": "linux/amd64", "images": {"web": web, "webAi": ai},
-              "dependencies": dependencies["packages"], "published": True, "realNasDeployed": False,
-              "httpPort": 8083, "httpsPort": 8084, "browserOrigin": "https://cznas.pp.ua:8084",
+              "dependencies": dependencies["packages"], "published": not args.build_only, "realNasDeployed": False,
+              "httpPort": http_port, "httpsPort": urlsplit(browser_origin).port or 443, "browserOrigin": browser_origin,
               "apiRequiresBrowserOriginConfiguration": True, "applicationVersion":
                   json.loads(subprocess.check_output(["docker", "image", "inspect", args.web_image], text=True))[0]["Config"]["Labels"]["org.opencontainers.image.version"]}
     record["nasChannelPublished"] = args.nas_channel

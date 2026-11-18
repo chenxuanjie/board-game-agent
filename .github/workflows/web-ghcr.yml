@@ -10,16 +10,23 @@ on:
     paths-ignore: ['**/*.md', 'test/**', 'integration_test/**', 'scripts/tests/**', 'services/web_account/tests/**']
   workflow_dispatch:
     inputs:
-      publish_nas:
-        description: Update the fixed NAS deployment channel after validation
-        type: boolean
-        default: false
+      delivery_mode:
+        description: Build only, push to GHCR, or publish the NAS channel
+        type: choice
+        options: [build, push, publish-nas]
+        default: build
+      expected_commit:
+        description: Optional exact commit for a publisher-triggered run
+        type: string
 
 permissions:
   contents: read
 
+env:
+  DELIVERY_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.delivery_mode || github.event_name == 'pull_request' && 'build' || startsWith(github.ref, 'refs/tags/web-nas-v') && 'publish-nas' || 'push' }}
+
 concurrency:
-  group: web-images-${{ (startsWith(github.ref, 'refs/tags/web-nas-v') || inputs.publish_nas == true) && 'nas' || github.ref }}
+  group: web-images-${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/web-nas-v')) || inputs.delivery_mode == 'publish-nas') && 'nas' || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -31,6 +38,11 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Check dispatched source
+        if: github.event_name == 'workflow_dispatch' && inputs.expected_commit != ''
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
       - name: Prepare pinned sources
         id: meta
         run: |
@@ -50,7 +62,7 @@ jobs:
         run: python3 scripts/ghcr_web_release.py resolve-web --image "$WEB_IMAGE" --github-output "$GITHUB_OUTPUT"
       - name: Verify the frozen NAS release batch
         id: batch
-        if: startsWith(github.ref, 'refs/tags/web-nas-v') || inputs.publish_nas == true
+        if: env.DELIVERY_MODE == 'publish-nas'
         env:
           RELEASE_SERVICE_ORIGIN: ${{ vars.RELEASE_SERVICE_ORIGIN || 'https://cznas.pp.ua:18281' }}
           RELEASE_PUBLISH_KEY: ${{ secrets.RELEASE_PUBLISH_KEY }}
@@ -111,21 +123,20 @@ jobs:
           python3 scripts/verify-ghcr-web.py --web-image "$WEB_IMAGE" --ai-image "$AI_IMAGE" --ai-input-digest "$AI_INPUT_DIGEST" --expected-version "$APPLICATION_VERSION" --output release/ghcr/validation.json
           test -z "$(git status --porcelain)"
       - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
+        if: env.DELIVERY_MODE == 'push' || env.DELIVERY_MODE == 'publish-nas'
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish the validated images
-        if: github.event_name != 'pull_request'
+        if: env.DELIVERY_MODE == 'push' || env.DELIVERY_MODE == 'publish-nas'
         env:
           WEB_IMAGE: ${{ steps.meta.outputs.webImage }}
           AI_IMAGE: ${{ steps.meta.outputs.aiImage }}
           BRANCH_TAG: ${{ steps.meta.outputs.branchTag }}
           BUILD_AI: ${{ steps.relay.outputs.build }}
           BUILD_WEB: ${{ steps.web.outputs.build }}
-          PUBLISH_NAS: ${{ startsWith(github.ref, 'refs/tags/web-nas-v') || inputs.publish_nas == true }}
           RELEASE_SERVICE_ORIGIN: ${{ vars.RELEASE_SERVICE_ORIGIN || 'https://cznas.pp.ua:18281' }}
           RELEASE_PUBLISH_KEY: ${{ secrets.RELEASE_PUBLISH_KEY }}
         run: |
@@ -140,7 +151,7 @@ jobs:
           extra=()
           if [ "$BUILD_AI" != "true" ]; then extra+=(--reuse-ai); fi
           python3 scripts/write-ghcr-delivery.py --web-image "$WEB_IMAGE" --ai-image "$AI_IMAGE" --output release/ghcr "${extra[@]}"
-          if [ "$PUBLISH_NAS" = "true" ]; then
+          if [ "$DELIVERY_MODE" = "publish-nas" ]; then
             python3 scripts/ghcr_web_release.py registry record --record release/ghcr/release.json --status built
             for image in "$WEB_IMAGE" "$AI_IMAGE"; do
               repository="${image%:*}"
@@ -148,8 +159,17 @@ jobs:
               docker push "$repository:nas"
             done
             python3 scripts/ghcr_web_release.py registry record --record release/ghcr/release.json --status published
-            extra+=(--nas-channel)
+            python3 scripts/write-ghcr-delivery.py --web-image "$WEB_IMAGE" --ai-image "$AI_IMAGE" --output release/ghcr --nas-channel "${extra[@]}"
           fi
+      - name: Record the verified build
+        if: env.DELIVERY_MODE == 'build'
+        env:
+          WEB_IMAGE: ${{ steps.meta.outputs.webImage }}
+          AI_IMAGE: ${{ steps.meta.outputs.aiImage }}
+          BUILD_AI: ${{ steps.relay.outputs.build }}
+        run: |
+          extra=(--build-only)
+          if [ "$BUILD_AI" != "true" ]; then extra+=(--reuse-ai); fi
           python3 scripts/write-ghcr-delivery.py --web-image "$WEB_IMAGE" --ai-image "$AI_IMAGE" --output release/ghcr "${extra[@]}"
       - name: Record the failed build target
         if: failure() && steps.batch.outcome == 'success'

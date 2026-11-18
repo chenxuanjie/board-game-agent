@@ -19,6 +19,8 @@ import urllib.request
 
 import yaml
 
+from ghcr_compose import render as render_compose
+
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = Path("packaging/ci/shared-packages.tar.gz")
 LOCK = Path("packaging/ci/shared-packages.lock.json")
@@ -278,35 +280,11 @@ def metadata(repository, commit, branch, root=ROOT):
 
 
 def compose(web_image, ai_image):
-    for image in (web_image, ai_image):
-        if not re.fullmatch(r"ghcr\.io/[a-z0-9_./-]+(?::[a-zA-Z0-9_.-]+|@sha256:[a-f0-9]{64})", image):
-            raise ValueError("Expected a fixed GHCR image reference")
-    hardened = {"platform": "linux/amd64", "pull_policy": "always", "restart": "unless-stopped",
-                "read_only": True, "cap_drop": ["ALL"], "security_opt": ["no-new-privileges:true"],
-                "logging": {"driver": "json-file", "options": {"max-size": "10m", "max-file": "3"}}}
-    result = {"name": "board-game-agent", "services": {
-        "board-game-agent": {**hardened, "image": web_image, "ports": ["8083:8080"],
-            "environment": {"APP_SERVICE_UPSTREAM": "http://192.168.1.55:18280", "LIBRARY_ACCELERATION": "0", "BGA_TRUSTED_PROXIES": ""},
-            "tmpfs": ["/tmp:rw,nosuid,nodev,size=64m"], "mem_limit": "192m"},
-        "web-ai": {**hardened, "image": ai_image,
-            "environment": {"WEB_PUBLIC_ORIGIN": "https://cznas.pp.ua:8084",
-                "AI_ALLOWED_ORIGINS": "https://api.openai.com,https://api.deepseek.com,https://www.loomex.lol,https://loomex.lol"},
-            "tmpfs": ["/tmp:rw,nosuid,nodev,size=32m"], "mem_limit": "256m",
-            "healthcheck": {"test": ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"],
-                "interval": "30s", "timeout": "3s", "retries": 3}},
-    }}
-    return ("# HTTPS entry: https://cznas.pp.ua:8084; HTTP port: 8083.\n"
-            "# Synology reverse proxy: HTTPS 8084 -> HTTP 127.0.0.1:8083.\n"
-            "# API board_game_agent.browser_origin must equal the HTTPS entry above.\n"
-            "# API file delivery by default; optional read-only NAS acceleration is prepared separately.\n"
-            + yaml.safe_dump(result, sort_keys=False, allow_unicode=True))
+    return render_compose(nas_compose(), {"board-game-agent": web_image, "web-ai": ai_image})
 
 
 def nas_compose():
-    return ("# Reusable NAS deployment: reapply the project to pull the published NAS channel.\n"
-            "# Restarting an existing container alone does not update its image.\n"
-            + compose("ghcr.io/chenxuanjie/board-game-agent:nas",
-                      "ghcr.io/chenxuanjie/board-game-agent-web-ai:nas"))
+    return (ROOT / "packaging/docker/docker-compose.ghcr.yml").read_text(encoding="utf-8")
 
 
 def main():

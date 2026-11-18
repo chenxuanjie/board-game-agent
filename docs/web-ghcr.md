@@ -75,7 +75,7 @@ python scripts/ghcr_web_release.py snapshot
 
 该工具只从实际依赖闭包的已跟踪 `lib`、`assets`、pubspec 和许可生成确定性的源码快照，记录完整提交、版本和每个文件摘要。快照与锁定文件一起提交；修改公共库后须重新生成，不能只改锁文件的提交号。
 
-Actions 使用当前提交与固定依赖快照生成白名单构建上下文，不复制工作区其他应用或私有 profile。先构建实际镜像，再在隔离容器中核对静态资源、跨源隔离响应头、WASM MIME、同源路径、Cookie/CSRF、PDF Range/HEAD、SSE/WebSocket 和模型代理边界；通过后推送 GHCR，并生成固定镜像 digest 的 Compose 与发布记录。未请求完整业务测试时不自动运行 Flutter/后台全套测试，不把模拟接口验证描述为 NAS 登录验收。
+Actions 使用当前提交与固定依赖快照生成白名单构建上下文，不复制工作区其他应用或私有 profile。先构建实际镜像，再在隔离容器中核对静态资源、跨源隔离响应头、WASM MIME、同源路径、Cookie/CSRF、PDF Range/HEAD、SSE/WebSocket 和模型代理边界；验收通过后按所选模式输出构建记录或推送 GHCR，推送后生成固定镜像 digest 的 Compose。未请求完整业务测试时不自动运行 Flutter/后台全套测试，不把模拟接口验证描述为 NAS 登录验收。
 
 Web 镜像提供固定版本/提交标签和分支标签。模型代理以 Linux amd64、固定基础镜像、带摘要的依赖锁及代理源码计算 `inputs-<sha256>` 标签；输入未变时拉取并验证已发布镜像，保留其原始源码提交，不随网页提交重新编译代理。只有仓库明确返回 404 才构建新代理，鉴权或网络错误直接报告。发布记录分别保存 Web 和代理的来源，部署始终固定实际镜像 digest；分支别名仅用于显式追踪。
 
@@ -83,13 +83,15 @@ Web 镜像提供固定版本/提交标签和分支标签。模型代理以 Linux
 
 日常 NAS 部署使用长期不变的 [docker-compose.ghcr.yml](../packaging/docker/docker-compose.ghcr.yml)：两张镜像都引用 `:nas`，设置 `pull_policy: always`。后续发布无需修改 YAML；在群晖重新应用项目，拉取镜像并重新创建容器。只停止/启动既有容器不会检查新镜像，也不意味着后台自动升级。端口、API 地址和其他部署配置变化时仍需调整 Compose。
 
-发布 NAS 通道时，将完成本地构建验证的提交标记为附注候选标签 `web-nas-v<版本>-rc.<序号>+<构建号>`，然后明确推送该标签；也可手动触发工作流并启用 `publish_nas`。只有这两种显式发布入口在验证成功后更新两张镜像的 `nas` 标签，普通分支、PR 和默认手动构建不覆盖 NAS 通道。NAS 发布运行共享同一并发组，防止两个版本同时发布。标签、源码推送和镜像发布仍须按用户授权执行。
+手动触发工作流时选择 `delivery_mode`。默认 `build` 只运行镜像构建或复用与验收。`push` 推送版本及分支镜像，`publish-nas` 进一步更新两张镜像的 `nas` 渠道。PR 使用 `build`，`main`/`develop` 的常规推送使用 `push`。也可将完成验证的候选提交标记为附注标签 `web-nas-v<版本>-rc.<序号>+<构建号>`，按授权推送该标签来发布 NAS 渠道。NAS 发布运行共享同一并发组。
+
+本机可使用 flutter-release-publisher 的 `docker` 入口和桌游助手 GHCR profile。`-DockerMode plan` 只读检查登记，`build`、`push`、`publish-nas` 触发对应 Actions，`-DockerRef` 可指定已经指向当前提交的远端分支或标签。`-DockerMode verify -DockerRunId <编号>` 获取指定运行的交付附件。发布器核对远端提交和工作流，校验成功状态、附件摘要及镜像引用后保存到 `release/ghcr/<编号>/`。
 
 NAS 发布在构建前核对冻结的应用与依赖提交；镜像通过检查并推送后，先用不可变 digest 登记 built，再更新两张 nas 别名，最后登记 published。构建失败只登记对应目标的安全错误码；其他阶段中断保留已有状态，排查后以同一批次重试。已 published 的相同摘要接受重试且不降级为 built；不同内容拒绝。SQL 与 GHCR 之间没有跨系统事务，不能将“已登记 built”视为渠道切换完成；NAS 本身也不会随 SQL 状态自动部署。
 
 相同 Web 版本及源码标签已经存在时，Actions 拉取并重新检查原镜像，跳过重编译和重推不可变标签；辅助镜像仍按输入摘要复用。仅收到明确 404 才构建新标签，鉴权/网络错误直接停止，避免重试制造同标签不同 digest。
 
-工作流 `web-ghcr-deployment` 附件同时保留本次实际 digest 的 Compose 与发布记录，用于定位和回退；发布 NAS 通道时还包含固定标签 Compose。配置不包含 `build`，NAS 只拉取镜像并重建容器，不在 NAS 编译 Flutter。固定标签是可移动的部署入口，实际版本以发布记录中的不可变摘要为准。
+工作流 `web-ghcr-deployment` 附件包含构建记录、验证报告与校验和。`push` 另外提供固定 digest 的 `docker-compose.yml`，供定位和回退，`publish-nas` 另提供渠道版 `docker-compose.nas.yml`。固定 digest 版由仓库的渠道 Compose 生成，只替换镜像引用。两版部署拓扑、端口及环境配置来自同一源文件。NAS 按所选 Compose 拉取镜像并重建容器。
 
 ## 构建缓存与更新流量
 

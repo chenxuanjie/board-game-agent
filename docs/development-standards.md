@@ -434,8 +434,8 @@ Web 镜像的受支持交付入口为 `.github/workflows/web-ghcr.yml`，复用 
 | --- | --- |
 | Android | 最新 APK 与对应 `.release.json`，实际 APK 检查资源范围 |
 | Windows | 最新 Setup.exe、`.release.json` 与 Windows manifest；原始 EXE 运行目录必须包含 DLL、插件和 data，单个 EXE 不算独立安装包 |
-| 当前 Web Docker | 每架构唯一固定 `release/board-game-agent-linux-amd64-images.tar`，不带版本/时间戳，不另做交付 ZIP |
-| 报告与配套文件 | `release/reports/`，Docker 使用 `docker-linux-amd64/` 中 Compose、版本、摘要与验证报告，同名更新 |
+| 当前 Web GHCR | Actions 附件按运行编号追溯，本机验收缓存位于 `release/ghcr/<run-id>/` |
+| Web GHCR 配套文件 | 只构建出具构建与验收记录，推送追加固定摘要 Compose，发布 NAS 渠道追加渠道 Compose |
 | 开发源码包 | `build/docker-source/`，不与可导入镜像混放 |
 
 当前 Web GHCR 流程交付网页与独立 BYOK 模型代理两张镜像，新账号、资料和同步复用共用 API；日常 NAS Compose 使用固定 `nas` 渠道，交付附件同时保留固定镜像 digest 的 Compose，不依赖 `.env` 或本机变量。旧 TAR/账号网关配置仅用于历史交付追溯，不能代替新 Web 部署。构建在电脑/CI 完成，NAS 只拉取运行；是否已推送或部署按实际结果确认。
