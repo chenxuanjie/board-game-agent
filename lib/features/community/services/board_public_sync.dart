@@ -66,7 +66,10 @@ class BoardPublicSync {
   Timer? _timer;
   DateTime? _due;
   int _attempts = 0;
-  Future<void>? _connection;
+  late final _connection = SyncConnection(
+    disconnect: database.disconnect,
+    close: database.close,
+  );
   Future<void>? _closing;
   String? _error;
   String? get error => _error;
@@ -262,23 +265,17 @@ class BoardPublicSync {
     }
   }
 
-  Future<void> _connect() => _connection = (_connection ?? Future<void>.value())
-      .catchError((Object _) {})
-      .then((_) async {
-        if (_closed || !active()) return;
-        if (_paused) {
-          await database.disconnect().timeout(const Duration(seconds: 5));
-          return;
-        }
-        await database
-            .connect(
-              connector: _PublicConnector(client, () => !_closed && active()),
-              options: SyncOptions(
-                httpClient: httpClient ?? createAppHttpClient,
-              ),
-            )
-            .timeout(const Duration(seconds: 15));
-      });
+  Future<void> _connect() {
+    if (_closed || !active()) return Future.value();
+    if (_paused) return _connection.disconnect();
+    return _connection.connect(
+      (isCurrent) => database.connect(
+        connector: _PublicConnector(client, isCurrent),
+        options: SyncOptions(httpClient: httpClient ?? createAppHttpClient),
+      ),
+      isCurrent: () => !_closed && !_paused && active(),
+    );
+  }
 
   Future<void> setForeground(bool foreground) async {
     if (_closed) return;
@@ -297,11 +294,12 @@ class BoardPublicSync {
   Future<void> _close() async {
     _closed = true;
     _timer?.cancel();
-    await _rows?.cancel();
-    await _status?.cancel();
-    await _publications?.cancel();
-    await _connection?.catchError((Object _) {});
-    await database.close().timeout(const Duration(seconds: 5));
+    await Future.wait([
+      if (_rows case final rows?) rows.cancel(),
+      if (_status case final status?) status.cancel(),
+      if (_publications case final publications?) publications.cancel(),
+      _connection.close(),
+    ]);
   }
 }
 
@@ -309,25 +307,27 @@ class _PublicConnector extends PowerSyncBackendConnector {
   _PublicConnector(this.client, this.active);
   final AppJsonClient client;
   final bool Function() active;
+  late final _scope = WorkspaceScope(
+    active,
+    cancelled: () => StateError('Public service changed'),
+  );
   @override
-  Future<PowerSyncCredentials?> fetchCredentials() async {
-    if (!active()) throw StateError('Public service changed');
+  Future<PowerSyncCredentials?> fetchCredentials() => _scope.run(() async {
     final data = await client.request(
       '/v1/community/sync-credentials',
       body: {},
     );
-    if (!active()) throw StateError('Public service changed');
     return boardSyncCredentials(
       client,
       data,
       userId: 'public:board_game_agent',
       syncScope: 'public',
     );
-  }
+  });
 
   @override
   Future<void> uploadData(PowerSyncDatabase database) async {
-    if (await database.getCrudBatch(limit: 1) != null) {
+    if (await _scope.run(() => database.getCrudBatch(limit: 1)) != null) {
       throw StateError('Public sync is read-only');
     }
   }

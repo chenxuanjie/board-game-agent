@@ -73,14 +73,15 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
       _scopeChanging = false,
       _observing = false;
   String? _setupError, _scopeError, _appliedScope, _requestedScope, _nickname;
-  int _scopeGeneration = 0, _loginGeneration = 0;
+  final _scopeGeneration = WorkspaceGeneration();
+  final _loginGeneration = WorkspaceGeneration();
   Future<void> _scopeQueue = Future.value();
   BoardPersonalStore? _personalStore;
   AppJsonClient? _businessClient;
   GameCommentsService? _comments;
   BoardPublicSync? _publicSync;
   String? _publicSyncError;
-  int _publicGeneration = 0;
+  final _publicGeneration = WorkspaceGeneration();
   final _statisticsReaders = <String, ServiceGameStatistics>{};
 
   /// The application shell owns native discovery; public sync never installs.
@@ -124,7 +125,9 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   GameCommentsService? get comments => _comments;
 
   Future<String> aiAccessToken() async {
-    final gateway = _gateway, current = user, generation = _scopeGeneration;
+    final gateway = _gateway,
+        current = user,
+        generation = _scopeGeneration.current;
     if (gateway is! ServiceIdentityGateway ||
         current == null ||
         _scopeChanging ||
@@ -134,7 +137,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     final token = await gateway.accessToken(current.id);
     if (_disposed ||
         _scopeChanging ||
-        generation != _scopeGeneration ||
+        !_scopeGeneration.isCurrent(generation) ||
         user?.id != current.id) {
       throw StateError('账号已切换，请重新发送');
     }
@@ -297,7 +300,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _queueScope(String? target) {
-    final generation = ++_scopeGeneration;
+    final generation = _scopeGeneration.advance();
     _stopPersonalRefresh();
     _scopeChanging = true;
     _scopeError = null;
@@ -307,7 +310,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     final selectedUser = user;
     final gateway = _gateway;
     _scopeQueue = _scopeQueue.catchError((Object _) {}).then((_) async {
-      if (_disposed || generation != _scopeGeneration) return;
+      if (_disposed || !_scopeGeneration.isCurrent(generation)) return;
       BoardPersonalStore? nextStore;
       try {
         final oldStore = _personalStore;
@@ -354,7 +357,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
           }
           nextStore = await _personalStoreFactory(target, dataset);
         }
-        if (_disposed || generation != _scopeGeneration) {
+        if (_disposed || !_scopeGeneration.isCurrent(generation)) {
           await nextStore?.close();
           nextStore = null;
           return;
@@ -372,11 +375,11 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
         nextStore = null;
         await oldStore?.close();
         _appliedScope = target;
-        if (_disposed || generation != _scopeGeneration) return;
+        if (_disposed || !_scopeGeneration.isCurrent(generation)) return;
         _scopeChanging = false;
         bool active() =>
             !_disposed &&
-            generation == _scopeGeneration &&
+            _scopeGeneration.isCurrent(generation) &&
             currentAccountScope == target &&
             !_scopeChanging;
         final token =
@@ -477,7 +480,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
         }
       } catch (_) {
         await nextStore?.close();
-        if (!_disposed && generation == _scopeGeneration) {
+        if (!_disposed && _scopeGeneration.isCurrent(generation)) {
           _scopeError = '账号数据切换未完成，请重试';
         }
       }
@@ -567,10 +570,10 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     AppJsonClient client,
     bool Function() active,
   ) async {
-    final generation = ++_publicGeneration;
+    final generation = _publicGeneration.advance();
     bool valid() =>
         !_disposed &&
-        generation == _publicGeneration &&
+        _publicGeneration.isCurrent(generation) &&
         active() &&
         identical(_businessClient, client);
     BoardPublicSync? next;
@@ -660,10 +663,13 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
         if (!_disposed) notifyListeners();
       }
     } else if (_businessClient case final client?) {
-      final generation = _scopeGeneration;
+      final generation = _scopeGeneration.current;
       await _startPublicSync(
         client,
-        () => !_disposed && generation == _scopeGeneration && !_scopeChanging,
+        () =>
+            !_disposed &&
+            _scopeGeneration.isCurrent(generation) &&
+            !_scopeChanging,
       );
     }
   }
@@ -701,7 +707,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
       return;
     }
-    final generation = ++_loginGeneration;
+    final generation = _loginGeneration.advance();
     _signingIn = true;
     _setupError = null;
     notifyListeners();
@@ -712,7 +718,9 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
         otp: otp,
       );
       await _scopeQueue;
-      if (_disposed || generation != _loginGeneration || !isSignedIn) return;
+      if (_disposed || !_loginGeneration.isCurrent(generation) || !isSignedIn) {
+        return;
+      }
       if (!usesWebAccount) {
         try {
           await _savedLogins.remember(
@@ -733,7 +741,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> cancelSignIn() async {
-    ++_loginGeneration;
+    _loginGeneration.advance();
     if (isSignedIn) {
       await _identity?.signOut();
     } else {
@@ -743,17 +751,19 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> signOut() async {
-    ++_loginGeneration;
+    _loginGeneration.advance();
     await _identity?.signOut();
     await _scopeQueue;
   }
 
   /// Confirm only local comment durability; an offline upload is not required.
   Future<void> drainLocalWrites() async {
-    final generation = _scopeGeneration;
+    final generation = _scopeGeneration.current;
     if (_scopeChanging || _disposed) throw StateError('账号数据正在切换，请稍后重试');
     await _comments?.drain();
-    if (_scopeChanging || _disposed || generation != _scopeGeneration) {
+    if (_scopeChanging ||
+        _disposed ||
+        !_scopeGeneration.isCurrent(generation)) {
       throw StateError('账号数据正在切换，请稍后重试');
     }
   }
@@ -808,7 +818,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _stopPublicSync() async {
-    ++_publicGeneration;
+    _publicGeneration.advance();
     final sync = _publicSync;
     _publicSync = null;
     _publicSyncError = null;
@@ -831,12 +841,14 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
         unawaited(sync.setForeground(true).catchError((Object _) {}));
       } else if (_businessClient case final client?
           when !_scopeChanging && !_disposed) {
-        final generation = _scopeGeneration;
+        final generation = _scopeGeneration.current;
         unawaited(
           _startPublicSync(
             client,
             () =>
-                !_disposed && generation == _scopeGeneration && !_scopeChanging,
+                !_disposed &&
+                _scopeGeneration.isCurrent(generation) &&
+                !_scopeChanging,
           ),
         );
       }
@@ -875,7 +887,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    ++_loginGeneration;
+    _loginGeneration.advance();
     _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_disconnect());

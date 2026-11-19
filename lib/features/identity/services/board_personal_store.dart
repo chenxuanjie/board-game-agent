@@ -89,6 +89,11 @@ class BoardPersonalStore extends ChangeNotifier {
   BoardPersonalStore({required this.database, required this.datasetId});
   final PowerSyncDatabase database;
   final String datasetId;
+  late final _connection = SyncConnection(
+    disconnect: database.disconnect,
+    close: database.close,
+  );
+  Future<void>? _closing;
   final _baselines = <String, Map<String, Map<String, dynamic>>>{};
   StreamSubscription<dynamic>? _status;
   bool _closed = false;
@@ -132,25 +137,33 @@ class BoardPersonalStore extends ChangeNotifier {
     HttpClientFactory? httpClient,
   }) async {
     if (_closed) throw StateError('Personal store closed');
-    await _status?.cancel();
-    _status = database.statusStream.listen((status) {
-      if (_closed) return;
-      syncError = status.anyError == null ? null : '个人数据已保存在本机，同步未完成';
-      notifyListeners();
-    });
-    await database.connect(
-      connector: connector,
-      options: SyncOptions(httpClient: httpClient ?? createAppHttpClient),
-    );
+    await _connection.connect((isCurrent) async {
+      await _status?.cancel();
+      if (!isCurrent()) return;
+      _status = database.statusStream.listen((status) {
+        if (!isCurrent()) return;
+        syncError = status.anyError == null ? null : '个人数据已保存在本机，同步未完成';
+        notifyListeners();
+      });
+      await database.connect(
+        connector: connector.forConnection(isCurrent),
+        options: SyncOptions(httpClient: httpClient ?? createAppHttpClient),
+      );
+    }, isCurrent: () => !_closed && connector.active());
   }
 
-  Future<void> close() async {
-    if (_closed) return;
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
     _closed = true;
-    await _status?.cancel();
-    await database.disconnect();
-    await database.close();
-    dispose();
+    try {
+      await Future.wait([
+        if (_status case final status?) status.cancel(),
+        _connection.close(),
+      ]);
+    } finally {
+      dispose();
+    }
   }
 
   Map<String, dynamic> _record(String table, Map<String, dynamic> row) => {
@@ -641,26 +654,37 @@ class BoardSyncConnector extends PowerSyncBackendConnector {
   final Future<String> Function() token;
   final bool Function() active;
   final String userId;
-  void _guard() {
-    if (!active()) throw StateError('Account scope changed');
-  }
+  late final _scope = WorkspaceScope(
+    active,
+    cancelled: () => StateError('Account scope changed'),
+  );
+
+  BoardSyncConnector forConnection(bool Function() isCurrent) =>
+      BoardSyncConnector(
+        client: client,
+        store: store,
+        token: token,
+        active: isCurrent,
+        userId: userId,
+      );
 
   @override
-  Future<PowerSyncCredentials?> fetchCredentials() async {
-    _guard();
+  Future<PowerSyncCredentials?> fetchCredentials() => _scope.run(() async {
+    final credential = await _scope.run(token);
     final data = await client.request(
       '/v1/sync/credentials',
       body: {},
-      token: await token(),
+      token: credential,
     );
-    _guard();
     return boardSyncCredentials(client, data, userId: userId);
-  }
+  });
 
   @override
   Future<void> uploadData(PowerSyncDatabase database) async {
-    _guard();
-    final batch = await database.getCrudBatch(limit: 1);
+    if (!identical(database, store.database)) {
+      throw StateError('Personal database changed');
+    }
+    final batch = await _scope.run(() => database.getCrudBatch(limit: 1));
     if (batch == null) return;
     final entry = batch.crud.single;
     if (!_fields.containsKey(entry.table) || entry.metadata == null) {
@@ -671,21 +695,24 @@ class BoardSyncConnector extends PowerSyncBackendConnector {
         mutation['entity'] != entry.table) {
       throw StateError('Mutation identity mismatch');
     }
-    final data = await client.request(
-      '/v1/sync/upload',
-      token: await token(),
-      body: {
-        'dataset_id': store.datasetId,
-        'mutations': [mutation],
-      },
+    final credential = await _scope.run(token);
+    final data = await _scope.run(
+      () => client.request(
+        '/v1/sync/upload',
+        token: credential,
+        body: {
+          'dataset_id': store.datasetId,
+          'mutations': [mutation],
+        },
+      ),
     );
-    _guard();
     final results = data['results'] as List;
     if (results.length != 1 ||
         results.single['id'] != mutation['id'] ||
         results.single['status'] != 'applied') {
       throw StateError('Invalid upload acknowledgement');
     }
+    _scope.check();
     await batch.complete();
   }
 }

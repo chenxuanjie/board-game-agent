@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "archiveSha256": "b74bff71bfd3dd5b5750b4b8276186b4a9b153c849987c093e7bb63d688d7787",
+  "archiveSha256": "8db8f0bd26454f462d2a4e4a860317af57e1a8855015b40442904c8da2d63a0d",
   "packages": [
     {
       "name": "app_about",
       "version": "0.3.0",
-      "commit": "a89dae84b8c1490beece44aaea4291b54ef5ca82",
+      "commit": "44e17a6c65dab1d26c15de8471fd26189655fd5c",
       "path": "shared_packages/app_about"
     },
     {
@@ -17,7 +17,7 @@
     {
       "name": "app_client",
       "version": "0.4.0",
-      "commit": "15aceb688899a67cc1c7b3d4268f84734ae10f59",
+      "commit": "7fb50b8cc363b85ff6ac7bc770670879e87d1516",
       "path": "shared_packages/app_client"
     },
     {
@@ -41,7 +41,7 @@
     {
       "name": "webdav_settings",
       "version": "0.1.0",
-      "commit": "334689b5e150378b3f6547dffa679e2767d4a1d3",
+      "commit": "6a49b8ffe15024d8b9669eb8584e09945cd9df8b",
       "path": "shared_packages/webdav_settings"
     },
     {
@@ -68,14 +68,14 @@
     "shared_packages/app_about/lib/src/app_update_service.dart": "db56a73ee3ed899b0cca37a9b22336d894b71b192b244152e2a4ddd68a6bc5b3",
     "shared_packages/app_about/lib/src/app_update_suppression_store.dart": "c349275ec9433729666447d1aac6b9c7534716d44ad9655b974cd49560b92387",
     "shared_packages/app_about/lib/src/app_update_theme.dart": "770f957149f9006757778b0b0ac8b7c6d971c9ec89ab845f2032b29e1127e4ed",
-    "shared_packages/app_about/lib/src/native_app_update_config.dart": "8e03b2d7138b7dd8d1ce193f9ebb64270b33d0dd4a038c13bf57b743b9ddf369",
+    "shared_packages/app_about/lib/src/native_app_update_config.dart": "f64ab98c5b23b10f79538401e23f70ef42a8133ee94a34d26c80f4fe4d2968f2",
     "shared_packages/app_about/lib/src/native_app_update_service.dart": "b4726f443dd3a853dac061b947e1872babeb1d368b0818bbd46d7afb9af9a747",
-    "shared_packages/app_about/lib/src/native_app_update_service_io.dart": "ef1cd6b0a255b9026cfb2a6e9f4ee313674c6a5c74b7e1e9f980d77eaf4c9459",
+    "shared_packages/app_about/lib/src/native_app_update_service_io.dart": "a3b5b63757ded11fdfc25f33497c2cc84d94a30127401d35de4ef11fd9256ec2",
     "shared_packages/app_about/lib/src/native_app_update_service_stub.dart": "4983e0e0203ff90335b1389b2dc5d409bd4170a68f19bf8acf13c188b952842f",
     "shared_packages/app_about/lib/src/webdav_android_update_config.dart": "8ecc71d241105066aadc2ccb4691e38a4ca989c37a2ee07de3c6b75f37a435cb",
     "shared_packages/app_about/lib/src/webdav_android_update_service.dart": "5829ba197b41a8de25884223197634939eb023673b32ddd3c22527f156da715f",
-    "shared_packages/app_about/lib/src/webdav_android_update_service_io.dart": "9374729f677d2f9bf59be1be33fe721ac2e0d7ffd53839c565ef4f567da7aeb2",
-    "shared_packages/app_about/lib/src/webdav_android_update_service_stub.dart": "713076b09d1d711c832ca518f5e392f2be9843996081e9366dec104ef329d470",
+    "shared_packages/app_about/lib/src/webdav_android_update_service_io.dart": "abcfb605dba8b28d57d995a6f961a9759c9b055744617c714fcbfdf2aa884aa4",
+    "shared_packages/app_about/lib/src/webdav_android_update_service_stub.dart": "16c5d89a3aac154be7c39eb35b5d721e9519e8bf7c7b638822f84862068328c8",
     "shared_packages/app_about/lib/src/webdav_app_update_config.dart": "29aaec0daa3b9a084068d31fd0f0d386e80bb84408074d4f64b0916a2e39506a",
     "shared_packages/app_about/lib/src/webdav_app_update_service.dart": "ace8177f658d7e6c5e359750e6f023878c2dc0126e7045456ac36968040fd415",
     "shared_packages/app_about/lib/src/webdav_app_update_service_io.dart": "ad2ab4de76e83f9dd6a1fb075e8a513cdf7de6fa40fa77065530504daf697ddc",
@@ -93,7 +93,7 @@
     "shared_packages/app_ai_client/lib/src/responses_ai_client.dart": "55c319c1a3cc75dfc8da1f20f86e6295cc7f6790eee146bc80f867a6deee79f5",
     "shared_packages/app_ai_client/lib/src/responses_models.dart": "9724879533f11355fd27eab6e0236f2092567a69adcca1e9d82aa00f9291d4f3",
     "shared_packages/app_ai_client/pubspec.yaml": "324b3804aea8a4d0859508cf884b9137b5a949d1d6f809173e5a6071eaacb5f8",
-    "shared_packages/app_client/lib/app_client.dart": "5dea0d4cf39d3e267d56b44046f6c2ce0b606ce881c389a476aada8eab2fff51",
+    "shared_packages/app_client/lib/app_client.dart": "3073efdb9af4d00fdb47cd9648f278f235226b4e60d10e9bf37a8699719bddad",
     "shared_packages/app_client/lib/src/application_path.dart": "5a8d971d77a43218ee98b484914ad8417aa2601712df3da72200c153ad546287",
     "shared_packages/app_client/lib/src/authorized_service.dart": "21971335dd45bc227bb162ee6aea4db42f24979bf2e562e77300318295b416a7",
     "shared_packages/app_client/lib/src/failure.dart": "3dc354e82b275737e1367ed027fe25fe4210ad8a94864c96f77c65ecdf581497",
@@ -103,7 +103,9 @@
     "shared_packages/app_client/lib/src/service_session.dart": "df824d8d7d7b3113f6c7c403ea71d689ff613d418c48f3fabf7b71fa8f0cd5bb",
     "shared_packages/app_client/lib/src/service_update_source.dart": "03019a497c275d7d521d1cd827b96098edbd8d161f05c2a053d36356125d58fd",
     "shared_packages/app_client/lib/src/session_store.dart": "c5c9fc8da32aed2798fdce1919db3cae3d33f05cc27fcfe0d01e60b84720dc58",
+    "shared_packages/app_client/lib/src/sync_connection.dart": "d043b1c4ae821513033a03ad8b2745cbee014a4c717784a935b5320ac6504b12",
     "shared_packages/app_client/lib/src/workspace_refresh.dart": "8feeb0fef99d6dc67de171032d6408630d03d45d13d7d0d2c4b475a396c7dff9",
+    "shared_packages/app_client/lib/src/workspace_scope.dart": "4a51480933a42f8217a6ed750899b14a545466f5d84268256b98e711d83e7690",
     "shared_packages/app_client/lib/updates.dart": "69c9f57c832a1a4c8d16c78241b31fbc4c74e46192cda85326c3ed5c2615c481",
     "shared_packages/app_client/pubspec.yaml": "800e2703265e1c654b9b68d50ddace9fe9c4138b75ca42c6e5086a85140e260e",
     "shared_packages/app_identity/LICENSE": "1209577ff8a432b385d9fdd45693828dde24d63d1db96fb58e149545ed15b534",
@@ -140,7 +142,7 @@
     "shared_packages/webdav_settings/lib/src/webdav_connection_tester.dart": "216671fe63ad79519dc1ef64e2fcd1bd512bc7583432a624fcaf23688ca1b3b3",
     "shared_packages/webdav_settings/lib/src/webdav_settings_controller.dart": "d1013b5c3be077c81e4254b79b720e58313b14d150a23af1f8b44a03ade6c477",
     "shared_packages/webdav_settings/lib/src/webdav_settings_model.dart": "5dccc039835a2a320fb4fbe9f76b408f6d172ae4e1acabb1140608c4352009ca",
-    "shared_packages/webdav_settings/lib/src/webdav_settings_section.dart": "1051bf12497eae90d7c8bdc2f25d61733f506eb1b0f587d8ccd3196f7462a258",
+    "shared_packages/webdav_settings/lib/src/webdav_settings_section.dart": "0ad46b30120b62a7b2ec85ee958de0c44a8d7942e2909926a6729b29b9a03d4e",
     "shared_packages/webdav_settings/lib/src/webdav_settings_store.dart": "94a3c3ba346add431aa59448e2fa64bae863bc91cd8193d285a2f8a2ad1a0c41",
     "shared_packages/webdav_settings/lib/src/webdav_sync_activity_indicator.dart": "3562d026bf3d079c0bb02a3fbb1a625f76129434a34d09014dc122f076485d05",
     "shared_packages/webdav_settings/lib/src/webdav_sync_status_icons.dart": "08977dd22ae95662fc8f6fd9a04b20c69122e10380e11d373f0d00394bcd24ad",

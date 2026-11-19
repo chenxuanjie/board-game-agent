@@ -55,7 +55,7 @@ final class ServiceIdentityGateway
   bool _pendingLogout = false, _disposed = false, _loaded = false;
   bool _authenticating = false, _cancelSaveFailed = false;
   Future<void>? _cancelSave;
-  int _generation = 0;
+  final _generation = WorkspaceGeneration();
   Future<void> _writes = Future.value();
   Future<IdentityUser?>? _verification;
   String? _access, _datasetId;
@@ -84,6 +84,7 @@ final class ServiceIdentityGateway
   }
 
   Future<String> accessToken(String expectedUser) async {
+    final generation = _generation.current;
     if (_user?.id != expectedUser || _pendingLogout || _disposed) {
       throw const IdentityFailure(IdentityFailureCode.sessionRejected);
     }
@@ -93,6 +94,7 @@ final class ServiceIdentityGateway
         )) {
       await verifyCurrentUser();
     }
+    _check(generation);
     if (_user?.id != expectedUser ||
         _access == null ||
         _pendingLogout ||
@@ -108,7 +110,7 @@ final class ServiceIdentityGateway
   Stream<IdentityEvent> get changes => _events.stream;
 
   void _check(int generation) {
-    if (_disposed || generation != _generation) {
+    if (_disposed || !_generation.isCurrent(generation)) {
       throw const IdentityFailure(IdentityFailureCode.cancelled);
     }
   }
@@ -138,7 +140,7 @@ final class ServiceIdentityGateway
 
   Future<void> initialize() async {
     if (_loaded) return;
-    final generation = _generation;
+    final generation = _generation.current;
     try {
       final raw = await store.read().timeout(const Duration(seconds: 10));
       _check(generation);
@@ -200,7 +202,7 @@ final class ServiceIdentityGateway
     await initialize();
     if (_user != null) await signOut();
     if (_pendingLogout) await _finishLogout();
-    final generation = _generation;
+    final generation = _generation.current;
     _authenticating = true;
     try {
       final data = await session.login(account, password, otp ?? '');
@@ -222,7 +224,8 @@ final class ServiceIdentityGateway
       _events.add(IdentityEvent(type: IdentityEventType.signedIn, user: _user));
       return _user!;
     } catch (error) {
-      if (generation == _generation && (_user != null || _refresh != null)) {
+      if (_generation.isCurrent(generation) &&
+          (_user != null || _refresh != null)) {
         try {
           await signOut();
         } catch (_) {
@@ -236,17 +239,22 @@ final class ServiceIdentityGateway
   }
 
   @override
-  Future<IdentityUser?> verifyCurrentUser() =>
-      _verification ??= _verify().whenComplete(() => _verification = null);
+  Future<IdentityUser?> verifyCurrentUser() {
+    final generation = _generation.current;
+    return _verification ??= _verify(generation).whenComplete(() {
+      if (_generation.isCurrent(generation)) _verification = null;
+    });
+  }
 
-  Future<IdentityUser?> _verify() async {
+  Future<IdentityUser?> _verify(int generation) async {
     await initialize();
+    _check(generation);
     if (_pendingLogout) {
       await _finishLogout();
+      _check(generation);
       return null;
     }
     if (!browser && _refresh == null) return null;
-    final generation = _generation;
     final expected = _user?.id;
     try {
       final data = await session.refresh(_refresh);
@@ -264,13 +272,14 @@ final class ServiceIdentityGateway
       return _user;
     } catch (error) {
       final failure = _failure(error);
-      if (generation == _generation &&
+      if (_generation.isCurrent(generation) &&
           failure.code == IdentityFailureCode.sessionRejected) {
         _user = null;
         _refresh = null;
         _access = null;
         _datasetId = null;
         await _persist(null);
+        _check(generation);
         // Browsers must probe HttpOnly cookies even for a fresh guest. The
         // service's missing-session response is normal in that case, rather
         // than evidence that a known login expired. Keep protocol/identity
@@ -289,7 +298,8 @@ final class ServiceIdentityGateway
 
   @override
   void cancelRequests() {
-    _generation++;
+    _generation.advance();
+    _verification = null;
     _access = null;
     session.client.cancelRequests();
     if (_authenticating) {

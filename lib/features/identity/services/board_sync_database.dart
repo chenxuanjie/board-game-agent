@@ -44,22 +44,15 @@ PowerSyncCredentials boardSyncCredentials(
   required String userId,
   String? syncScope,
 }) {
-  final endpoint = Uri.parse(data['endpoint'] as String);
-  final browserProxy = client.baseUri.path == '/api/';
-  if (data['user_id'] != userId ||
-      data['app_id'] != 'board_game_agent' ||
-      data['sync_scope'] != syncScope ||
-      !['http', 'https'].contains(endpoint.scheme) ||
-      endpoint.userInfo.isNotEmpty ||
-      endpoint.hasQuery ||
-      endpoint.hasFragment ||
-      !browserProxy && endpoint.origin != client.origin.origin) {
-    throw StateError('Sync identity mismatch');
-  }
-  return PowerSyncCredentials.fromJson({
-    ...data,
-    'endpoint': browserProxy
-        ? client.baseUri.resolve('powersync/').toString()
-        : '${(data['endpoint'] as String).replaceFirst(RegExp(r'/+$'), '')}/',
-  });
+  return PowerSyncCredentials.fromJson(
+    SyncCredentialScope(
+      serviceOrigin: client.origin,
+      appId: 'board_game_agent',
+      userId: userId,
+      syncScope: syncScope,
+      proxyEndpoint: client.baseUri.path == '/api/'
+          ? client.baseUri.resolve('powersync/')
+          : null,
+    ).validate(data),
+  );
 }

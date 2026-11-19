@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:app_client/app_client.dart';
@@ -348,6 +349,41 @@ void main() {
       await expectLater(connector(native).fetchCredentials(), throwsStateError);
     },
   );
+  test(
+    'switching account while waiting on a token skips the sync request',
+    () async {
+      final started = Completer<void>();
+      final token = Completer<String>();
+      var active = true, requests = 0;
+      final client = AppJsonClient(
+        Uri.parse('https://api.test'),
+        applicationId: 'board_game_agent',
+        client: MockClient((_) async {
+          requests++;
+          return http.Response('{}', 500);
+        }),
+      );
+      addTearDown(client.close);
+      final connector = BoardSyncConnector(
+        client: client,
+        store: store,
+        token: () {
+          started.complete();
+          return token.future;
+        },
+        active: () => active,
+        userId: 'alice',
+      );
+      final pending = connector.fetchCredentials();
+      final rejection = expectLater(pending, throwsStateError);
+      await started.future;
+      active = false;
+      token.complete('obsolete');
+      await rejection;
+      expect(requests, 0);
+    },
+  );
+
   test(
     'local chat timestamps become aware UTC and invalid text never poisons the SDK queue',
     () async {
