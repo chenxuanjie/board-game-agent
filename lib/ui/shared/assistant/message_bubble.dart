@@ -1,3 +1,4 @@
+import 'package:app_ai_assistant/app_ai_assistant.dart' show AssistantMarkdown;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter_markdown/flutter_markdown.dart';
@@ -9,7 +10,6 @@ import '../../../features/assistant/models/rule_citation.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../core/localization/app_copy.dart';
 import 'assistant_motion.dart';
-import 'assistant_markdown.dart';
 
 class MessageBubble extends StatelessWidget {
   const MessageBubble({

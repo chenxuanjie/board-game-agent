@@ -1,4 +1,4 @@
-# Build context: staged workspace with board-game-agent and apps/app-foundation/legacy_packages.
+# Build context: staged workspace with board-game-agent and its app-foundation packages.
 FROM --platform=$BUILDPLATFORM ubuntu:22.04 AS flutter-sdk
 ARG FLUTTER_VERSION=3.41.9
 ENV DEBIAN_FRONTEND=noninteractive
@@ -22,7 +22,7 @@ RUN flutter pub get --enforce-lockfile
 
 FROM dependencies AS builder
 WORKDIR /workspace
-COPY apps/app-foundation/legacy_packages ./apps/app-foundation/legacy_packages
+COPY apps/app-foundation/ ./apps/app-foundation/
 WORKDIR /workspace/board-game-agent
 COPY board-game-agent/pubspec.yaml board-game-agent/pubspec.lock ./
 COPY board-game-agent/lib ./lib

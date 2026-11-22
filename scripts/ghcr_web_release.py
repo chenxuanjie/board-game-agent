@@ -24,6 +24,10 @@ from ghcr_compose import render as render_compose
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = Path("packaging/ci/shared-packages.tar.gz")
 LOCK = Path("packaging/ci/shared-packages.lock.json")
+SHARED_PACKAGE_PREFIXES = (
+    "apps/app-foundation/legacy_packages/",
+    "apps/app-foundation/packages/",
+)
 AI_INPUTS = ("packaging/docker/Dockerfile.ai", "packaging/docker/ai-requirements.lock", "services/web_account/requirements.txt",
              "services/web_account/ai_app.py", "services/web_account/ai_proxy.py")
 
@@ -158,7 +162,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def dependencies(root):
+def dependencies(root, *, from_snapshot=False):
     seen = set()
     pending = [root]
     while pending:
@@ -168,7 +172,12 @@ def dependencies(root):
         if not folder.is_relative_to(root.parent):
             raise ValueError("Path dependency escaped the workspace")
         seen.add(folder)
-        document = yaml.safe_load((folder / "pubspec.yaml").read_text(encoding="utf-8-sig"))
+        manifest = folder / "pubspec.yaml"
+        if from_snapshot and not manifest.is_file():
+            path = folder.relative_to(root.parent).as_posix()
+            raise ValueError(f"Missing {path}/pubspec.yaml in the Web build inputs. "
+                             "Commit the dependency and regenerate the shared-package snapshot.")
+        document = yaml.safe_load(manifest.read_text(encoding="utf-8-sig"))
         for section in ("dependencies", "dev_dependencies", "dependency_overrides"):
             for value in (document.get(section) or {}).values():
                 if isinstance(value, dict) and "path" in value:
@@ -181,15 +190,15 @@ def snapshot(root=ROOT):
     packages = []
     files = {}
     for folder, document in sorted(dependencies(root), key=lambda item: str(item[0])):
-        if git(folder, "status", "--porcelain", "--untracked-files=all"):
+        prefix = folder.relative_to(root.parent).as_posix()
+        if not prefix.startswith(SHARED_PACKAGE_PREFIXES):
+            raise ValueError("External dependency must be under app-foundation packages or legacy_packages")
+        if git(folder, "status", "--porcelain", "--untracked-files=all", "--", "."):
             raise ValueError(f"Commit dependency changes first: {document['name']}")
         commit = git(folder, "rev-parse", "HEAD")
-        prefix = folder.relative_to(root.parent).as_posix()
-        if not prefix.startswith("apps/app-foundation/legacy_packages/"):
-            raise ValueError("External dependency must be under apps/app-foundation/legacy_packages")
         packages.append({"name": document["name"], "version": document.get("version"),
                          "commit": commit, "path": prefix})
-        names = git(folder, "ls-files", "-z").split("\0")
+        names = git(folder, "ls-files", "-z", "--", ".").split("\0")
         for name in names:
             if not name or not (name.startswith(("lib/", "assets/")) or
                                 name in {"pubspec.yaml", "pubspec.lock", "LICENSE", "NOTICE"}):
@@ -254,6 +263,14 @@ def prepare(destination, root=ROOT):
             extract(archive, project)
         with tarfile.open(fileobj=io.BytesIO(packed), mode="r:gz") as archive:
             extract(archive, workspace, record["files"])
+        required = {
+            folder.relative_to(workspace).as_posix(): (document["name"], document.get("version"))
+            for folder, document in dependencies(project, from_snapshot=True)
+        }
+        pinned = {item["path"]: (item["name"], item["version"]) for item in record["packages"]}
+        if required != pinned or len(pinned) != len(record["packages"]):
+            raise ValueError("The shared-package snapshot does not match the application's path dependencies. "
+                             "Regenerate the snapshot before preparing the Web build.")
         spec = importlib.util.spec_from_file_location("bga_build_context", root / "scripts/docker_build_context.py")
         helper = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(helper)

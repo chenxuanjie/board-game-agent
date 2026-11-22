@@ -112,7 +112,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 powershell -ExecutionPolicy Bypass -File scripts/package-docker.ps1
 ```
 
-源码 ZIP 保留 `board-game-agent-<版本>-docker.zip` 命名，默认放在 `build/docker-source/` 并只留最新一份，须与 `release/` 中的 `*-images.tar` 区分。它包含 Flutter 源码、实际 path 依赖、Web 资源、构建覆盖文件和脚本，不包含桌游 docs/PDF、凭据或本机缓存；打包不编译。解压后在同一构建上下文内保留 `board-game-agent/` 和 `apps/app-foundation/legacy_packages/`。构建上下文仍由 `Dockerfile.dockerignore` 白名单限制。
+源码 ZIP 保留 `board-game-agent-<版本>-docker.zip` 命名，默认放在 `build/docker-source/` 并只留最新一份，须与 `release/` 中的 `*-images.tar` 区分。它包含 Flutter 源码、实际 path 依赖、Web 资源、构建覆盖文件和脚本，不包含桌游 docs/PDF、凭据或本机缓存；打包不编译。解压后在同一构建上下文内保留 `board-game-agent/` 和 `apps/app-foundation/` 下的依赖目录。构建上下文仍由 `Dockerfile.dockerignore` 白名单限制。
 
 ## 与 USV 参考方案的关系及验证边界
 

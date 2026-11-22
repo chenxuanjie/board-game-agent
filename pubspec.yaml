@@ -12,6 +12,8 @@ dependencies:
     sdk: flutter
   app_about:
     path: ../apps/app-foundation/legacy_packages/app_about
+  app_ai_assistant:
+    path: ../apps/app-foundation/packages/app_ai_assistant
   app_ai_client:
     path: ../apps/app-foundation/legacy_packages/app_ai_client
   app_client:

@@ -191,10 +191,105 @@ services:
         packed = (ROOT / release.SNAPSHOT).read_bytes()
         self.assertEqual(record["archiveSha256"], release.digest(packed))
         self.assertTrue(all(len(item["commit"]) == 40 for item in record["packages"]))
-        self.assertTrue(all(item["path"].startswith("apps/app-foundation/legacy_packages/") for item in record["packages"]))
+        self.assertTrue(all(item["path"].startswith(release.SHARED_PACKAGE_PREFIXES) for item in record["packages"]))
         with tempfile.TemporaryDirectory() as directory:
             with tarfile.open(fileobj=io.BytesIO(packed), mode="r:gz") as archive:
                 release.extract(archive, Path(directory), record["files"])
+
+    def test_snapshot_reads_workspace_members_relative_to_their_own_roots(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            foundation = workspace / "apps/app-foundation"
+            board = workspace / "board-game-agent"
+            board.mkdir()
+            (board / "pubspec.yaml").write_text(
+                "name: example\ndependencies:\n  assistant:\n"
+                "    path: ../apps/app-foundation/packages/assistant\n",
+                encoding="utf-8",
+            )
+            for name in ("assistant", "contract"):
+                package = foundation / "packages" / name
+                (package / "lib").mkdir(parents=True)
+                dependency = "dependencies:\n  contract:\n    path: ../contract\n" if name == "assistant" else ""
+                (package / "pubspec.yaml").write_text(
+                    f"name: {name}\nversion: 0.1.0\n{dependency}", encoding="utf-8"
+                )
+                (package / "lib" / f"{name}.dart").write_text(f"library {name};", encoding="utf-8")
+            release.git(foundation, "init", "-q")
+            release.git(foundation, "add", "--", ".")
+            release.git(foundation, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+                        "-c", "commit.gpgsign=false", "commit", "-qm", "Snapshot fixture")
+
+            release.snapshot(board)
+            record = json.loads((board / release.LOCK).read_text(encoding="utf-8"))
+            self.assertEqual({item["name"] for item in record["packages"]}, {"assistant", "contract"})
+            self.assertEqual({item["commit"] for item in record["packages"]}, {release.git(foundation, "rev-parse", "HEAD")})
+            self.assertIn("apps/app-foundation/packages/assistant/lib/assistant.dart", record["files"])
+            self.assertIn("apps/app-foundation/packages/contract/pubspec.yaml", record["files"])
+
+            (foundation / "packages/assistant/lib/assistant.dart").write_text("library changed;", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Commit dependency changes first"):
+                release.snapshot(board)
+
+    def test_prepare_requires_pins_for_the_committed_dependency_graph(self):
+        with tempfile.TemporaryDirectory() as directory:
+            board = Path(directory) / "board-game-agent"
+            (board / "scripts").mkdir(parents=True)
+            (board / "scripts/docker_build_context.py").write_text(
+                "def stage_build_context(project, destination):\n    destination.mkdir()\n",
+                encoding="utf-8",
+            )
+            manifest = (
+                b"name: board\ndependencies:\n  assistant:\n"
+                b"    path: ../apps/app-foundation/packages/assistant\n"
+            )
+            project = io.BytesIO()
+            with tarfile.open(fileobj=project, mode="w") as archive:
+                item = tarfile.TarInfo("pubspec.yaml")
+                item.size = len(manifest)
+                archive.addfile(item, io.BytesIO(manifest))
+            assistant_path = "apps/app-foundation/packages/assistant"
+            contract_path = "apps/app-foundation/packages/contract"
+            files = {
+                f"{assistant_path}/pubspec.yaml": (
+                    b"name: assistant\nversion: 0.1.0\ndependencies:\n"
+                    b"  contract:\n    path: ../contract\n"
+                ),
+            }
+            pins = [{"path": assistant_path, "name": "assistant", "version": "0.1.0"}]
+            (board / release.LOCK).parent.mkdir(parents=True)
+
+            def write_snapshot():
+                packed = io.BytesIO()
+                with tarfile.open(fileobj=packed, mode="w:gz") as archive:
+                    for name, content in files.items():
+                        member = tarfile.TarInfo(name)
+                        member.size = len(content)
+                        archive.addfile(member, io.BytesIO(content))
+                snapshot = packed.getvalue()
+                (board / release.SNAPSHOT).write_bytes(snapshot)
+                record = {"schemaVersion": 1, "archiveSha256": release.digest(snapshot),
+                          "files": {name: release.digest(content) for name, content in files.items()},
+                          "packages": pins}
+                (board / release.LOCK).write_text(json.dumps(record), encoding="utf-8")
+
+            destination = Path(directory) / "context"
+            with patch.object(release, "git", return_value=project.getvalue()):
+                write_snapshot()
+                with self.assertRaisesRegex(ValueError, "packages/contract/pubspec.yaml"):
+                    release.prepare(destination, board)
+                self.assertFalse(destination.exists())
+
+                files[f"{contract_path}/pubspec.yaml"] = b"name: contract\nversion: 0.1.0\n"
+                write_snapshot()
+                with self.assertRaisesRegex(ValueError, "snapshot does not match"):
+                    release.prepare(destination, board)
+                self.assertFalse(destination.exists())
+
+                pins.append({"path": contract_path, "name": "contract", "version": "0.1.0"})
+                write_snapshot()
+                release.prepare(destination, board)
+                self.assertTrue(destination.is_dir())
 
     def test_metadata_is_scoped_to_the_requested_owner_and_commit(self):
         record = release.metadata("Example/board-game-agent", "a" * 40, "codex/board-service-business")

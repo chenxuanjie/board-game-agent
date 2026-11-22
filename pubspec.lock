@@ -8,6 +8,13 @@ packages:
       relative: true
     source: path
     version: "0.3.0"
+  app_ai_assistant:
+    dependency: "direct main"
+    description:
+      path: "../apps/app-foundation/packages/app_ai_assistant"
+      relative: true
+    source: path
+    version: "0.1.0"
   app_ai_client:
     dependency: "direct main"
     description:
@@ -29,6 +36,13 @@ packages:
       relative: true
     source: path
     version: "0.4.2"
+  app_module_api:
+    dependency: transitive
+    description:
+      path: "../apps/app-foundation/packages/app_module_api"
+      relative: true
+    source: path
+    version: "0.1.0"
   archive:
     dependency: transitive
     description:

@@ -73,7 +73,7 @@ API 须先部署支持 `0018_release_batches` 的版本并执行迁移。仓库�
 python scripts/ghcr_web_release.py snapshot
 ```
 
-该工具从 `../apps/app-foundation/legacy_packages/` 下的实际依赖闭包读取已跟踪的 `lib`、`assets`、pubspec 和许可，记录完整提交、版本和每个文件摘要。快照与锁定文件一起提交；依赖目录或内容变化时重新生成两份文件。
+该工具从 `../apps/app-foundation/packages/` 和 `../apps/app-foundation/legacy_packages/` 的实际依赖闭包读取已提交的 `lib`、`assets`、pubspec 和许可，记录完整提交、版本和每个文件摘要。快照与锁定文件一起提交；依赖目录或内容变化时重新生成两份文件。
 
 Actions 使用当前提交与固定依赖快照生成白名单构建上下文，不复制工作区其他应用或私有 profile。先构建实际镜像，再在隔离容器中核对静态资源、跨源隔离响应头、WASM MIME、同源路径、Cookie/CSRF、PDF Range/HEAD、SSE/WebSocket 和模型代理边界；验收通过后按所选模式输出构建记录或推送 GHCR，推送后生成固定镜像 digest 的 Compose。未请求完整业务测试时不自动运行 Flutter/后台全套测试，不把模拟接口验证描述为 NAS 登录验收。
 

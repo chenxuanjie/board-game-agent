@@ -24,6 +24,8 @@
 !apps/app-foundation/
 !apps/app-foundation/legacy_packages/
 !apps/app-foundation/legacy_packages/**
+!apps/app-foundation/packages/
+!apps/app-foundation/packages/**
 !dependency-manifests/
 !dependency-manifests/**
 **/.git
