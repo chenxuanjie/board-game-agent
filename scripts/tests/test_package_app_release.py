@@ -26,6 +26,9 @@ class NativePackageEntryTests(unittest.TestCase):
         self.profiles.mkdir()
         self.profile = self.profiles / 'test.json'
         self.profile.write_text(json.dumps({'projectDir': str(self.project), 'releaseDir': 'release'}))
+        self.publisher = self.project.parent / 'apps/app-foundation/legacy_packages/flutter_release_publisher'
+        (self.publisher / 'bin').mkdir(parents=True)
+        (self.publisher / 'bin/publish.dart').write_text('void main() {}\n')
         self.bin = self.project / 'fake-bin'
         self.bin.mkdir()
         self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ['PATH'])
@@ -39,10 +42,10 @@ class NativePackageEntryTests(unittest.TestCase):
                                'sha256': hashlib.sha256(package.read_bytes()).hexdigest()}]}))
 
     def run_entry(self, exit_code):
-        (self.bin / 'dart.cmd').write_text(f'@echo off\r\nexit /b {exit_code}\r\n')
+        (self.bin / 'dart.cmd').write_text(f'@echo off\nif not exist bin\\publish.dart exit /b 9\nexit /b {exit_code}\n')
         return subprocess.run(['pwsh', '-NoProfile', '-File', str(self.project / 'scripts/package-app-release.ps1'),
-                               '-Target', 'android', '-ProfilesDirectory', str(self.profiles),
-                               '-PublisherRoot', str(self.project)], env=self.env, capture_output=True,
+                               '-Target', 'android', '-ProfilesDirectory', str(self.profiles)],
+                              cwd=self.temp.name, env=self.env, capture_output=True,
                               text=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
 
     def test_successful_package_runs_targeted_retention(self):

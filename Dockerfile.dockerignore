@@ -20,8 +20,10 @@
 !board-game-agent/packaging/
 !board-game-agent/packaging/docker/
 !board-game-agent/packaging/docker/**
-!shared_packages/
-!shared_packages/**
+!apps/
+!apps/app-foundation/
+!apps/app-foundation/legacy_packages/
+!apps/app-foundation/legacy_packages/**
 !dependency-manifests/
 !dependency-manifests/**
 **/.git

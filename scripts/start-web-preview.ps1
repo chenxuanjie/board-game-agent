@@ -5,7 +5,7 @@ param(
     [string]$Certificate,
     [string]$PrivateKey,
     [string]$ApiUpstream = 'https://cznas.pp.ua:18281',
-    [string]$Python = 'C:/Study/MyCode/MyProject/apps/app_data_service/.venv/Scripts/python.exe'
+    [string]$Python = (Join-Path $PSScriptRoot '../../apps/app_data_service/.venv/Scripts/python.exe')
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))

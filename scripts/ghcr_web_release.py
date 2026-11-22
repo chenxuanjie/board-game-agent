@@ -185,8 +185,8 @@ def snapshot(root=ROOT):
             raise ValueError(f"Commit dependency changes first: {document['name']}")
         commit = git(folder, "rev-parse", "HEAD")
         prefix = folder.relative_to(root.parent).as_posix()
-        if not prefix.startswith("shared_packages/"):
-            raise ValueError("External dependency must be under shared_packages")
+        if not prefix.startswith("apps/app-foundation/legacy_packages/"):
+            raise ValueError("External dependency must be under apps/app-foundation/legacy_packages")
         packages.append({"name": document["name"], "version": document.get("version"),
                          "commit": commit, "path": prefix})
         names = git(folder, "ls-files", "-z").split("\0")

@@ -175,7 +175,7 @@ services:
         self.assertNotIn("volumes:", text)
 
     def test_archive_escape_and_incomplete_snapshots_are_rejected(self):
-        for path in ("../private", "/private", "shared_packages/example/lib/value.dart"):
+        for path in ("../private", "/private", "apps/app-foundation/legacy_packages/example/lib/value.dart"):
             packed = io.BytesIO()
             with tarfile.open(fileobj=packed, mode="w") as archive:
                 item = tarfile.TarInfo(path)
@@ -191,6 +191,7 @@ services:
         packed = (ROOT / release.SNAPSHOT).read_bytes()
         self.assertEqual(record["archiveSha256"], release.digest(packed))
         self.assertTrue(all(len(item["commit"]) == 40 for item in record["packages"]))
+        self.assertTrue(all(item["path"].startswith("apps/app-foundation/legacy_packages/") for item in record["packages"]))
         with tempfile.TemporaryDirectory() as directory:
             with tarfile.open(fileobj=io.BytesIO(packed), mode="r:gz") as archive:
                 release.extract(archive, Path(directory), record["files"])

@@ -22,16 +22,19 @@ class BuildContextTests(unittest.TestCase):
                      'web/index.html', 'services/web_account/app.py', 'packaging/docker/nginx.conf', 'packaging/docker/nginx-main.conf',
                      'assets/catalog.json', 'assets/games/sample/game.json',
                      'assets/games/sample/docs/private.pdf', '.env', 'tmp/private.txt',
-                     '../unrelated-project/private.txt', '../shared_packages/example/lib/client.dart',
-                     '../shared_packages/example/.env', '../shared_packages/example/build/private.txt'):
+                     '../unrelated-project/private.txt', '../apps/app-foundation/legacy_packages/example/lib/client.dart',
+                     '../apps/app-foundation/legacy_packages/support/lib/support.dart',
+                     '../apps/app-foundation/legacy_packages/example/.env', '../apps/app-foundation/legacy_packages/example/build/private.txt'):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('fixture')
-        (self.workspace / 'shared_packages/example/pubspec.yaml').write_text('name: example\n')
+        packages = self.workspace / 'apps/app-foundation/legacy_packages'
+        (packages / 'example/pubspec.yaml').write_text('name: example\ndependencies:\n  support:\n    path: ../support\n')
+        (packages / 'support/pubspec.yaml').write_text('name: support\n')
         (self.root / 'pubspec.yaml').write_text('''name: fixture
 dependencies:
   example:
-    path: ../shared_packages/example
+    path: ../apps/app-foundation/legacy_packages/example
 flutter:
   assets:
     - assets/catalog.json
@@ -46,12 +49,14 @@ flutter:
         release.stage_build_context(self.root, self.stage)
         names = {p.relative_to(self.stage).as_posix() for p in self.stage.rglob('*') if p.is_file()}
         self.assertIn('board-game-agent/assets/catalog.json', names)
-        self.assertIn('shared_packages/example/lib/client.dart', names)
+        self.assertIn('apps/app-foundation/legacy_packages/example/lib/client.dart', names)
+        self.assertIn('apps/app-foundation/legacy_packages/support/lib/support.dart', names)
+        self.assertIn('dependency-manifests/apps/app-foundation/legacy_packages/support/pubspec.yaml', names)
         self.assertFalse(any('.env' in p or '/docs/' in p or '/build/' in p or 'unrelated-project' in p or '/tmp/' in p for p in names))
 
     def test_dependency_outside_workspace_is_rejected(self):
         manifest = self.root / 'pubspec.yaml'
-        manifest.write_text(manifest.read_text().replace('../shared_packages/example', '../../outside'))
+        manifest.write_text(manifest.read_text().replace('../apps/app-foundation/legacy_packages/example', '../../outside'))
         with self.assertRaisesRegex(release.ReleaseError, 'escaped'):
             release.stage_build_context(self.root, self.stage)
 

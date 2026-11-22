@@ -18,7 +18,7 @@ Web 不尝试直连认证，改由同源网关完成账号登录与 Cookie 会�
 
 ## 代码归属
 
-- 公共包 `../shared_packages/app_identity`：直连接口、状态机、取消请求、安全存储、恢复与退出。
+- 公共包 `../apps/app-foundation/legacy_packages/app_identity`：直连接口、状态机、取消请求、安全存储、恢复与退出。
 - `lib/features/identity/`：默认 NAS 配置、平台能力、生命周期验证与个人数据作用域。
 - `lib/ui/shared/account_screen.dart`：共用账号页；Web 使用同一表单，隐藏原生专用地址选择与保存密码。
 - `integration_test/direct_synology_auth_test.dart`：真实原生网络、系统安全存储、重建适配器恢复、退出后旧会话失效验证。

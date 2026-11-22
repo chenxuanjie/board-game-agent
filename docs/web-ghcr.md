@@ -41,7 +41,7 @@ pwsh -NoProfile -File scripts/start-web-preview.ps1
 pwsh -NoProfile -File scripts/start-web-preview.ps1 -Https -Certificate C:/certs/localhost.pem -PrivateKey C:/certs/localhost-key.pem
 ```
 
-HTTP 默认 `http://127.0.0.1:8083`，HTTPS 默认 `https://127.0.0.1:8084`；也可使用同端口的 localhost。现有本机后台 `.venv` 提供 httpx、Starlette、uvicorn，可通过 `-Python` 指定其他已准备的环境；`-ApiUpstream` 仅接受固定 HTTPS origin 或回环 HTTP。缺依赖或端口被占用直接报错，不安装另一套运行库、不停止未知进程。publisher profile 的 `web.previewScript`、`apiUpstream`、`previewPython` 指向同一实现，避免构建后预览又变回纯静态服务器。
+HTTP 默认 `http://127.0.0.1:8083`，HTTPS 默认 `https://127.0.0.1:8084`，也可使用同端口的 localhost。脚本默认使用相对于工程根目录的 `../apps/app_data_service/.venv/Scripts/python.exe`，可通过 `-Python` 指定其他已准备的环境。`-ApiUpstream` 仅接受固定 HTTPS origin 或回环 HTTP。缺依赖或端口被占用时直接报错。publisher profile 的 `web.previewScript`、`apiUpstream`、`previewPython` 使用同一套预览接线。
 
 本地预览白名单包含 `http://127.0.0.1:8083`、`http://localhost:8083` 及对应的 HTTPS 8084 两个地址。配置生成工具不传 `--preview-origin` 时保留现有附加来源并补入这四项；显式传入时按所列来源配置。2026-11-01 在当前内置浏览器实测，两个 HTTP 回环地址均属于安全上下文，能正常收发 Secure/HttpOnly 的 `__Host-` Cookie，不需要修改 Cookie 属性。这个本地例外不扩展到 NAS 域名或局域网 IP 的 HTTP；正式 NAS 入口继续使用 HTTPS，其他浏览器应实际验证，必要时使用本机 HTTPS。
 
@@ -73,7 +73,7 @@ API 须先部署支持 `0018_release_batches` 的版本并执行迁移。仓库�
 python scripts/ghcr_web_release.py snapshot
 ```
 
-该工具只从实际依赖闭包的已跟踪 `lib`、`assets`、pubspec 和许可生成确定性的源码快照，记录完整提交、版本和每个文件摘要。快照与锁定文件一起提交；修改公共库后须重新生成，不能只改锁文件的提交号。
+该工具从 `../apps/app-foundation/legacy_packages/` 下的实际依赖闭包读取已跟踪的 `lib`、`assets`、pubspec 和许可，记录完整提交、版本和每个文件摘要。快照与锁定文件一起提交；依赖目录或内容变化时重新生成两份文件。
 
 Actions 使用当前提交与固定依赖快照生成白名单构建上下文，不复制工作区其他应用或私有 profile。先构建实际镜像，再在隔离容器中核对静态资源、跨源隔离响应头、WASM MIME、同源路径、Cookie/CSRF、PDF Range/HEAD、SSE/WebSocket 和模型代理边界；验收通过后按所选模式输出构建记录或推送 GHCR，推送后生成固定镜像 digest 的 Compose。未请求完整业务测试时不自动运行 Flutter/后台全套测试，不把模拟接口验证描述为 NAS 登录验收。
 

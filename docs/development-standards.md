@@ -60,7 +60,7 @@
 | `lib/ui/desktop/`、`mobile/`、`shared/` | 平台布局与共用 UI；共用业务状态与动作 |
 | `services/web_account/` | `ai_app.py` 为独立 BYOK 模型代理；账号与资料统一转发共用后台，旧网关源码不进入新运行镜像，禁止发展第二套业务后台 |
 | `test/`、`integration_test/`、`scripts/tests/` | 行为与布局、实际平台集成、打包部署工具测试 |
-| `../apps/app_data_service`、`../shared_packages/app_client` | 独立仓库的共用后台与公共客户端；修改时读取各自规则 |
+| `../apps/app_data_service`、`../apps/app-foundation/legacy_packages/app_client` | 独立仓库的共用后台与公共客户端；修改时读取各自规则 |
 
 按功能归属放置代码，不按调用它的桌面/手机页面复制服务。不为对称性建立空 `models/` 或 `services/`。Dart `part` 仍共享同一 library 私有状态，按行数分文件不等于拆开架构。
 

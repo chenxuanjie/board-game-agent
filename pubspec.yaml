@@ -11,13 +11,13 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   app_about:
-    path: ../shared_packages/app_about
+    path: ../apps/app-foundation/legacy_packages/app_about
   app_ai_client:
-    path: ../shared_packages/app_ai_client
+    path: ../apps/app-foundation/legacy_packages/app_ai_client
   app_client:
-    path: ../shared_packages/app_client
+    path: ../apps/app-foundation/legacy_packages/app_client
   app_identity:
-    path: ../shared_packages/app_identity
+    path: ../apps/app-foundation/legacy_packages/app_identity
   crypto: ^3.0.7
   flutter_secure_storage: ^9.2.4
   flutter_svg: ^2.3.0
@@ -26,9 +26,9 @@ dependencies:
   openai_dart: 8.0.0
   package_info_plus: ^8.3.0
   remote_update:
-    path: ../shared_packages/remote_update
+    path: ../apps/app-foundation/legacy_packages/remote_update
   remote_update_webdav:
-    path: ../shared_packages/remote_update_webdav
+    path: ../apps/app-foundation/legacy_packages/remote_update_webdav
   share_plus: ^11.1.0
   flutter_markdown: ^0.7.7+1
   pdfrx: ^2.3.2
@@ -42,9 +42,9 @@ dependencies:
   speech_to_text: ^7.3.0
   file_picker: ^10.3.10
   webdav_settings:
-    path: ../shared_packages/webdav_settings
+    path: ../apps/app-foundation/legacy_packages/webdav_settings
   webdav_sync:
-    path: ../shared_packages/webdav_sync
+    path: ../apps/app-foundation/legacy_packages/webdav_sync
   win32_registry: ^2.1.0
   window_manager: ^0.5.2
 

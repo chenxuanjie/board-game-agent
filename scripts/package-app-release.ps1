@@ -9,10 +9,13 @@ param(
     [ValidateSet('default', 'service', 'webdav')]
     [string]$Destination = 'default',
     [string]$ProfilesDirectory = (Join-Path $env:USERPROFILE '.codex/skills/flutter-release-publisher/profiles'),
-    [string]$PublisherRoot = 'C:/Study/MyCode/MyProject/shared_packages/flutter_release_publisher'
+    [string]$PublisherRoot = (Join-Path $PSScriptRoot '../../apps/app-foundation/legacy_packages/flutter_release_publisher')
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+if (-not (Test-Path -LiteralPath (Join-Path $PublisherRoot 'bin/publish.dart') -PathType Leaf)) {
+    throw 'Publisher entry point missing. Set -PublisherRoot to the shared flutter_release_publisher directory.'
+}
 $matchedProfiles = @()
 foreach ($file in Get-ChildItem -LiteralPath $ProfilesDirectory -Filter '*.json' -File) {
     $profileData = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
