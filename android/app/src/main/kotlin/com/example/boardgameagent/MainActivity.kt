@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ResultReceiver
+import dev.appfoundation.app_notifications.AndroidNotifications
 
 class MainActivity : FlutterActivity() {
     private var pendingPermission: Pair<Map<String, Any?>, MethodChannel.Result>? = null
@@ -42,13 +43,17 @@ class MainActivity : FlutterActivity() {
                     "state" -> result.success(PublicReminder.state(this))
                     "disable" -> { PublicReminder.disable(this); result.success(null) }
                     "enable" -> {
-                        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(
-                                Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        if (!AndroidNotifications.hasPermission(this)) {
                             if (pendingReminder != null || pendingPermission != null) {
                                 result.error("permission_pending", "Notification permission pending", null)
                             } else {
                                 pendingReminder = result
-                                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), reminderPermissionRequest)
+                                try {
+                                    AndroidNotifications.requestPermission(this, reminderPermissionRequest)
+                                } catch (error: Exception) {
+                                    pendingReminder = null
+                                    throw error
+                                }
                             }
                         } else enableReminder(result)
                     }

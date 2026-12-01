@@ -1,15 +1,14 @@
 package com.example.boardgameagent
 
-import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.IBinder
+import dev.appfoundation.app_notifications.AndroidNotifications
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
@@ -111,18 +110,8 @@ class PublicRealtimeService : Service() {
         }
     }
 
-    private fun notifyUser(id: Int, title: String, text: String): Boolean {
-        PublicReminder.createChannel(this)
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
-        if (PublicReminder.state(this)["allowed"] != true) return false
-        val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return false
-        launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val pending = PendingIntent.getActivity(this, id, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, PublicReminder.CHANNEL) else Notification.Builder(this)
-        getSystemService(NotificationManager::class.java).notify(id, builder.setSmallIcon(R.drawable.ic_stat_download)
-            .setContentTitle(title).setContentText(text).setContentIntent(pending).setAutoCancel(true).build())
-        return true
-    }
+    private fun notifyUser(id: Int, title: String, text: String): Boolean =
+        AndroidNotifications.show(this, PublicReminder.channel, id, R.drawable.ic_stat_download, title, text)
 
     override fun onDestroy() {
         destroyed = true

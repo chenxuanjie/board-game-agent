@@ -1,18 +1,16 @@
 package com.example.boardgameagent
 
-import android.Manifest
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
+import dev.appfoundation.app_notifications.AndroidNotifications
 import java.net.URI
 
 /** Optional, anonymous publication reminders. No account credentials are used. */
 object PublicReminder {
     private const val PREFS = "public_reminder_v1"
-    const val CHANNEL = "board_public_releases_v1"
+    val channel = AndroidNotifications.Channel("board_public_releases_v1", "资料与版本提醒")
     const val CATALOG_ID = 5121
     const val RELEASE_ID = 5122
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -60,12 +58,8 @@ object PublicReminder {
     fun enable(context: Context, onComplete: (Boolean) -> Unit) {
         val p = prefs(context)
         require(!p.getString("origin", null).isNullOrEmpty())
-        createChannel(context)
-        val manager = context.getSystemService(NotificationManager::class.java)
-        check(manager.areNotificationsEnabled())
-        if (Build.VERSION.SDK_INT >= 26) {
-            check(manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE)
-        }
+        AndroidNotifications.registerChannel(context, channel)
+        check(AndroidNotifications.isAllowed(context, channel.id))
         val requestId = p.getLong("enable_request", 0) + 1
         check(p.edit().putBoolean("enabled", true).putLong("enable_request", requestId)
             .putLong("generation", p.getLong("generation", 0) + 1).commit())
@@ -98,20 +92,10 @@ object PublicReminder {
         manager.cancel(RELEASE_ID)
     }
 
-    fun createChannel(context: Context) {
-        if (Build.VERSION.SDK_INT >= 26) {
-            context.getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL, "资料与版本提醒", NotificationManager.IMPORTANCE_DEFAULT))
-        }
-    }
-
-    fun state(context: Context): Map<String, Any> {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        val permission = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(
-            Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        val channel = Build.VERSION.SDK_INT < 26 || manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
-        return mapOf("enabled" to enabled(context), "allowed" to (permission && manager.areNotificationsEnabled() && channel))
-    }
+    fun state(context: Context): Map<String, Any> = mapOf(
+        "enabled" to enabled(context),
+        "allowed" to AndroidNotifications.isAllowed(context, channel.id),
+    )
 
     @Synchronized
     fun snapshot(context: Context): Triple<String, Long, Boolean>? {

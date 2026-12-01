@@ -23,7 +23,7 @@ Web 默认由 API 传输资源，也可配置 Nginx 只读挂载**新资料存�
 
 ## 本地开发
 
-需要与 `pubspec.yaml` 约束匹配的 Flutter/Dart、Git、`../apps/app-foundation/legacy_packages/` 下的公共包及仓库内的平台插件。本地开发读取公共包工作区，镜像 CI 使用锁定的依赖快照。
+需要与 `pubspec.yaml` 约束匹配的 Flutter/Dart、Git、`../apps/app-foundation/packages/` 下的公共包及仓库内的平台插件。本地开发读取公共包工作区，镜像 CI 使用锁定的依赖快照。
 
 ```powershell
 flutter pub get

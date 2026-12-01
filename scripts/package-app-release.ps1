@@ -9,7 +9,7 @@ param(
     [ValidateSet('default', 'service', 'webdav')]
     [string]$Destination = 'default',
     [string]$ProfilesDirectory = (Join-Path $env:USERPROFILE '.codex/skills/flutter-release-publisher/profiles'),
-    [string]$PublisherRoot = (Join-Path $PSScriptRoot '../../apps/app-foundation/legacy_packages/flutter_release_publisher')
+    [string]$PublisherRoot = (Join-Path $PSScriptRoot '../../apps/app-foundation/packages/flutter_release_publisher')
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))

@@ -98,7 +98,7 @@ flutter build apk --release
 
 发布器位于：
 
-- [`../apps/app-foundation/legacy_packages/flutter_release_publisher`](../apps/app-foundation/legacy_packages/flutter_release_publisher)，相对于桌游助手工程根目录。
+- [`../apps/app-foundation/packages/flutter_release_publisher`](../apps/app-foundation/packages/flutter_release_publisher)，相对于桌游助手工程根目录。
 
 使用技能目录中的 `profiles\board_game_agent.json`，不要把 WebDAV 密码写入项目仓库。构建 Windows：
 

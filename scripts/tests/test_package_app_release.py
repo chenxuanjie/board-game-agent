@@ -26,7 +26,7 @@ class NativePackageEntryTests(unittest.TestCase):
         self.profiles.mkdir()
         self.profile = self.profiles / 'test.json'
         self.profile.write_text(json.dumps({'projectDir': str(self.project), 'releaseDir': 'release'}))
-        self.publisher = self.project.parent / 'apps/app-foundation/legacy_packages/flutter_release_publisher'
+        self.publisher = self.project.parent / 'apps/app-foundation/packages/flutter_release_publisher'
         (self.publisher / 'bin').mkdir(parents=True)
         (self.publisher / 'bin/publish.dart').write_text('void main() {}\n')
         self.bin = self.project / 'fake-bin'

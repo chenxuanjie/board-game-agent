@@ -4,7 +4,7 @@ packages:
   app_about:
     dependency: "direct main"
     description:
-      path: "../apps/app-foundation/legacy_packages/app_about"
+      path: "../apps/app-foundation/packages/app_about"
       relative: true
     source: path
     version: "0.3.0"
@@ -18,21 +18,21 @@ packages:
   app_ai_client:
     dependency: "direct main"
     description:
-      path: "../apps/app-foundation/legacy_packages/app_ai_client"
+      path: "../apps/app-foundation/packages/app_ai_client"
       relative: true
     source: path
     version: "0.1.0"
   app_client:
     dependency: "direct main"
     description:
-      path: "../apps/app-foundation/legacy_packages/app_client"
+      path: "../apps/app-foundation/packages/app_client"
       relative: true
     source: path
     version: "0.4.0"
   app_identity:
     dependency: "direct main"
     description:
-      path: "../apps/app-foundation/legacy_packages/app_identity"
+      path: "../apps/app-foundation/packages/app_identity"
       relative: true
     source: path
     version: "0.4.2"
@@ -40,6 +40,13 @@ packages:
     dependency: transitive
     description:
       path: "../apps/app-foundation/packages/app_module_api"
+      relative: true
+    source: path
+    version: "0.1.0"
+  app_notifications:
+    dependency: "direct main"
+    description:
+      path: "../apps/app-foundation/packages/app_notifications"
       relative: true
     source: path
     version: "0.1.0"
@@ -721,14 +728,14 @@ packages:
   remote_update:
     dependency: "direct main"
     description:
-      path: "../apps/app-foundation/legacy_packages/remote_update"
+      path: "../apps/app-foundation/packages/remote_update"
       relative: true
     source: path
     version: "0.1.0"
   remote_update_webdav:
     dependency: "direct main"
     description:
-      path: "../apps/app-foundation/legacy_packages/remote_update_webdav"
+      path: "../apps/app-foundation/packages/remote_update_webdav"
       relative: true
     source: path
     version: "0.1.0"
@@ -1131,21 +1138,21 @@ packages:
   webdav_settings:
     dependency: "direct main"
     description:
-      path: "../apps/app-foundation/legacy_packages/webdav_settings"
+      path: "../apps/app-foundation/packages/webdav_settings"
       relative: true
     source: path
     version: "0.1.0"
   webdav_storage:
     dependency: transitive
     description:
-      path: "../apps/app-foundation/legacy_packages/webdav_storage"
+      path: "../apps/app-foundation/packages/webdav_storage"
       relative: true
     source: path
     version: "0.3.0"
   webdav_sync:
     dependency: "direct main"
     description:
-      path: "../apps/app-foundation/legacy_packages/webdav_sync"
+      path: "../apps/app-foundation/packages/webdav_sync"
       relative: true
     source: path
     version: "0.1.0"

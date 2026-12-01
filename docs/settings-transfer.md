@@ -63,7 +63,7 @@ WebDAV 来源只替换 `configured_webdav` 条目，保留其他来源及其相�
 
 没有新增 pub 依赖。编码与校验使用已存在的 `dart:convert`、`crypto`；剪贴板、路由、表单和选择控件使用 Flutter SDK；恢复记录使用已存在的 `flutter_secure_storage`。升级这些依赖时保留 BGA1 格式及失败恢复回归用例。
 
-现有本地依赖 `../apps/app-foundation/legacy_packages/webdav_settings` **0.1.0**，基线提交 `32186cd`，需要两个兼容接口补充：
+现有本地依赖 `../apps/app-foundation/packages/webdav_settings` **0.1.0**，基线提交 `32186cd`，需要两个兼容接口补充：
 
 - `saveConfiguration`：无网络保存并刷新已保存值与草稿，清除旧连接检测结果。
 - 连接检测异常通过 `finally` 释放忙状态，允许重试。
