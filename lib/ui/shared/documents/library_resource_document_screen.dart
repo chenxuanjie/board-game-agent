@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../../../features/library/models/resolved_document.dart';
 import '../../../app/state/app_controller.dart';
 import '../../../core/theme/app_palette.dart';
+import '../remote_scroll_view.dart';
+import 'document_failure_view.dart';
 
 /// Lightweight viewer for library resources that are not Markdown or PDF.
 /// HTML is intentionally rendered as readable text for now; this avoids a
@@ -16,11 +18,13 @@ class LibraryResourceDocumentScreen extends StatefulWidget {
     required this.controller,
     required this.document,
     required this.title,
+    this.remoteControl = false,
   });
 
   final AppController controller;
   final ResolvedDocument document;
   final String title;
+  final bool remoteControl;
 
   @override
   State<LibraryResourceDocumentScreen> createState() =>
@@ -29,7 +33,7 @@ class LibraryResourceDocumentScreen extends StatefulWidget {
 
 class _LibraryResourceDocumentScreenState
     extends State<LibraryResourceDocumentScreen> {
-  late final Future<Object?> _contentFuture;
+  late Future<Object?> _contentFuture;
 
   @override
   void initState() {
@@ -73,6 +77,16 @@ class _LibraryResourceDocumentScreenState
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError || snapshot.data == null) {
+            if (widget.remoteControl) {
+              return DocumentFailureView(
+                copy: widget.controller.copy,
+                title: widget.title,
+                kind: DocumentFailureKind.load,
+                onRetry: () => setState(() => _contentFuture = _loadContent()),
+                onBack: () => Navigator.of(context).maybePop(),
+                autofocus: true,
+              );
+            }
             return Center(
               child: Text(
                 '资源加载失败：${snapshot.error ?? '未找到缓存或远端资源'}',
@@ -118,6 +132,27 @@ class _LibraryResourceDocumentScreenState
                               StackTrace? stack,
                             ) => Text('图片加载失败：$error'),
                       ),
+              ),
+            );
+          }
+          if (widget.remoteControl) {
+            return SafeArea(
+              minimum: const EdgeInsets.fromLTRB(32, 4, 32, 24),
+              child: RemoteScrollView(
+                padding: const EdgeInsets.all(20),
+                autofocus: true,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 920),
+                    child: Text(
+                      snapshot.data! as String,
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        fontSize: 18,
+                        height: 1.55,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             );
           }

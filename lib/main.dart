@@ -1,6 +1,7 @@
 import 'features/assistant/services/conversation_store.dart';
 import 'dart:async';
 import 'core/platform/native_window_surface.dart';
+import 'core/platform/android_tv.dart';
 import 'ui/shared/spatial/spatial_workspace.dart';
 
 import 'package:app_about/app_about.dart';
@@ -58,6 +59,8 @@ import 'ui/desktop/workspace.dart';
 import 'ui/desktop/desktop_window_frame.dart';
 import 'ui/desktop/desktop_responsive.dart';
 import 'ui/desktop/theme.dart';
+import 'ui/tv/tv_workspace.dart';
+import 'ui/tv/web_tv_fullscreen.dart';
 
 @pragma('vm:entry-point')
 Future<void> publicReminderMain() => runAndroidRealtimeReminders();
@@ -65,6 +68,7 @@ Future<void> publicReminderMain() => runAndroidRealtimeReminders();
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await _configureWindowsWindow();
+  final isAndroidTv = await detectAndroidTv();
 
   final preferencesService = PreferencesService();
   final initialColorScheme = await _loadInitialColorScheme(preferencesService);
@@ -149,6 +153,7 @@ Future<void> main() async {
       accountService: accountService,
       rankingNavigation: rankingNavigation,
       writeConfirmation: writeConfirmation,
+      isAndroidTv: isAndroidTv,
     ),
   );
 }
@@ -191,6 +196,7 @@ class BoardGameAgentApp extends StatefulWidget {
     this.accountService,
     this.rankingNavigation,
     this.writeConfirmation,
+    this.isAndroidTv = false,
   });
 
   final AppController controller;
@@ -198,6 +204,7 @@ class BoardGameAgentApp extends StatefulWidget {
   final AccountService? accountService;
   final RankingNavigation? rankingNavigation;
   final AgentWriteConfirmation? writeConfirmation;
+  final bool isAndroidTv;
 
   @override
   State<BoardGameAgentApp> createState() => _BoardGameAgentAppState();
@@ -263,7 +270,9 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     if (root == null ||
         !_initializationComplete ||
         _showAccountLoginAtRoot ||
-        widget.accountService?.dataScopeReady == false) {
+        widget.accountService?.dataScopeReady == false ||
+        (kIsWeb &&
+            WebTvFullscreen.ownsRoute(RankingNavigation.currentRoute(root)))) {
       return null;
     }
     return root;
@@ -419,20 +428,37 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
         // Theme and workspace must use the same decision, including after a
         // browser resize. Otherwise desktop menus inherit the mobile theme.
         final bool desktopLayout =
-            (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) ||
-            (kIsWeb &&
-                (DesktopResponsive.supportsDesktopViewport(
-                  constraints.biggest,
-                )));
+            !widget.isAndroidTv &&
+            ((!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) ||
+                (kIsWeb &&
+                    DesktopResponsive.supportsDesktopViewport(
+                      constraints.biggest,
+                    )));
         return NativeWindowSurface(
           enabled:
+              !widget.isAndroidTv &&
               widget.controller.colorScheme == ColorSchemeOption.spatialCinema,
           child: MaterialApp(
             builder: (context, child) {
               final accounts = widget.accountService;
-              if (accounts == null ||
+              final canShowAccountContent =
+                  accounts == null ||
                   accounts.dataScopeReady ||
-                  (_showAccountLoginAtRoot && !accounts.isSignedIn)) {
+                  (_showAccountLoginAtRoot && !accounts.isSignedIn);
+              if (kIsWeb) {
+                return WebTvFullscreen(
+                  controller: widget.controller,
+                  navigatorKey: _navigatorKey,
+                  initialization: _initialization,
+                  viewport: constraints.biggest,
+                  enabled: canShowAccountContent,
+                  child: canShowAccountContent
+                      ? child ?? const SizedBox.shrink()
+                      : _buildAccountWait(accounts),
+                );
+              }
+              if (canShowAccountContent) {
+                if (widget.isAndroidTv) return child ?? const SizedBox.shrink();
                 return ValueListenableBuilder<bool>(
                   valueListenable: _windowChrome.sidebarVisible,
                   child: child ?? const SizedBox.shrink(),
@@ -456,25 +482,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
                 spatial:
                     widget.controller.colorScheme ==
                     ColorSchemeOption.spatialCinema,
-                child: Scaffold(
-                  body: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (accounts.error == null)
-                          const CircularProgressIndicator()
-                        else ...[
-                          const Text('账号数据切换未完成'),
-                          const SizedBox(height: 16),
-                          FilledButton(
-                            onPressed: () => unawaited(accounts.restore()),
-                            child: const Text('重试'),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
+                child: _buildAccountWait(accounts),
               );
             },
             routes: {
@@ -551,9 +559,16 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
                       });
                     },
                     message: widget.controller.copy.startupDataUnavailable,
+                    autofocus: widget.isAndroidTv,
                   );
                 }
 
+                if (widget.isAndroidTv) {
+                  return TvWorkspace(
+                    key: ValueKey(widget.accountService?.nicknameKey),
+                    controller: widget.controller,
+                  );
+                }
                 _scheduleStartupUpdateCheck(context);
                 if (_showAccountLoginAtRoot) {
                   return AccountScreen(onBack: _returnFromAccountLogin);
@@ -595,6 +610,27 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
       },
     );
   }
+
+  Widget _buildAccountWait(AccountService accounts) => Scaffold(
+    body: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (accounts.error == null)
+            const CircularProgressIndicator()
+          else ...[
+            const Text('账号数据切换未完成'),
+            const SizedBox(height: 16),
+            FilledButton(
+              autofocus: widget.isAndroidTv,
+              onPressed: () => unawaited(accounts.restore()),
+              child: const Text('重试'),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
 
   Future<void> _initialize() async {
     _initializationComplete = false;
@@ -787,10 +823,15 @@ class _StartupScreen extends StatelessWidget {
 }
 
 class _StartupErrorScreen extends StatelessWidget {
-  const _StartupErrorScreen({required this.onRetry, required this.message});
+  const _StartupErrorScreen({
+    required this.onRetry,
+    required this.message,
+    this.autofocus = false,
+  });
 
   final VoidCallback onRetry;
   final String message;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -814,7 +855,11 @@ class _StartupErrorScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 18),
-              FilledButton(onPressed: onRetry, child: const Text('重试')),
+              FilledButton(
+                autofocus: autofocus,
+                onPressed: onRetry,
+                child: const Text('重试'),
+              ),
             ],
           ),
         ),

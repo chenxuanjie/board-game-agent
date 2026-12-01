@@ -84,6 +84,81 @@ void main() {
     expect(find.byType(DocumentFailureView), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('TV PDF keeps its viewer and supports remote paging and zoom', (
+    tester,
+  ) async {
+    final originalEngine = PdfrxEntryFunctions.instance;
+    final originalCache = Pdfrx.cacheDirectoryPath;
+    final engine = _PdfEngine(document: _ViewerDocument());
+    PdfrxEntryFunctions.instance = engine;
+    Pdfrx.cacheDirectoryPath = 'test-cache-directory';
+    addTearDown(() {
+      PdfrxEntryFunctions.instance = originalEngine;
+      Pdfrx.cacheDirectoryPath = originalCache;
+    });
+    final controller = AppController(
+      preferencesService: PreferencesService(),
+      aiService: _NoAi(),
+      gameManifestService: GameManifestService(),
+      remoteAssetService: _PendingAsset(
+        Completer<CachedAsset?>()..complete(
+          const CachedAsset(
+            remotePath: 'remote-rules.pdf',
+            localPath: 'cached-remote-rules.pdf',
+            exists: true,
+            fromRemote: true,
+          ),
+        ),
+      ),
+      speechService: SpeechService(),
+      ttsService: TtsService(),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(controller.palette),
+        home: PdfDocumentScreen(
+          controller: controller,
+          remotePath: 'remote-rules.pdf',
+          title: '规则书',
+          remoteControl: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final finder = find.byType(PdfViewer);
+    final viewer = tester.state(finder);
+    final pdf = tester.widget<PdfViewer>(finder).controller!;
+    expect(engine.openCalls, 1);
+    expect(pdf.pageNumber, 1);
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    await press(LogicalKeyboardKey.select);
+    expect(pdf.pageNumber, 2);
+    await press(LogicalKeyboardKey.arrowRight);
+    await press(LogicalKeyboardKey.arrowRight);
+    final beforeZoom = pdf.currentZoom;
+    await press(LogicalKeyboardKey.select);
+    expect(pdf.currentZoom, greaterThan(beforeZoom));
+
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(find.textContaining('确认键回到工具栏'), findsOneWidget);
+    final beforeScroll = pdf.visibleRect.top;
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(pdf.visibleRect.top, greaterThan(beforeScroll));
+    await press(LogicalKeyboardKey.select);
+    expect(find.textContaining('确认键回到工具栏'), findsNothing);
+    expect(tester.state(finder), same(viewer));
+
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
 }
 
 class _NoAi extends Fake implements AiService {}
@@ -101,6 +176,9 @@ class _PendingAsset extends RemoteAssetService {
 }
 
 class _PdfEngine extends Fake implements PdfrxEntryFunctions {
+  _PdfEngine({this.document});
+
+  final PdfDocument? document;
   int openCalls = 0;
   @override
   Future<void> init() async {}
@@ -112,6 +190,67 @@ class _PdfEngine extends Fake implements PdfrxEntryFunctions {
     bool useProgressiveLoading = false,
   }) async {
     openCalls++;
-    throw StateError('Simulated PDF renderer failure');
+    return document ?? (throw StateError('Simulated PDF renderer failure'));
   }
+}
+
+class _ViewerDocument extends Fake implements PdfDocument {
+  @override
+  String get sourceName => 'cached-remote-rules.pdf';
+
+  @override
+  Stream<PdfDocumentEvent> get events => const Stream.empty();
+
+  @override
+  final List<PdfPage> pages = [_ViewerPage(1), _ViewerPage(2), _ViewerPage(3)];
+
+  @override
+  PdfPermissions? get permissions => null;
+
+  @override
+  Future<void> loadPagesProgressively<T>({
+    PdfPageLoadingCallback<T>? onPageLoadProgress,
+    T? data,
+    Duration loadUnitDuration = const Duration(milliseconds: 250),
+  }) async {}
+
+  @override
+  Future<void> dispose() async {}
+}
+
+class _ViewerPage extends Fake implements PdfPage {
+  _ViewerPage(this.pageNumber);
+
+  @override
+  final int pageNumber;
+
+  @override
+  double get width => 480;
+
+  @override
+  double get height => 670;
+
+  @override
+  bool get isLoaded => true;
+
+  @override
+  Future<PdfPageRawText?> loadText() async => null;
+
+  @override
+  Future<List<PdfLink>> loadLinks({
+    bool compact = false,
+    bool enableAutoLinkDetection = true,
+  }) async => [];
+
+  @override
+  PdfPageRenderCancellationToken createCancellationToken() =>
+      _ViewerCancellation();
+}
+
+class _ViewerCancellation implements PdfPageRenderCancellationToken {
+  @override
+  bool isCanceled = false;
+
+  @override
+  void cancel() => isCanceled = true;
 }

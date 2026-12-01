@@ -5,8 +5,10 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import android.Manifest
 import android.app.NotificationManager
+import android.app.UiModeManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -31,6 +33,16 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
+            "board_game_agent/device").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "isTelevision" -> result.success(
+                    getSystemService(UiModeManager::class.java)?.currentModeType ==
+                        Configuration.UI_MODE_TYPE_TELEVISION,
+                )
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
             "board_game_agent/public_reminders").setMethodCallHandler { call, result ->
             try {

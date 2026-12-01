@@ -13,6 +13,7 @@ class DocumentFailureView extends StatelessWidget {
     required this.kind,
     this.onRetry,
     this.onBack,
+    this.autofocus = false,
   });
 
   final AppCopy copy;
@@ -20,6 +21,7 @@ class DocumentFailureView extends StatelessWidget {
   final DocumentFailureKind kind;
   final VoidCallback? onRetry;
   final VoidCallback? onBack;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -62,12 +64,14 @@ class DocumentFailureView extends StatelessWidget {
                     if (onRetry != null)
                       FilledButton.icon(
                         onPressed: onRetry,
+                        autofocus: autofocus,
                         icon: const Icon(Icons.refresh_rounded),
                         label: Text(copy.retry),
                       ),
                     if (onBack != null)
                       TextButton.icon(
                         onPressed: onBack,
+                        autofocus: autofocus && onRetry == null,
                         icon: const Icon(Icons.arrow_back_rounded),
                         label: Text(copy.back),
                       ),

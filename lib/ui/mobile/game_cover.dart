@@ -13,11 +13,13 @@ class MobileGameCover extends StatefulWidget {
     required this.controller,
     required this.game,
     this.fit = BoxFit.cover,
+    this.cacheWidth,
   });
 
   final AppController controller;
   final GameInfo game;
   final BoxFit fit;
+  final int? cacheWidth;
 
   @override
   State<MobileGameCover> createState() => _MobileGameCoverState();
@@ -105,6 +107,7 @@ class _MobileGameCoverState extends State<MobileGameCover> {
     if (path.startsWith('https://') || path.startsWith('http://')) {
       return Image.network(
         path,
+        cacheWidth: widget.cacheWidth,
         gaplessPlayback: true,
         frameBuilder: revealImageFrame,
         fit: widget.fit,
@@ -115,6 +118,7 @@ class _MobileGameCoverState extends State<MobileGameCover> {
       return Image.memory(
         gaplessPlayback: true,
         Uri.parse(path).data!.contentAsBytes(),
+        cacheWidth: widget.cacheWidth,
         frameBuilder: revealImageFrame,
         fit: widget.fit,
         errorBuilder: (_, _, _) => _placeholder(),
@@ -124,6 +128,7 @@ class _MobileGameCoverState extends State<MobileGameCover> {
       gaplessPlayback: true,
       frameBuilder: revealImageFrame,
       File(path),
+      cacheWidth: widget.cacheWidth,
       fit: widget.fit,
       width: widget.fit == BoxFit.contain ? null : double.infinity,
       height: widget.fit == BoxFit.contain ? null : double.infinity,

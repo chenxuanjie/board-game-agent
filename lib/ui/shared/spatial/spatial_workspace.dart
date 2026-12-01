@@ -30,6 +30,7 @@ import '../../desktop/game_detail_pane.dart';
 import '../../desktop/settings_pane.dart';
 import '../../desktop/national_day_page.dart';
 import '../../desktop/desktop_responsive.dart';
+import '../../tv/web_tv_fullscreen.dart';
 import 'spatial_material.dart';
 import 'spatial_primitives.dart';
 import 'spatial_banner.dart';
@@ -571,6 +572,7 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
                   ),
                 ),
               ),
+              const WebTvFullscreenButton(),
               if (!mobile) _accountMenu(),
             ],
           );

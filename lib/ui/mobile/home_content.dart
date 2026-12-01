@@ -13,6 +13,7 @@ import '../../app/state/app_controller.dart';
 import '../../core/localization/app_copy.dart';
 import '../shared/content_cards.dart';
 import 'game_content_card.dart';
+import '../tv/web_tv_fullscreen.dart';
 import '../shared/hover_carousel_controls.dart';
 import '../shared/content_entrance.dart';
 import '../shared/library_catalog_status.dart';
@@ -192,6 +193,7 @@ class _MobileHomeContentState extends State<MobileHomeContent> {
           ],
         ),
       ),
+      const WebTvFullscreenButton(),
       IconButton(
         key: const ValueKey('mobile-home-search'),
         tooltip: copy.localized('搜索游戏', 'Search games'),

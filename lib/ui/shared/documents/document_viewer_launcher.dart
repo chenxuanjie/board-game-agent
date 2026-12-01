@@ -13,22 +13,26 @@ abstract final class DocumentViewerLauncher {
     required AppController controller,
     required ResolvedDocument document,
     required String title,
+    bool remoteControl = false,
   }) {
     final Widget screen = switch (document.renderType) {
       DocumentRenderType.pdf => PdfDocumentScreen(
         controller: controller,
         remotePath: document.remotePath,
         title: title,
+        remoteControl: remoteControl,
       ),
       DocumentRenderType.markdown => MarkdownDocumentScreen(
         controller: controller,
         remotePath: document.remotePath,
         title: title,
+        remoteControl: remoteControl,
       ),
       _ => LibraryResourceDocumentScreen(
         controller: controller,
         document: document,
         title: title,
+        remoteControl: remoteControl,
       ),
     };
     return Navigator.of(
