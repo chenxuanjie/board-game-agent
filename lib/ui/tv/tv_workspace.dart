@@ -173,8 +173,7 @@ class _TvWorkspaceState extends State<TvWorkspace> {
                                   icon: Icons.grid_view_rounded,
                                   node: _catalogNode,
                                 ),
-                                if (account != null &&
-                                    account.supportsTvPairing) ...[
+                                if (account != null) ...[
                                   const SizedBox(height: 18),
                                   if (account.isSignedIn)
                                     Padding(
@@ -188,7 +187,7 @@ class _TvWorkspaceState extends State<TvWorkspace> {
                                       ),
                                     )
                                   else
-                                    TextButton(
+                                    TvFocusButton(
                                       onPressed: account.isBusy
                                           ? null
                                           : () => Navigator.of(context)
@@ -200,10 +199,15 @@ class _TvWorkspaceState extends State<TvWorkspace> {
                                                         ),
                                                   ),
                                                 ),
-                                      child: Text(
-                                        copy.localized(
-                                          '用手机登录',
-                                          'Sign in with phone',
+                                      emphasized: true,
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(12),
+                                        child: Text(
+                                          copy.localized(
+                                            '用手机登录',
+                                            'Sign in with phone',
+                                          ),
+                                          textAlign: TextAlign.center,
                                         ),
                                       ),
                                     ),

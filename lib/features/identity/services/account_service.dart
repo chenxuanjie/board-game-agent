@@ -152,30 +152,40 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     _ => null,
   };
 
-  bool get supportsTvPairing => _serviceGateway != null;
-
   ServiceIdentityGateway _requireServiceGateway() =>
       _serviceGateway ?? (throw StateError('应用服务尚未就绪'));
 
   Future<TvPairingTicket> startTvPairing() =>
       _requireServiceGateway().startTvPairing();
 
-  Future<String> pollTvPairing(
+  Future<TvPairingResult> pollTvPairing(
     TvPairingTicket ticket, {
     required bool Function() isCurrent,
+    String? confirmationId,
   }) async {
     final gateway = _requireServiceGateway();
     final identity = _identity!;
-    final response = await gateway.tvPairing.poll(ticket);
+    final response = await gateway.tvPairing.poll(
+      ticket,
+      confirmationId: confirmationId,
+    );
     final status = response['status'] as String;
-    if (status != 'approved') return status;
+    if (status != 'approved') {
+      final request = status == 'confirmation_required'
+          ? TvLoginRequest(
+              response['confirmation_id'] as String,
+              response['account_name'] as String,
+            )
+          : null;
+      return (status: status, request: request);
+    }
     if (_disposed ||
         !isCurrent() ||
         isSignedIn ||
         isBusy ||
         !identical(gateway, _gateway)) {
       await gateway.tvPairing.cancel(ticket);
-      return 'cancelled';
+      return (status: 'cancelled', request: null);
     }
     final generation = _loginGeneration.advance();
     _signingIn = true;
@@ -183,19 +193,19 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     try {
       await gateway.acceptTvPairing(response);
       if (_disposed || !_loginGeneration.isCurrent(generation)) {
-        return 'cancelled';
+        return (status: 'cancelled', request: null);
       }
       if (!isCurrent()) {
         await gateway.signOut();
-        return 'cancelled';
+        return (status: 'cancelled', request: null);
       }
       await identity.restore();
       await _scopeQueue;
       if (_disposed || !_loginGeneration.isCurrent(generation)) {
-        return 'cancelled';
+        return (status: 'cancelled', request: null);
       }
       if (!isSignedIn) throw StateError('电视会话验证失败');
-      return 'approved';
+      return (status: 'approved', request: null);
     } finally {
       _signingIn = false;
       if (!_disposed) notifyListeners();
@@ -214,6 +224,16 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> approveTv(String code) async {
     final pairing = _requireServiceGateway().tvPairing;
     await pairing.approve(code, await _verifiedAccessToken());
+  }
+
+  Future<List<NearbyTv>> nearbyTvs() async {
+    final pairing = _requireServiceGateway().tvPairing;
+    return pairing.nearby(await _verifiedAccessToken());
+  }
+
+  Future<void> requestNearbyTv(NearbyTv tv) async {
+    final pairing = _requireServiceGateway().tvPairing;
+    await pairing.requestNearby(tv, await _verifiedAccessToken());
   }
 
   Future<List<ConnectedTv>> connectedTvs() async {

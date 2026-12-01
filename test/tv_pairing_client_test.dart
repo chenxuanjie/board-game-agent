@@ -85,6 +85,35 @@ void main() {
       everyElement('Bearer phone-token'),
     );
   });
+
+  test('phone discovers and requests the selected TV without a code', () async {
+    const id = '3e9169fb-384c-464f-a896-722db5bf1de5';
+    final calls = <http.Request>[];
+    final transport = _client(
+      MockClient((request) async {
+        calls.add(request);
+        return http.Response(
+          request.method == 'GET'
+              ? '{"devices":[{"kind":"web","id":"$id"}]}'
+              : '{"status":"requested"}',
+          200,
+        );
+      }),
+    );
+    addTearDown(transport.close);
+    final client = TvPairingClient(transport, browser: false);
+    final tv = (await client.nearby('phone-token')).single;
+    expect(tv.kind, TvDeviceKind.web);
+    expect(NearbyTv.label(tv.id), '1DE5');
+    await client.requestNearby(tv, 'phone-token');
+    expect(calls.first.url.path, endsWith('/tv/nearby'));
+    expect(calls.last.url.path, endsWith('/tv/nearby/$id/request'));
+    expect(jsonDecode(calls.last.body), isEmpty);
+    expect(
+      calls.map((call) => call.headers['authorization']),
+      everyElement('Bearer phone-token'),
+    );
+  });
 }
 
 AppJsonClient _client(http.Client transport) => AppJsonClient(

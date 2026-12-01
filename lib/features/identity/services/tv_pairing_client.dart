@@ -27,19 +27,39 @@ class TvPairingTicket {
     this.kind,
     this.headers,
     this.lifetime,
-    this.origin,
-  );
+    this.origin, {
+    this.discoveryId,
+  });
   final String code;
   final String key;
   final TvDeviceKind kind;
   final Map<String, String> headers;
   final Duration lifetime;
   final String origin;
+  final String? discoveryId;
 
   String get qrData => 'board-game-agent:tv:$code';
   String get displayCode => '${code.substring(0, 4)}-${code.substring(4)}';
   Map<String, dynamic> get body => {'kind': kind.name, 'device_key': key};
 }
+
+class NearbyTv {
+  const NearbyTv(this.id, this.kind);
+  final String id;
+  final TvDeviceKind kind;
+
+  static String label(String id) => id.substring(id.length - 4).toUpperCase();
+}
+
+class TvLoginRequest {
+  const TvLoginRequest(this.id, this.accountName);
+  final String id;
+  final String accountName;
+}
+
+typedef TvPairingResult = ({String status, TvLoginRequest? request});
+
+final _uuid = RegExp(r'^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$');
 
 class ConnectedTv {
   const ConnectedTv(this.id, this.kind, this.createdAt);
@@ -71,17 +91,20 @@ class TvPairingClient {
     }
     final result = await _client.request(
       '/v1/tv/start',
-      body: {'kind': kind.name},
+      body: {'kind': kind.name, 'discoverable': true},
       headers: headers,
       timeout: _timeout,
     );
     final code = result['code'];
     final key = result['device_key'];
     final seconds = result['expires_in'];
+    final discoveryId = result['discovery_id'];
     if (code is! String ||
         parseTvPairingCode(code) != code ||
         key is! String ||
-        !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(key)) {
+        !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(key) ||
+        (discoveryId != null &&
+            (discoveryId is! String || !_uuid.hasMatch(discoveryId)))) {
       throw const FormatException('Invalid TV pairing');
     }
     if (seconds is! int || seconds < 1 || seconds > 180) {
@@ -94,11 +117,14 @@ class TvPairingClient {
       headers,
       Duration(seconds: seconds),
       _client.origin.origin,
+      discoveryId: discoveryId as String?,
     );
   }
 
-  Future<Map<String, dynamic>> poll(TvPairingTicket ticket) =>
-      _receive('poll', ticket);
+  Future<Map<String, dynamic>> poll(
+    TvPairingTicket ticket, {
+    String? confirmationId,
+  }) => _receive('poll', ticket, confirmationId: confirmationId);
 
   Future<void> cancel(TvPairingTicket ticket) async {
     await _receive('cancel', ticket);
@@ -106,16 +132,44 @@ class TvPairingClient {
 
   Future<Map<String, dynamic>> _receive(
     String action,
-    TvPairingTicket ticket,
-  ) async {
+    TvPairingTicket ticket, {
+    String? confirmationId,
+  }) async {
     if (ticket.origin != _client.origin.origin ||
         (ticket.kind == TvDeviceKind.web) != browser) {
       throw const AppClientFailure('应用服务已切换', code: 'cancelled');
     }
     return _client.request(
       '/v1/tv/$action',
-      body: ticket.body,
+      body: {...ticket.body, 'confirmation_id': ?confirmationId},
       headers: ticket.headers,
+      timeout: _timeout,
+    );
+  }
+
+  Future<List<NearbyTv>> nearby(String token) async {
+    final result = await _client.request(
+      '/v1/tv/nearby',
+      get: true,
+      token: token,
+      timeout: _timeout,
+    );
+    return (result['devices'] as List)
+        .map((row) {
+          final data = row as Map;
+          final id = data['id'] as String;
+          if (!_uuid.hasMatch(id)) throw const FormatException('Invalid TV ID');
+          return NearbyTv(id, TvDeviceKind.parse(data['kind']));
+        })
+        .toList(growable: false);
+  }
+
+  Future<void> requestNearby(NearbyTv tv, String token) async {
+    if (!_uuid.hasMatch(tv.id)) throw const FormatException('Invalid TV ID');
+    await _client.request(
+      '/v1/tv/nearby/${tv.id}/request',
+      body: {},
+      token: token,
       timeout: _timeout,
     );
   }
@@ -159,7 +213,7 @@ class TvPairingClient {
   }
 
   Future<void> revoke(String id, String token) async {
-    if (!RegExp(r'^[0-9a-f-]{36}$').hasMatch(id)) {
+    if (!_uuid.hasMatch(id)) {
       throw const FormatException('Invalid session ID');
     }
     await _client.request(

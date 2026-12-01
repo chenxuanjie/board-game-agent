@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/platform/browser_fullscreen.dart';
@@ -7,15 +8,20 @@ import 'package:board_game_agent/features/assistant/services/speech_service.dart
 import 'package:board_game_agent/features/assistant/services/tts_service.dart';
 import 'package:board_game_agent/features/games/models/game_catalog_manifest.dart';
 import 'package:board_game_agent/features/games/services/game_manifest_service.dart';
+import 'package:board_game_agent/features/identity/services/account_service.dart';
 import 'package:board_game_agent/features/library/models/asset_source_config.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
+import 'package:board_game_agent/ui/shared/account_scope.dart';
 import 'package:board_game_agent/ui/tv/tv_game_detail.dart';
 import 'package:board_game_agent/ui/tv/tv_workspace.dart';
 import 'package:board_game_agent/ui/tv/web_tv_fullscreen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/catalog_fixture.dart';
@@ -101,6 +107,66 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TvWorkspace), findsNothing);
   });
+
+  testWidgets(
+    'web fullscreen displays code fallback and confirms phone request',
+    (tester) async {
+      const confirmation = '6e9169fb-384c-464f-a896-722db5bf1de7';
+      final polls = <Map<String, dynamic>>[];
+      final harness = await _pumpApp(
+        tester,
+        accountResponse: (request) {
+          final action = request.url.pathSegments.last;
+          if (action == 'restore') {
+            return http.Response('{"detail":"session_rejected"}', 401);
+          }
+          if (action == 'poll') {
+            polls.add(jsonDecode(request.body) as Map<String, dynamic>);
+          }
+          final result = switch (action) {
+            'bootstrap' => {'csrf_token': 'test-csrf'},
+            'start' => {
+              'code': 'ABCD2345',
+              'device_key': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+              'expires_in': 180,
+              'discovery_id': '3e9169fb-384c-464f-a896-722db5bf1de5',
+            },
+            'poll' when polls.last['confirmation_id'] == null => {
+              'status': 'confirmation_required',
+              'confirmation_id': confirmation,
+              'account_name': 'Alice',
+            },
+            _ => {'status': 'expired'},
+          };
+          return http.Response(jsonEncode(result), 200);
+        },
+      );
+
+      await tester.tap(find.text('TV 全屏'));
+      await tester.pumpAndSettle();
+      final focus = find.text('用手机登录');
+      expect(focus, findsOneWidget);
+      await tester.tap(focus);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1DE5'), findsOneWidget);
+      expect(find.byType(QrImageView), findsNothing);
+      await tester.tap(find.text('显示二维码和配对码'));
+      await tester.pumpAndSettle();
+      expect(find.byType(QrImageView), findsOneWidget);
+      expect(find.text('ABCD-2345'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Alice'), findsOneWidget);
+      expect(polls.single['confirmation_id'], isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(polls.last['confirmation_id'], confirmation);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      harness.account!.dispose();
+    },
+  );
 }
 
 Future<
@@ -108,12 +174,14 @@ Future<
     _FullscreenFake fullscreen,
     ValueNotifier<Size> size,
     GlobalKey<NavigatorState> navigator,
+    AccountService? account,
   })
 >
 _pumpApp(
   WidgetTester tester, {
   Size size = const Size(960, 540),
   Future<void>? initialization,
+  http.Response Function(http.Request)? accountResponse,
 }) async {
   final viewport = ValueNotifier(size);
   final fullscreen = _FullscreenFake();
@@ -131,38 +199,63 @@ _pumpApp(
   addTearDown(viewport.dispose);
   await controller.reloadGames();
   final ready = initialization ?? Future<void>.value();
-
-  await tester.pumpWidget(
-    MaterialApp(
-      navigatorKey: navigator,
-      builder: (context, child) => ValueListenableBuilder(
-        valueListenable: viewport,
-        builder: (context, size, _) => WebTvFullscreen(
+  final account = accountResponse == null
+      ? null
+      : AccountService(
           controller: controller,
-          navigatorKey: navigator,
-          initialization: ready,
-          viewport: size,
-          fullscreen: fullscreen,
-          child: child!,
-        ),
+          browserAccounts: true,
+          browserOrigin: Uri.parse('https://games.test'),
+          switchScope: (_) async {},
+          publicSyncFactory:
+              ({
+                required client,
+                required active,
+                required refresh,
+                required refreshPublications,
+                onStatusChanged,
+              }) async => throw StateError('No public sync in this login test'),
+          httpClientFactory: () =>
+              MockClient((request) async => accountResponse(request)),
+        );
+  await account?.initialize();
+
+  final app = MaterialApp(
+    navigatorKey: navigator,
+    builder: (context, child) => ValueListenableBuilder(
+      valueListenable: viewport,
+      builder: (context, size, _) => WebTvFullscreen(
+        controller: controller,
+        navigatorKey: navigator,
+        initialization: ready,
+        viewport: size,
+        fullscreen: fullscreen,
+        child: child!,
       ),
-      home: Scaffold(
-        body: Column(
-          children: [
-            const WebTvFullscreenButton(),
-            TextButton(
-              onPressed: () => navigator.currentState!.push<void>(
-                MaterialPageRoute(builder: (_) => const _PriorPage()),
-              ),
-              child: const Text('打开上一页'),
+    ),
+    home: Scaffold(
+      body: Column(
+        children: [
+          const WebTvFullscreenButton(),
+          TextButton(
+            onPressed: () => navigator.currentState!.push<void>(
+              MaterialPageRoute(builder: (_) => const _PriorPage()),
             ),
-          ],
-        ),
+            child: const Text('打开上一页'),
+          ),
+        ],
       ),
     ),
   );
+  await tester.pumpWidget(
+    account == null ? app : AccountScope(service: account, child: app),
+  );
   await tester.pumpAndSettle();
-  return (fullscreen: fullscreen, size: viewport, navigator: navigator);
+  return (
+    fullscreen: fullscreen,
+    size: viewport,
+    navigator: navigator,
+    account: account,
+  );
 }
 
 class _PriorPage extends StatefulWidget {

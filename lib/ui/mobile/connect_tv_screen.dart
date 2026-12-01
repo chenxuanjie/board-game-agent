@@ -19,6 +19,7 @@ class ConnectTvScreen extends StatefulWidget {
 class _ConnectTvScreenState extends State<ConnectTvScreen> {
   final _code = TextEditingController();
   late Future<List<ConnectedTv>> _devices;
+  late Future<List<NearbyTv>> _nearby;
   bool _busy = false;
   String? _message;
   AccountService get _account => widget.account;
@@ -29,10 +30,14 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
     _scope = _account.currentAccountScope;
     _account.addListener(_accountChanged);
     _devices = _loadDevices();
+    _nearby = _loadNearby();
   }
 
   Future<List<ConnectedTv>> _loadDevices() =>
       _account.isSignedIn ? _account.connectedTvs() : Future.value(const []);
+
+  Future<List<NearbyTv>> _loadNearby() =>
+      _account.isSignedIn ? _account.nearbyTvs() : Future.value(const []);
 
   String? _scope;
   void _accountChanged() {
@@ -41,6 +46,7 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
     setState(() {
       _scope = scope;
       _devices = _loadDevices();
+      _nearby = _loadNearby();
       _message = null;
       _code.clear();
     });
@@ -56,6 +62,43 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
   String _kind(TvDeviceKind kind) => kind == TvDeviceKind.web
       ? _account.controller.copy.localized('网页全屏', 'Web fullscreen')
       : 'Android TV';
+
+  Future<void> _requestLogin(NearbyTv tv) async {
+    if (_busy) return;
+    final copy = _account.controller.copy;
+    final scope = _account.currentAccountScope;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      await _account.requestNearbyTv(tv);
+      if (!mounted || scope != _account.currentAccountScope) return;
+      setState(() {
+        _message = copy.localized(
+          '已发送登录请求，请在电视上确认。',
+          'Request sent. Confirm it on your TV.',
+        );
+        _nearby = _loadNearby();
+      });
+    } catch (error) {
+      if (!mounted || scope != _account.currentAccountScope) return;
+      setState(() {
+        _message = error is AppClientFailure && error.status == 404
+            ? copy.localized(
+                '电视已停止等待，请刷新后重试',
+                'The TV is no longer waiting. Refresh and try again.',
+              )
+            : copy.localized(
+                '发送失败，请重试',
+                'Could not send the request. Try again.',
+              );
+        _nearby = _loadNearby();
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   Future<void> _scan() async {
     final code = await Navigator.of(context).push<String>(
@@ -219,9 +262,12 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
             )
           : RefreshIndicator(
               onRefresh: () async {
-                setState(() => _devices = _loadDevices());
+                setState(() {
+                  _devices = _loadDevices();
+                  _nearby = _loadNearby();
+                });
                 try {
-                  await _devices;
+                  await Future.wait([_devices, _nearby]);
                 } catch (_) {
                   /* Rendered below. */
                 }
@@ -230,28 +276,60 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(20),
                 children: [
-                  FilledButton.icon(
-                    onPressed: _busy ? null : _scan,
-                    icon: const Icon(Icons.qr_code_scanner),
-                    label: Text(copy.localized('扫描电视二维码', 'Scan TV QR code')),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: _code,
-                    textCapitalization: TextCapitalization.characters,
-                    textInputAction: TextInputAction.done,
-                    onSubmitted: _busy ? null : (_) => _connect(),
-                    decoration: InputDecoration(
-                      labelText: copy.localized(
-                        '输入电视配对码',
-                        'Enter TV pairing code',
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          copy.localized('附近电视', 'Nearby TVs'),
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
                       ),
-                    ),
+                      IconButton(
+                        tooltip: copy.localized('刷新附近电视', 'Refresh nearby TVs'),
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() => _nearby = _loadNearby()),
+                        icon: const Icon(Icons.refresh),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  OutlinedButton(
-                    onPressed: _busy ? null : _connect,
-                    child: Text(copy.localized('继续', 'Continue')),
+                  FutureBuilder<List<NearbyTv>>(
+                    future: _nearby,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState != ConnectionState.done) {
+                        return const LinearProgressIndicator();
+                      }
+                      if (snapshot.hasError) {
+                        return Text(
+                          copy.localized(
+                            '暂时无法查找附近电视，可刷新重试或使用配对码。',
+                            'Could not find nearby TVs. Refresh or use a pairing code.',
+                          ),
+                        );
+                      }
+                      final devices = snapshot.data ?? const [];
+                      if (devices.isEmpty) {
+                        return Text(
+                          copy.localized(
+                            '让手机和电视连接同一网络。在电视上打开「用手机登录」，然后刷新这里。',
+                            'Connect both devices to the same network. Open Sign in with phone on the TV, then refresh here.',
+                          ),
+                        );
+                      }
+                      return Column(
+                        children: [
+                          for (final tv in devices)
+                            ListTile(
+                              leading: const Icon(Icons.tv),
+                              title: Text(
+                                '${_kind(tv.kind)} · ${NearbyTv.label(tv.id)}',
+                              ),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: _busy ? null : () => _requestLogin(tv),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                   if (_busy) const LinearProgressIndicator(),
                   if (_message case final message?)
@@ -259,6 +337,42 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
                       padding: const EdgeInsets.only(top: 10),
                       child: Semantics(liveRegion: true, child: Text(message)),
                     ),
+                  const SizedBox(height: 18),
+                  ExpansionTile(
+                    title: Text(
+                      copy.localized(
+                        '扫码或输入配对码',
+                        'Scan or enter a pairing code',
+                      ),
+                    ),
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : _scan,
+                        icon: const Icon(Icons.qr_code_scanner),
+                        label: Text(
+                          copy.localized('扫描电视二维码', 'Scan TV QR code'),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _code,
+                        textCapitalization: TextCapitalization.characters,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: _busy ? null : (_) => _connect(),
+                        decoration: InputDecoration(
+                          labelText: copy.localized(
+                            '输入电视配对码',
+                            'Enter TV pairing code',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton(
+                        onPressed: _busy ? null : _connect,
+                        child: Text(copy.localized('继续', 'Continue')),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 24),
                   Row(
                     children: [

@@ -18,9 +18,13 @@ class TvSignInPage extends StatefulWidget {
 
 class _TvSignInPageState extends State<TvSignInPage> {
   TvPairingTicket? _ticket;
+  TvLoginRequest? _request;
   String? _notice;
   Timer? _timer;
   final _elapsed = Stopwatch();
+  final _confirmFocus = FocusNode(debugLabel: 'Confirm TV sign-in');
+  String? _confirmation;
+  bool _showCode = false;
   bool _done = false;
   var _intent = 0;
 
@@ -41,6 +45,9 @@ class _TvSignInPageState extends State<TvSignInPage> {
     setState(() {
       _notice = null;
       _ticket = null;
+      _request = null;
+      _confirmation = null;
+      _showCode = false;
     });
     if (previous != null) unawaited(_cancel(previous));
     try {
@@ -58,8 +65,8 @@ class _TvSignInPageState extends State<TvSignInPage> {
       if (_current(intent)) {
         setState(
           () => _notice = _account.controller.copy.localized(
-            '暂时无法生成配对码',
-            'Could not create a pairing code',
+            '暂时无法开启电视登录，请重试',
+            'Could not start TV sign-in. Try again.',
           ),
         );
       }
@@ -84,15 +91,28 @@ class _TvSignInPageState extends State<TvSignInPage> {
 
   Future<void> _poll(TvPairingTicket ticket, int intent) async {
     try {
-      final status = await _account.pollTvPairing(
+      final result = await _account.pollTvPairing(
         ticket,
         isCurrent: () => _current(intent),
+        confirmationId: _confirmation,
       );
       if (!mounted || intent != _intent) return;
-      if (status == 'pending') {
+      if (result.status == 'pending') {
         if (_notice != null) setState(() => _notice = null);
         _schedule(ticket, intent);
-      } else if (status == 'approved') {
+      } else if (result.request case final request?) {
+        setState(() {
+          _request = request;
+          _notice = null;
+          _confirmation = null;
+        });
+        _timer = Timer(ticket.lifetime - _elapsed.elapsed, _expire);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_current(intent) && _request == request) {
+            _confirmFocus.requestFocus();
+          }
+        });
+      } else if (result.status == 'approved') {
         _done = true;
         Navigator.of(context).maybePop();
       } else {
@@ -118,26 +138,36 @@ class _TvSignInPageState extends State<TvSignInPage> {
     }
   }
 
+  void _confirm(TvPairingTicket ticket, TvLoginRequest request) {
+    _stopPolling();
+    setState(() => _confirmation = request.id);
+    unawaited(_poll(ticket, _intent));
+  }
+
   void _expire() {
     final ticket = _ticket;
     if (ticket != null && !_account.isSignedIn) unawaited(_cancel(ticket));
     setState(() {
       _ticket = null;
+      _request = null;
+      _confirmation = null;
       _notice = _account.controller.copy.localized(
-        '配对码已失效，请重新生成',
-        'Pairing code expired. Generate a new one.',
+        '登录请求已过期，请重试',
+        'The sign-in request expired. Try again.',
       );
     });
   }
 
   void _showFailure(int intent) {
     if (_current(intent)) {
-      setState(
-        () => _notice = _account.controller.copy.localized(
+      setState(() {
+        _confirmation = null;
+        _request = null;
+        _notice = _account.controller.copy.localized(
           '电视登录未完成，请重试',
           'TV sign-in could not finish. Try again.',
-        ),
-      );
+        );
+      });
     }
   }
 
@@ -162,6 +192,7 @@ class _TvSignInPageState extends State<TvSignInPage> {
     if (!_done && ticket != null && !_account.isSignedIn) {
       unawaited(_cancel(ticket));
     }
+    _confirmFocus.dispose();
     super.dispose();
   }
 
@@ -170,6 +201,9 @@ class _TvSignInPageState extends State<TvSignInPage> {
     final copy = _account.controller.copy;
     final theme = Theme.of(context);
     final ticket = _ticket;
+    final request = _request;
+    final discoveryId = ticket?.discoveryId;
+    final showingCode = ticket != null && (_showCode || discoveryId == null);
     return Scaffold(
       body: SafeArea(
         minimum: const EdgeInsets.all(24),
@@ -183,7 +217,25 @@ class _TvSignInPageState extends State<TvSignInPage> {
                   style: theme.textTheme.headlineMedium,
                 ),
                 const SizedBox(height: 14),
-                if (ticket != null) ...[
+                if (request != null) ...[
+                  Text(
+                    request.accountName.isEmpty
+                        ? copy.localized(
+                            '手机请求登录此电视',
+                            'A phone is requesting to sign in',
+                          )
+                        : copy.localized(
+                            '“${request.accountName}”请求登录此电视',
+                            'Sign in as “${request.accountName}”?',
+                          ),
+                    style: theme.textTheme.titleLarge,
+                    textAlign: TextAlign.center,
+                  ),
+                  if (_confirmation != null) ...[
+                    const SizedBox(height: 12),
+                    const CircularProgressIndicator(),
+                  ],
+                ] else if (showingCode) ...[
                   QrImageView(
                     data: ticket.qrData,
                     size: 176,
@@ -209,6 +261,14 @@ class _TvSignInPageState extends State<TvSignInPage> {
                     ),
                     textAlign: TextAlign.center,
                   ),
+                ] else if (discoveryId != null) ...[
+                  Text(
+                    copy.localized(
+                      '在手机打开「设置 → 连接电视」，选择编号 ${NearbyTv.label(discoveryId)}。',
+                      'On your phone, open Settings → Connect a TV and select ${NearbyTv.label(discoveryId)}.',
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
                 ] else if (_notice == null)
                   const CircularProgressIndicator(),
                 if (_notice case final notice?) ...[
@@ -220,6 +280,28 @@ class _TvSignInPageState extends State<TvSignInPage> {
                   spacing: 12,
                   runSpacing: 10,
                   children: [
+                    if (ticket != null && request != null) ...[
+                      TvFocusButton(
+                        focusNode: _confirmFocus,
+                        emphasized: true,
+                        onPressed: _confirmation != null
+                            ? null
+                            : () => _confirm(ticket, request),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Text(
+                            copy.localized('确认登录', 'Confirm sign-in'),
+                          ),
+                        ),
+                      ),
+                      TvFocusButton(
+                        onPressed: _confirmation == null ? _start : null,
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Text(copy.localized('拒绝', 'Decline')),
+                        ),
+                      ),
+                    ],
                     TvFocusButton(
                       autofocus: true,
                       onPressed: () => Navigator.of(context).maybePop(),
@@ -228,14 +310,27 @@ class _TvSignInPageState extends State<TvSignInPage> {
                         child: Text(copy.back),
                       ),
                     ),
-                    if (ticket != null || _notice != null)
+                    if (request == null && discoveryId != null)
+                      TvFocusButton(
+                        onPressed: () => setState(() => _showCode = !_showCode),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Text(
+                            _showCode
+                                ? copy.localized('附近连接', 'Nearby connection')
+                                : copy.localized(
+                                    '显示二维码和配对码',
+                                    'Show QR and pairing code',
+                                  ),
+                          ),
+                        ),
+                      ),
+                    if (request == null && _notice != null)
                       TvFocusButton(
                         onPressed: _start,
                         child: Padding(
                           padding: const EdgeInsets.all(14),
-                          child: Text(
-                            copy.localized('重新生成配对码', 'Generate a new code'),
-                          ),
+                          child: Text(copy.localized('重试', 'Try again')),
                         ),
                       ),
                   ],
