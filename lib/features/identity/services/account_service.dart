@@ -15,6 +15,7 @@ import '../../community/services/game_comments_service.dart';
 import '../../community/services/board_public_sync.dart';
 import '../../community/services/public_publication.dart';
 import 'saved_login_store.dart';
+import 'tv_pairing_client.dart';
 import 'service_identity_gateway.dart';
 import 'board_personal_store.dart';
 import '../../games/services/service_game_statistics.dart';
@@ -124,7 +125,9 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   // transports are never attached to a new service session.
   GameCommentsService? get comments => _comments;
 
-  Future<String> aiAccessToken() async {
+  Future<String> aiAccessToken() => _verifiedAccessToken(forAi: true);
+
+  Future<String> _verifiedAccessToken({bool forAi = false}) async {
     final gateway = _gateway,
         current = user,
         generation = _scopeGeneration.current;
@@ -132,16 +135,95 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
         current == null ||
         _scopeChanging ||
         _disposed) {
-      throw StateError('请先登录后使用 Loomex');
+      throw StateError(forAi ? '请先登录后使用 Loomex' : '请先登录');
     }
     final token = await gateway.accessToken(current.id);
     if (_disposed ||
         _scopeChanging ||
         !_scopeGeneration.isCurrent(generation) ||
         user?.id != current.id) {
-      throw StateError('账号已切换，请重新发送');
+      throw StateError(forAi ? '账号已切换，请重新发送' : '账号已切换，请重试');
     }
     return token;
+  }
+
+  ServiceIdentityGateway? get _serviceGateway => switch (_gateway) {
+    final ServiceIdentityGateway gateway => gateway,
+    _ => null,
+  };
+
+  bool get supportsTvPairing => _serviceGateway != null;
+
+  ServiceIdentityGateway _requireServiceGateway() =>
+      _serviceGateway ?? (throw StateError('应用服务尚未就绪'));
+
+  Future<TvPairingTicket> startTvPairing() =>
+      _requireServiceGateway().startTvPairing();
+
+  Future<String> pollTvPairing(
+    TvPairingTicket ticket, {
+    required bool Function() isCurrent,
+  }) async {
+    final gateway = _requireServiceGateway();
+    final identity = _identity!;
+    final response = await gateway.tvPairing.poll(ticket);
+    final status = response['status'] as String;
+    if (status != 'approved') return status;
+    if (_disposed ||
+        !isCurrent() ||
+        isSignedIn ||
+        isBusy ||
+        !identical(gateway, _gateway)) {
+      await gateway.tvPairing.cancel(ticket);
+      return 'cancelled';
+    }
+    final generation = _loginGeneration.advance();
+    _signingIn = true;
+    notifyListeners();
+    try {
+      await gateway.acceptTvPairing(response);
+      if (_disposed || !_loginGeneration.isCurrent(generation)) {
+        return 'cancelled';
+      }
+      if (!isCurrent()) {
+        await gateway.signOut();
+        return 'cancelled';
+      }
+      await identity.restore();
+      await _scopeQueue;
+      if (_disposed || !_loginGeneration.isCurrent(generation)) {
+        return 'cancelled';
+      }
+      if (!isSignedIn) throw StateError('电视会话验证失败');
+      return 'approved';
+    } finally {
+      _signingIn = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> cancelTvPairing(TvPairingTicket ticket) async {
+    await _serviceGateway?.tvPairing.cancel(ticket);
+  }
+
+  Future<TvDeviceKind> inspectTv(String code) async {
+    final pairing = _requireServiceGateway().tvPairing;
+    return pairing.inspect(code, await _verifiedAccessToken());
+  }
+
+  Future<void> approveTv(String code) async {
+    final pairing = _requireServiceGateway().tvPairing;
+    await pairing.approve(code, await _verifiedAccessToken());
+  }
+
+  Future<List<ConnectedTv>> connectedTvs() async {
+    final pairing = _requireServiceGateway().tvPairing;
+    return pairing.devices(await _verifiedAccessToken());
+  }
+
+  Future<void> revokeTv(String id) async {
+    final pairing = _requireServiceGateway().tvPairing;
+    await pairing.revoke(id, await _verifiedAccessToken());
   }
 
   List<SavedLogin> get savedLogins => _savedLogins.entries

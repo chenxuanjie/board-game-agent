@@ -7,6 +7,8 @@ import '../../app/state/app_controller.dart';
 import '../../core/theme/app_palette.dart';
 import '../../features/games/models/game_info.dart';
 import '../mobile/game_cover.dart';
+import '../shared/account_scope.dart';
+import 'tv_sign_in_page.dart';
 import 'tv_focus_button.dart';
 import 'tv_game_detail.dart';
 
@@ -95,6 +97,7 @@ class _TvWorkspaceState extends State<TvWorkspace> {
         final copy = _controller.copy;
         final palette = AppPalette.of(context);
         final games = _controller.games;
+        final account = AccountScope.maybeOf(context);
         final active = _destination;
         return Scaffold(
           body: LayoutBuilder(
@@ -170,6 +173,41 @@ class _TvWorkspaceState extends State<TvWorkspace> {
                                   icon: Icons.grid_view_rounded,
                                   node: _catalogNode,
                                 ),
+                                if (account != null &&
+                                    account.supportsTvPairing) ...[
+                                  const SizedBox(height: 18),
+                                  if (account.isSignedIn)
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                      ),
+                                      child: Text(
+                                        account.displayName,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    )
+                                  else
+                                    TextButton(
+                                      onPressed: account.isBusy
+                                          ? null
+                                          : () => Navigator.of(context)
+                                                .push<void>(
+                                                  MaterialPageRoute(
+                                                    builder: (_) =>
+                                                        TvSignInPage(
+                                                          account: account,
+                                                        ),
+                                                  ),
+                                                ),
+                                      child: Text(
+                                        copy.localized(
+                                          '用手机登录',
+                                          'Sign in with phone',
+                                        ),
+                                      ),
+                                    ),
+                                ],
                                 if (widget.onExitFullscreen
                                     case final exit?) ...[
                                   const SizedBox(height: 22),

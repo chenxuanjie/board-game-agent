@@ -1,0 +1,172 @@
+import 'package:app_client/app_client.dart';
+
+enum TvDeviceKind {
+  android,
+  web;
+
+  static TvDeviceKind parse(Object? value) => values.singleWhere(
+    (kind) => kind.name == value,
+    orElse: () => throw const FormatException('Unknown TV device kind'),
+  );
+}
+
+String? parseTvPairingCode(String input) {
+  const prefix = 'board-game-agent:tv:';
+  var code = input.trim();
+  if (code.startsWith(prefix)) code = code.substring(prefix.length);
+  code = code.toUpperCase().replaceAll(RegExp(r'[\s-]'), '');
+  return RegExp(r'^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$').hasMatch(code)
+      ? code
+      : null;
+}
+
+class TvPairingTicket {
+  const TvPairingTicket(
+    this.code,
+    this.key,
+    this.kind,
+    this.headers,
+    this.lifetime,
+    this.origin,
+  );
+  final String code;
+  final String key;
+  final TvDeviceKind kind;
+  final Map<String, String> headers;
+  final Duration lifetime;
+  final String origin;
+
+  String get qrData => 'board-game-agent:tv:$code';
+  String get displayCode => '${code.substring(0, 4)}-${code.substring(4)}';
+  Map<String, dynamic> get body => {'kind': kind.name, 'device_key': key};
+}
+
+class ConnectedTv {
+  const ConnectedTv(this.id, this.kind, this.createdAt);
+  final String id;
+  final TvDeviceKind kind;
+  final DateTime createdAt;
+}
+
+class TvPairingClient {
+  const TvPairingClient(this._client, {required this.browser});
+  final AppJsonClient _client;
+  final bool browser;
+  static const _timeout = Duration(seconds: 12);
+
+  Future<TvPairingTicket> start() async {
+    final kind = browser ? TvDeviceKind.web : TvDeviceKind.android;
+    Map<String, String> headers = const {};
+    if (browser) {
+      final response = await _client.request(
+        '/v1/auth/browser/bootstrap',
+        body: {},
+        timeout: _timeout,
+      );
+      final csrf = response['csrf_token'];
+      if (csrf is! String || csrf.isEmpty) {
+        throw const FormatException('Missing CSRF token');
+      }
+      headers = {'X-CSRF-Token': csrf};
+    }
+    final result = await _client.request(
+      '/v1/tv/start',
+      body: {'kind': kind.name},
+      headers: headers,
+      timeout: _timeout,
+    );
+    final code = result['code'];
+    final key = result['device_key'];
+    final seconds = result['expires_in'];
+    if (code is! String ||
+        parseTvPairingCode(code) != code ||
+        key is! String ||
+        !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(key)) {
+      throw const FormatException('Invalid TV pairing');
+    }
+    if (seconds is! int || seconds < 1 || seconds > 180) {
+      throw const FormatException('Invalid TV pairing lifetime');
+    }
+    return TvPairingTicket(
+      code,
+      key,
+      kind,
+      headers,
+      Duration(seconds: seconds),
+      _client.origin.origin,
+    );
+  }
+
+  Future<Map<String, dynamic>> poll(TvPairingTicket ticket) =>
+      _receive('poll', ticket);
+
+  Future<void> cancel(TvPairingTicket ticket) async {
+    await _receive('cancel', ticket);
+  }
+
+  Future<Map<String, dynamic>> _receive(
+    String action,
+    TvPairingTicket ticket,
+  ) async {
+    if (ticket.origin != _client.origin.origin ||
+        (ticket.kind == TvDeviceKind.web) != browser) {
+      throw const AppClientFailure('应用服务已切换', code: 'cancelled');
+    }
+    return _client.request(
+      '/v1/tv/$action',
+      body: ticket.body,
+      headers: ticket.headers,
+      timeout: _timeout,
+    );
+  }
+
+  Future<TvDeviceKind> inspect(String code, String token) async {
+    final result = await _client.request(
+      '/v1/tv/inspect',
+      body: {'code': code},
+      token: token,
+      timeout: _timeout,
+    );
+    return TvDeviceKind.parse(result['kind']);
+  }
+
+  Future<void> approve(String code, String token) async {
+    await _client.request(
+      '/v1/tv/approve',
+      body: {'code': code},
+      token: token,
+      timeout: _timeout,
+    );
+  }
+
+  Future<List<ConnectedTv>> devices(String token) async {
+    final result = await _client.request(
+      '/v1/tv/devices',
+      get: true,
+      token: token,
+      timeout: _timeout,
+    );
+    return (result['devices'] as List)
+        .map((row) {
+          final data = row as Map;
+          return ConnectedTv(
+            data['id'] as String,
+            TvDeviceKind.parse(data['device_kind']),
+            DateTime.parse(data['created_at'] as String),
+          );
+        })
+        .toList(growable: false);
+  }
+
+  Future<void> revoke(String id, String token) async {
+    if (!RegExp(r'^[0-9a-f-]{36}$').hasMatch(id)) {
+      throw const FormatException('Invalid session ID');
+    }
+    await _client.request(
+      '/v1/tv/devices/$id/revoke',
+      body: {},
+      token: token,
+      timeout: _timeout,
+    );
+  }
+}

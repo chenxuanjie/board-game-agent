@@ -1,0 +1,396 @@
+import 'dart:async';
+
+import 'package:app_client/app_client.dart';
+import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+
+import '../../features/identity/services/account_service.dart';
+import '../../features/identity/services/tv_pairing_client.dart';
+import '../shared/account_screen.dart';
+
+class ConnectTvScreen extends StatefulWidget {
+  const ConnectTvScreen({super.key, required this.account});
+  final AccountService account;
+
+  @override
+  State<ConnectTvScreen> createState() => _ConnectTvScreenState();
+}
+
+class _ConnectTvScreenState extends State<ConnectTvScreen> {
+  final _code = TextEditingController();
+  late Future<List<ConnectedTv>> _devices;
+  bool _busy = false;
+  String? _message;
+  AccountService get _account => widget.account;
+
+  @override
+  void initState() {
+    super.initState();
+    _scope = _account.currentAccountScope;
+    _account.addListener(_accountChanged);
+    _devices = _loadDevices();
+  }
+
+  Future<List<ConnectedTv>> _loadDevices() =>
+      _account.isSignedIn ? _account.connectedTvs() : Future.value(const []);
+
+  String? _scope;
+  void _accountChanged() {
+    final scope = _account.currentAccountScope;
+    if (_scope == scope) return;
+    setState(() {
+      _scope = scope;
+      _devices = _loadDevices();
+      _message = null;
+      _code.clear();
+    });
+  }
+
+  @override
+  void dispose() {
+    _account.removeListener(_accountChanged);
+    _code.dispose();
+    super.dispose();
+  }
+
+  String _kind(TvDeviceKind kind) => kind == TvDeviceKind.web
+      ? _account.controller.copy.localized('网页全屏', 'Web fullscreen')
+      : 'Android TV';
+
+  Future<void> _scan() async {
+    final code = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => _TvQrScanner(account: _account)),
+    );
+    if (code != null && mounted) {
+      _code.text = code;
+      await _connect();
+    }
+  }
+
+  Future<void> _connect() async {
+    if (_busy) return;
+    final copy = _account.controller.copy;
+    final code = parseTvPairingCode(_code.text);
+    if (code == null) {
+      setState(
+        () => _message = copy.localized(
+          '请输入电视显示的 8 位配对码',
+          'Enter the 8-character code shown on your TV',
+        ),
+      );
+      return;
+    }
+    final scope = _account.currentAccountScope;
+    setState(() {
+      _message = null;
+      _busy = true;
+    });
+    try {
+      final kind = await _account.inspectTv(code);
+      if (!mounted || scope != _account.currentAccountScope) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(copy.localized('确认电视登录', 'Confirm TV sign-in')),
+          content: Text(
+            copy.localized(
+              '使用「${_account.displayName}」登录 ${_kind(kind)}。请核对电视显示的配对码 ${code.substring(0, 4)}-${code.substring(4)}。',
+              'Sign in to ${_kind(kind)} as ${_account.displayName}. Check that the TV shows ${code.substring(0, 4)}-${code.substring(4)}.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: Text(copy.back),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(copy.localized('确认登录', 'Confirm sign-in')),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true ||
+          !mounted ||
+          scope != _account.currentAccountScope) {
+        return;
+      }
+      await _account.approveTv(code);
+      if (mounted && scope == _account.currentAccountScope) {
+        setState(() {
+          _code.clear();
+          _message = copy.localized(
+            '已授权。电视登录后可下拉刷新设备列表。',
+            'Approved. Refresh the device list after the TV signs in.',
+          );
+          _devices = _loadDevices();
+        });
+      }
+    } catch (error) {
+      if (mounted && scope == _account.currentAccountScope) {
+        setState(
+          () => _message = error is AppClientFailure && error.status == 404
+              ? copy.localized(
+                  '找不到此配对码，或配对码已失效',
+                  'Pairing code not found or expired',
+                )
+              : copy.localized(
+                  '连接电视失败，请重试',
+                  'Could not connect to the TV. Try again.',
+                ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _revoke(ConnectedTv tv) async {
+    if (_busy) return;
+    final copy = _account.controller.copy;
+    final scope = _account.currentAccountScope;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(copy.localized('撤销电视登录', 'Revoke TV sign-in')),
+        content: Text(
+          copy.localized(
+            '要将这台 ${_kind(tv.kind)} 退出当前账号吗？',
+            'Sign this ${_kind(tv.kind)} out?',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(copy.back),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(copy.localized('撤销', 'Revoke')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true ||
+        !mounted ||
+        _busy ||
+        scope != _account.currentAccountScope) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      await _account.revokeTv(tv.id);
+      if (mounted && scope == _account.currentAccountScope) {
+        setState(() {
+          _message = copy.localized('已撤销电视登录', 'TV sign-in revoked');
+          _devices = _loadDevices();
+        });
+      }
+    } catch (_) {
+      if (mounted && scope == _account.currentAccountScope) {
+        setState(
+          () => _message = copy.localized(
+            '撤销失败，请重试',
+            'Could not revoke sign-in. Try again.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = _account.controller.copy;
+    return Scaffold(
+      appBar: AppBar(title: Text(copy.localized('连接电视', 'Connect a TV'))),
+      body: !_account.isSignedIn
+          ? Center(
+              child: FilledButton(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const AccountScreen()),
+                ),
+                child: Text(copy.localized('先登录手机账号', 'Sign in on your phone')),
+              ),
+            )
+          : RefreshIndicator(
+              onRefresh: () async {
+                setState(() => _devices = _loadDevices());
+                try {
+                  await _devices;
+                } catch (_) {
+                  /* Rendered below. */
+                }
+              },
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(20),
+                children: [
+                  FilledButton.icon(
+                    onPressed: _busy ? null : _scan,
+                    icon: const Icon(Icons.qr_code_scanner),
+                    label: Text(copy.localized('扫描电视二维码', 'Scan TV QR code')),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _code,
+                    textCapitalization: TextCapitalization.characters,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: _busy ? null : (_) => _connect(),
+                    decoration: InputDecoration(
+                      labelText: copy.localized(
+                        '输入电视配对码',
+                        'Enter TV pairing code',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    onPressed: _busy ? null : _connect,
+                    child: Text(copy.localized('继续', 'Continue')),
+                  ),
+                  if (_busy) const LinearProgressIndicator(),
+                  if (_message case final message?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Semantics(liveRegion: true, child: Text(message)),
+                    ),
+                  const SizedBox(height: 24),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          copy.localized('已连接电视', 'Connected TVs'),
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: copy.localized('刷新设备', 'Refresh devices'),
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() => _devices = _loadDevices()),
+                        icon: const Icon(Icons.refresh),
+                      ),
+                    ],
+                  ),
+                  FutureBuilder<List<ConnectedTv>>(
+                    future: _devices,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState != ConnectionState.done) {
+                        return const LinearProgressIndicator();
+                      }
+                      if (snapshot.hasError) {
+                        return Text(
+                          copy.localized('无法读取设备列表', 'Could not load devices'),
+                        );
+                      }
+                      final devices = snapshot.data ?? const [];
+                      if (devices.isEmpty) {
+                        return Text(
+                          copy.localized('暂无已连接的电视', 'No connected TVs'),
+                        );
+                      }
+                      final locale = MaterialLocalizations.of(context);
+                      return Column(
+                        children: [
+                          for (final tv in devices)
+                            ListTile(
+                              leading: const Icon(Icons.tv),
+                              title: Text(_kind(tv.kind)),
+                              subtitle: Text(
+                                '${locale.formatShortDate(tv.createdAt.toLocal())} ${locale.formatTimeOfDay(TimeOfDay.fromDateTime(tv.createdAt.toLocal()))}',
+                              ),
+                              trailing: TextButton(
+                                onPressed: _busy ? null : () => _revoke(tv),
+                                child: Text(copy.localized('撤销', 'Revoke')),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+class _TvQrScanner extends StatefulWidget {
+  const _TvQrScanner({required this.account});
+  final AccountService account;
+
+  @override
+  State<_TvQrScanner> createState() => _TvQrScannerState();
+}
+
+class _TvQrScannerState extends State<_TvQrScanner> {
+  final _scanner = MobileScannerController(
+    formats: const [BarcodeFormat.qrCode],
+  );
+  bool _handled = false;
+  bool _invalid = false;
+
+  @override
+  void dispose() {
+    unawaited(_scanner.dispose());
+    super.dispose();
+  }
+
+  void _detected(BarcodeCapture capture) {
+    if (_handled || !mounted) return;
+    for (final item in capture.barcodes) {
+      final raw = item.rawValue;
+      if (raw == null || !raw.startsWith('board-game-agent:tv:')) continue;
+      final code = parseTvPairingCode(raw);
+      if (code == null) continue;
+      _handled = true;
+      Navigator.of(context).pop(code);
+      return;
+    }
+    if (!_invalid) setState(() => _invalid = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = widget.account.controller.copy;
+    return Scaffold(
+      appBar: AppBar(title: Text(copy.localized('扫描电视二维码', 'Scan TV QR code'))),
+      body: Column(
+        children: [
+          Expanded(
+            child: MobileScanner(
+              controller: _scanner,
+              onDetect: _detected,
+              errorBuilder: (context, error) => Center(
+                child: Text(
+                  copy.localized(
+                    '摄像头不可用，请返回输入配对码',
+                    'Camera unavailable. Go back and enter the pairing code.',
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (_invalid)
+            Text(
+              copy.localized(
+                '请扫描桌游导师电视端显示的二维码',
+                'Scan the QR code shown on the Board Game Agent TV screen',
+              ),
+            ),
+          SafeArea(
+            child: TextButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: Text(copy.localized('改用配对码', 'Enter the pairing code')),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

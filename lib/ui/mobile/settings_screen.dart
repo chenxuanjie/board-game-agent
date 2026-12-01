@@ -2,6 +2,7 @@ import 'package:app_ai_client/app_ai_client.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/ui_tokens.dart';
+import 'connect_tv_screen.dart';
 
 import '../../features/assistant/models/ai_api_config.dart';
 import '../../features/assistant/models/assistant_mode.dart';
@@ -171,11 +172,28 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      if (AccountScope.maybeOf(context) != null) ...[
+                      if (AccountScope.maybeOf(context)
+                          case final account?) ...[
                         _SectionCard(
                           palette: palette,
-                          child: AccountEntry(
-                            title: copy.localized('账户', 'Account'),
+                          child: Column(
+                            children: [
+                              AccountEntry(
+                                title: copy.localized('账户', 'Account'),
+                              ),
+                              ListTile(
+                                leading: const Icon(Icons.tv_rounded),
+                                title: Text(
+                                  copy.localized('连接电视', 'Connect a TV'),
+                                ),
+                                onTap: () => Navigator.of(context).push<void>(
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        ConnectTvScreen(account: account),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                         const SizedBox(height: UiTokens.sectionGap),

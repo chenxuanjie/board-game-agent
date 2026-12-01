@@ -25,6 +25,8 @@ dependencies:
   crypto: ^3.0.7
   flutter_secure_storage: ^9.2.4
   flutter_svg: ^2.3.0
+  mobile_scanner: 7.5.0
+  qr_flutter: 4.1.0
   flutter_tts: ^4.2.3
   http: ^1.6.0
   openai_dart: 8.0.0

@@ -64,6 +64,55 @@ ServiceIdentityGateway gateway(
 
 void main() {
   test(
+    'native TV acceptance restores through the regular verified session',
+    () async {
+      final vault = Vault();
+      final g = gateway(vault, (req) async {
+        expect(req.url.path, endsWith('/refresh'));
+        expect(jsonDecode(req.body)['refresh_token'], 'opaque-test-refresh');
+        return json(response());
+      });
+      final controller = IdentityController(gateway: g);
+      addTearDown(() async {
+        controller.dispose();
+        await g.dispose();
+      });
+      await controller.initialize();
+      expect(controller.user, isNull);
+      await g.acceptTvPairing(response());
+      await controller.restore();
+      expect(controller.user?.id, userA);
+      expect(controller.isVerified, isTrue);
+      expect(vault.value, contains('opaque-test-refresh'));
+      expect(vault.value, isNot(contains('opaque-test-access')));
+    },
+  );
+
+  test(
+    'web TV acceptance only retains credentials in the browser cookie',
+    () async {
+      final vault = Vault();
+      final g = gateway(vault, (req) async {
+        if (req.url.path.endsWith('/bootstrap')) {
+          return json({'csrf_token': 'test-csrf', 'authenticated': true});
+        }
+        expect(req.url.path, endsWith('/restore'));
+        return json(response(native: false));
+      }, browser: true);
+      final controller = IdentityController(gateway: g);
+      addTearDown(() async {
+        controller.dispose();
+        await g.dispose();
+      });
+      await g.acceptTvPairing(response(native: false));
+      await controller.restore();
+      expect(controller.user?.id, userA);
+      expect(controller.isVerified, isTrue);
+      expect(vault.value, isNull);
+    },
+  );
+
+  test(
     'guest browser restores stay signed out without an expiry failure',
     () async {
       final vault = Vault();
