@@ -7,6 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../features/identity/services/account_service.dart';
 import '../../features/identity/services/tv_pairing_client.dart';
 import '../shared/account_screen.dart';
+import 'tv_remote_screen.dart';
 
 class ConnectTvScreen extends StatefulWidget {
   const ConnectTvScreen({super.key, required this.account});
@@ -24,6 +25,7 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
   Future<List<OnlineTv>>? _onlineLoad;
   Timer? _onlineTimer;
   bool _busy = false;
+  String? _pendingRemoteTv;
   String? _message;
   AccountService get _account => widget.account;
 
@@ -98,10 +100,44 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
     final scope = _scope;
     setState(() {
       _busy = true;
+      _pendingRemoteTv = tv.id;
       _message = null;
     });
+    String? remoteId;
+    var handedOff = false;
     try {
-      await _account.connectOnlineTv(tv);
+      final id = await _account.connectOnlineTv(tv);
+      remoteId = id;
+      if (!mounted || scope != _scope) return;
+      if (id == null) {
+        _message = copy.localized(
+          '当前电视或服务尚未支持手机遥控。',
+          'Phone remote control is unavailable on this TV or service.',
+        );
+        return;
+      }
+      final ready = await _waitForRemote(tv.id, id, scope);
+      if (!mounted || scope != _scope) return;
+      if (!ready) {
+        _message = copy.localized(
+          '电视没有响应，请重试。',
+          'The TV did not respond. Try again.',
+        );
+        return;
+      }
+      if (ModalRoute.isCurrentOf(context) != true) return;
+      handedOff = true;
+      _message = null;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => TvRemoteScreen(
+            account: _account,
+            tvId: tv.id,
+            remoteId: id,
+            deviceLabel: '${_kind(tv.kind)} · ${NearbyTv.label(tv.id)}',
+          ),
+        ),
+      );
     } catch (error) {
       if (mounted && scope == _scope) {
         _message = error is AppClientFailure && error.status == 404
@@ -109,9 +145,19 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
             : copy.localized('连接失败，请重试。', 'Could not connect. Try again.');
       }
     } finally {
+      if (!handedOff &&
+          remoteId != null &&
+          scope == _account.currentAccountScope) {
+        unawaited(
+          _account
+              .disconnectTvRemote(tv.id, remoteId)
+              .catchError((Object _) {}),
+        );
+      }
       if (mounted) {
         setState(() {
           _busy = false;
+          _pendingRemoteTv = null;
           if (scope == _scope) {
             _onlineLoad = null;
             _online = _loadOnline();
@@ -119,6 +165,20 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
         });
       }
     }
+  }
+
+  Future<bool> _waitForRemote(String tvId, String id, String? scope) async {
+    final elapsed = Stopwatch()..start();
+    for (var attempt = 0; attempt < 10; attempt++) {
+      if (!mounted ||
+          scope != _scope ||
+          elapsed.elapsed >= const Duration(seconds: 14)) {
+        return false;
+      }
+      if (await _account.tvRemoteStatus(tvId, id)) return true;
+      await Future<void>.delayed(const Duration(milliseconds: 750));
+    }
+    return false;
   }
 
   Future<void> _requestLogin(NearbyTv tv) async {
@@ -374,7 +434,9 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
                               title: Text(
                                 '${_kind(tv.kind)} · ${NearbyTv.label(tv.id)}',
                               ),
-                              trailing: Text(switch (tv.status) {
+                              trailing: Text(switch (_pendingRemoteTv == tv.id
+                                  ? OnlineTvStatus.connecting
+                                  : tv.status) {
                                 OnlineTvStatus.available => copy.localized(
                                   '连接',
                                   'Connect',
@@ -390,7 +452,7 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
                               }),
                               onTap:
                                   !_busy &&
-                                      tv.status == OnlineTvStatus.available
+                                      tv.status != OnlineTvStatus.connecting
                                   ? () => _connectOnline(tv)
                                   : null,
                             ),

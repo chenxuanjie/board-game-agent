@@ -177,28 +177,13 @@ class _TvWorkspaceState extends State<TvWorkspace> {
                                 if (account != null) ...[
                                   const SizedBox(height: 18),
                                   if (account.isSignedIn)
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            account.displayName,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                          TvOnlineStatus(
-                                            key: ValueKey((
-                                              account,
-                                              account.currentAccountScope,
-                                            )),
-                                            account: account,
-                                          ),
-                                        ],
-                                      ),
+                                    TvOnlineStatus(
+                                      key: ValueKey((
+                                        account,
+                                        account.currentAccountScope,
+                                      )),
+                                      account: account,
+                                      focusContent: _focusContent,
                                     )
                                   else
                                     TvFocusButton(

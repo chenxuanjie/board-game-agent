@@ -118,10 +118,12 @@ void main() {
     'web fullscreen displays code fallback and connects without a TV key',
     (tester) async {
       const confirmation = '6e9169fb-384c-464f-a896-722db5bf1de7';
+      const remoteId = '4e9169fb-384c-464f-a896-722db5bf1de8';
       final polls = <Map<String, dynamic>>[];
       final approve = Completer<void>();
       var signedIn = false;
       var connected = false;
+      List<String> remoteKeys = [];
       String? onlineTvId;
       String? stoppedTvId;
       final session = {
@@ -156,7 +158,16 @@ void main() {
               'authenticated': signedIn,
             },
             'restore' => session,
-            'heartbeat' => {'connected': connected},
+            'heartbeat' => {
+              'connected': connected,
+              if (connected) 'remoteId': remoteId,
+            },
+            'read' => () {
+              expect(request.url.path, endsWith('/remote/$remoteId/read'));
+              final keys = remoteKeys;
+              remoteKeys = [];
+              return {'keys': keys};
+            }(),
             'stop' => {'stopped': true},
             'start' => {
               'code': 'ABCD2345',
@@ -217,6 +228,21 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
       expect(find.textContaining('已连接 ·'), findsOneWidget);
+      expect(find.text('Alice 的手机已连接'), findsOneWidget);
+      await harness.account!.controller.reloadGames();
+      await tester.pumpAndSettle();
+      expect(find.text('测试桌游'), findsWidgets);
+      await tester.tap(find.text('发现'));
+      await tester.pumpAndSettle();
+      remoteKeys = ['select'];
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pumpAndSettle();
+      expect(remoteKeys, isEmpty);
+      expect(find.byType(TvGameDetail), findsOneWidget);
+      remoteKeys = ['back'];
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pumpAndSettle();
+      expect(find.byType(TvGameDetail), findsNothing);
       harness.fullscreen.value = BrowserFullscreenMode.windowed;
       await tester.pumpAndSettle();
       expect(stoppedTvId, onlineTvId);
@@ -227,11 +253,13 @@ void main() {
   );
 
   testWidgets(
-    'phone selects an online TV and displays its acknowledged state',
+    'phone opens the remote after TV acknowledgement and can disconnect',
     (tester) async {
       const tvId = '3e9169fb-384c-464f-a896-722db5bf1de5';
+      const remoteId = '4e9169fb-384c-464f-a896-722db5bf1de8';
       var status = 'available';
       var requests = 0;
+      final keys = <String>[];
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final harness = await _pumpApp(
         tester,
@@ -254,7 +282,21 @@ void main() {
               expect(request.url.path, endsWith('/tv/online/$tvId/connect'));
               requests++;
               status = 'connecting';
-              return {'requested': true};
+              return {'requested': true, 'remoteId': remoteId};
+            }(),
+            'status' => {'connected': status == 'connected'},
+            'key' => () {
+              expect(request.url.path, endsWith('/remote/$remoteId/key'));
+              keys.add((jsonDecode(request.body) as Map)['key'] as String);
+              return {'connected': true};
+            }(),
+            'disconnect' => () {
+              expect(
+                request.url.path,
+                endsWith('/remote/$remoteId/disconnect'),
+              );
+              status = 'available';
+              return {'disconnected': true};
             }(),
             _ => {'devices': []},
           };
@@ -268,15 +310,25 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('网页全屏 · 1DE5'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump();
       expect(requests, 1);
       expect(find.text('正在连接…'), findsOneWidget);
       expect(find.text('已连接'), findsNothing);
 
       status = 'connected';
-      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(milliseconds: 750));
       await tester.pumpAndSettle();
       expect(find.text('已连接'), findsOneWidget);
+      expect(find.text('电视遥控器'), findsOneWidget);
+      await tester.tap(find.byTooltip('向右'));
+      await tester.tap(find.byTooltip('确认'));
+      await tester.pumpAndSettle();
+      expect(keys, ['right', 'select']);
+      await tester.tap(find.text('退出连接'));
+      await tester.pumpAndSettle();
+      expect(find.text('电视遥控器'), findsNothing);
+      expect(status, 'available');
 
       await tester.pumpWidget(const SizedBox.shrink());
       harness.account!.dispose();

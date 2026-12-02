@@ -241,14 +241,34 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     return pairing.online(await _verifiedAccessToken());
   }
 
-  Future<void> connectOnlineTv(OnlineTv tv) async {
+  Future<String?> connectOnlineTv(OnlineTv tv) async {
     final pairing = _requireServiceGateway().tvPairing;
-    await pairing.connectOnline(tv, await _verifiedAccessToken());
+    return pairing.connectOnline(tv, await _verifiedAccessToken());
   }
 
-  Future<bool> heartbeatOnlineTv(String id) async {
+  Future<TvHeartbeat> heartbeatOnlineTv(String id) async {
     final pairing = _requireServiceGateway().tvPairing;
     return pairing.onlineHeartbeat(id, await _verifiedAccessToken());
+  }
+
+  Future<bool> tvRemoteStatus(String tvId, String id) async {
+    final pairing = _requireServiceGateway().tvPairing;
+    return pairing.remoteStatus(tvId, id, await _verifiedAccessToken());
+  }
+
+  Future<void> sendTvRemoteKey(String tvId, String id, TvRemoteKey key) async {
+    final pairing = _requireServiceGateway().tvPairing;
+    await pairing.remoteKey(tvId, id, key, await _verifiedAccessToken());
+  }
+
+  Future<List<TvRemoteKey>> readTvRemote(String tvId, String id) async {
+    final pairing = _requireServiceGateway().tvPairing;
+    return pairing.readRemote(tvId, id, await _verifiedAccessToken());
+  }
+
+  Future<void> disconnectTvRemote(String tvId, String id) async {
+    final pairing = _requireServiceGateway().tvPairing;
+    await pairing.disconnectRemote(tvId, id, await _verifiedAccessToken());
   }
 
   Future<void> stopOnlineTv(String id) async {

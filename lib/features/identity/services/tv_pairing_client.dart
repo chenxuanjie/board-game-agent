@@ -70,6 +70,10 @@ class ConnectedTv {
 
 enum OnlineTvStatus { available, connecting, connected }
 
+enum TvRemoteKey { up, down, left, right, select, back }
+
+typedef TvHeartbeat = ({bool connected, String? remoteId});
+
 class OnlineTv {
   const OnlineTv(this.id, this.kind, this.status);
 
@@ -205,27 +209,81 @@ class TvPairingClient {
         .toList(growable: false);
   }
 
-  Future<void> connectOnline(OnlineTv tv, String token) async {
+  Future<String?> connectOnline(OnlineTv tv, String token) async {
     if (!_uuid.hasMatch(tv.id)) throw const FormatException('Invalid TV ID');
-    await _client.request(
-      '/v1/tv/online/${tv.id}/connect',
+    final result = await _client.request(
+      '/v1/tv/online/${tv.id}/connect?remote=true',
       body: {},
       token: token,
       timeout: _timeout,
     );
+    return _remoteId(result);
   }
 
-  Future<bool> onlineHeartbeat(String id, String token) async {
+  Future<TvHeartbeat> onlineHeartbeat(String id, String token) async {
     if (!_uuid.hasMatch(id)) throw const FormatException('Invalid TV ID');
     final result = await _client.request(
-      '/v1/tv/online/$id/heartbeat',
+      '/v1/tv/online/$id/heartbeat?remote=true',
       body: {
         'kind': browser ? TvDeviceKind.web.name : TvDeviceKind.android.name,
       },
       token: token,
       timeout: _timeout,
     );
-    return result['connected'] as bool;
+    return (
+      connected: result['connected'] as bool,
+      remoteId: _remoteId(result),
+    );
+  }
+
+  String? _remoteId(Map<String, dynamic> result) {
+    final id = result['remoteId'] as String?;
+    if (id != null && !_uuid.hasMatch(id)) {
+      throw const FormatException('Invalid TV remote ID');
+    }
+    return id;
+  }
+
+  Future<Map<String, dynamic>> _remote(
+    String tvId,
+    String id,
+    String operation,
+    String token, {
+    Map<String, dynamic> body = const {},
+  }) {
+    if (!_uuid.hasMatch(tvId) || !_uuid.hasMatch(id)) {
+      throw const FormatException('Invalid TV remote');
+    }
+    return _client.request(
+      '/v1/tv/online/$tvId/remote/$id/$operation',
+      body: body,
+      token: token,
+      timeout: _timeout,
+    );
+  }
+
+  Future<bool> remoteStatus(String tvId, String id, String token) async =>
+      (await _remote(tvId, id, 'status', token))['connected'] as bool;
+
+  Future<void> remoteKey(
+    String tvId,
+    String id,
+    TvRemoteKey key,
+    String token,
+  ) async {
+    await _remote(tvId, id, 'key', token, body: {'key': key.name});
+  }
+
+  Future<List<TvRemoteKey>> readRemote(
+    String tvId,
+    String id,
+    String token,
+  ) async => ((await _remote(tvId, id, 'read', token))['keys'] as List)
+      .map((key) => TvRemoteKey.values.byName(key as String))
+      .toList(growable: false);
+
+  Future<void> disconnectRemote(String tvId, String id, String token) async {
+    await _remote(tvId, id, 'disconnect', token);
   }
 
   Future<void> stopOnline(String id, String token) async {

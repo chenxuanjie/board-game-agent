@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:app_client/app_client.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../features/identity/services/account_service.dart';
@@ -8,9 +10,14 @@ import '../../features/identity/services/tv_pairing_client.dart';
 
 /// Keeps this TV view discoverable while it is visible and signed in.
 class TvOnlineStatus extends StatefulWidget {
-  const TvOnlineStatus({super.key, required this.account});
+  const TvOnlineStatus({
+    super.key,
+    required this.account,
+    required this.focusContent,
+  });
 
   final AccountService account;
+  final VoidCallback focusContent;
 
   @override
   State<TvOnlineStatus> createState() => _TvOnlineStatusState();
@@ -26,6 +33,8 @@ class _TvOnlineStatusState extends State<TvOnlineStatus>
   int _generation = 0;
   bool _visible = false;
   bool? _connected;
+  String? _remoteId;
+  int _readsUntilHeartbeat = 0;
 
   @override
   void initState() {
@@ -50,9 +59,13 @@ class _TvOnlineStatusState extends State<TvOnlineStatus>
     final generation = ++_generation;
     _next?.cancel();
     if (visible) {
+      _readsUntilHeartbeat = 0;
       _scheduleHeartbeat(generation);
     } else {
-      setState(() => _connected = null);
+      setState(() {
+        _connected = null;
+        _remoteId = null;
+      });
       _work = _work.then((_) => _stop());
     }
   }
@@ -65,19 +78,132 @@ class _TvOnlineStatusState extends State<TvOnlineStatus>
   void _scheduleHeartbeat(int generation) {
     _work = _work.then((_) async {
       if (!_current(generation)) return;
-      bool? connected;
+      final remote = _remoteId;
       try {
-        connected = await _account.heartbeatOnlineTv(_id);
+        if (remote != null && _readsUntilHeartbeat > 0) {
+          _readsUntilHeartbeat--;
+          final keys = await _account.readTvRemote(_id, remote);
+          for (var index = 0; index < keys.length; index++) {
+            if (!_current(generation)) return;
+            await _handleKey(keys[index]);
+            if (index + 1 < keys.length) {
+              await WidgetsBinding.instance.endOfFrame;
+            }
+          }
+        } else {
+          final state = await _account.heartbeatOnlineTv(_id);
+          if (!_current(generation)) return;
+          _readsUntilHeartbeat = 10;
+          _updateConnection(state.connected, state.remoteId);
+        }
+      } on AppClientFailure catch (error) {
+        if (!_current(generation)) return;
+        if (error.status == 404 && remote != null) {
+          _updateConnection(false, null);
+        } else {
+          _updateConnection(null, null);
+        }
       } catch (_) {
-        // Older services continue to support the separate QR pairing flow.
+        if (_current(generation)) _updateConnection(null, null);
       }
       if (!_current(generation)) return;
-      if (_connected != connected) setState(() => _connected = connected);
       _next = Timer(
-        const Duration(seconds: 5),
+        _remoteId == null
+            ? const Duration(seconds: 5)
+            : const Duration(milliseconds: 450),
         () => _scheduleHeartbeat(generation),
       );
     });
+  }
+
+  void _updateConnection(bool? connected, String? remoteId) {
+    final showNotice =
+        connected == true && (_connected != true || _remoteId != remoteId);
+    if (_connected != connected || _remoteId != remoteId) {
+      setState(() {
+        _connected = connected;
+        _remoteId = remoteId;
+      });
+    }
+    if (!showNotice) return;
+    final copy = _account.controller.copy;
+    final name = _account.displayName;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const CircleAvatar(child: Icon(Icons.person_outline)),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Text(
+                copy.localized('$name 的手机已连接', '$name’s phone connected'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleKey(TvRemoteKey key) async {
+    final navigator = Navigator.of(context);
+    final focusManager = FocusManager.instance;
+    var node = focusManager.primaryFocus;
+    if ((node == null || node is FocusScopeNode) &&
+        ModalRoute.isCurrentOf(context) == true &&
+        key != TvRemoteKey.back) {
+      widget.focusContent();
+      focusManager.applyFocusChangesIfNeeded();
+      node = focusManager.primaryFocus;
+    }
+    final focus = node?.context;
+    if (node == null ||
+        focus == null ||
+        Navigator.maybeOf(focus) != navigator) {
+      return;
+    }
+    if (key == TvRemoteKey.back) {
+      await navigator.maybePop();
+      return;
+    }
+    final (physical, logical) = switch (key) {
+      TvRemoteKey.up => (
+        PhysicalKeyboardKey.arrowUp,
+        LogicalKeyboardKey.arrowUp,
+      ),
+      TvRemoteKey.down => (
+        PhysicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.arrowDown,
+      ),
+      TvRemoteKey.left => (
+        PhysicalKeyboardKey.arrowLeft,
+        LogicalKeyboardKey.arrowLeft,
+      ),
+      TvRemoteKey.right => (
+        PhysicalKeyboardKey.arrowRight,
+        LogicalKeyboardKey.arrowRight,
+      ),
+      TvRemoteKey.select => (
+        PhysicalKeyboardKey.select,
+        LogicalKeyboardKey.select,
+      ),
+      TvRemoteKey.back => throw StateError('Back is handled by the navigator'),
+    };
+    final event = KeyDownEvent(
+      physicalKey: physical,
+      logicalKey: logical,
+      timeStamp: Duration.zero,
+    );
+    // Use the focused TV control and its Flutter shortcuts without changing
+    // the platform keyboard state.
+    for (final target in [node, ...node.ancestors]) {
+      final result = target.onKeyEvent?.call(target, event);
+      if (result == KeyEventResult.handled ||
+          result == KeyEventResult.skipRemainingHandlers) {
+        break;
+      }
+    }
+    focusManager.applyFocusChangesIfNeeded();
   }
 
   Future<void> _stop() async {
@@ -101,16 +227,36 @@ class _TvOnlineStatusState extends State<TvOnlineStatus>
   @override
   Widget build(BuildContext context) {
     final connected = _connected;
-    if (connected == null) return const SizedBox.shrink();
     final copy = _account.controller.copy;
     final label = NearbyTv.label(_id);
-    return Semantics(
-      liveRegion: true,
-      child: Text(
-        connected
-            ? copy.localized('已连接 · $label', 'Connected · $label')
-            : copy.localized('在线 · $label', 'Online · $label'),
-        style: Theme.of(context).textTheme.bodySmall,
+    final theme = Theme.of(context);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const CircleAvatar(radius: 16, child: Icon(Icons.person_outline)),
+            const SizedBox(height: 6),
+            Text(
+              _account.displayName,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium,
+            ),
+            if (connected != null)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  connected
+                      ? copy.localized('已连接 · $label', 'Connected · $label')
+                      : copy.localized('在线 · $label', 'Online · $label'),
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
