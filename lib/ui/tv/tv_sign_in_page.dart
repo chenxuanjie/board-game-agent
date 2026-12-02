@@ -18,11 +18,9 @@ class TvSignInPage extends StatefulWidget {
 
 class _TvSignInPageState extends State<TvSignInPage> {
   TvPairingTicket? _ticket;
-  TvLoginRequest? _request;
   String? _notice;
   Timer? _timer;
   final _elapsed = Stopwatch();
-  final _confirmFocus = FocusNode(debugLabel: 'Confirm TV sign-in');
   String? _confirmation;
   bool _showCode = false;
   bool _done = false;
@@ -45,7 +43,6 @@ class _TvSignInPageState extends State<TvSignInPage> {
     setState(() {
       _notice = null;
       _ticket = null;
-      _request = null;
       _confirmation = null;
       _showCode = false;
     });
@@ -90,36 +87,44 @@ class _TvSignInPageState extends State<TvSignInPage> {
   }
 
   Future<void> _poll(TvPairingTicket ticket, int intent) async {
+    final route = ModalRoute.of(context);
+    bool isCurrent() => _current(intent) && route?.isCurrent != false;
     try {
       final result = await _account.pollTvPairing(
         ticket,
-        isCurrent: () => _current(intent),
+        isCurrent: isCurrent,
         confirmationId: _confirmation,
       );
-      if (!mounted || intent != _intent) return;
+      if (!mounted || intent != _intent || route?.isCurrent == false) return;
       if (result.status == 'pending') {
         if (_notice != null) setState(() => _notice = null);
         _schedule(ticket, intent);
       } else if (result.request case final request?) {
+        if (ticket.discoveryId == null || _confirmation != null) {
+          _showFailure(intent);
+          return;
+        }
+        if (_elapsed.elapsed >= ticket.lifetime) {
+          _expire();
+          return;
+        }
         setState(() {
-          _request = request;
+          _confirmation = request.id;
           _notice = null;
-          _confirmation = null;
         });
-        _timer = Timer(ticket.lifetime - _elapsed.elapsed, _expire);
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (_current(intent) && _request == request) {
-            _confirmFocus.requestFocus();
-          }
-        });
+        unawaited(_poll(ticket, intent));
       } else if (result.status == 'approved') {
         _done = true;
+        final copy = _account.controller.copy;
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text(copy.localized('已连接', 'Connected'))),
+        );
         Navigator.of(context).maybePop();
       } else {
         _expire();
       }
     } on AppClientFailure catch (error) {
-      if (!_current(intent)) return;
+      if (!isCurrent()) return;
       if (error.code == 'network' ||
           error.code == 'timeout' ||
           error.status == 429) {
@@ -134,14 +139,8 @@ class _TvSignInPageState extends State<TvSignInPage> {
       }
       _showFailure(intent);
     } catch (_) {
-      _showFailure(intent);
+      if (isCurrent()) _showFailure(intent);
     }
-  }
-
-  void _confirm(TvPairingTicket ticket, TvLoginRequest request) {
-    _stopPolling();
-    setState(() => _confirmation = request.id);
-    unawaited(_poll(ticket, _intent));
   }
 
   void _expire() {
@@ -149,7 +148,6 @@ class _TvSignInPageState extends State<TvSignInPage> {
     if (ticket != null && !_account.isSignedIn) unawaited(_cancel(ticket));
     setState(() {
       _ticket = null;
-      _request = null;
       _confirmation = null;
       _notice = _account.controller.copy.localized(
         '登录请求已过期，请重试',
@@ -162,7 +160,6 @@ class _TvSignInPageState extends State<TvSignInPage> {
     if (_current(intent)) {
       setState(() {
         _confirmation = null;
-        _request = null;
         _notice = _account.controller.copy.localized(
           '电视登录未完成，请重试',
           'TV sign-in could not finish. Try again.',
@@ -192,7 +189,6 @@ class _TvSignInPageState extends State<TvSignInPage> {
     if (!_done && ticket != null && !_account.isSignedIn) {
       unawaited(_cancel(ticket));
     }
-    _confirmFocus.dispose();
     super.dispose();
   }
 
@@ -201,7 +197,7 @@ class _TvSignInPageState extends State<TvSignInPage> {
     final copy = _account.controller.copy;
     final theme = Theme.of(context);
     final ticket = _ticket;
-    final request = _request;
+    final connecting = _confirmation != null;
     final discoveryId = ticket?.discoveryId;
     final showingCode = ticket != null && (_showCode || discoveryId == null);
     return Scaffold(
@@ -217,24 +213,17 @@ class _TvSignInPageState extends State<TvSignInPage> {
                   style: theme.textTheme.headlineMedium,
                 ),
                 const SizedBox(height: 14),
-                if (request != null) ...[
-                  Text(
-                    request.accountName.isEmpty
-                        ? copy.localized(
-                            '手机请求登录此电视',
-                            'A phone is requesting to sign in',
-                          )
-                        : copy.localized(
-                            '“${request.accountName}”请求登录此电视',
-                            'Sign in as “${request.accountName}”?',
-                          ),
-                    style: theme.textTheme.titleLarge,
-                    textAlign: TextAlign.center,
+                if (connecting) ...[
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      copy.localized('正在连接…', 'Connecting…'),
+                      style: theme.textTheme.titleLarge,
+                      textAlign: TextAlign.center,
+                    ),
                   ),
-                  if (_confirmation != null) ...[
-                    const SizedBox(height: 12),
-                    const CircularProgressIndicator(),
-                  ],
+                  const SizedBox(height: 12),
+                  const CircularProgressIndicator(),
                 ] else if (showingCode) ...[
                   QrImageView(
                     data: ticket.qrData,
@@ -280,28 +269,6 @@ class _TvSignInPageState extends State<TvSignInPage> {
                   spacing: 12,
                   runSpacing: 10,
                   children: [
-                    if (ticket != null && request != null) ...[
-                      TvFocusButton(
-                        focusNode: _confirmFocus,
-                        emphasized: true,
-                        onPressed: _confirmation != null
-                            ? null
-                            : () => _confirm(ticket, request),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Text(
-                            copy.localized('确认登录', 'Confirm sign-in'),
-                          ),
-                        ),
-                      ),
-                      TvFocusButton(
-                        onPressed: _confirmation == null ? _start : null,
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Text(copy.localized('拒绝', 'Decline')),
-                        ),
-                      ),
-                    ],
                     TvFocusButton(
                       autofocus: true,
                       onPressed: () => Navigator.of(context).maybePop(),
@@ -310,7 +277,7 @@ class _TvSignInPageState extends State<TvSignInPage> {
                         child: Text(copy.back),
                       ),
                     ),
-                    if (request == null && discoveryId != null)
+                    if (!connecting && discoveryId != null)
                       TvFocusButton(
                         onPressed: () => setState(() => _showCode = !_showCode),
                         child: Padding(
@@ -325,7 +292,7 @@ class _TvSignInPageState extends State<TvSignInPage> {
                           ),
                         ),
                       ),
-                    if (request == null && _notice != null)
+                    if (!connecting && _notice != null)
                       TvFocusButton(
                         onPressed: _start,
                         child: Padding(

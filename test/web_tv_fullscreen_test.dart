@@ -109,22 +109,42 @@ void main() {
   });
 
   testWidgets(
-    'web fullscreen displays code fallback and confirms phone request',
+    'web fullscreen displays code fallback and connects without a TV key',
     (tester) async {
       const confirmation = '6e9169fb-384c-464f-a896-722db5bf1de7';
       final polls = <Map<String, dynamic>>[];
+      final approve = Completer<void>();
+      var signedIn = false;
+      final session = {
+        'app_id': 'board_game_agent',
+        'user_id': 'a' * 64,
+        'display_name': 'Alice',
+        'access_token': 'opaque-test-access',
+      };
       final harness = await _pumpApp(
         tester,
-        accountResponse: (request) {
+        accountResponse: (request) async {
           final action = request.url.pathSegments.last;
-          if (action == 'restore') {
+          if (action == 'restore' && !signedIn) {
             return http.Response('{"detail":"session_rejected"}', 401);
           }
           if (action == 'poll') {
             polls.add(jsonDecode(request.body) as Map<String, dynamic>);
+            if (polls.last['confirmation_id'] == confirmation) {
+              await approve.future;
+              signedIn = true;
+              return http.Response(
+                jsonEncode({'status': 'approved', ...session}),
+                200,
+              );
+            }
           }
           final result = switch (action) {
-            'bootstrap' => {'csrf_token': 'test-csrf'},
+            'bootstrap' => {
+              'csrf_token': 'test-csrf',
+              'authenticated': signedIn,
+            },
+            'restore' => session,
             'start' => {
               'code': 'ABCD2345',
               'device_key': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
@@ -156,12 +176,21 @@ void main() {
       expect(find.text('ABCD-2345'), findsOneWidget);
 
       await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(find.text('正在连接…'), findsOneWidget);
+      expect(find.text('确认登录'), findsNothing);
+      expect(find.text('已连接'), findsNothing);
+      expect(polls.map((poll) => poll['confirmation_id']), [
+        null,
+        confirmation,
+      ]);
+
+      approve.complete();
       await tester.pumpAndSettle();
-      expect(find.textContaining('Alice'), findsOneWidget);
-      expect(polls.single['confirmation_id'], isNull);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      expect(polls.last['confirmation_id'], confirmation);
+      expect(harness.account!.isSignedIn, isTrue);
+      expect(find.text('Alice'), findsOneWidget);
+      expect(find.text('已连接'), findsOneWidget);
+      expect(find.text('用手机登录'), findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());
       harness.account!.dispose();
@@ -181,7 +210,7 @@ _pumpApp(
   WidgetTester tester, {
   Size size = const Size(960, 540),
   Future<void>? initialization,
-  http.Response Function(http.Request)? accountResponse,
+  FutureOr<http.Response> Function(http.Request)? accountResponse,
 }) async {
   final viewport = ValueNotifier(size);
   final fullscreen = _FullscreenFake();

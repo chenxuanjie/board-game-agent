@@ -76,8 +76,8 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
       if (!mounted || scope != _account.currentAccountScope) return;
       setState(() {
         _message = copy.localized(
-          '已发送登录请求，请在电视上确认。',
-          'Request sent. Confirm it on your TV.',
+          '已发送登录请求，请查看电视屏幕。',
+          'Request sent. Check your TV screen.',
         );
         _nearby = _loadNearby();
       });
