@@ -11,6 +11,7 @@ import '../shared/account_scope.dart';
 import 'tv_sign_in_page.dart';
 import 'tv_focus_button.dart';
 import 'tv_game_detail.dart';
+import 'tv_online_status.dart';
 
 enum _Destination { discover, catalog }
 
@@ -180,10 +181,23 @@ class _TvWorkspaceState extends State<TvWorkspace> {
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 10,
                                       ),
-                                      child: Text(
-                                        account.displayName,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            account.displayName,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                          TvOnlineStatus(
+                                            key: ValueKey((
+                                              account,
+                                              account.currentAccountScope,
+                                            )),
+                                            account: account,
+                                          ),
+                                        ],
                                       ),
                                     )
                                   else

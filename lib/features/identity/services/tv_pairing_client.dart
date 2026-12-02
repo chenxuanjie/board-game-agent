@@ -68,6 +68,16 @@ class ConnectedTv {
   final DateTime createdAt;
 }
 
+enum OnlineTvStatus { available, connecting, connected }
+
+class OnlineTv {
+  const OnlineTv(this.id, this.kind, this.status);
+
+  final String id;
+  final TvDeviceKind kind;
+  final OnlineTvStatus status;
+}
+
 class TvPairingClient {
   const TvPairingClient(this._client, {required this.browser});
   final AppJsonClient _client;
@@ -168,6 +178,60 @@ class TvPairingClient {
     if (!_uuid.hasMatch(tv.id)) throw const FormatException('Invalid TV ID');
     await _client.request(
       '/v1/tv/nearby/${tv.id}/request',
+      body: {},
+      token: token,
+      timeout: _timeout,
+    );
+  }
+
+  Future<List<OnlineTv>> online(String token) async {
+    final result = await _client.request(
+      '/v1/tv/online',
+      get: true,
+      token: token,
+      timeout: _timeout,
+    );
+    return (result['devices'] as List)
+        .map((row) {
+          final data = row as Map;
+          final id = data['id'] as String;
+          if (!_uuid.hasMatch(id)) throw const FormatException('Invalid TV ID');
+          return OnlineTv(
+            id,
+            TvDeviceKind.parse(data['kind']),
+            OnlineTvStatus.values.byName(data['status'] as String),
+          );
+        })
+        .toList(growable: false);
+  }
+
+  Future<void> connectOnline(OnlineTv tv, String token) async {
+    if (!_uuid.hasMatch(tv.id)) throw const FormatException('Invalid TV ID');
+    await _client.request(
+      '/v1/tv/online/${tv.id}/connect',
+      body: {},
+      token: token,
+      timeout: _timeout,
+    );
+  }
+
+  Future<bool> onlineHeartbeat(String id, String token) async {
+    if (!_uuid.hasMatch(id)) throw const FormatException('Invalid TV ID');
+    final result = await _client.request(
+      '/v1/tv/online/$id/heartbeat',
+      body: {
+        'kind': browser ? TvDeviceKind.web.name : TvDeviceKind.android.name,
+      },
+      token: token,
+      timeout: _timeout,
+    );
+    return result['connected'] as bool;
+  }
+
+  Future<void> stopOnline(String id, String token) async {
+    if (!_uuid.hasMatch(id)) throw const FormatException('Invalid TV ID');
+    await _client.request(
+      '/v1/tv/online/$id/stop',
       body: {},
       token: token,
       timeout: _timeout,

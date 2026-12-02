@@ -9,9 +9,11 @@ import 'package:board_game_agent/features/assistant/services/tts_service.dart';
 import 'package:board_game_agent/features/games/models/game_catalog_manifest.dart';
 import 'package:board_game_agent/features/games/services/game_manifest_service.dart';
 import 'package:board_game_agent/features/identity/services/account_service.dart';
+import 'package:board_game_agent/features/identity/services/board_personal_store.dart';
 import 'package:board_game_agent/features/library/models/asset_source_config.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
+import 'package:board_game_agent/ui/mobile/connect_tv_screen.dart';
 import 'package:board_game_agent/ui/shared/account_scope.dart';
 import 'package:board_game_agent/ui/tv/tv_game_detail.dart';
 import 'package:board_game_agent/ui/tv/tv_workspace.dart';
@@ -21,10 +23,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:powersync/powersync.dart' show HttpClientFactory;
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/catalog_fixture.dart';
+
+final _testAccess =
+    'test.${base64Url.encode(utf8.encode('{"exp":4102444800}'))}.sig';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -115,12 +121,17 @@ void main() {
       final polls = <Map<String, dynamic>>[];
       final approve = Completer<void>();
       var signedIn = false;
+      var connected = false;
+      String? onlineTvId;
+      String? stoppedTvId;
       final session = {
         'app_id': 'board_game_agent',
         'user_id': 'a' * 64,
         'display_name': 'Alice',
-        'access_token': 'opaque-test-access',
+        'access_token': _testAccess,
+        'dataset_id': 'fixture-dataset',
       };
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final harness = await _pumpApp(
         tester,
         accountResponse: (request) async {
@@ -145,6 +156,8 @@ void main() {
               'authenticated': signedIn,
             },
             'restore' => session,
+            'heartbeat' => {'connected': connected},
+            'stop' => {'stopped': true},
             'start' => {
               'code': 'ABCD2345',
               'device_key': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
@@ -158,6 +171,12 @@ void main() {
             },
             _ => {'status': 'expired'},
           };
+          if (action == 'heartbeat') {
+            onlineTvId = request.url.pathSegments.reversed.elementAt(1);
+          }
+          if (action == 'stop') {
+            stoppedTvId = request.url.pathSegments.reversed.elementAt(1);
+          }
           return http.Response(jsonEncode(result), 200);
         },
       );
@@ -191,6 +210,73 @@ void main() {
       expect(find.text('Alice'), findsOneWidget);
       expect(find.text('已连接'), findsOneWidget);
       expect(find.text('用手机登录'), findsNothing);
+      expect(onlineTvId, isNotNull);
+      expect(find.textContaining('在线 ·'), findsOneWidget);
+
+      connected = true;
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('已连接 ·'), findsOneWidget);
+      harness.fullscreen.value = BrowserFullscreenMode.windowed;
+      await tester.pumpAndSettle();
+      expect(stoppedTvId, onlineTvId);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      harness.account!.dispose();
+    },
+  );
+
+  testWidgets(
+    'phone selects an online TV and displays its acknowledged state',
+    (tester) async {
+      const tvId = '3e9169fb-384c-464f-a896-722db5bf1de5';
+      var status = 'available';
+      var requests = 0;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final harness = await _pumpApp(
+        tester,
+        accountResponse: (request) {
+          final payload = switch (request.url.pathSegments.last) {
+            'bootstrap' => {'csrf_token': 'test-csrf', 'authenticated': true},
+            'restore' => {
+              'app_id': 'board_game_agent',
+              'user_id': 'a' * 64,
+              'display_name': 'Alice',
+              'access_token': _testAccess,
+              'dataset_id': 'fixture-dataset',
+            },
+            'online' => {
+              'devices': [
+                {'id': tvId, 'kind': 'web', 'status': status},
+              ],
+            },
+            'connect' => () {
+              expect(request.url.path, endsWith('/tv/online/$tvId/connect'));
+              requests++;
+              status = 'connecting';
+              return {'requested': true};
+            }(),
+            _ => {'devices': []},
+          };
+          return http.Response(jsonEncode(payload), 200);
+        },
+      );
+      harness.navigator.currentState!.push<void>(
+        MaterialPageRoute(
+          builder: (_) => ConnectTvScreen(account: harness.account!),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('网页全屏 · 1DE5'));
+      await tester.pumpAndSettle();
+      expect(requests, 1);
+      expect(find.text('正在连接…'), findsOneWidget);
+      expect(find.text('已连接'), findsNothing);
+
+      status = 'connected';
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('已连接'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       harness.account!.dispose();
@@ -235,6 +321,8 @@ _pumpApp(
           browserAccounts: true,
           browserOrigin: Uri.parse('https://games.test'),
           switchScope: (_) async {},
+          personalStoreFactory: (_, dataset) async =>
+              _PresentationStore(dataset),
           publicSyncFactory:
               ({
                 required client,
@@ -331,6 +419,31 @@ class _FullscreenFake extends BrowserFullscreen {
 }
 
 class _UnusedAi extends Fake implements AiService {}
+
+class _PresentationStore extends Fake implements BoardPersonalStore {
+  _PresentationStore(this.datasetId);
+
+  @override
+  final String datasetId;
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  Future<Map<String, dynamic>> preferences() async => {'nickname': ''};
+
+  @override
+  Stream<Set<String>> watchPersonalChanges() => const Stream.empty();
+
+  @override
+  Future<void> connect(
+    BoardSyncConnector connector, {
+    HttpClientFactory? httpClient,
+  }) async {}
+
+  @override
+  Future<void> close() async {}
+}
 
 class _GameFixture extends GameManifestService {
   @override

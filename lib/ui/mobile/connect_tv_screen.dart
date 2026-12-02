@@ -20,6 +20,9 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
   final _code = TextEditingController();
   late Future<List<ConnectedTv>> _devices;
   late Future<List<NearbyTv>> _nearby;
+  late Future<List<OnlineTv>> _online;
+  Future<List<OnlineTv>>? _onlineLoad;
+  Timer? _onlineTimer;
   bool _busy = false;
   String? _message;
   AccountService get _account => widget.account;
@@ -31,6 +34,18 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
     _account.addListener(_accountChanged);
     _devices = _loadDevices();
     _nearby = _loadNearby();
+    _online = _loadOnline();
+    _onlineTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      if (!_busy &&
+          _account.isSignedIn &&
+          (lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+          ModalRoute.isCurrentOf(context) != false) {
+        setState(() {
+          _online = _loadOnline();
+        });
+      }
+    });
   }
 
   Future<List<ConnectedTv>> _loadDevices() =>
@@ -38,6 +53,17 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
 
   Future<List<NearbyTv>> _loadNearby() =>
       _account.isSignedIn ? _account.nearbyTvs() : Future.value(const []);
+
+  Future<List<OnlineTv>> _loadOnline() {
+    if (!_account.isSignedIn) return Future.value(const []);
+    final current = _onlineLoad;
+    if (current != null) return current;
+    late final Future<List<OnlineTv>> load;
+    load = _account.onlineTvs().whenComplete(() {
+      if (identical(_onlineLoad, load)) _onlineLoad = null;
+    });
+    return _onlineLoad = load;
+  }
 
   String? _scope;
   void _accountChanged() {
@@ -47,6 +73,8 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
       _scope = scope;
       _devices = _loadDevices();
       _nearby = _loadNearby();
+      _onlineLoad = null;
+      _online = _loadOnline();
       _message = null;
       _code.clear();
     });
@@ -54,6 +82,7 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
 
   @override
   void dispose() {
+    _onlineTimer?.cancel();
     _account.removeListener(_accountChanged);
     _code.dispose();
     super.dispose();
@@ -62,6 +91,35 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
   String _kind(TvDeviceKind kind) => kind == TvDeviceKind.web
       ? _account.controller.copy.localized('网页全屏', 'Web fullscreen')
       : 'Android TV';
+
+  Future<void> _connectOnline(OnlineTv tv) async {
+    if (_busy) return;
+    final copy = _account.controller.copy;
+    final scope = _scope;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      await _account.connectOnlineTv(tv);
+    } catch (error) {
+      if (mounted && scope == _scope) {
+        _message = error is AppClientFailure && error.status == 404
+            ? copy.localized('电视已离线，请重试。', 'The TV is offline. Try again.')
+            : copy.localized('连接失败，请重试。', 'Could not connect. Try again.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          if (scope == _scope) {
+            _onlineLoad = null;
+            _online = _loadOnline();
+          }
+        });
+      }
+    }
+  }
 
   Future<void> _requestLogin(NearbyTv tv) async {
     if (_busy) return;
@@ -265,9 +323,10 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
                 setState(() {
                   _devices = _loadDevices();
                   _nearby = _loadNearby();
+                  _online = _loadOnline();
                 });
                 try {
-                  await Future.wait([_devices, _nearby]);
+                  await Future.wait([_devices, _nearby, _online]);
                 } catch (_) {
                   /* Rendered below. */
                 }
@@ -276,6 +335,70 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(20),
                 children: [
+                  Text(
+                    copy.localized('同账号在线电视', 'Online TVs on this account'),
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 8),
+                  FutureBuilder<List<OnlineTv>>(
+                    key: ValueKey(_scope),
+                    future: _online,
+                    builder: (context, snapshot) {
+                      if (!snapshot.hasData &&
+                          snapshot.connectionState != ConnectionState.done) {
+                        return const LinearProgressIndicator();
+                      }
+                      if (snapshot.hasError) {
+                        return Text(
+                          copy.localized(
+                            '暂时无法读取在线电视。',
+                            'Could not load online TVs.',
+                          ),
+                        );
+                      }
+                      final devices = snapshot.data ?? const [];
+                      if (devices.isEmpty) {
+                        return Text(
+                          copy.localized(
+                            '请在电视上登录同一账号，并打开电视界面。',
+                            'Sign in with the same account and open the TV interface.',
+                          ),
+                        );
+                      }
+                      return Column(
+                        children: [
+                          for (final tv in devices)
+                            ListTile(
+                              key: ValueKey(tv.id),
+                              leading: const Icon(Icons.tv),
+                              title: Text(
+                                '${_kind(tv.kind)} · ${NearbyTv.label(tv.id)}',
+                              ),
+                              trailing: Text(switch (tv.status) {
+                                OnlineTvStatus.available => copy.localized(
+                                  '连接',
+                                  'Connect',
+                                ),
+                                OnlineTvStatus.connecting => copy.localized(
+                                  '正在连接…',
+                                  'Connecting…',
+                                ),
+                                OnlineTvStatus.connected => copy.localized(
+                                  '已连接',
+                                  'Connected',
+                                ),
+                              }),
+                              onTap:
+                                  !_busy &&
+                                      tv.status == OnlineTvStatus.available
+                                  ? () => _connectOnline(tv)
+                                  : null,
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 24),
                   Row(
                     children: [
                       Expanded(
@@ -288,7 +411,9 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
                         tooltip: copy.localized('刷新附近电视', 'Refresh nearby TVs'),
                         onPressed: _busy
                             ? null
-                            : () => setState(() => _nearby = _loadNearby()),
+                            : () => setState(() {
+                                _nearby = _loadNearby();
+                              }),
                         icon: const Icon(Icons.refresh),
                       ),
                     ],
@@ -385,7 +510,9 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
                         tooltip: copy.localized('刷新设备', 'Refresh devices'),
                         onPressed: _busy
                             ? null
-                            : () => setState(() => _devices = _loadDevices()),
+                            : () => setState(() {
+                                _devices = _loadDevices();
+                              }),
                         icon: const Icon(Icons.refresh),
                       ),
                     ],

@@ -236,6 +236,26 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     await pairing.requestNearby(tv, await _verifiedAccessToken());
   }
 
+  Future<List<OnlineTv>> onlineTvs() async {
+    final pairing = _requireServiceGateway().tvPairing;
+    return pairing.online(await _verifiedAccessToken());
+  }
+
+  Future<void> connectOnlineTv(OnlineTv tv) async {
+    final pairing = _requireServiceGateway().tvPairing;
+    await pairing.connectOnline(tv, await _verifiedAccessToken());
+  }
+
+  Future<bool> heartbeatOnlineTv(String id) async {
+    final pairing = _requireServiceGateway().tvPairing;
+    return pairing.onlineHeartbeat(id, await _verifiedAccessToken());
+  }
+
+  Future<void> stopOnlineTv(String id) async {
+    final pairing = _requireServiceGateway().tvPairing;
+    await pairing.stopOnline(id, await _verifiedAccessToken());
+  }
+
   Future<List<ConnectedTv>> connectedTvs() async {
     final pairing = _requireServiceGateway().tvPairing;
     return pairing.devices(await _verifiedAccessToken());
