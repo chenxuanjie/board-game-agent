@@ -5,6 +5,7 @@ import '../../../app/state/app_controller.dart';
 import '../../../core/theme/app_palette.dart';
 import '../remote_scroll_view.dart';
 import 'document_failure_view.dart';
+import 'document_page_intent.dart';
 
 class MarkdownDocumentScreen extends StatefulWidget {
   const MarkdownDocumentScreen({
@@ -25,12 +26,19 @@ class MarkdownDocumentScreen extends StatefulWidget {
 }
 
 class _MarkdownDocumentScreenState extends State<MarkdownDocumentScreen> {
+  final _readingScroll = ScrollController();
   late Future<String?> _contentFuture;
 
   @override
   void initState() {
     super.initState();
     _contentFuture = widget.controller.loadMarkdownDocument(widget.remotePath);
+  }
+
+  @override
+  void dispose() {
+    _readingScroll.dispose();
+    super.dispose();
   }
 
   void _retryLoad() {
@@ -50,7 +58,7 @@ class _MarkdownDocumentScreenState extends State<MarkdownDocumentScreen> {
     final copy = widget.controller.copy;
     final Color cardTextColor = palette.textPrimary;
     final secondaryTextColor = cardTextColor.withValues(alpha: 0.82);
-    return Scaffold(
+    final screen = Scaffold(
       appBar: AppBar(title: Text(widget.title)),
       backgroundColor: palette.pageBackground,
       body: FutureBuilder<String?>(
@@ -152,6 +160,7 @@ class _MarkdownDocumentScreenState extends State<MarkdownDocumentScreen> {
             return SafeArea(
               minimum: const EdgeInsets.fromLTRB(28, 4, 28, 20),
               child: RemoteScrollView(
+                controller: _readingScroll,
                 padding: padding,
                 autofocus: true,
                 child: Center(
@@ -166,6 +175,16 @@ class _MarkdownDocumentScreenState extends State<MarkdownDocumentScreen> {
           return ListView(padding: padding, children: [content]);
         },
       ),
+    );
+    if (!widget.remoteControl) return screen;
+    return Actions(
+      actions: {
+        DocumentPageIntent: CallbackAction<DocumentPageIntent>(
+          onInvoke: (intent) =>
+              scrollRemoteViewport(_readingScroll, intent.direction * .9),
+        ),
+      },
+      child: screen,
     );
   }
 }

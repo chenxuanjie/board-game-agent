@@ -243,6 +243,17 @@ void main() {
       await tester.pump(const Duration(milliseconds: 450));
       await tester.pumpAndSettle();
       expect(find.byType(TvGameDetail), findsNothing);
+      await tester.tap(find.text('桌游库'));
+      await tester.pumpAndSettle();
+      remoteKeys = ['select'];
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pumpAndSettle();
+      expect(find.byType(TvGameDetail), findsOneWidget);
+      remoteKeys = ['home'];
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pumpAndSettle();
+      expect(find.byType(TvGameDetail), findsNothing);
+      expect(find.text('发现桌游'), findsOneWidget);
       harness.fullscreen.value = BrowserFullscreenMode.windowed;
       await tester.pumpAndSettle();
       expect(stoppedTvId, onlineTvId);
@@ -323,8 +334,14 @@ void main() {
       expect(find.text('电视遥控器'), findsOneWidget);
       await tester.tap(find.byTooltip('向右'));
       await tester.tap(find.byTooltip('确认'));
+      for (final label in ['返回发现', '上一页', '下一页']) {
+        final button = find.text(label);
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+      }
       await tester.pumpAndSettle();
-      expect(keys, ['right', 'select']);
+      expect(keys, ['right', 'select', 'home', 'previousPage', 'nextPage']);
+      await tester.ensureVisible(find.text('退出连接'));
       await tester.tap(find.text('退出连接'));
       await tester.pumpAndSettle();
       expect(find.text('电视遥控器'), findsNothing);

@@ -247,13 +247,31 @@ class _TvRemoteScreenState extends State<TvRemoteScreen> {
                       ),
                     ]),
                     const SizedBox(height: 20),
-                    OutlinedButton.icon(
-                      onPressed: _canControl
-                          ? () => _send(TvRemoteKey.back)
-                          : null,
-                      icon: const Icon(Icons.arrow_back),
-                      label: Text(copy.localized('电视返回', 'TV back')),
-                    ),
+                    _directionRow([
+                      _shortcut(
+                        TvRemoteKey.back,
+                        Icons.arrow_back_rounded,
+                        copy.localized('电视返回', 'TV back'),
+                      ),
+                      _shortcut(
+                        TvRemoteKey.home,
+                        Icons.home_outlined,
+                        copy.localized('返回发现', 'Go to Discover'),
+                      ),
+                    ]),
+                    const SizedBox(height: 8),
+                    _directionRow([
+                      _shortcut(
+                        TvRemoteKey.previousPage,
+                        Icons.chevron_left,
+                        copy.localized('上一页', 'Previous page'),
+                      ),
+                      _shortcut(
+                        TvRemoteKey.nextPage,
+                        Icons.chevron_right,
+                        copy.localized('下一页', 'Next page'),
+                      ),
+                    ]),
                     if (_error case final error?)
                       Padding(
                         padding: const EdgeInsets.only(top: 12),
@@ -278,8 +296,19 @@ class _TvRemoteScreenState extends State<TvRemoteScreen> {
     );
   }
 
-  Widget _directionRow(List<Widget> buttons) =>
-      Wrap(alignment: WrapAlignment.center, spacing: 8, children: buttons);
+  Widget _directionRow(List<Widget> buttons) => Wrap(
+    alignment: WrapAlignment.center,
+    spacing: 8,
+    runSpacing: 8,
+    children: buttons,
+  );
+
+  Widget _shortcut(TvRemoteKey key, IconData icon, String label) =>
+      OutlinedButton.icon(
+        onPressed: _canControl ? () => _send(key) : null,
+        icon: Icon(icon),
+        label: Text(label),
+      );
 
   Widget _button(TvRemoteKey key, IconData icon, String label) =>
       IconButton.filledTonal(

@@ -10,6 +10,7 @@ import '../../../app/state/app_controller.dart';
 import '../../../core/localization/app_copy.dart';
 import '../../../core/theme/app_palette.dart';
 import 'document_failure_view.dart';
+import 'document_page_intent.dart';
 
 class PdfDocumentScreen extends StatefulWidget {
   const PdfDocumentScreen({
@@ -99,7 +100,7 @@ class _PdfDocumentScreenState extends State<PdfDocumentScreen> {
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     final copy = widget.controller.copy;
-    return Scaffold(
+    final screen = Scaffold(
       appBar: AppBar(title: Text(widget.title)),
       backgroundColor: palette.pageBackground,
       body: _webUri != null
@@ -135,6 +136,15 @@ class _PdfDocumentScreenState extends State<PdfDocumentScreen> {
                 return _buildViewer(palette, copy, path: path);
               },
             ),
+    );
+    if (!widget.remoteControl) return screen;
+    return Actions(
+      actions: {
+        DocumentPageIntent: CallbackAction<DocumentPageIntent>(
+          onInvoke: (intent) => _changePage(intent.direction),
+        ),
+      },
+      child: screen,
     );
   }
 
@@ -283,11 +293,11 @@ class _PdfDocumentScreenState extends State<PdfDocumentScreen> {
     label: Text(label),
   );
 
-  void _changePage(int offset) {
-    if (!_pdfController.isReady) return;
+  Future<void> _changePage(int offset) async {
+    if (!_pdfController.isReady || _totalPages == 0) return;
     final next = (_currentPage + offset).clamp(1, _totalPages);
     if (next != _currentPage) {
-      _pdfController.goToPage(pageNumber: next, duration: Duration.zero);
+      await _pdfController.goToPage(pageNumber: next, duration: Duration.zero);
     }
   }
 

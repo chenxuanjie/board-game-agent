@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../features/identity/services/account_service.dart';
 import '../../features/identity/services/tv_pairing_client.dart';
+import '../shared/documents/document_page_intent.dart';
 
 /// Keeps this TV view discoverable while it is visible and signed in.
 class TvOnlineStatus extends StatefulWidget {
@@ -14,10 +15,12 @@ class TvOnlineStatus extends StatefulWidget {
     super.key,
     required this.account,
     required this.focusContent,
+    required this.onDiscover,
   });
 
   final AccountService account;
   final VoidCallback focusContent;
+  final VoidCallback onDiscover;
 
   @override
   State<TvOnlineStatus> createState() => _TvOnlineStatusState();
@@ -146,6 +149,10 @@ class _TvOnlineStatusState extends State<TvOnlineStatus>
   }
 
   Future<void> _handleKey(TvRemoteKey key) async {
+    if (key == TvRemoteKey.home) {
+      widget.onDiscover();
+      return;
+    }
     final navigator = Navigator.of(context);
     final focusManager = FocusManager.instance;
     var node = focusManager.primaryFocus;
@@ -164,6 +171,14 @@ class _TvOnlineStatusState extends State<TvOnlineStatus>
     }
     if (key == TvRemoteKey.back) {
       await navigator.maybePop();
+      return;
+    }
+    if (key == TvRemoteKey.previousPage || key == TvRemoteKey.nextPage) {
+      final result = Actions.maybeInvoke(
+        focus,
+        DocumentPageIntent(key == TvRemoteKey.previousPage ? -1 : 1),
+      );
+      if (result is Future<void>) await result;
       return;
     }
     final (physical, logical) = switch (key) {
@@ -187,7 +202,12 @@ class _TvOnlineStatusState extends State<TvOnlineStatus>
         PhysicalKeyboardKey.select,
         LogicalKeyboardKey.select,
       ),
-      TvRemoteKey.back => throw StateError('Back is handled by the navigator'),
+      TvRemoteKey.back ||
+      TvRemoteKey.home ||
+      TvRemoteKey.previousPage ||
+      TvRemoteKey.nextPage => throw StateError(
+        'The active TV route handles this command',
+      ),
     };
     final event = KeyDownEvent(
       physicalKey: physical,

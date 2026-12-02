@@ -12,6 +12,7 @@ import 'package:board_game_agent/features/library/services/remote_asset_service.
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/ui/shared/documents/pdf_document_screen.dart';
 import 'package:board_game_agent/ui/shared/documents/document_failure_view.dart';
+import 'package:board_game_agent/ui/shared/documents/document_page_intent.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -139,6 +140,13 @@ void main() {
     }
 
     await press(LogicalKeyboardKey.select);
+    expect(pdf.pageNumber, 2);
+    final toolbar = tester.element(find.text('下一页'));
+    Actions.maybeInvoke(toolbar, const DocumentPageIntent(-1));
+    await tester.pumpAndSettle();
+    expect(pdf.pageNumber, 1);
+    Actions.maybeInvoke(toolbar, const DocumentPageIntent(1));
+    await tester.pumpAndSettle();
     expect(pdf.pageNumber, 2);
     await press(LogicalKeyboardKey.arrowRight);
     await press(LogicalKeyboardKey.arrowRight);

@@ -19,8 +19,15 @@ class TvGameDetail extends StatefulWidget {
 }
 
 class _TvGameDetailState extends State<TvGameDetail> {
+  final _rulebookFocus = FocusNode(debugLabel: 'TV rulebook');
   bool _opening = false;
   String? _error;
+
+  @override
+  void dispose() {
+    _rulebookFocus.dispose();
+    super.dispose();
+  }
 
   Future<void> _openRulebook() async {
     if (_opening) return;
@@ -46,6 +53,9 @@ class _TvGameDetailState extends State<TvGameDetail> {
         title: '${widget.game.title} · ${copy.rulesBook}',
         remoteControl: true,
       );
+      if (mounted && ModalRoute.isCurrentOf(context) == true) {
+        _rulebookFocus.requestFocus();
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _error = copy.documentLoadFailed(copy.rulesBook));
@@ -142,6 +152,7 @@ class _TvGameDetailState extends State<TvGameDetail> {
                             label: copy.rulesBook,
                             icon: Icons.menu_book_rounded,
                             onPressed: _openRulebook,
+                            focusNode: _rulebookFocus,
                             emphasized: true,
                             busy: _opening,
                           ),
@@ -205,10 +216,12 @@ class _TvGameDetailState extends State<TvGameDetail> {
     required String label,
     required IconData icon,
     required VoidCallback onPressed,
+    FocusNode? focusNode,
     bool emphasized = false,
     bool busy = false,
   }) {
     return TvFocusButton(
+      focusNode: focusNode,
       autofocus: emphasized,
       emphasized: emphasized,
       onPressed: onPressed,

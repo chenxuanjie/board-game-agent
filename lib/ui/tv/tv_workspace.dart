@@ -40,6 +40,7 @@ class _TvWorkspaceState extends State<TvWorkspace> {
 
   _Destination _destination = _Destination.discover;
   int _page = 0;
+  int _navigationRevision = 0;
 
   AppController get _controller => widget.controller;
   FocusNode get _currentNavNode =>
@@ -66,6 +67,7 @@ class _TvWorkspaceState extends State<TvWorkspace> {
   }
 
   void _changePage(VoidCallback update) {
+    _navigationRevision++;
     setState(update);
     if (_scroll.hasClients) _scroll.jumpTo(0);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -81,13 +83,29 @@ class _TvWorkspaceState extends State<TvWorkspace> {
     _changePage(() => _destination = destination);
   }
 
-  void _openGame(GameInfo game) {
+  void _returnToDiscover() {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    route.navigator?.popUntil((candidate) => identical(candidate, route));
+    _changePage(() => _destination = _Destination.discover);
+  }
+
+  Future<void> _openGame(GameInfo game) async {
+    final focusedCard = FocusManager.instance.primaryFocus;
+    final revision = _navigationRevision;
     unawaited(_controller.recordRecentlyViewed(game));
-    Navigator.of(context).push<void>(
+    await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => TvGameDetail(controller: _controller, game: game),
       ),
     );
+    if (mounted &&
+        revision == _navigationRevision &&
+        ModalRoute.isCurrentOf(context) == true &&
+        focusedCard?.context != null &&
+        focusedCard!.canRequestFocus) {
+      focusedCard.requestFocus();
+    }
   }
 
   @override
@@ -184,6 +202,7 @@ class _TvWorkspaceState extends State<TvWorkspace> {
                                       )),
                                       account: account,
                                       focusContent: _focusContent,
+                                      onDiscover: _returnToDiscover,
                                     )
                                   else
                                     TvFocusButton(

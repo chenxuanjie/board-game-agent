@@ -13,6 +13,7 @@ import 'package:board_game_agent/features/library/models/cached_asset.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/main.dart';
+import 'package:board_game_agent/ui/shared/documents/document_page_intent.dart';
 import 'package:board_game_agent/ui/shared/documents/markdown_document_screen.dart';
 import 'package:board_game_agent/ui/shared/remote_scroll_view.dart';
 import 'package:board_game_agent/ui/tv/tv_focus_button.dart';
@@ -105,6 +106,19 @@ void main() {
     expect(reading.position.pixels, 0);
     await _press(tester, LogicalKeyboardKey.arrowDown);
     expect(reading.position.pixels, greaterThan(0));
+    final readingContext = tester.element(find.byType(RemoteScrollView));
+    Actions.maybeInvoke(readingContext, const DocumentPageIntent(1));
+    await tester.pumpAndSettle();
+    expect(
+      reading.position.pixels,
+      greaterThan(reading.position.viewportDimension),
+    );
+    Actions.maybeInvoke(readingContext, const DocumentPageIntent(-1));
+    await tester.pumpAndSettle();
+    expect(
+      reading.position.pixels,
+      lessThan(reading.position.viewportDimension),
+    );
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -138,7 +152,7 @@ void main() {
   ) async {
     tester.platformDispatcher.textScaleFactorTestValue = 1.5;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await _showTv(tester, size: const Size(720, 405));
+    final controller = await _showTv(tester, size: const Size(720, 405));
     final horizontal = tester.state<ScrollableState>(
       find
           .byWidgetPredicate(
@@ -152,7 +166,19 @@ void main() {
     for (var move = 0; move < 4; move++) {
       await _press(tester, LogicalKeyboardKey.arrowRight);
     }
-    expect(horizontal.position.pixels, greaterThan(0));
+    final offset = horizontal.position.pixels;
+    expect(offset, greaterThan(0));
+    final selected = controller.dailyRecommendedGames[4];
+    expect(_hasFocus(tester, selected.title), isTrue);
+    await _press(tester, LogicalKeyboardKey.select);
+    expect(
+      tester.widget<TvGameDetail>(find.byType(TvGameDetail)).game,
+      selected,
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(_hasFocus(tester, selected.title), isTrue);
+    expect(horizontal.position.pixels, closeTo(offset, .1));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

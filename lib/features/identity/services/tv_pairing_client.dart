@@ -70,7 +70,17 @@ class ConnectedTv {
 
 enum OnlineTvStatus { available, connecting, connected }
 
-enum TvRemoteKey { up, down, left, right, select, back }
+enum TvRemoteKey {
+  up,
+  down,
+  left,
+  right,
+  select,
+  back,
+  home,
+  previousPage,
+  nextPage,
+}
 
 typedef TvHeartbeat = ({bool connected, String? remoteId});
 
