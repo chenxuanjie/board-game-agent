@@ -338,40 +338,39 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
                       child: Semantics(liveRegion: true, child: Text(message)),
                     ),
                   const SizedBox(height: 18),
-                  ExpansionTile(
-                    title: Text(
-                      copy.localized(
-                        '扫码或输入配对码',
-                        'Scan or enter a pairing code',
+                  Text(
+                    copy.localized('扫码或输入配对码', 'Scan or enter a pairing code'),
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: OutlinedButton.icon(
+                      onPressed: _busy ? null : _scan,
+                      icon: const Icon(Icons.qr_code_scanner),
+                      label: Text(copy.localized('扫描电视二维码', 'Scan TV QR code')),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _code,
+                    textCapitalization: TextCapitalization.characters,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: _busy ? null : (_) => _connect(),
+                    decoration: InputDecoration(
+                      labelText: copy.localized(
+                        '输入电视配对码',
+                        'Enter TV pairing code',
                       ),
                     ),
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: _busy ? null : _scan,
-                        icon: const Icon(Icons.qr_code_scanner),
-                        label: Text(
-                          copy.localized('扫描电视二维码', 'Scan TV QR code'),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      TextField(
-                        controller: _code,
-                        textCapitalization: TextCapitalization.characters,
-                        textInputAction: TextInputAction.done,
-                        onSubmitted: _busy ? null : (_) => _connect(),
-                        decoration: InputDecoration(
-                          labelText: copy.localized(
-                            '输入电视配对码',
-                            'Enter TV pairing code',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      OutlinedButton(
-                        onPressed: _busy ? null : _connect,
-                        child: Text(copy.localized('继续', 'Continue')),
-                      ),
-                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: OutlinedButton(
+                      onPressed: _busy ? null : _connect,
+                      child: Text(copy.localized('继续', 'Continue')),
+                    ),
                   ),
                   const SizedBox(height: 24),
                   Row(
