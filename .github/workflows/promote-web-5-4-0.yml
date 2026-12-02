@@ -1,0 +1,53 @@
+name: Promote verified Web 5.4.0 to NAS
+on:
+  push:
+    branches: [codex/promote-web-5-4-0]
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: web-images-nas
+  cancel-in-progress: false
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Promote the exact validated digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          relay=ghcr.io/chenxuanjie/board-game-agent-web-ai
+          web=ghcr.io/chenxuanjie/board-game-agent
+          relay_before=sha256:86afe9a91db09f74359081ad898929fd27bf3a038305b8057b73ac0a09dc6d90
+          web_before=sha256:0bab6918c2757bc83f52e81b9cf4e6e1a6a02fa6445e6781cabee80f792e7d62
+          relay_after=sha256:5bff591d8346ecaa38fb44221cd3ec0ae89074ebcc84da4d8a81190d4c05c745
+          web_after=sha256:f8a1663caa758edf7352b7cc4bcf55da3e396f9c0a550abf888b44352121bac6
+
+          digest() {
+            docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -er '.digest'
+          }
+          check_channel() {
+            local current
+            current=$(digest "$1:nas")
+            if [[ "$current" != "$2" && "$current" != "$3" ]]; then
+              echo "NAS channel changed since the release was prepared: $1" >&2
+              return 1
+            fi
+            [[ "$(digest "$1@$3")" == "$3" ]]
+          }
+          promote() {
+            docker buildx imagetools create --prefer-index=false --tag "$1:nas" "$1@$2"
+            [[ "$(digest "$1:nas")" == "$2" ]]
+          }
+
+          check_channel "$relay" "$relay_before" "$relay_after"
+          check_channel "$web" "$web_before" "$web_after"
+          promote "$relay" "$relay_after"
+          promote "$web" "$web_after"
