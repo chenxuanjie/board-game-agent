@@ -84,6 +84,19 @@ enum TvRemoteKey {
 
 typedef TvHeartbeat = ({bool connected, String? remoteId});
 
+enum TvLaunchTarget { detail, rulebook }
+
+class TvLaunchRequest {
+  const TvLaunchRequest(this.gameId, this.target);
+
+  final String gameId;
+  final TvLaunchTarget target;
+
+  Map<String, String> toJson() => {'gameId': gameId, 'target': target.name};
+}
+
+typedef TvRemoteCommand = ({TvRemoteKey? key, TvLaunchRequest? launch});
+
 class OnlineTv {
   const OnlineTv(this.id, this.kind, this.status);
 
@@ -284,13 +297,55 @@ class TvPairingClient {
     await _remote(tvId, id, 'key', token, body: {'key': key.name});
   }
 
-  Future<List<TvRemoteKey>> readRemote(
+  Future<void> remoteOpen(
+    String tvId,
+    String id,
+    TvLaunchRequest launch,
+    String token,
+  ) async {
+    await _remote(tvId, id, 'open', token, body: launch.toJson());
+  }
+
+  Future<List<TvRemoteCommand>> readRemote(
     String tvId,
     String id,
     String token,
-  ) async => ((await _remote(tvId, id, 'read', token))['keys'] as List)
-      .map((key) => TvRemoteKey.values.byName(key as String))
-      .toList(growable: false);
+  ) async {
+    final result = await _remote(tvId, id, 'read', token);
+    final commands = result['commands'] as List?;
+    if (commands == null) {
+      return (result['keys'] as List)
+          .map<TvRemoteCommand>(
+            (key) =>
+                (key: TvRemoteKey.values.byName(key as String), launch: null),
+          )
+          .toList(growable: false);
+    }
+    return commands
+        .map<TvRemoteCommand>(
+          (item) => switch (item) {
+            {'key': final String key} => (
+              key: TvRemoteKey.values.byName(key),
+              launch: null,
+            ),
+            {
+              'open': {
+                'gameId': final String game,
+                'target': final String target,
+              },
+            } =>
+              (
+                key: null,
+                launch: TvLaunchRequest(
+                  game,
+                  TvLaunchTarget.values.byName(target),
+                ),
+              ),
+            _ => throw const FormatException('Invalid TV command'),
+          },
+        )
+        .toList(growable: false);
+  }
 
   Future<void> disconnectRemote(String tvId, String id, String token) async {
     await _remote(tvId, id, 'disconnect', token);

@@ -16,11 +16,13 @@ class TvOnlineStatus extends StatefulWidget {
     required this.account,
     required this.focusContent,
     required this.onDiscover,
+    required this.onLaunch,
   });
 
   final AccountService account;
   final VoidCallback focusContent;
   final VoidCallback onDiscover;
+  final ValueChanged<TvLaunchRequest> onLaunch;
 
   @override
   State<TvOnlineStatus> createState() => _TvOnlineStatusState();
@@ -85,11 +87,13 @@ class _TvOnlineStatusState extends State<TvOnlineStatus>
       try {
         if (remote != null && _readsUntilHeartbeat > 0) {
           _readsUntilHeartbeat--;
-          final keys = await _account.readTvRemote(_id, remote);
-          for (var index = 0; index < keys.length; index++) {
+          final commands = await _account.readTvRemote(_id, remote);
+          for (var index = 0; index < commands.length; index++) {
             if (!_current(generation)) return;
-            await _handleKey(keys[index]);
-            if (index + 1 < keys.length) {
+            final command = commands[index];
+            if (command.key case final key?) await _handleKey(key);
+            if (command.launch case final launch?) widget.onLaunch(launch);
+            if (index + 1 < commands.length) {
               await WidgetsBinding.instance.endOfFrame;
             }
           }

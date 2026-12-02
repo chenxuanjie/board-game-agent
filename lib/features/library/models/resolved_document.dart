@@ -1,5 +1,7 @@
 enum DocumentRenderType { pdf, markdown, html, text, image }
 
+typedef DocumentReadingPosition = ({int? page, double? offset});
+
 class ResolvedDocument {
   const ResolvedDocument({
     required this.remotePath,

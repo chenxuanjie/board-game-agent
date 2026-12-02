@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/platform/browser_fullscreen.dart';
+import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
 import 'package:board_game_agent/features/assistant/services/tts_service.dart';
@@ -13,7 +14,7 @@ import 'package:board_game_agent/features/identity/services/board_personal_store
 import 'package:board_game_agent/features/library/models/asset_source_config.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
-import 'package:board_game_agent/ui/mobile/connect_tv_screen.dart';
+import 'package:board_game_agent/ui/mobile/game_detail_screen.dart';
 import 'package:board_game_agent/ui/shared/account_scope.dart';
 import 'package:board_game_agent/ui/tv/tv_game_detail.dart';
 import 'package:board_game_agent/ui/tv/tv_workspace.dart';
@@ -124,6 +125,7 @@ void main() {
       var signedIn = false;
       var connected = false;
       List<String> remoteKeys = [];
+      List<Map<String, Object>>? remoteCommands;
       String? onlineTvId;
       String? stoppedTvId;
       final session = {
@@ -165,8 +167,10 @@ void main() {
             'read' => () {
               expect(request.url.path, endsWith('/remote/$remoteId/read'));
               final keys = remoteKeys;
+              final commands = remoteCommands;
               remoteKeys = [];
-              return {'keys': keys};
+              remoteCommands = null;
+              return {'keys': keys, 'commands': ?commands};
             }(),
             'stop' => {'stopped': true},
             'start' => {
@@ -254,6 +258,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(TvGameDetail), findsNothing);
       expect(find.text('发现桌游'), findsOneWidget);
+      final game = harness.account!.controller.games.single;
+      remoteCommands = [
+        {
+          'open': {'gameId': game.id, 'target': 'detail'},
+        },
+      ];
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TvGameDetail>(find.byType(TvGameDetail)).game, game);
       harness.fullscreen.value = BrowserFullscreenMode.windowed;
       await tester.pumpAndSettle();
       expect(stoppedTvId, onlineTvId);
@@ -271,6 +284,7 @@ void main() {
       var status = 'available';
       var requests = 0;
       final keys = <String>[];
+      Map<dynamic, dynamic>? launched;
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final harness = await _pumpApp(
         tester,
@@ -301,6 +315,11 @@ void main() {
               keys.add((jsonDecode(request.body) as Map)['key'] as String);
               return {'connected': true};
             }(),
+            'open' => () {
+              expect(request.url.path, endsWith('/remote/$remoteId/open'));
+              launched = jsonDecode(request.body) as Map;
+              return {'connected': true};
+            }(),
             'disconnect' => () {
               expect(
                 request.url.path,
@@ -314,11 +333,19 @@ void main() {
           return http.Response(jsonEncode(payload), 200);
         },
       );
+      final account = harness.account!;
+      await account.controller.reloadGames();
+      final game = account.controller.games.single;
       harness.navigator.currentState!.push<void>(
         MaterialPageRoute(
-          builder: (_) => ConnectTvScreen(account: harness.account!),
+          builder: (_) =>
+              GameDetailScreen(controller: account.controller, game: game),
         ),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('在电视上打开'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('打开规则书'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('网页全屏 · 1DE5'));
       await tester.pump();
@@ -332,6 +359,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('已连接'), findsOneWidget);
       expect(find.text('电视遥控器'), findsOneWidget);
+      expect(launched, {'gameId': game.id, 'target': 'rulebook'});
       await tester.tap(find.byTooltip('向右'));
       await tester.tap(find.byTooltip('确认'));
       for (final label in ['返回发现', '上一页', '下一页']) {
@@ -407,6 +435,7 @@ _pumpApp(
 
   final app = MaterialApp(
     navigatorKey: navigator,
+    theme: AppTheme.buildTheme(controller.palette),
     builder: (context, child) => ValueListenableBuilder(
       valueListenable: viewport,
       builder: (context, size, _) => WebTvFullscreen(

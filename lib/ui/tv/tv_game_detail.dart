@@ -1,18 +1,32 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/state/app_controller.dart';
 import '../../core/theme/app_palette.dart';
 import '../../features/games/models/game_info.dart';
+import '../../features/library/services/tv_reading_history.dart';
 import '../mobile/game_cover.dart';
 import '../shared/documents/document_viewer_launcher.dart';
 import '../shared/remote_scroll_view.dart';
 import 'tv_focus_button.dart';
 
 class TvGameDetail extends StatefulWidget {
-  const TvGameDetail({super.key, required this.controller, required this.game});
+  const TvGameDetail({
+    super.key,
+    required this.controller,
+    required this.game,
+    this.openRulebook = false,
+    this.resume,
+    this.onReadingProgress,
+  });
 
   final AppController controller;
   final GameInfo game;
+  final bool openRulebook;
+  final TvReadingBookmark? resume;
+  final ValueChanged<TvReadingBookmark>? onReadingProgress;
 
   @override
   State<TvGameDetail> createState() => _TvGameDetailState();
@@ -22,6 +36,16 @@ class _TvGameDetailState extends State<TvGameDetail> {
   final _rulebookFocus = FocusNode(debugLabel: 'TV rulebook');
   bool _opening = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.openRulebook) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ModalRoute.isCurrentOf(context) == true) _openRulebook();
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -46,12 +70,26 @@ class _TvGameDetailState extends State<TvGameDetail> {
         setState(() => _error = copy.documentLoadFailed(copy.rulesBook));
         return;
       }
+      final fingerprint = sha256
+          .convert(utf8.encode(document.remotePath))
+          .toString();
+      final resume = widget.resume;
+      final onProgress = widget.onReadingProgress;
+      final gameId = widget.game.id;
       await DocumentViewerLauncher.open(
         context,
         controller: widget.controller,
         document: document,
         title: '${widget.game.title} · ${copy.rulesBook}',
         remoteControl: true,
+        initialPosition: resume?.document == fingerprint
+            ? resume?.position
+            : null,
+        onPositionChanged: onProgress == null
+            ? null
+            : (position) {
+                onProgress(TvReadingBookmark(gameId, fingerprint, position));
+              },
       );
       if (mounted && ModalRoute.isCurrentOf(context) == true) {
         _rulebookFocus.requestFocus();

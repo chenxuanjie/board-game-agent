@@ -3,6 +3,7 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 
 import '../../../app/state/app_controller.dart';
 import '../../../core/theme/app_palette.dart';
+import '../../../features/library/models/resolved_document.dart';
 import '../remote_scroll_view.dart';
 import 'document_failure_view.dart';
 import 'document_page_intent.dart';
@@ -14,24 +15,33 @@ class MarkdownDocumentScreen extends StatefulWidget {
     required this.remotePath,
     required this.title,
     this.remoteControl = false,
+    this.initialPosition,
+    this.onPositionChanged,
   });
 
   final AppController controller;
   final String remotePath;
   final String title;
   final bool remoteControl;
+  final DocumentReadingPosition? initialPosition;
+  final ValueChanged<DocumentReadingPosition>? onPositionChanged;
 
   @override
   State<MarkdownDocumentScreen> createState() => _MarkdownDocumentScreenState();
 }
 
 class _MarkdownDocumentScreenState extends State<MarkdownDocumentScreen> {
-  final _readingScroll = ScrollController();
+  late final ScrollController _readingScroll;
+  bool _reportedReady = false;
   late Future<String?> _contentFuture;
 
   @override
   void initState() {
     super.initState();
+    _readingScroll = ScrollController(
+      initialScrollOffset: widget.initialPosition?.offset ?? 0,
+      keepScrollOffset: false,
+    );
     _contentFuture = widget.controller.loadMarkdownDocument(widget.remotePath);
   }
 
@@ -46,10 +56,22 @@ class _MarkdownDocumentScreenState extends State<MarkdownDocumentScreen> {
       return;
     }
     setState(() {
+      _reportedReady = false;
       _contentFuture = widget.controller.loadMarkdownDocument(
         widget.remotePath,
       );
     });
+  }
+
+  void _reportPosition() {
+    if (mounted &&
+        ModalRoute.isCurrentOf(context) != false &&
+        _readingScroll.hasClients) {
+      final offset = _readingScroll.offset;
+      if (offset.isFinite && offset >= 0) {
+        widget.onPositionChanged?.call((page: null, offset: offset));
+      }
+    }
   }
 
   @override
@@ -157,16 +179,28 @@ class _MarkdownDocumentScreenState extends State<MarkdownDocumentScreen> {
           );
           const padding = EdgeInsets.all(18);
           if (widget.remoteControl) {
+            if (!_reportedReady && widget.onPositionChanged != null) {
+              _reportedReady = true;
+              WidgetsBinding.instance.addPostFrameCallback(
+                (_) => _reportPosition(),
+              );
+            }
             return SafeArea(
               minimum: const EdgeInsets.fromLTRB(28, 4, 28, 20),
-              child: RemoteScrollView(
-                controller: _readingScroll,
-                padding: padding,
-                autofocus: true,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 920),
-                    child: content,
+              child: NotificationListener<ScrollEndNotification>(
+                onNotification: (notice) {
+                  if (notice.depth == 0) _reportPosition();
+                  return false;
+                },
+                child: RemoteScrollView(
+                  controller: _readingScroll,
+                  padding: padding,
+                  autofocus: true,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 920),
+                      child: content,
+                    ),
                   ),
                 ),
               ),

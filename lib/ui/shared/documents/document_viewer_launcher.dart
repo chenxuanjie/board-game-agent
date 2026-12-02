@@ -14,6 +14,8 @@ abstract final class DocumentViewerLauncher {
     required ResolvedDocument document,
     required String title,
     bool remoteControl = false,
+    DocumentReadingPosition? initialPosition,
+    ValueChanged<DocumentReadingPosition>? onPositionChanged,
   }) {
     final Widget screen = switch (document.renderType) {
       DocumentRenderType.pdf => PdfDocumentScreen(
@@ -21,12 +23,16 @@ abstract final class DocumentViewerLauncher {
         remotePath: document.remotePath,
         title: title,
         remoteControl: remoteControl,
+        initialPosition: initialPosition,
+        onPositionChanged: onPositionChanged,
       ),
       DocumentRenderType.markdown => MarkdownDocumentScreen(
         controller: controller,
         remotePath: document.remotePath,
         title: title,
         remoteControl: remoteControl,
+        initialPosition: initialPosition,
+        onPositionChanged: onPositionChanged,
       ),
       _ => LibraryResourceDocumentScreen(
         controller: controller,

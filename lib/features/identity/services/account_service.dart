@@ -261,7 +261,16 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     await pairing.remoteKey(tvId, id, key, await _verifiedAccessToken());
   }
 
-  Future<List<TvRemoteKey>> readTvRemote(String tvId, String id) async {
+  Future<void> sendTvLaunch(
+    String tvId,
+    String id,
+    TvLaunchRequest launch,
+  ) async {
+    final pairing = _requireServiceGateway().tvPairing;
+    await pairing.remoteOpen(tvId, id, launch, await _verifiedAccessToken());
+  }
+
+  Future<List<TvRemoteCommand>> readTvRemote(String tvId, String id) async {
     final pairing = _requireServiceGateway().tvPairing;
     return pairing.readRemote(tvId, id, await _verifiedAccessToken());
   }

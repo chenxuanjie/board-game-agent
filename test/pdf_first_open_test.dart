@@ -116,6 +116,7 @@ void main() {
       ttsService: TtsService(),
     );
     addTearDown(controller.dispose);
+    final reportedPages = <int?>[];
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.buildTheme(controller.palette),
@@ -124,6 +125,8 @@ void main() {
           remotePath: 'remote-rules.pdf',
           title: '规则书',
           remoteControl: true,
+          initialPosition: (page: 2, offset: null),
+          onPositionChanged: (position) => reportedPages.add(position.page),
         ),
       ),
     );
@@ -133,18 +136,22 @@ void main() {
     final viewer = tester.state(finder);
     final pdf = tester.widget<PdfViewer>(finder).controller!;
     expect(engine.openCalls, 1);
-    expect(pdf.pageNumber, 1);
+    expect(pdf.pageNumber, 2);
+    expect(reportedPages.first, 2);
     Future<void> press(LogicalKeyboardKey key) async {
       await tester.sendKeyEvent(key);
       await tester.pumpAndSettle();
     }
 
-    await press(LogicalKeyboardKey.select);
-    expect(pdf.pageNumber, 2);
     final toolbar = tester.element(find.text('下一页'));
     Actions.maybeInvoke(toolbar, const DocumentPageIntent(-1));
     await tester.pumpAndSettle();
     expect(pdf.pageNumber, 1);
+    expect(reportedPages.last, 1);
+    await press(LogicalKeyboardKey.select);
+    expect(pdf.pageNumber, 2);
+    Actions.maybeInvoke(toolbar, const DocumentPageIntent(-1));
+    await tester.pumpAndSettle();
     Actions.maybeInvoke(toolbar, const DocumentPageIntent(1));
     await tester.pumpAndSettle();
     expect(pdf.pageNumber, 2);

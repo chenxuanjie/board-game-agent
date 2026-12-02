@@ -11,6 +11,7 @@ import 'package:board_game_agent/features/games/services/game_manifest_service.d
 import 'package:board_game_agent/features/library/models/asset_source_config.dart';
 import 'package:board_game_agent/features/library/models/cached_asset.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
+import 'package:board_game_agent/features/library/services/tv_reading_history.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/main.dart';
 import 'package:board_game_agent/ui/shared/documents/document_page_intent.dart';
@@ -74,6 +75,24 @@ void main() {
     },
   );
 
+  test(
+    'TV reading history keeps the guest and signed-in accounts separate',
+    () async {
+      const history = TvReadingHistory();
+      await history.save(
+        null,
+        const TvReadingBookmark('guest-game', 'doc', (page: 1, offset: null)),
+      );
+      await history.save(
+        'alice',
+        const TvReadingBookmark('alice-game', 'doc', (page: 4, offset: null)),
+      );
+      expect((await history.load(null))?.gameId, 'guest-game');
+      expect((await history.load('alice'))?.position.page, 4);
+      expect(await history.load('bob'), isNull);
+    },
+  );
+
   testWidgets('D-pad opens a rulebook and Back restores both entry points', (
     tester,
   ) async {
@@ -119,6 +138,7 @@ void main() {
       reading.position.pixels,
       lessThan(reading.position.viewportDimension),
     );
+    final savedOffset = reading.position.pixels;
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -127,6 +147,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(_hasFocus(tester, selection.title), isTrue);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    await _showTv(tester);
+    final resume = find.text('继续阅读');
+    expect(resume, findsOneWidget);
+    await tester.ensureVisible(resume);
+    await tester.tap(resume);
+    await tester.pumpAndSettle();
+    expect(find.byType(MarkdownDocumentScreen), findsOneWidget);
+    final resumed = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(RemoteScrollView),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(resumed.position.pixels, closeTo(savedOffset, .1));
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

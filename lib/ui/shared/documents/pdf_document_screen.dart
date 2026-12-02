@@ -9,6 +9,7 @@ import 'package:pdfrx/pdfrx.dart';
 import '../../../app/state/app_controller.dart';
 import '../../../core/localization/app_copy.dart';
 import '../../../core/theme/app_palette.dart';
+import '../../../features/library/models/resolved_document.dart';
 import 'document_failure_view.dart';
 import 'document_page_intent.dart';
 
@@ -19,12 +20,16 @@ class PdfDocumentScreen extends StatefulWidget {
     required this.remotePath,
     required this.title,
     this.remoteControl = false,
+    this.initialPosition,
+    this.onPositionChanged,
   });
 
   final AppController controller;
   final String remotePath;
   final String title;
   final bool remoteControl;
+  final DocumentReadingPosition? initialPosition;
+  final ValueChanged<DocumentReadingPosition>? onPositionChanged;
 
   @override
   State<PdfDocumentScreen> createState() => _PdfDocumentScreenState();
@@ -344,16 +349,24 @@ class _PdfDocumentScreenState extends State<PdfDocumentScreen> {
       scrollPhysics: const _FastPdfScrollPhysics(),
       loadingBannerBuilder: (_, _, _) =>
           const Center(child: CircularProgressIndicator()),
+      calculateInitialPageNumber: (document, _) {
+        final page = widget.initialPosition?.page;
+        return page == null || document.pages.isEmpty
+            ? null
+            : page.clamp(1, document.pages.length);
+      },
       onViewerReady: (document, controller) {
         if (!mounted) return;
         setState(() {
           _totalPages = document.pages.length;
           _currentPage = controller.pageNumber ?? 1;
         });
+        _reportPage();
       },
       onPageChanged: (pageNumber) {
         if (!mounted || pageNumber == null) return;
         setState(() => _currentPage = pageNumber);
+        _reportPage();
       },
       errorBannerBuilder: (context, error, stackTrace, documentRef) {
         return DocumentFailureView(
@@ -400,6 +413,12 @@ class _PdfDocumentScreenState extends State<PdfDocumentScreen> {
         ];
       },
     );
+  }
+
+  void _reportPage() {
+    if (_totalPages > 0 && ModalRoute.isCurrentOf(context) != false) {
+      widget.onPositionChanged?.call((page: _currentPage, offset: null));
+    }
   }
 }
 

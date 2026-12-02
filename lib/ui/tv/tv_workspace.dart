@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import '../../app/state/app_controller.dart';
 import '../../core/theme/app_palette.dart';
 import '../../features/games/models/game_info.dart';
+import '../../features/identity/services/tv_pairing_client.dart';
+import '../../features/library/services/tv_reading_history.dart';
 import '../mobile/game_cover.dart';
 import '../shared/account_scope.dart';
 import 'tv_sign_in_page.dart';
@@ -41,10 +43,58 @@ class _TvWorkspaceState extends State<TvWorkspace> {
   _Destination _destination = _Destination.discover;
   int _page = 0;
   int _navigationRevision = 0;
+  static const _readingHistory = TvReadingHistory();
+  Future<void> _readingWrites = Future.value();
+  TvReadingBookmark? _bookmark;
+  String? _readingScope;
+  bool _readingScopeSet = false;
+  int _readingRevision = 0;
 
   AppController get _controller => widget.controller;
   FocusNode get _currentNavNode =>
       _destination == _Destination.discover ? _discoverNode : _catalogNode;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scope = AccountScope.maybeOf(context)?.currentAccountScope;
+    if (_readingScopeSet && scope == _readingScope) return;
+    _readingScopeSet = true;
+    _readingScope = scope;
+    _bookmark = null;
+    final revision = ++_readingRevision;
+    unawaited(_loadBookmark(scope, revision));
+  }
+
+  Future<void> _loadBookmark(String? scope, int revision) async {
+    try {
+      await _readingWrites;
+      final bookmark = await _readingHistory.load(scope);
+      if (mounted && revision == _readingRevision) {
+        setState(() => _bookmark = bookmark);
+      }
+    } catch (_) {
+      // Reading is still available if local preferences cannot be loaded.
+    }
+  }
+
+  void _recordReading(String? scope, TvReadingBookmark bookmark) {
+    if (!mounted ||
+        scope != AccountScope.maybeOf(context)?.currentAccountScope) {
+      return;
+    }
+    final revision = ++_readingRevision;
+    _readingWrites = _readingWrites.then((_) async {
+      try {
+        await _readingHistory.save(scope, bookmark);
+        if (mounted && revision == _readingRevision) {
+          setState(() => _bookmark = bookmark);
+        }
+      } catch (_) {
+        // A failed write leaves the last saved position available.
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -83,20 +133,62 @@ class _TvWorkspaceState extends State<TvWorkspace> {
     _changePage(() => _destination = destination);
   }
 
-  void _returnToDiscover() {
+  bool _popToWorkspace() {
     final route = ModalRoute.of(context);
-    if (route == null || !route.isActive) return;
-    route.navigator?.popUntil((candidate) => identical(candidate, route));
+    final navigator = route?.navigator;
+    if (route == null || !route.isActive || navigator == null) return false;
+    navigator.popUntil((candidate) => identical(candidate, route));
+    return true;
+  }
+
+  void _returnToDiscover() {
+    if (!_popToWorkspace()) return;
     _changePage(() => _destination = _Destination.discover);
   }
 
-  Future<void> _openGame(GameInfo game) async {
+  void _launchFromPhone(TvLaunchRequest request) {
+    final game = _controller.games
+        .where((game) => game.id == request.gameId)
+        .firstOrNull;
+    if (game == null) {
+      final copy = _controller.copy;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            copy.localized(
+              '这台电视的桌游库里没有找到这款桌游。',
+              'This game is unavailable in the TV library.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    if (!_popToWorkspace()) return;
+    _navigationRevision++;
+    unawaited(
+      _openGame(game, openRulebook: request.target == TvLaunchTarget.rulebook),
+    );
+  }
+
+  Future<void> _openGame(
+    GameInfo game, {
+    bool openRulebook = false,
+    TvReadingBookmark? resume,
+  }) async {
     final focusedCard = FocusManager.instance.primaryFocus;
     final revision = _navigationRevision;
+    final scope = _readingScope;
     unawaited(_controller.recordRecentlyViewed(game));
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => TvGameDetail(controller: _controller, game: game),
+        builder: (_) => TvGameDetail(
+          controller: _controller,
+          game: game,
+          openRulebook: openRulebook,
+          resume: resume,
+          onReadingProgress: (bookmark) => _recordReading(scope, bookmark),
+        ),
       ),
     );
     if (mounted &&
@@ -203,6 +295,7 @@ class _TvWorkspaceState extends State<TvWorkspace> {
                                       account: account,
                                       focusContent: _focusContent,
                                       onDiscover: _returnToDiscover,
+                                      onLaunch: _launchFromPhone,
                                     )
                                   else
                                     TvFocusButton(
@@ -358,6 +451,11 @@ class _TvWorkspaceState extends State<TvWorkspace> {
 
   Widget _discover(List<GameInfo> games) {
     final copy = _controller.copy;
+    final bookmark = _bookmark;
+    final page = bookmark?.position.page;
+    final lastGame = bookmark == null
+        ? null
+        : games.where((game) => game.id == bookmark.gameId).firstOrNull;
     final rows = [
       (
         id: 'recommended',
@@ -379,6 +477,26 @@ class _TvWorkspaceState extends State<TvWorkspace> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (lastGame != null && bookmark != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 22),
+            child: TvFocusButton(
+              onPressed: () =>
+                  _openGame(lastGame, openRulebook: true, resume: bookmark),
+              child: ListTile(
+                leading: const Icon(Icons.menu_book_outlined),
+                title: Text(copy.localized('继续阅读', 'Continue reading')),
+                subtitle: Text(
+                  page == null
+                      ? lastGame.title
+                      : copy.localized(
+                          '${lastGame.title} · 第 $page 页',
+                          '${lastGame.title} · Page $page',
+                        ),
+                ),
+              ),
+            ),
+          ),
         for (final (rowIndex, row) in rows.indexed)
           Padding(
             key: ValueKey(row.id),

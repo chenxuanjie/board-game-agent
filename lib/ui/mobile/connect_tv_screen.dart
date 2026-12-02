@@ -10,8 +10,9 @@ import '../shared/account_screen.dart';
 import 'tv_remote_screen.dart';
 
 class ConnectTvScreen extends StatefulWidget {
-  const ConnectTvScreen({super.key, required this.account});
+  const ConnectTvScreen({super.key, required this.account, this.launch});
   final AccountService account;
+  final TvLaunchRequest? launch;
 
   @override
   State<ConnectTvScreen> createState() => _ConnectTvScreenState();
@@ -126,6 +127,14 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
         return;
       }
       if (ModalRoute.isCurrentOf(context) != true) return;
+      if (widget.launch case final launch?) {
+        await _account.sendTvLaunch(tv.id, id, launch);
+        if (!mounted ||
+            scope != _scope ||
+            ModalRoute.isCurrentOf(context) != true) {
+          return;
+        }
+      }
       handedOff = true;
       _message = null;
       await Navigator.of(context).push<void>(
@@ -368,7 +377,13 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
   Widget build(BuildContext context) {
     final copy = _account.controller.copy;
     return Scaffold(
-      appBar: AppBar(title: Text(copy.localized('连接电视', 'Connect a TV'))),
+      appBar: AppBar(
+        title: Text(
+          widget.launch == null
+              ? copy.localized('连接电视', 'Connect a TV')
+              : copy.localized('选择电视', 'Choose a TV'),
+        ),
+      ),
       body: !_account.isSignedIn
           ? Center(
               child: FilledButton(
