@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:app_ai_client/app_ai_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import '../tv/web_tv_fullscreen.dart';
 import '../../core/theme/app_motion.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:webdav_settings/webdav_settings.dart';

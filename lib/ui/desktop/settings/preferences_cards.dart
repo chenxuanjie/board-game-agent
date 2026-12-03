@@ -24,6 +24,7 @@ class _GeneralCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          const WebTvFullscreenSetting(),
           _FieldLabel(label: copy.localized('语言', 'Language')),
           SizedBox(height: _px(context, 5)),
           SizedBox(

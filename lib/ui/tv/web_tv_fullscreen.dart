@@ -100,7 +100,7 @@ class _WebTvFullscreenState extends State<WebTvFullscreen> {
                       _fullscreen.canRequest
                   ? _fullscreen.request
                   : null,
-              label: widget.controller.copy.localized('TV 全屏', 'TV fullscreen'),
+              label: widget.controller.copy.localized('电视全屏', 'TV fullscreen'),
               error: widget.controller.copy.localized(
                 '浏览器无法进入全屏',
                 'The browser could not enter fullscreen',
@@ -211,9 +211,9 @@ class _FullscreenEntry extends InheritedWidget {
       error != oldWidget.error;
 }
 
-/// The shared launcher in the Web home headers.
-class WebTvFullscreenButton extends StatelessWidget {
-  const WebTvFullscreenButton({super.key});
+/// The fullscreen entry in Web settings.
+class WebTvFullscreenSetting extends StatelessWidget {
+  const WebTvFullscreenSetting({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -221,15 +221,15 @@ class WebTvFullscreenButton extends StatelessWidget {
         .dependOnInheritedWidgetOfExactType<_FullscreenEntry>();
     final request = entry?.request;
     if (entry == null || request == null) return const SizedBox.shrink();
-    return TextButton.icon(
-      onPressed: () async {
+    return ListTile(
+      onTap: () async {
         if (await request() || !context.mounted) return;
         ScaffoldMessenger.maybeOf(
           context,
         )?.showSnackBar(SnackBar(content: Text(entry.error)));
       },
-      icon: const Icon(Icons.fullscreen_rounded),
-      label: Text(entry.label),
+      leading: const Icon(Icons.fullscreen_rounded),
+      title: Text(entry.label),
     );
   }
 }

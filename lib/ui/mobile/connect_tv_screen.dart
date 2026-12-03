@@ -8,6 +8,7 @@ import '../../features/identity/services/account_service.dart';
 import '../../features/identity/services/tv_pairing_client.dart';
 import '../shared/account_screen.dart';
 import 'tv_remote_screen.dart';
+import 'connected_tv_card.dart';
 
 class ConnectTvScreen extends StatefulWidget {
   const ConnectTvScreen({super.key, required this.account, this.launch});
@@ -26,6 +27,7 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
   Future<List<OnlineTv>>? _onlineLoad;
   Timer? _onlineTimer;
   bool _busy = false;
+  bool _choosingAnother = false;
   String? _pendingRemoteTv;
   String? _message;
   AccountService get _account => widget.account;
@@ -35,13 +37,20 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
     super.initState();
     _scope = _account.currentAccountScope;
     _account.addListener(_accountChanged);
-    _devices = _loadDevices();
-    _nearby = _loadNearby();
-    _online = _loadOnline();
+    _devices = _account.tvRemote.connection == null
+        ? _loadDevices()
+        : Future.value(const []);
+    _nearby = _account.tvRemote.connection == null
+        ? _loadNearby()
+        : Future.value(const []);
+    _online = _account.tvRemote.connection == null
+        ? _loadOnline()
+        : Future.value(const []);
     _onlineTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       final lifecycle = WidgetsBinding.instance.lifecycleState;
       if (!_busy &&
           _account.isSignedIn &&
+          (_account.tvRemote.connection == null || _choosingAnother) &&
           (lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
           ModalRoute.isCurrentOf(context) != false) {
         setState(() {
@@ -51,11 +60,23 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
     });
   }
 
-  Future<List<ConnectedTv>> _loadDevices() =>
-      _account.isSignedIn ? _account.connectedTvs() : Future.value(const []);
+  // Discovery can be hidden by the remote route before requests finish.
+  // Keep errors observed; FutureBuilder still receives and displays them.
+  Future<List<ConnectedTv>> _loadDevices() {
+    final load = _account.isSignedIn
+        ? _account.connectedTvs()
+        : Future<List<ConnectedTv>>.value(const []);
+    load.ignore();
+    return load;
+  }
 
-  Future<List<NearbyTv>> _loadNearby() =>
-      _account.isSignedIn ? _account.nearbyTvs() : Future.value(const []);
+  Future<List<NearbyTv>> _loadNearby() {
+    final load = _account.isSignedIn
+        ? _account.nearbyTvs()
+        : Future<List<NearbyTv>>.value(const []);
+    load.ignore();
+    return load;
+  }
 
   Future<List<OnlineTv>> _loadOnline() {
     if (!_account.isSignedIn) return Future.value(const []);
@@ -65,6 +86,7 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
     load = _account.onlineTvs().whenComplete(() {
       if (identical(_onlineLoad, load)) _onlineLoad = null;
     });
+    load.ignore();
     return _onlineLoad = load;
   }
 
@@ -79,6 +101,7 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
       _onlineLoad = null;
       _online = _loadOnline();
       _message = null;
+      _choosingAnother = false;
       _code.clear();
     });
   }
@@ -137,6 +160,14 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
           return;
         }
       }
+      if (widget.launch != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(copy.localized('已发送到电视', 'Sent to TV'))),
+        );
+        Navigator.of(context).pop();
+        return;
+      }
+      _choosingAnother = false;
       _message = null;
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
@@ -150,7 +181,9 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
       );
     } catch (error) {
       if (mounted && scope == _scope) {
-        _message = error is AppClientFailure && error.status == 404
+        _message = handedOff
+            ? copy.localized('发送失败，请返回重试', 'Could not send. Go back and retry.')
+            : error is AppClientFailure && error.status == 404
             ? copy.localized('电视已离线，请重试。', 'The TV is offline. Try again.')
             : copy.localized('连接失败，请重试。', 'Could not connect. Try again.');
       }
@@ -168,7 +201,8 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
         setState(() {
           _busy = false;
           _pendingRemoteTv = null;
-          if (scope == _scope) {
+          if (scope == _scope &&
+              (_account.tvRemote.connection == null || _choosingAnother)) {
             _onlineLoad = null;
             _online = _loadOnline();
           }
@@ -375,8 +409,71 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _account.tvRemote,
+    builder: (context, _) => _buildContent(context),
+  );
+
+  Widget _buildContent(BuildContext context) {
     final copy = _account.controller.copy;
+    final connection = _account.tvRemote.connection;
+    if (connection != null && !_choosingAnother && _pendingRemoteTv == null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(copy.localized('连接电视', 'Connect a TV'))),
+        body: _pageBody(
+          ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              const ConnectedTvCard(),
+              if (_message case final message?)
+                Semantics(liveRegion: true, child: Text(message)),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                        _choosingAnother = true;
+                        _devices = _loadDevices();
+                        _nearby = _loadNearby();
+                        _online = _loadOnline();
+                      }),
+                icon: const Icon(Icons.swap_horiz),
+                label: Text(copy.localized('切换电视', 'Switch TV')),
+              ),
+              TextButton(
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        setState(() => _busy = true);
+                        try {
+                          await _account.disconnectTvRemote(
+                            connection.tvId,
+                            connection.remoteId,
+                          );
+                        } catch (_) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  copy.localized(
+                                    '断开失败，请重试',
+                                    'Could not disconnect. Try again.',
+                                  ),
+                                ),
+                              ),
+                            );
+                          }
+                        } finally {
+                          if (mounted) setState(() => _busy = false);
+                        }
+                      },
+                child: Text(copy.localized('退出连接', 'Disconnect')),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -384,258 +481,277 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
               ? copy.localized('连接电视', 'Connect a TV')
               : copy.localized('选择电视', 'Choose a TV'),
         ),
-      ),
-      body: !_account.isSignedIn
-          ? Center(
-              child: FilledButton(
-                onPressed: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(builder: (_) => const AccountScreen()),
-                ),
-                child: Text(copy.localized('先登录手机账号', 'Sign in on your phone')),
-              ),
-            )
-          : RefreshIndicator(
-              onRefresh: () async {
-                setState(() {
-                  _devices = _loadDevices();
-                  _nearby = _loadNearby();
-                  _online = _loadOnline();
-                });
-                try {
-                  await Future.wait([_devices, _nearby, _online]);
-                } catch (_) {
-                  /* Rendered below. */
-                }
-              },
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(20),
-                children: [
-                  Text(
-                    copy.localized('同账号在线电视', 'Online TVs on this account'),
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 8),
-                  FutureBuilder<List<OnlineTv>>(
-                    key: ValueKey(_scope),
-                    future: _online,
-                    builder: (context, snapshot) {
-                      if (!snapshot.hasData &&
-                          snapshot.connectionState != ConnectionState.done) {
-                        return const LinearProgressIndicator();
-                      }
-                      if (snapshot.hasError) {
-                        return Text(
-                          copy.localized(
-                            '暂时无法读取在线电视。',
-                            'Could not load online TVs.',
-                          ),
-                        );
-                      }
-                      final devices = snapshot.data ?? const [];
-                      if (devices.isEmpty) {
-                        return Text(
-                          copy.localized(
-                            '请在电视上登录同一账号，并打开电视界面。',
-                            'Sign in with the same account and open the TV interface.',
-                          ),
-                        );
-                      }
-                      return Column(
-                        children: [
-                          for (final tv in devices)
-                            ListTile(
-                              key: ValueKey(tv.id),
-                              leading: const Icon(Icons.tv),
-                              title: Text(
-                                '${_kind(tv.kind)} · ${NearbyTv.label(tv.id)}',
-                              ),
-                              trailing: Text(switch (_pendingRemoteTv == tv.id
-                                  ? OnlineTvStatus.connecting
-                                  : tv.status) {
-                                OnlineTvStatus.available => copy.localized(
-                                  '连接',
-                                  'Connect',
-                                ),
-                                OnlineTvStatus.connecting => copy.localized(
-                                  '正在连接…',
-                                  'Connecting…',
-                                ),
-                                OnlineTvStatus.connected => copy.localized(
-                                  '已连接',
-                                  'Connected',
-                                ),
-                              }),
-                              onTap:
-                                  !_busy &&
-                                      tv.status != OnlineTvStatus.connecting
-                                  ? () => _connectOnline(tv)
-                                  : null,
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 24),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          copy.localized('附近电视', 'Nearby TVs'),
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: copy.localized('刷新附近电视', 'Refresh nearby TVs'),
-                        onPressed: _busy
-                            ? null
-                            : () => setState(() {
-                                _nearby = _loadNearby();
-                              }),
-                        icon: const Icon(Icons.refresh),
-                      ),
-                    ],
-                  ),
-                  FutureBuilder<List<NearbyTv>>(
-                    future: _nearby,
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState != ConnectionState.done) {
-                        return const LinearProgressIndicator();
-                      }
-                      if (snapshot.hasError) {
-                        return Text(
-                          copy.localized(
-                            '暂时无法查找附近电视，可刷新重试或使用配对码。',
-                            'Could not find nearby TVs. Refresh or use a pairing code.',
-                          ),
-                        );
-                      }
-                      final devices = snapshot.data ?? const [];
-                      if (devices.isEmpty) {
-                        return Text(
-                          copy.localized(
-                            '让手机和电视连接同一网络。在电视上打开「用手机登录」，然后刷新这里。',
-                            'Connect both devices to the same network. Open Sign in with phone on the TV, then refresh here.',
-                          ),
-                        );
-                      }
-                      return Column(
-                        children: [
-                          for (final tv in devices)
-                            ListTile(
-                              leading: const Icon(Icons.tv),
-                              title: Text(
-                                '${_kind(tv.kind)} · ${NearbyTv.label(tv.id)}',
-                              ),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: _busy ? null : () => _requestLogin(tv),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                  if (_busy) const LinearProgressIndicator(),
-                  if (_message case final message?)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: Semantics(liveRegion: true, child: Text(message)),
-                    ),
-                  const SizedBox(height: 18),
-                  Text(
-                    copy.localized('扫码或输入配对码', 'Scan or enter a pairing code'),
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: OutlinedButton.icon(
-                      onPressed: _busy ? null : _scan,
-                      icon: const Icon(Icons.qr_code_scanner),
-                      label: Text(copy.localized('扫描电视二维码', 'Scan TV QR code')),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: _code,
-                    textCapitalization: TextCapitalization.characters,
-                    textInputAction: TextInputAction.done,
-                    onSubmitted: _busy ? null : (_) => _connect(),
-                    decoration: InputDecoration(
-                      labelText: copy.localized(
-                        '输入电视配对码',
-                        'Enter TV pairing code',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: OutlinedButton(
-                      onPressed: _busy ? null : _connect,
-                      child: Text(copy.localized('继续', 'Continue')),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          copy.localized('已连接电视', 'Connected TVs'),
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: copy.localized('刷新设备', 'Refresh devices'),
-                        onPressed: _busy
-                            ? null
-                            : () => setState(() {
-                                _devices = _loadDevices();
-                              }),
-                        icon: const Icon(Icons.refresh),
-                      ),
-                    ],
-                  ),
-                  FutureBuilder<List<ConnectedTv>>(
-                    future: _devices,
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState != ConnectionState.done) {
-                        return const LinearProgressIndicator();
-                      }
-                      if (snapshot.hasError) {
-                        return Text(
-                          copy.localized('无法读取设备列表', 'Could not load devices'),
-                        );
-                      }
-                      final devices = snapshot.data ?? const [];
-                      if (devices.isEmpty) {
-                        return Text(
-                          copy.localized('暂无已连接的电视', 'No connected TVs'),
-                        );
-                      }
-                      final locale = MaterialLocalizations.of(context);
-                      return Column(
-                        children: [
-                          for (final tv in devices)
-                            ListTile(
-                              leading: const Icon(Icons.tv),
-                              title: Text(_kind(tv.kind)),
-                              subtitle: Text(
-                                '${locale.formatShortDate(tv.createdAt.toLocal())} ${locale.formatTimeOfDay(TimeOfDay.fromDateTime(tv.createdAt.toLocal()))}',
-                              ),
-                              trailing: TextButton(
-                                onPressed: _busy ? null : () => _revoke(tv),
-                                child: Text(copy.localized('撤销', 'Revoke')),
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                ],
-              ),
+        actions: [
+          if (_choosingAnother)
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => setState(() => _choosingAnother = false),
+              child: Text(copy.localized('取消切换', 'Cancel switch')),
             ),
+        ],
+      ),
+      body: _pageBody(
+        !_account.isSignedIn
+            ? Center(
+                child: FilledButton(
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(builder: (_) => const AccountScreen()),
+                  ),
+                  child: Text(
+                    copy.localized('先登录手机账号', 'Sign in on your phone'),
+                  ),
+                ),
+              )
+            : RefreshIndicator(
+                onRefresh: () async {
+                  setState(() {
+                    _devices = _loadDevices();
+                    _nearby = _loadNearby();
+                    _online = _loadOnline();
+                  });
+                  try {
+                    await Future.wait([_devices, _nearby, _online]);
+                  } catch (_) {
+                    /* Rendered below. */
+                  }
+                },
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    Text(
+                      copy.localized('可用电视', 'Available TVs'),
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 8),
+                    FutureBuilder<List<OnlineTv>>(
+                      key: ValueKey(_scope),
+                      future: _online,
+                      builder: (context, snapshot) {
+                        if (!snapshot.hasData &&
+                            snapshot.connectionState != ConnectionState.done) {
+                          return const LinearProgressIndicator();
+                        }
+                        if (snapshot.hasError) {
+                          return Text(
+                            copy.localized(
+                              '暂时无法读取在线电视。',
+                              'Could not load online TVs.',
+                            ),
+                          );
+                        }
+                        final devices = snapshot.data ?? const [];
+                        if (devices.isEmpty) {
+                          return Text(
+                            copy.localized(
+                              '请在电视上登录同一账号，并打开电视界面。',
+                              'Sign in with the same account and open the TV interface.',
+                            ),
+                          );
+                        }
+                        return Column(
+                          children: [
+                            for (final tv in devices)
+                              ListTile(
+                                key: ValueKey(tv.id),
+                                leading: const Icon(Icons.tv),
+                                subtitle: Text(
+                                  copy.localized(
+                                    '同账号 · 可直接连接',
+                                    'Same account · Ready to connect',
+                                  ),
+                                ),
+                                title: Text(
+                                  '${_kind(tv.kind)} · ${NearbyTv.label(tv.id)}',
+                                ),
+                                trailing: Text(switch (_pendingRemoteTv == tv.id
+                                    ? OnlineTvStatus.connecting
+                                    : tv.status) {
+                                  OnlineTvStatus.available => copy.localized(
+                                    '连接',
+                                    'Connect',
+                                  ),
+                                  OnlineTvStatus.connecting => copy.localized(
+                                    '正在连接…',
+                                    'Connecting…',
+                                  ),
+                                  OnlineTvStatus.connected => copy.localized(
+                                    '已连接',
+                                    'Connected',
+                                  ),
+                                }),
+                                onTap:
+                                    !_busy &&
+                                        tv.status != OnlineTvStatus.connecting
+                                    ? () => _connectOnline(tv)
+                                    : null,
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                    FutureBuilder<List<NearbyTv>>(
+                      future: _nearby,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState != ConnectionState.done) {
+                          return const LinearProgressIndicator();
+                        }
+                        if (snapshot.hasError) {
+                          return Text(
+                            copy.localized(
+                              '暂时无法查找附近电视，可刷新重试或使用配对码。',
+                              'Could not find nearby TVs. Refresh or use a pairing code.',
+                            ),
+                          );
+                        }
+                        final devices = snapshot.data ?? const [];
+                        if (devices.isEmpty) {
+                          return const SizedBox.shrink();
+                        }
+                        return Column(
+                          children: [
+                            for (final tv in devices)
+                              ListTile(
+                                leading: const Icon(Icons.tv),
+                                title: Text(
+                                  '${_kind(tv.kind)} · ${NearbyTv.label(tv.id)}',
+                                ),
+                                subtitle: Text(
+                                  copy.localized(
+                                    '附近电视 · 用手机登录',
+                                    'Nearby · Sign in with phone',
+                                  ),
+                                ),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: _busy ? null : () => _requestLogin(tv),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                    if (_busy) const LinearProgressIndicator(),
+                    if (_message case final message?)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(message),
+                        ),
+                      ),
+                    if (connection == null) ...[
+                      const SizedBox(height: 18),
+                      Text(
+                        copy.localized(
+                          '扫码或输入配对码',
+                          'Scan or enter a pairing code',
+                        ),
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 10),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: OutlinedButton.icon(
+                          onPressed: _busy ? null : _scan,
+                          icon: const Icon(Icons.qr_code_scanner),
+                          label: Text(
+                            copy.localized('扫描电视二维码', 'Scan TV QR code'),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _code,
+                        textCapitalization: TextCapitalization.characters,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: _busy ? null : (_) => _connect(),
+                        decoration: InputDecoration(
+                          labelText: copy.localized(
+                            '输入电视配对码',
+                            'Enter TV pairing code',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: OutlinedButton(
+                          onPressed: _busy ? null : _connect,
+                          child: Text(copy.localized('继续', 'Continue')),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 24),
+                    ExpansionTile(
+                      maintainState: true,
+                      title: Text(
+                        copy.localized('管理电视登录', 'Manage TV sign-ins'),
+                      ),
+                      leading: const Icon(Icons.manage_accounts_outlined),
+                      children: [
+                        FutureBuilder<List<ConnectedTv>>(
+                          future: _devices,
+                          builder: (context, snapshot) {
+                            if (snapshot.connectionState !=
+                                ConnectionState.done) {
+                              return const LinearProgressIndicator();
+                            }
+                            if (snapshot.hasError) {
+                              return Text(
+                                copy.localized(
+                                  '无法读取设备列表',
+                                  'Could not load devices',
+                                ),
+                              );
+                            }
+                            final devices = snapshot.data ?? const [];
+                            if (devices.isEmpty) {
+                              return Text(
+                                copy.localized(
+                                  '暂无电视登录授权',
+                                  'No TV sign-in permissions',
+                                ),
+                              );
+                            }
+                            final locale = MaterialLocalizations.of(context);
+                            return Column(
+                              children: [
+                                for (final tv in devices)
+                                  ListTile(
+                                    leading: const Icon(Icons.tv),
+                                    title: Text(_kind(tv.kind)),
+                                    subtitle: Text(
+                                      '${locale.formatShortDate(tv.createdAt.toLocal())} ${locale.formatTimeOfDay(TimeOfDay.fromDateTime(tv.createdAt.toLocal()))}',
+                                    ),
+                                    trailing: TextButton(
+                                      onPressed: _busy
+                                          ? null
+                                          : () => _revoke(tv),
+                                      child: Text(
+                                        copy.localized('撤销', 'Revoke'),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+      ),
     );
   }
+
+  Widget _pageBody(Widget child) => Align(
+    alignment: Alignment.topCenter,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 720),
+      child: child,
+    ),
+  );
 }
 
 class _TvQrScanner extends StatefulWidget {

@@ -1049,6 +1049,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
         IdentityFailureCode.localCleanupFailed => '退出未完成，请重试后再登录',
         IdentityFailureCode.remoteSignOutUnconfirmed => '已退出本机，请联网确认服务端退出',
         IdentityFailureCode.storage => '无法访问账号安全存储，请重试',
+        IdentityFailureCode.unsavedChanges => '更改尚未保存，请重试后再切换账号',
         IdentityFailureCode.unknown => '登录未完成，请重试',
         IdentityFailureCode.unsupportedPlatform => '当前站点账号服务不可用',
       };

@@ -1,0 +1,48 @@
+import 'package:flutter/material.dart';
+
+import '../shared/account_scope.dart';
+import '../../features/identity/services/tv_pairing_client.dart';
+import 'tv_remote_screen.dart';
+
+class ConnectedTvCard extends StatelessWidget {
+  const ConnectedTvCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final account = AccountScope.maybeOf(context);
+    if (account == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: account.tvRemote,
+      builder: (context, _) {
+        final connection = account.tvRemote.connection;
+        if (connection == null) return const SizedBox.shrink();
+        final copy = account.controller.copy;
+        final label =
+            '${copy.localized('电视', 'TV')} · ${NearbyTv.label(connection.tvId)}';
+        return Card(
+          color: Theme.of(context).colorScheme.primaryContainer,
+          child: ListTile(
+            leading: const Icon(Icons.cast_connected),
+            title: Text(copy.localized('电视遥控器', 'TV remote')),
+            subtitle: Text(
+              account.tvRemote.isConnected
+                  ? copy.localized('已连接 · $label', 'Connected · $label')
+                  : copy.localized('正在恢复连接…', 'Reconnecting…'),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => TvRemoteScreen(
+                  account: account,
+                  tvId: connection.tvId,
+                  remoteId: connection.remoteId,
+                  deviceLabel: label,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

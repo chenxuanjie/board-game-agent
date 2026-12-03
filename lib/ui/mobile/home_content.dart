@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'connected_tv_card.dart';
 import '../../core/theme/app_motion.dart';
 
 import '../../core/theme/app_palette.dart';
@@ -13,7 +14,6 @@ import '../../app/state/app_controller.dart';
 import '../../core/localization/app_copy.dart';
 import '../shared/content_cards.dart';
 import 'game_content_card.dart';
-import '../tv/web_tv_fullscreen.dart';
 import '../shared/hover_carousel_controls.dart';
 import '../shared/content_entrance.dart';
 import '../shared/library_catalog_status.dart';
@@ -98,6 +98,7 @@ class _MobileHomeContentState extends State<MobileHomeContent> {
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
           children: [
             _header(copy),
+            const ConnectedTvCard(),
             const SizedBox(height: 18),
             LibraryCatalogStatus(controller: widget.controller, home: true),
             _carousel(copy),
@@ -193,7 +194,6 @@ class _MobileHomeContentState extends State<MobileHomeContent> {
           ],
         ),
       ),
-      const WebTvFullscreenButton(),
       IconButton(
         key: const ValueKey('mobile-home-search'),
         tooltip: copy.localized('搜索游戏', 'Search games'),

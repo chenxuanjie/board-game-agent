@@ -1,6 +1,7 @@
 import 'package:app_ai_client/app_ai_client.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../tv/web_tv_fullscreen.dart';
 import '../../core/theme/ui_tokens.dart';
 import 'connect_tv_screen.dart';
 
@@ -172,6 +173,7 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
+                      const WebTvFullscreenSetting(),
                       if (AccountScope.maybeOf(context)
                           case final account?) ...[
                         _SectionCard(

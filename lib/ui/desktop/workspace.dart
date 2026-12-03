@@ -8,7 +8,6 @@ import '../../core/theme/app_motion.dart';
 import 'package:flutter/services.dart';
 import 'package:webdav_settings/webdav_settings.dart';
 
-import '../tv/web_tv_fullscreen.dart';
 import '../../features/assistant/models/ai_conversation.dart';
 import '../../core/models/app_activity.dart';
 import '../shared/library_update_review.dart';
@@ -1034,7 +1033,6 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                   ),
                 ),
               ),
-            if (_page == 'home') const WebTvFullscreenButton(),
             if (_page == 'home')
               CompositedTransformTarget(
                 link: _activityLink,

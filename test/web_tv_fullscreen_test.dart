@@ -16,6 +16,10 @@ import 'package:board_game_agent/features/library/services/remote_asset_service.
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/ui/mobile/game_detail_screen.dart';
 import 'package:board_game_agent/ui/mobile/connect_tv_screen.dart';
+import 'package:board_game_agent/ui/mobile/connected_tv_card.dart';
+import 'package:board_game_agent/ui/mobile/home_content.dart';
+import 'package:board_game_agent/ui/mobile/settings_screen.dart';
+import 'package:board_game_agent/ui/mobile/tv_remote_screen.dart';
 import 'package:board_game_agent/ui/shared/account_scope.dart';
 import 'package:board_game_agent/ui/tv/tv_game_detail.dart';
 import 'package:board_game_agent/ui/tv/tv_workspace.dart';
@@ -37,6 +41,50 @@ final _testAccess =
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('home has no fullscreen launcher and settings can enter TV', (
+    tester,
+  ) async {
+    final harness = await _pumpApp(tester);
+    harness.navigator.currentState!.push<void>(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          body: MobileHomeContent(
+            controller: harness.controller,
+            onSearch: () {},
+            onOpenGame: (_) {},
+            onOpenConversation: (_) {},
+            onOpenAi: () {},
+            onRankings: () {},
+            onFavorites: () {},
+            onRules: () {},
+            onOpenNationalDay: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(WebTvFullscreenSetting), findsNothing);
+    expect(find.text('电视遥控器'), findsNothing);
+    harness.navigator.currentState!.push<void>(
+      MaterialPageRoute(
+        builder: (_) => MobileSettingsScreen(
+          controller: harness.controller,
+          onOpenAbout: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final entry = find.text('电视全屏');
+    expect(entry, findsOneWidget);
+    await tester.ensureVisible(entry);
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+    expect(find.byType(TvWorkspace), findsOneWidget);
+    harness.fullscreen.value = BrowserFullscreenMode.windowed;
+    await tester.pumpAndSettle();
+    expect(find.byType(MobileSettingsScreen), findsOneWidget);
+  });
+
   testWidgets('document fullscreen preserves the prior route and its state', (
     tester,
   ) async {
@@ -46,7 +94,7 @@ void main() {
     await tester.tap(find.text('计数 0'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('TV 全屏'));
+    await tester.tap(find.text('电视全屏'));
     await tester.pumpAndSettle();
     expect(find.byType(TvWorkspace), findsOneWidget);
     expect(find.text('退出全屏'), findsOneWidget);
@@ -75,7 +123,7 @@ void main() {
     tester,
   ) async {
     final harness = await _pumpApp(tester, size: const Size(390, 844));
-    expect(find.text('TV 全屏'), findsNothing);
+    expect(find.text('电视全屏'), findsNothing);
 
     harness.fullscreen.value = BrowserFullscreenMode.browser;
     await tester.pumpAndSettle();
@@ -88,7 +136,7 @@ void main() {
     harness.fullscreen.value = BrowserFullscreenMode.windowed;
     await tester.pumpAndSettle();
     expect(find.byType(TvWorkspace), findsNothing);
-    expect(find.text('TV 全屏'), findsOneWidget);
+    expect(find.text('电视全屏'), findsOneWidget);
   });
 
   testWidgets('denied fullscreen leaves the web page available', (
@@ -96,7 +144,7 @@ void main() {
   ) async {
     final harness = await _pumpApp(tester);
     harness.fullscreen.granted = false;
-    await tester.tap(find.text('TV 全屏'));
+    await tester.tap(find.text('电视全屏'));
     await tester.pumpAndSettle();
     expect(find.text('浏览器无法进入全屏'), findsOneWidget);
     expect(find.byType(TvWorkspace), findsNothing);
@@ -205,7 +253,7 @@ void main() {
         },
       );
 
-      await tester.tap(find.text('TV 全屏'));
+      await tester.tap(find.text('电视全屏'));
       await tester.pumpAndSettle();
       final focus = find.text('用手机登录');
       expect(focus, findsOneWidget);
@@ -323,12 +371,26 @@ void main() {
       var statusRequests = 0;
       var disconnects = 0;
       var failStatusOnce = false;
+      var failOpen = false;
+      var failDiscovery = false;
+      var discoveryReads = 0;
       final keys = <String>[];
       Map<dynamic, dynamic>? launched;
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final harness = await _pumpApp(
         tester,
         accountResponse: (request) {
+          if ([
+            'online',
+            'nearby',
+            'devices',
+          ].contains(request.url.pathSegments.last)) {
+            discoveryReads++;
+            if (failDiscovery) return http.Response('{}', 503);
+          }
+          if (request.url.pathSegments.last == 'open' && failOpen) {
+            return http.Response('{}', 503);
+          }
           if (request.url.pathSegments.last == 'status') statusRequests++;
           if (request.url.pathSegments.last == 'status' && failStatusOnce) {
             failStatusOnce = false;
@@ -403,9 +465,54 @@ void main() {
       status = 'connected';
       await tester.pump(const Duration(milliseconds: 750));
       await tester.pumpAndSettle();
-      expect(find.text('已连接'), findsOneWidget);
-      expect(find.text('电视遥控器'), findsOneWidget);
+      expect(find.byType(GameDetailScreen), findsOneWidget);
+      expect(find.byType(ConnectTvScreen), findsNothing);
+      expect(find.byType(TvRemoteScreen), findsNothing);
+      expect(find.text('已发送到电视'), findsOneWidget);
       expect(launched, {'gameId': game.id, 'target': 'rulebook'});
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      // An existing app-level session sends directly without navigation.
+      await tester.tap(find.byTooltip('在电视上打开'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('打开桌游详情'));
+      await tester.pumpAndSettle();
+      expect(launched, {'gameId': game.id, 'target': 'detail'});
+      expect(find.text('已发送到电视'), findsOneWidget);
+      expect(find.byType(GameDetailScreen), findsOneWidget);
+      expect(find.byType(ConnectTvScreen), findsNothing);
+      expect(find.byType(TvRemoteScreen), findsNothing);
+      expect(requests, 1);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      failOpen = true;
+      await tester.tap(find.byTooltip('在电视上打开'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('打开规则书'));
+      await tester.pumpAndSettle();
+      expect(find.text('发送失败，请重试'), findsOneWidget);
+      expect(find.byType(GameDetailScreen), findsOneWidget);
+      expect(account.tvRemote.isConnected, isTrue);
+      expect(requests, 1);
+      failOpen = false;
+
+      harness.navigator.currentState!.popUntil((route) => route.isFirst);
+      await tester.pumpAndSettle();
+      expect(find.text('电视遥控器'), findsOneWidget);
+      expect(disconnects, 0);
+      final statusChecksOnHome = statusRequests;
+      for (var index = 0; index < 20; index++) {
+        await tester.pump(const Duration(seconds: 2));
+      }
+      expect(statusRequests, statusChecksOnHome + 20);
+      expect(account.tvRemote.isConnected, isTrue);
+      expect(status, 'connected');
+      await tester.tap(find.text('电视遥控器'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TvRemoteScreen), findsOneWidget);
+      expect(requests, 1);
       failStatusOnce = true;
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
@@ -427,22 +534,26 @@ void main() {
 
       harness.navigator.currentState!.popUntil((route) => route.isFirst);
       await tester.pumpAndSettle();
-      expect(find.text('电视遥控器'), findsNothing);
-      expect(disconnects, 0);
-      final statusChecksOnHome = statusRequests;
-      for (var index = 0; index < 20; index++) {
-        await tester.pump(const Duration(seconds: 2));
-      }
-      expect(statusRequests, statusChecksOnHome + 20);
-      expect(account.tvRemote.isConnected, isTrue);
-      expect(status, 'connected');
-
+      expect(find.text('电视遥控器'), findsOneWidget);
+      failDiscovery = true;
+      final readsBeforeOpening = discoveryReads;
       harness.navigator.currentState!.push<void>(
         MaterialPageRoute(builder: (_) => ConnectTvScreen(account: account)),
       );
       await tester.pumpAndSettle();
-      expect(find.text('已连接'), findsOneWidget);
-      await tester.tap(find.text('网页全屏 · 1DE5'));
+      expect(find.textContaining('已连接 ·'), findsOneWidget);
+      expect(discoveryReads, readsBeforeOpening);
+      expect(find.text('扫描电视二维码'), findsNothing);
+      expect(find.text('输入电视配对码'), findsNothing);
+      await tester.tap(find.text('切换电视'));
+      await tester.pumpAndSettle();
+      expect(find.text('可用电视'), findsOneWidget);
+      expect(find.text('暂时无法读取在线电视。'), findsOneWidget);
+      expect(find.text('扫描电视二维码'), findsNothing);
+      failDiscovery = false;
+      await tester.tap(find.text('取消切换'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('电视遥控器'));
       await tester.pumpAndSettle();
       expect(find.text('电视遥控器'), findsOneWidget);
       expect(find.text('已连接'), findsOneWidget);
@@ -472,6 +583,7 @@ Future<
     ValueNotifier<Size> size,
     GlobalKey<NavigatorState> navigator,
     AccountService? account,
+    AppController controller,
   })
 >
 _pumpApp(
@@ -535,7 +647,8 @@ _pumpApp(
     home: Scaffold(
       body: Column(
         children: [
-          const WebTvFullscreenButton(),
+          const WebTvFullscreenSetting(),
+          const ConnectedTvCard(),
           TextButton(
             onPressed: () => navigator.currentState!.push<void>(
               MaterialPageRoute(builder: (_) => const _PriorPage()),
@@ -555,6 +668,7 @@ _pumpApp(
     size: viewport,
     navigator: navigator,
     account: account,
+    controller: controller,
   );
 }
 
@@ -576,7 +690,7 @@ class _PriorPageState extends State<_PriorPage> {
           onPressed: () => setState(() => _count++),
           child: Text('计数 $_count'),
         ),
-        const WebTvFullscreenButton(),
+        const WebTvFullscreenSetting(),
       ],
     ),
   );

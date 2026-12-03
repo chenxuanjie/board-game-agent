@@ -51,6 +51,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
   late final PageController _galleryController;
   int _galleryIndex = 0;
   bool _openingRulebook = false;
+  bool _sendingToTv = false;
 
   @override
   void initState() {
@@ -138,7 +139,9 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                         IconButton(
                           icon: const Icon(Icons.cast),
                           tooltip: copy.localized('在电视上打开', 'Open on TV'),
-                          onPressed: () => _openOnTv(account, game),
+                          onPressed: _sendingToTv
+                              ? null
+                              : () => _openOnTv(account, game),
                         ),
                       FavoriteToggleButton(
                         key: ValueKey('mobile-detail-favorite-${game.id}'),
@@ -888,6 +891,16 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
   }
 
   Future<void> _openOnTv(AccountService account, GameInfo game) async {
+    if (_sendingToTv) return;
+    setState(() => _sendingToTv = true);
+    try {
+      await _chooseTvTarget(account, game);
+    } finally {
+      if (mounted) setState(() => _sendingToTv = false);
+    }
+  }
+
+  Future<void> _chooseTvTarget(AccountService account, GameInfo game) async {
     final copy = widget.controller.copy;
     final scope = account.currentAccountScope;
     final target = await showModalBottomSheet<TvLaunchTarget>(
@@ -915,6 +928,30 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
       ),
     );
     if (!mounted || target == null || scope != account.currentAccountScope) {
+      return;
+    }
+    final connection = account.tvRemote.connection;
+    if (connection != null) {
+      try {
+        await account.sendTvLaunch(
+          connection.tvId,
+          connection.remoteId,
+          TvLaunchRequest(game.id, target),
+        );
+        if (!mounted || scope != account.currentAccountScope) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(copy.localized('已发送到电视', 'Sent to TV'))),
+        );
+      } catch (_) {
+        if (!mounted || scope != account.currentAccountScope) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              copy.localized('发送失败，请重试', 'Could not send. Try again.'),
+            ),
+          ),
+        );
+      }
       return;
     }
     await Navigator.of(context).push<void>(
