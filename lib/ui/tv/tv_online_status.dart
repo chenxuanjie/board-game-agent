@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:app_client/app_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
@@ -33,13 +32,16 @@ class _TvOnlineStatusState extends State<TvOnlineStatus>
   final _id = const Uuid().v4();
   late final AccountService _account;
   late final String? _scope;
-  Future<void> _work = Future.value();
-  Timer? _next;
+  Future<void> _heartbeatWork = Future.value();
+  Timer? _nextHeartbeat;
+  Timer? _nextRead;
   int _generation = 0;
+  int? _confirmedGeneration;
   bool _visible = false;
+  bool _started = false;
+  bool _reading = false;
   bool? _connected;
   String? _remoteId;
-  int _readsUntilHeartbeat = 0;
 
   @override
   void initState() {
@@ -62,65 +64,79 @@ class _TvOnlineStatusState extends State<TvOnlineStatus>
     if (_visible == visible) return;
     _visible = visible;
     final generation = ++_generation;
-    _next?.cancel();
+    _nextHeartbeat?.cancel();
+    _nextRead?.cancel();
     if (visible) {
-      _readsUntilHeartbeat = 0;
+      _started = true;
       _scheduleHeartbeat(generation);
-    } else {
-      setState(() {
-        _connected = null;
-        _remoteId = null;
-      });
-      _work = _work.then((_) => _stop());
     }
+    // A brief background transition leaves the session available until its
+    // server timeout. Exiting the TV workspace still unregisters it below.
   }
 
   bool _current(int generation) =>
       mounted &&
+      _visible &&
       generation == _generation &&
       _scope == _account.currentAccountScope;
 
   void _scheduleHeartbeat(int generation) {
-    _work = _work.then((_) async {
+    _heartbeatWork = _heartbeatWork.then((_) async {
       if (!_current(generation)) return;
-      final remote = _remoteId;
       try {
-        if (remote != null && _readsUntilHeartbeat > 0) {
-          _readsUntilHeartbeat--;
-          final commands = await _account.readTvRemote(_id, remote);
-          for (var index = 0; index < commands.length; index++) {
-            if (!_current(generation)) return;
-            final command = commands[index];
-            if (command.key case final key?) await _handleKey(key);
-            if (command.launch case final launch?) widget.onLaunch(launch);
-            if (index + 1 < commands.length) {
-              await WidgetsBinding.instance.endOfFrame;
-            }
-          }
-        } else {
-          final state = await _account.heartbeatOnlineTv(_id);
-          if (!_current(generation)) return;
-          _readsUntilHeartbeat = 10;
-          _updateConnection(state.connected, state.remoteId);
-        }
-      } on AppClientFailure catch (error) {
+        final state = await _account.heartbeatOnlineTv(_id);
         if (!_current(generation)) return;
-        if (error.status == 404 && remote != null) {
-          _updateConnection(false, null);
-        } else {
-          _updateConnection(null, null);
-        }
+        _confirmedGeneration = generation;
+        _updateConnection(state.connected, state.remoteId);
+        _scheduleRead(generation);
       } catch (_) {
-        if (_current(generation)) _updateConnection(null, null);
+        // Keep the last confirmed connection during a transport failure.
       }
       if (!_current(generation)) return;
-      _next = Timer(
-        _remoteId == null
-            ? const Duration(seconds: 5)
-            : const Duration(milliseconds: 450),
+      _nextHeartbeat = Timer(
+        const Duration(seconds: 5),
         () => _scheduleHeartbeat(generation),
       );
     });
+  }
+
+  void _scheduleRead(
+    int generation, [
+    Duration delay = const Duration(milliseconds: 450),
+  ]) {
+    if (!_current(generation) ||
+        _confirmedGeneration != generation ||
+        _remoteId == null ||
+        _reading ||
+        _nextRead?.isActive == true) {
+      return;
+    }
+    _nextRead = Timer(delay, () => unawaited(_readCommands(generation)));
+  }
+
+  Future<void> _readCommands(int generation) async {
+    final remote = _remoteId;
+    if (!_current(generation) || remote == null) return;
+    _reading = true;
+    var delay = const Duration(milliseconds: 450);
+    try {
+      final commands = await _account.readTvRemote(_id, remote);
+      for (var index = 0; index < commands.length; index++) {
+        if (!_current(generation) || _remoteId != remote) return;
+        final command = commands[index];
+        if (command.key case final key?) await _handleKey(key);
+        if (command.launch case final launch?) widget.onLaunch(launch);
+        if (index + 1 < commands.length) {
+          await WidgetsBinding.instance.endOfFrame;
+        }
+      }
+    } catch (_) {
+      // The heartbeat confirms whether the remote session still exists.
+      delay = const Duration(seconds: 2);
+    } finally {
+      _reading = false;
+      _scheduleRead(_generation, delay);
+    }
   }
 
   void _updateConnection(bool? connected, String? remoteId) {
@@ -242,9 +258,10 @@ class _TvOnlineStatusState extends State<TvOnlineStatus>
   @override
   void dispose() {
     ++_generation;
-    _next?.cancel();
+    _nextHeartbeat?.cancel();
+    _nextRead?.cancel();
     WidgetsBinding.instance.removeObserver(this);
-    if (_visible) unawaited(_work.then((_) => _stop()));
+    if (_started) unawaited(_heartbeatWork.then((_) => _stop()));
     super.dispose();
   }
 

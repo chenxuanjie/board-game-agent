@@ -105,7 +105,7 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
       _message = null;
     });
     String? remoteId;
-    var handedOff = false;
+    var handedOff = _account.tvRemote.connection?.tvId == tv.id;
     try {
       final id = await _account.connectOnlineTv(tv);
       remoteId = id;
@@ -127,6 +127,8 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
         return;
       }
       if (ModalRoute.isCurrentOf(context) != true) return;
+      _account.tvRemote.attach(tv.id, id);
+      handedOff = true;
       if (widget.launch case final launch?) {
         await _account.sendTvLaunch(tv.id, id, launch);
         if (!mounted ||
@@ -135,7 +137,6 @@ class _ConnectTvScreenState extends State<ConnectTvScreen> {
           return;
         }
       }
-      handedOff = true;
       _message = null;
       await Navigator.of(context).push<void>(
         MaterialPageRoute(

@@ -15,6 +15,7 @@ import 'package:board_game_agent/features/library/models/asset_source_config.dar
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/ui/mobile/game_detail_screen.dart';
+import 'package:board_game_agent/ui/mobile/connect_tv_screen.dart';
 import 'package:board_game_agent/ui/shared/account_scope.dart';
 import 'package:board_game_agent/ui/tv/tv_game_detail.dart';
 import 'package:board_game_agent/ui/tv/tv_workspace.dart';
@@ -124,9 +125,12 @@ void main() {
       final approve = Completer<void>();
       var signedIn = false;
       var connected = false;
+      Completer<void>? slowRead;
+      var waitingForCommands = false;
       List<String> remoteKeys = [];
       List<Map<String, Object>>? remoteCommands;
-      String? onlineTvId;
+      final heartbeatTvIds = <String>[];
+      final remoteReadPaths = <String>{};
       String? stoppedTvId;
       final session = {
         'app_id': 'board_game_agent',
@@ -154,6 +158,11 @@ void main() {
               );
             }
           }
+          if (action == 'read' && slowRead != null) {
+            waitingForCommands = true;
+            await slowRead.future;
+            waitingForCommands = false;
+          }
           final result = switch (action) {
             'bootstrap' => {
               'csrf_token': 'test-csrf',
@@ -165,7 +174,7 @@ void main() {
               if (connected) 'remoteId': remoteId,
             },
             'read' => () {
-              expect(request.url.path, endsWith('/remote/$remoteId/read'));
+              remoteReadPaths.add(request.url.path);
               final keys = remoteKeys;
               final commands = remoteCommands;
               remoteKeys = [];
@@ -187,7 +196,7 @@ void main() {
             _ => {'status': 'expired'},
           };
           if (action == 'heartbeat') {
-            onlineTvId = request.url.pathSegments.reversed.elementAt(1);
+            heartbeatTvIds.add(request.url.pathSegments.reversed.elementAt(1));
           }
           if (action == 'stop') {
             stoppedTvId = request.url.pathSegments.reversed.elementAt(1);
@@ -225,7 +234,7 @@ void main() {
       expect(find.text('Alice'), findsOneWidget);
       expect(find.text('已连接'), findsOneWidget);
       expect(find.text('用手机登录'), findsNothing);
-      expect(onlineTvId, isNotNull);
+      expect(heartbeatTvIds, isNotEmpty);
       expect(find.textContaining('在线 ·'), findsOneWidget);
 
       connected = true;
@@ -267,9 +276,37 @@ void main() {
       await tester.pump(const Duration(milliseconds: 450));
       await tester.pumpAndSettle();
       expect(tester.widget<TvGameDetail>(find.byType(TvGameDetail)).game, game);
+
+      slowRead = Completer<void>();
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(waitingForCommands, isTrue);
+      final heartbeatsOnDetail = heartbeatTvIds.length;
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 5));
+      expect(heartbeatTvIds.length, heartbeatsOnDetail + 2);
+      expect(waitingForCommands, isTrue);
+      expect(find.byType(TvGameDetail), findsOneWidget);
+      slowRead.complete();
+      slowRead = null;
+      await tester.pump();
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump(const Duration(seconds: 8));
+      expect(stoppedTvId, isNull);
+      final heartbeatsBeforeResume = heartbeatTvIds.length;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(heartbeatTvIds.length, heartbeatsBeforeResume + 1);
+      expect(heartbeatTvIds.toSet(), hasLength(1));
+      remoteKeys = ['back'];
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pumpAndSettle();
+      expect(remoteKeys, isEmpty);
+      expect(remoteReadPaths.single, endsWith('/remote/$remoteId/read'));
+      expect(find.byType(TvGameDetail), findsNothing);
       harness.fullscreen.value = BrowserFullscreenMode.windowed;
       await tester.pumpAndSettle();
-      expect(stoppedTvId, onlineTvId);
+      expect(stoppedTvId, heartbeatTvIds.first);
 
       await tester.pumpWidget(const SizedBox.shrink());
       harness.account!.dispose();
@@ -277,18 +314,26 @@ void main() {
   );
 
   testWidgets(
-    'phone opens the remote after TV acknowledgement and can disconnect',
+    'phone keeps its remote on home and reopens it without connecting again',
     (tester) async {
       const tvId = '3e9169fb-384c-464f-a896-722db5bf1de5';
       const remoteId = '4e9169fb-384c-464f-a896-722db5bf1de8';
       var status = 'available';
       var requests = 0;
+      var statusRequests = 0;
+      var disconnects = 0;
+      var failStatusOnce = false;
       final keys = <String>[];
       Map<dynamic, dynamic>? launched;
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final harness = await _pumpApp(
         tester,
         accountResponse: (request) {
+          if (request.url.pathSegments.last == 'status') statusRequests++;
+          if (request.url.pathSegments.last == 'status' && failStatusOnce) {
+            failStatusOnce = false;
+            return http.Response('{"detail":"tv_remote_unavailable"}', 404);
+          }
           final payload = switch (request.url.pathSegments.last) {
             'bootstrap' => {'csrf_token': 'test-csrf', 'authenticated': true},
             'restore' => {
@@ -321,6 +366,7 @@ void main() {
               return {'connected': true};
             }(),
             'disconnect' => () {
+              disconnects++;
               expect(
                 request.url.path,
                 endsWith('/remote/$remoteId/disconnect'),
@@ -360,6 +406,15 @@ void main() {
       expect(find.text('已连接'), findsOneWidget);
       expect(find.text('电视遥控器'), findsOneWidget);
       expect(launched, {'gameId': game.id, 'target': 'rulebook'});
+      failStatusOnce = true;
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.text('正在恢复连接…'), findsOneWidget);
+      expect(find.text('连接已断开'), findsNothing);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.text('已连接'), findsOneWidget);
+      expect(requests, 1);
       await tester.tap(find.byTooltip('向右'));
       await tester.tap(find.byTooltip('确认'));
       for (final label in ['返回发现', '上一页', '下一页']) {
@@ -369,11 +424,41 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(keys, ['right', 'select', 'home', 'previousPage', 'nextPage']);
+
+      harness.navigator.currentState!.popUntil((route) => route.isFirst);
+      await tester.pumpAndSettle();
+      expect(find.text('电视遥控器'), findsNothing);
+      expect(disconnects, 0);
+      final statusChecksOnHome = statusRequests;
+      for (var index = 0; index < 20; index++) {
+        await tester.pump(const Duration(seconds: 2));
+      }
+      expect(statusRequests, statusChecksOnHome + 20);
+      expect(account.tvRemote.isConnected, isTrue);
+      expect(status, 'connected');
+
+      harness.navigator.currentState!.push<void>(
+        MaterialPageRoute(builder: (_) => ConnectTvScreen(account: account)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('已连接'), findsOneWidget);
+      await tester.tap(find.text('网页全屏 · 1DE5'));
+      await tester.pumpAndSettle();
+      expect(find.text('电视遥控器'), findsOneWidget);
+      expect(find.text('已连接'), findsOneWidget);
+      expect(requests, 1);
+      expect(disconnects, 0);
+      await tester.tap(find.byTooltip('向左'));
+      await tester.pumpAndSettle();
+      expect(keys.last, 'left');
+
       await tester.ensureVisible(find.text('退出连接'));
       await tester.tap(find.text('退出连接'));
       await tester.pumpAndSettle();
       expect(find.text('电视遥控器'), findsNothing);
       expect(status, 'available');
+      expect(disconnects, 1);
+      expect(account.tvRemote.connection, isNull);
 
       await tester.pumpWidget(const SizedBox.shrink());
       harness.account!.dispose();

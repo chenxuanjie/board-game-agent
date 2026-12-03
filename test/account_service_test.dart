@@ -44,8 +44,10 @@ void main() {
         throwsStateError,
       );
       await expectLater(service.drainLocalWrites(), throwsStateError);
+      service.tvRemote.attach('fixture-tv', 'fixture-remote');
       await service.signOut();
       expect(service.isSignedIn, isFalse);
+      expect(service.tvRemote.connection, isNull);
       expect(service.dataScopeReady, isFalse);
       await service.restore();
       expect(service.dataScopeReady, isFalse);

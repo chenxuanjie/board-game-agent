@@ -16,6 +16,7 @@ import '../../community/services/board_public_sync.dart';
 import '../../community/services/public_publication.dart';
 import 'saved_login_store.dart';
 import 'tv_pairing_client.dart';
+import 'tv_remote_session.dart';
 import 'service_identity_gateway.dart';
 import 'board_personal_store.dart';
 import '../../games/services/service_game_statistics.dart';
@@ -84,6 +85,8 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   String? _publicSyncError;
   final _publicGeneration = WorkspaceGeneration();
   final _statisticsReaders = <String, ServiceGameStatistics>{};
+  late final tvRemote = TvRemoteSession(readStatus: tvRemoteStatus);
+  String? _tvRemoteScope;
 
   /// The application shell owns native discovery; public sync never installs.
   Future<void> Function(Uri, List<PublicPublication>)? onPublications;
@@ -242,6 +245,11 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<String?> connectOnlineTv(OnlineTv tv) async {
+    final active = tvRemote.connection;
+    if (active != null && active.tvId == tv.id) return active.remoteId;
+    if (active != null) {
+      await disconnectTvRemote(active.tvId, active.remoteId);
+    }
     final pairing = _requireServiceGateway().tvPairing;
     return pairing.connectOnline(tv, await _verifiedAccessToken());
   }
@@ -278,6 +286,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> disconnectTvRemote(String tvId, String id) async {
     final pairing = _requireServiceGateway().tvPairing;
     await pairing.disconnectRemote(tvId, id, await _verifiedAccessToken());
+    if (tvRemote.matches(tvId, id)) tvRemote.clear();
   }
 
   Future<void> stopOnlineTv(String id) async {
@@ -442,6 +451,10 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   void _identityChanged() {
     if (_disposed) return;
     final target = currentAccountScope;
+    if (_tvRemoteScope != target) {
+      _tvRemoteScope = target;
+      tvRemote.clear();
+    }
     if (target != _requestedScope ||
         target != _appliedScope && !_scopeChanging) {
       _requestedScope = target;
@@ -945,6 +958,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _disconnect() async {
+    tvRemote.clear();
     _stopPersonalRefresh();
     await _stopPublicSync();
     _verificationTimer?.cancel();
@@ -980,6 +994,9 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    tvRemote.setForeground(
+      state == AppLifecycleState.resumed || state == AppLifecycleState.inactive,
+    );
     if (state == AppLifecycleState.resumed) {
       _personalForeground = true;
       if (_personalRefresh case final refresh?) {
@@ -1040,6 +1057,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   void dispose() {
     _loginGeneration.advance();
     _disposed = true;
+    tvRemote.dispose();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_disconnect());
     super.dispose();

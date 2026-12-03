@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:collection';
 
 import 'package:app_client/app_client.dart';
@@ -29,15 +28,15 @@ class _TvRemoteScreenState extends State<TvRemoteScreen> {
   final _keys = Queue<({TvRemoteKey key, Duration queuedAt})>();
   final _elapsed = Stopwatch()..start();
   late final String? _scope;
-  Timer? _timer;
-  bool _connected = true;
-  bool _ended = false;
-  bool _checking = false;
   bool _sending = false;
   bool _disconnecting = false;
   String? _error;
 
   bool get _sameAccount => _scope == widget.account.currentAccountScope;
+  bool get _ended =>
+      !_sameAccount ||
+      !widget.account.tvRemote.matches(widget.tvId, widget.remoteId);
+  bool get _connected => !_ended && widget.account.tvRemote.isConnected;
   bool get _canControl =>
       _connected && !_disconnecting && !_ended && _sameAccount;
 
@@ -46,57 +45,14 @@ class _TvRemoteScreenState extends State<TvRemoteScreen> {
     super.initState();
     _scope = widget.account.currentAccountScope;
     widget.account.addListener(_accountChanged);
-    _timer = Timer.periodic(const Duration(seconds: 2), (_) {
-      final lifecycle = WidgetsBinding.instance.lifecycleState;
-      if (lifecycle == null || lifecycle == AppLifecycleState.resumed) {
-        unawaited(_check());
-      }
-    });
+    widget.account.tvRemote.addListener(_accountChanged);
   }
 
   void _accountChanged() {
-    if (!_sameAccount) _end();
-  }
-
-  void _end() {
-    _keys.clear();
-    _timer?.cancel();
-    if (mounted && !_ended) {
-      setState(() {
-        _connected = false;
-        _ended = true;
-        _error = null;
-      });
-    }
-  }
-
-  Future<void> _check() async {
-    if (_checking || _disconnecting || _ended || !_sameAccount) return;
-    _checking = true;
-    try {
-      final connected = await widget.account.tvRemoteStatus(
-        widget.tvId,
-        widget.remoteId,
-      );
-      if (mounted && !_ended && !_disconnecting && _sameAccount) {
-        if (!connected) {
-          _end();
-        } else if (!_connected) {
-          setState(() => _connected = true);
-        }
-      }
-    } catch (error) {
-      if (!mounted || _ended || _disconnecting || !_sameAccount) return;
-      if (error is AppClientFailure &&
-          (error.status == 404 || error.status == 401)) {
-        _end();
-      } else {
-        _keys.clear();
-        setState(() => _connected = false);
-      }
-    } finally {
-      _checking = false;
-    }
+    if (!mounted) return;
+    setState(() {
+      if (!_canControl) _keys.clear();
+    });
   }
 
   Future<void> _send(TvRemoteKey key) async {
@@ -123,7 +79,7 @@ class _TvRemoteScreenState extends State<TvRemoteScreen> {
       _keys.clear();
       if (mounted && _canControl) {
         if (error is AppClientFailure && error.status == 404) {
-          _end();
+          await widget.account.tvRemote.check();
         } else {
           final copy = widget.account.controller.copy;
           setState(
@@ -150,7 +106,6 @@ class _TvRemoteScreenState extends State<TvRemoteScreen> {
     try {
       await widget.account.disconnectTvRemote(widget.tvId, widget.remoteId);
       if (!mounted) return;
-      _end();
       Navigator.of(context).pop();
     } catch (_) {
       if (!mounted) return;
@@ -167,16 +122,9 @@ class _TvRemoteScreenState extends State<TvRemoteScreen> {
 
   @override
   void dispose() {
-    _timer?.cancel();
     _keys.clear();
     widget.account.removeListener(_accountChanged);
-    if (!_ended && !_disconnecting && _sameAccount) {
-      unawaited(
-        widget.account
-            .disconnectTvRemote(widget.tvId, widget.remoteId)
-            .catchError((Object _) {}),
-      );
-    }
+    widget.account.tvRemote.removeListener(_accountChanged);
     super.dispose();
   }
 
