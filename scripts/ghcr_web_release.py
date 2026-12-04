@@ -70,9 +70,14 @@ def verify_batch(root=ROOT):
     if git(root, "status", "--porcelain"):
         raise ValueError("Freeze clean sources before a NAS release")
     batch = registry_request("GET", descriptor["batchId"])
+    revision = git(root, "rev-parse", "HEAD")
     dependencies = json.loads((root / LOCK).read_text(encoding="utf-8"))["packages"]
-    if (batch.get("state") != "frozen" or batch.get("sourceRevision") != git(root, "rev-parse", "HEAD")
-            or batch.get("dependencyRevisions") != {p["name"]: p["commit"] for p in dependencies}
+    expected_dependencies = {package["name"]: package["commit"] for package in dependencies}
+    expected_dependencies.update({
+        document["name"]: revision for _, document in path_dependencies(root, within_project=True)
+    })
+    if (batch.get("state") != "frozen" or batch.get("sourceRevision") != revision
+            or batch.get("dependencyRevisions") != expected_dependencies
             or any(batch.get(key) != value for key, value in descriptor.items() if key != "schemaVersion")):
         raise ValueError("Registry batch is not frozen to this source and dependencies")
     return batch
@@ -162,7 +167,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def dependencies(root, *, from_snapshot=False):
+def path_dependencies(root, *, from_snapshot=False, within_project=False):
     seen = set()
     pending = [root]
     while pending:
@@ -181,15 +186,17 @@ def dependencies(root, *, from_snapshot=False):
         for section in ("dependencies", "dev_dependencies", "dependency_overrides"):
             for value in (document.get(section) or {}).values():
                 if isinstance(value, dict) and "path" in value:
-                    pending.append(folder / value["path"])
-        if not folder.is_relative_to(root):
+                    target = (folder / value["path"]).resolve()
+                    if not within_project or target.is_relative_to(root):
+                        pending.append(target)
+        if folder != root and folder.is_relative_to(root) == within_project:
             yield folder, document
 
 
 def snapshot(root=ROOT):
     packages = []
     files = {}
-    for folder, document in sorted(dependencies(root), key=lambda item: str(item[0])):
+    for folder, document in sorted(path_dependencies(root), key=lambda item: str(item[0])):
         prefix = folder.relative_to(root.parent).as_posix()
         if not prefix.startswith(SHARED_PACKAGE_PREFIXES):
             raise ValueError("External dependency must be under app-foundation packages or legacy_packages")
@@ -265,7 +272,7 @@ def prepare(destination, root=ROOT):
             extract(archive, workspace, record["files"])
         required = {
             folder.relative_to(workspace).as_posix(): (document["name"], document.get("version"))
-            for folder, document in dependencies(project, from_snapshot=True)
+            for folder, document in path_dependencies(project, from_snapshot=True)
         }
         pinned = {item["path"]: (item["name"], item["version"]) for item in record["packages"]}
         if required != pinned or len(pinned) != len(record["packages"]):

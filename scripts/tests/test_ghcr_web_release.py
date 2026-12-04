@@ -52,19 +52,30 @@ class GhcrWebTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "packaging/ci").mkdir(parents=True)
-            (root / "pubspec.yaml").write_text("name: board_game_agent\nversion: 5.0.1+56\n")
+            manifest = (
+                "name: board_game_agent\nversion: 5.0.1+56\n"
+                "dependencies:\n  app_client:\n    path: ../app_client\n"
+                "dependency_overrides:\n  speech_to_text_windows:\n    path: packages/speech_to_text_windows\n"
+            )
+            (root / "pubspec.yaml").write_text(manifest)
+            local_package = root / "packages/speech_to_text_windows"
+            local_package.mkdir(parents=True)
+            (local_package / "pubspec.yaml").write_text("name: speech_to_text_windows\n")
             descriptor = {"schemaVersion": 1, "appId": "board_game_agent", "batchId": "00000000-0000-4000-8000-000000000001", "versionName": "5.0.1", "buildNumber": 56}
             (root / "release-batch.json").write_text(json.dumps(descriptor))
             (root / release.LOCK).write_text(json.dumps({"packages": [{"name": "app_client", "commit": "b" * 40}]}))
-            frozen = {**descriptor, "state": "frozen", "sourceRevision": "a" * 40, "dependencyRevisions": {"app_client": "b" * 40}}
+            revisions = {"app_client": "b" * 40, "speech_to_text_windows": "a" * 40}
+            frozen = {**descriptor, "state": "frozen", "sourceRevision": "a" * 40, "dependencyRevisions": revisions}
             def git(_, *args):
                 return "" if args[0] == "status" else "a" * 40
             with patch.object(release, "git", side_effect=git), patch.object(release, "registry_request", return_value=frozen):
                 self.assertEqual(release.verify_batch(root)["buildNumber"], 56)
-                frozen["dependencyRevisions"] = {"app_client": "c" * 40}
-                with self.assertRaisesRegex(ValueError, "dependencies"):
-                    release.verify_batch(root)
-                (root / "pubspec.yaml").write_text("version: 5.0.1+57\n")
+                for package in revisions:
+                    with self.subTest(package=package):
+                        frozen["dependencyRevisions"] = {**revisions, package: "c" * 40}
+                        with self.assertRaisesRegex(ValueError, "dependencies"):
+                            release.verify_batch(root)
+                (root / "pubspec.yaml").write_text(manifest.replace("+56", "+57"))
                 with self.assertRaisesRegex(ValueError, "version differ"):
                     release.verify_batch(root)
 
