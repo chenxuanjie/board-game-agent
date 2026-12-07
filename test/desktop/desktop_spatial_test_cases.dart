@@ -60,6 +60,14 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
       }
 
       collectButtons();
+      expect(
+        find.descendant(of: sidebar, matching: find.text('桌游助手')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sidebar, matching: find.text('桌游伙伴')),
+        findsNothing,
+      );
       expect(find.text('HOME'), findsOneWidget);
       expect(find.text('MY COLLECTION'), findsOneWidget);
       if (size.width < 760) {

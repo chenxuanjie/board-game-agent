@@ -1,6 +1,6 @@
 {
-    "name": "board_game_agent",
-    "short_name": "board_game_agent",
+    "name": "桌游助手",
+    "short_name": "桌游助手",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

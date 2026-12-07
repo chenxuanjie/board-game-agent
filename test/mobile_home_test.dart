@@ -433,7 +433,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('mobile-home-root')), findsOneWidget);
-      expect(find.text('桌游伙伴'), findsOneWidget);
+      expect(find.text('桌游助手'), findsOneWidget);
+      expect(find.text('桌游伙伴'), findsNothing);
       expect(find.text('最近AI对话'), findsOneWidget);
       expect(find.text('查看更多'), findsNothing);
       expect(
@@ -1068,6 +1069,174 @@ void main() {
       await tester.pumpAndSettle();
       expect(card, findsOneWidget);
       expect(find.byType(GameDetailScreen), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'mobile tabs unify product name and home polishes empty AI strip and banner indicator',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final controller = _controller(ttsService: _UnavailableTtsService());
+      addTearDown(controller.dispose);
+      await tester.runAsync(controller.reloadGames);
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final zhCopy = AppCopy(AppLanguage.zhHans);
+      final enCopy = AppCopy(AppLanguage.en);
+      expect(zhCopy.appTitle, '桌游助手');
+      expect(zhCopy.desktopAboutApp, '关于桌游助手');
+      expect(zhCopy.micPermissionHint, contains('桌游助手'));
+      expect(enCopy.appTitle, 'Board Game Agent');
+      expect(enCopy.desktopAboutApp, 'About Board Game Agent');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          home: HomeScreen(controller: controller, onOpenAbout: () {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Unified product name on Home, Library, and Mine tabs.
+      expect(find.text('桌游助手'), findsOneWidget);
+      expect(find.text('桌游伙伴'), findsNothing);
+      expect(find.text('桌游导师'), findsNothing);
+
+      // Banner indicator has dark translucent pill backdrop.
+      final indicatorFinder = find.byKey(
+        const ValueKey('mobile-home-banner-indicator'),
+      );
+      expect(indicatorFinder, findsOneWidget);
+      final indicatorDecoration =
+          tester.widget<Container>(indicatorFinder).decoration as BoxDecoration;
+      expect(indicatorDecoration.color, Colors.black45);
+      expect(indicatorDecoration.borderRadius, BorderRadius.circular(20));
+
+      // Compact single-line empty AI strip keeps recommendations visible on first screen.
+      final stripFinder = find.byKey(
+        const ValueKey('mobile-home-empty-ai-strip'),
+      );
+      expect(stripFinder, findsOneWidget);
+      final stripHeight = tester.getSize(stripFinder).height;
+      expect(stripHeight, greaterThanOrEqualTo(48));
+      expect(stripHeight, lessThanOrEqualTo(58));
+      expect(
+        find.descendant(
+          of: stripFinder,
+          matching: find.byIcon(Icons.chevron_right_rounded),
+        ),
+        findsOneWidget,
+      );
+      final firstRecommendation = find.byKey(
+        ValueKey(
+          'mobile-recommendation-${controller.dailyRecommendedGames.first.id}',
+        ),
+      );
+      expect(firstRecommendation, findsOneWidget);
+      expect(tester.getTopLeft(firstRecommendation).dy, lessThan(800));
+
+      // Tapping the compact AI strip opens the global AI screen cleanly.
+      await tester.tap(stripFinder);
+      await tester.pumpAndSettle();
+      expect(find.byType(AssistantChatScreen), findsOneWidget);
+      Navigator.of(tester.element(find.byType(AssistantChatScreen))).pop();
+      await tester.pumpAndSettle();
+
+      // Library and Mine tabs also show unified product name.
+      await tester.tap(find.byKey(const ValueKey('mobile-tab-library')));
+      await tester.pumpAndSettle();
+      expect(find.text('桌游助手'), findsOneWidget);
+      expect(find.text('桌游伙伴'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('mobile-tab-mine')));
+      await tester.pumpAndSettle();
+      expect(find.text('桌游助手'), findsOneWidget);
+      expect(find.text('桌游伙伴'), findsNothing);
+
+      // English language unifies to Board Game Agent.
+      await controller.setLanguage(AppLanguage.en);
+      await tester.pumpAndSettle();
+      expect(find.text('Board Game Agent'), findsOneWidget);
+      expect(find.text('Board Game Buddy'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'mobile detail unifies top icon backdrops and bottom action button shapes',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final controller = _controller(ttsService: _UnavailableTtsService());
+      addTearDown(controller.dispose);
+      await tester.runAsync(controller.reloadGames);
+      await controller.setColorScheme(ColorSchemeOption.warmwoodStudy);
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          home: GameDetailScreen(
+            controller: controller,
+            game: controller.games.first,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Top bar back, favorite, and share share identical surfaceContainer rounded backdrops.
+      final backBackdrop = find.byKey(
+        const ValueKey('mobile-detail-back-backdrop'),
+      );
+      final favoriteBackdrop = find.byKey(
+        const ValueKey('mobile-detail-favorite-backdrop'),
+      );
+      final shareBackdrop = find.byKey(
+        const ValueKey('mobile-detail-share-backdrop'),
+      );
+      for (final finder in [backBackdrop, favoriteBackdrop, shareBackdrop]) {
+        expect(finder, findsOneWidget);
+        final material = tester.widget<Material>(finder);
+        expect(material.color, controller.palette.surfaceContainer);
+        expect(material.borderRadius, BorderRadius.circular(18));
+      }
+      expect(tester.getSize(favoriteBackdrop), tester.getSize(backBackdrop));
+      expect(tester.getSize(shareBackdrop), tester.getSize(backBackdrop));
+
+      // Bottom action buttons share 52px height, 14px radius, and both render icons.
+      final rulesFinder = find.byKey(const ValueKey('mobile-detail-rules'));
+      final aiFinder = find.byKey(const ValueKey('mobile-detail-ask-ai'));
+      expect(rulesFinder, findsOneWidget);
+      expect(aiFinder, findsOneWidget);
+      expect(tester.getSize(rulesFinder).height, closeTo(52, 0.5));
+      expect(tester.getSize(aiFinder).height, closeTo(52, 0.5));
+
+      final rulesButton = tester.widget<ButtonStyleButton>(rulesFinder);
+      final aiButton = tester.widget<ButtonStyleButton>(aiFinder);
+      final rulesShape =
+          rulesButton.style?.shape?.resolve(<WidgetState>{})
+              as RoundedRectangleBorder?;
+      final aiShape =
+          aiButton.style?.shape?.resolve(<WidgetState>{})
+              as RoundedRectangleBorder?;
+      expect(rulesShape?.borderRadius, BorderRadius.circular(14));
+      expect(aiShape?.borderRadius, BorderRadius.circular(14));
+      expect(
+        find.descendant(
+          of: rulesFinder,
+          matching: find.byIcon(Icons.menu_book_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: aiFinder,
+          matching: find.byIcon(Icons.smart_toy_rounded),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );

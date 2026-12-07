@@ -157,6 +157,7 @@ Future<void> _configureWindowsWindow() async {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) return;
   await windowManager.ensureInitialized();
   const WindowOptions options = WindowOptions(
+    title: '桌游助手',
     size: DesktopResponsive.desktopWindowDefaultSize,
     minimumSize: DesktopResponsive.desktopWindowMinimumSize,
     center: true,
@@ -654,7 +655,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
           builder: (_) => AppAboutPage(
             checkOnOpen: !kIsWeb && checkOnOpen,
             config: AppAboutConfig(
-              appName: '桌游导师',
+              appName: widget.controller.copy.appTitle,
               subtitle: '桌游入口与统一 AI 助手',
               appIcon: const _BoardGameAppMark(),
               fallbackVersion: '版本不可用',
@@ -769,7 +770,7 @@ class _BoardGameAppMark extends StatelessWidget {
       height: 88,
       fit: BoxFit.cover,
       filterQuality: FilterQuality.high,
-      semanticLabel: '桌游导师应用图标',
+      semanticLabel: '桌游助手应用图标',
     ),
   );
 }

@@ -408,15 +408,17 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
     ),
     child: ListView(
       children: [
-        const Padding(
-          padding: EdgeInsets.only(left: 6),
+        Padding(
+          padding: const EdgeInsets.only(left: 6),
           child: Text(
-            '桌游伙伴',
+            c.copy.appTitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: Color(0xFFE50914),
-              fontSize: 24,
+              color: const Color(0xFFE50914),
+              fontSize: c.copy.isChinese ? 24 : 18,
               fontWeight: FontWeight.w900,
-              letterSpacing: -1.2,
+              letterSpacing: c.copy.isChinese ? -1.2 : -0.4,
             ),
           ),
         ),

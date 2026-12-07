@@ -108,7 +108,7 @@ class _MobileLibraryContentState extends State<MobileLibraryContent> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          copy.localized('桌游伙伴', 'Board Game Buddy'),
+                          copy.appTitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(

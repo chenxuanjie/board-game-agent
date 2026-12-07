@@ -30,7 +30,7 @@ class PublicRealtimeService : Service() {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, SERVICE_CHANNEL)
             else Notification.Builder(this)
         startForeground(SERVICE_ID, builder.setSmallIcon(R.drawable.ic_stat_download)
-            .setContentTitle("桌游导师正在接收 NAS 更新")
+            .setContentTitle("桌游助手正在接收 NAS 更新")
             .setContentText("关闭后台提醒可停止此连接")
             .setContentIntent(pending).setOngoing(true).build())
     }
@@ -90,7 +90,7 @@ class PublicRealtimeService : Service() {
         if (revision < 0) return
         when (item["topic"]) {
             "catalog" -> PublicReminder.applyCatalog(this, origin, generation, revision) {
-                notifyUser(PublicReminder.CATALOG_ID, "桌游资料有更新 · NAS 实时连接", "打开桌游导师查看最新资料")
+                notifyUser(PublicReminder.CATALOG_ID, "桌游资料有更新 · NAS 实时连接", "打开桌游助手查看最新资料")
             }
             "release" -> {
                 val supported = mutableSetOf<String>()
@@ -104,7 +104,7 @@ class PublicRealtimeService : Service() {
                 @Suppress("DEPRECATION")
                 val installed = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
                 PublicReminder.applyRelease(this, origin, generation, revision, installed) {
-                    notifyUser(PublicReminder.RELEASE_ID, "发现应用新版本 · NAS 实时连接", "打开桌游导师检查更新")
+                    notifyUser(PublicReminder.RELEASE_ID, "发现应用新版本 · NAS 实时连接", "打开桌游助手检查更新")
                 }
             }
         }

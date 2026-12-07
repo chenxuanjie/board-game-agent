@@ -7,7 +7,6 @@ import '../../core/theme/color_scheme_option.dart';
 import '../../core/theme/ui_tokens.dart';
 import '../shared/favorite_feedback.dart';
 import '../shared/game_cover_motion.dart';
-import '../shared/loading_action_button.dart';
 import '../../core/theme/app_motion.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
@@ -125,19 +124,28 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                   child: Row(
                     children: [
                       _roundButton(
+                        backdropKey: const ValueKey(
+                          'mobile-detail-back-backdrop',
+                        ),
                         icon: Icons.arrow_back_ios_new_rounded,
                         tooltip: copy.localized('返回', 'Back'),
                         onTap: () => Navigator.of(context).pop(),
                       ),
                       const Spacer(),
-                      FavoriteToggleButton(
-                        key: ValueKey('mobile-detail-favorite-${game.id}'),
-                        controller: controller,
-                        game: game,
-                        color: AppPalette.of(context).primary,
+                      _topBarBackdrop(
+                        key: const ValueKey('mobile-detail-favorite-backdrop'),
+                        child: FavoriteToggleButton(
+                          key: ValueKey('mobile-detail-favorite-${game.id}'),
+                          controller: controller,
+                          game: game,
+                          color: AppPalette.of(context).primary,
+                        ),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 8),
                       _roundButton(
+                        backdropKey: const ValueKey(
+                          'mobile-detail-share-backdrop',
+                        ),
                         asset: 'assets/mobile/detail/share.png',
                         tooltip: copy.localized('分享', 'Share'),
                         onTap: () async {
@@ -604,43 +612,31 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
       final controller = widget.controller;
       final copy = controller.copy;
       final palette = AppPalette.of(context);
-      final warmwood = palette.scheme == ColorSchemeOption.warmwoodStudy;
-      final rules = warmwood
-          ? LoadingActionButton(
-              key: const ValueKey('mobile-detail-rules'),
-              onPressed: _openingRulebook ? null : () => _openDocument(game),
-              loading: _openingRulebook,
-              succeeded: null,
-              label: copy.rulesBook,
-              loadingLabel: copy.localized('正在准备', 'Preparing'),
-              doneLabel: copy.localized('完成', 'Done'),
-              background: palette.surfaceContainer,
-              foreground: palette.primary,
-              successBackground: palette.success,
-              successForeground: palette.onSuccess,
-            )
-          : OutlinedButton.icon(
-              key: const ValueKey('mobile-detail-rules'),
-              onPressed: _openingRulebook ? null : () => _openDocument(game),
-              icon: _openingRulebook
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.menu_book_rounded, size: 20),
-              label: Text(copy.rulesBook),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: palette.primary,
-                backgroundColor: palette.surfaceContainer,
-                side: BorderSide.none,
-                minimumSize: const Size(48, 52),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 12,
-                ),
-              ),
-            );
+      final actionShape = RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+      );
+      final rules = OutlinedButton.icon(
+        key: const ValueKey('mobile-detail-rules'),
+        onPressed: _openingRulebook ? null : () => _openDocument(game),
+        icon: _openingRulebook
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.menu_book_rounded, size: 20),
+        label: Text(copy.rulesBook),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: palette.primary,
+          backgroundColor: palette.surfaceContainer,
+          disabledForegroundColor: palette.primary.withValues(alpha: 0.65),
+          disabledBackgroundColor: palette.surfaceContainer,
+          side: BorderSide.none,
+          minimumSize: const Size(48, 52),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          shape: actionShape,
+        ),
+      );
       final ai = FilledButton.icon(
         key: const ValueKey('mobile-detail-ask-ai'),
         onPressed: () {
@@ -656,6 +652,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
         style: FilledButton.styleFrom(
           minimumSize: const Size(48, 52),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          shape: actionShape,
         ),
       );
       if (constraints.maxWidth < 300 ||
@@ -676,17 +673,25 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
     },
   );
 
+  Widget _topBarBackdrop({Key? key, required Widget child}) => Material(
+    key: key,
+    color: AppPalette.of(context).surfaceContainer,
+    borderRadius: BorderRadius.circular(18),
+    clipBehavior: Clip.antiAlias,
+    child: child,
+  );
+
   Widget _roundButton({
     Key? key,
+    Key? backdropKey,
     IconData? icon,
     Color? iconColor,
     String? asset,
     required String tooltip,
     required VoidCallback onTap,
   }) {
-    return Material(
-      color: AppPalette.of(context).surfaceContainer,
-      borderRadius: BorderRadius.circular(18),
+    return _topBarBackdrop(
+      key: backdropKey,
       child: IconButton(
         key: key,
         tooltip: tooltip,

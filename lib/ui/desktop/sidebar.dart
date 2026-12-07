@@ -125,7 +125,7 @@ class DesktopSidebar extends StatelessWidget {
                                 top: metrics.px(5),
                               ),
                               child: Text(
-                                copy.localized('桌游助手', 'Board Game Agent'),
+                                copy.appTitle,
                                 style: TextStyle(
                                   fontSize: metrics.font(
                                     copy.isChinese ? 25 : 19,

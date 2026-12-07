@@ -174,7 +174,7 @@ class _MobileHomeContentState extends State<MobileHomeContent> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              copy.localized('桌游伙伴', 'Board Game Buddy'),
+              copy.appTitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -371,37 +371,46 @@ class _MobileHomeContentState extends State<MobileHomeContent> {
               ),
             ),
             Positioned(
-              right: 14,
-              bottom: 13,
-              child: Row(
-                children: [
-                  for (var index = 0; index < pages.length; index++)
-                    InkWell(
-                      key: ValueKey('mobile-home-banner-dot-$index'),
-                      onTap: () => _goToBanner(index),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 12,
-                          horizontal: 4,
-                        ),
-                        child: AnimatedContainer(
-                          duration: AppMotion.duration(
-                            context,
-                            AppMotion.content,
+              right: 12,
+              bottom: 10,
+              child: Container(
+                key: const ValueKey('mobile-home-banner-indicator'),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.black45,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var index = 0; index < pages.length; index++)
+                      InkWell(
+                        key: ValueKey('mobile-home-banner-dot-$index'),
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => _goToBanner(index),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 2,
+                            horizontal: 3,
                           ),
-                          margin: const EdgeInsets.only(left: 4),
-                          width: index == _banner ? 15 : 5,
-                          height: 5,
-                          decoration: BoxDecoration(
-                            color: index == _banner
-                                ? AppPalette.of(context).primary
-                                : Colors.white,
-                            borderRadius: BorderRadius.circular(4),
+                          child: AnimatedContainer(
+                            duration: AppMotion.duration(
+                              context,
+                              AppMotion.content,
+                            ),
+                            width: index == _banner ? 16 : 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: index == _banner
+                                  ? AppPalette.of(context).primary
+                                  : Colors.white.withValues(alpha: 0.88),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],
@@ -571,19 +580,63 @@ class _MobileHomeContentState extends State<MobileHomeContent> {
     ),
   );
 
-  Widget _emptyAiConversations(AppCopy copy) => Container(
-    height: 102,
-    alignment: Alignment.center,
-    decoration: BoxDecoration(
-      color: AppPalette.of(context).surface,
-      borderRadius: BorderRadius.circular(UiTokens.cardRadius),
-      border: Border.all(color: AppPalette.of(context).outline),
-    ),
-    child: TextButton(
-      onPressed: widget.onOpenAi,
-      child: Text(copy.localized('向 AI 提一个问题', 'Ask AI a question')),
-    ),
-  );
+  Widget _emptyAiConversations(AppCopy copy) {
+    final palette = AppPalette.of(context);
+    return Material(
+      key: const ValueKey('mobile-home-empty-ai-strip'),
+      color: palette.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(UiTokens.cardRadius),
+        side: BorderSide(color: palette.outline),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: widget.onOpenAi,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: palette.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.smart_toy_rounded,
+                    size: 18,
+                    color: palette.primary,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    copy.localized('向 AI 提一个问题', 'Ask AI a question'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: palette.textSecondary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _conversationCard(AiConversation conversation, AppCopy copy) =>
       ContentCardSurface(

@@ -295,6 +295,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openAi() {
+    if (widget.controller.selectedConversation?.isGlobal != true) {
+      widget.controller.openGlobalAssistant();
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => UniversalAiScreen(controller: widget.controller),

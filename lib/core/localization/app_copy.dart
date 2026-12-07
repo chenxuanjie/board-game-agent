@@ -13,7 +13,7 @@ class AppCopy {
   String localized(String chinese, String english) =>
       isChinese ? chinese : english;
 
-  String get appTitle => isChinese ? '桌游导师' : 'Board Game Agent';
+  String get appTitle => isChinese ? '桌游助手' : 'Board Game Agent';
   String get startupDataUnavailable => isChinese
       ? '应用初始化未完成，请重试。'
       : 'App initialization could not finish. Please try again.';
@@ -350,7 +350,7 @@ class AppCopy {
       ? '当前设备未就绪，语音识别不可用。'
       : 'Speech recognition is unavailable on this device right now.';
   String get micPermissionHint => isChinese
-      ? '请在系统设置中允许“桌游导师”使用麦克风。'
+      ? '请在系统设置中允许“桌游助手”使用麦克风。'
       : 'Allow Board Game Agent to use the microphone in system settings.';
   String get clearChat => isChinese ? '清空对话' : 'Clear chat';
   String get quickPromptsTitle => isChinese ? '快速提问' : 'Quick prompts';
@@ -538,7 +538,7 @@ class AppCopy {
   String get desktopBehavior => isChinese ? '行为' : 'Behavior';
   String get desktopProvider => isChinese ? '供应商' : 'Provider';
   String get desktopModel => isChinese ? '模型' : 'Model';
-  String get desktopAboutApp => isChinese ? '关于桌游导师' : 'About Board Game Agent';
+  String get desktopAboutApp => isChinese ? '关于桌游助手' : 'About Board Game Agent';
   String get desktopLibraryIndex => isChinese ? '资料索引' : 'Resource index';
   String get desktopLibraryReference => isChinese ? '规则参考' : 'Rules reference';
   String get desktopLibraryPlayerAid => isChinese ? '玩家辅助' : 'Player aid';
