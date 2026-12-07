@@ -241,4 +241,96 @@ void _registerContentDesignTests() {
       }
     }
   });
+
+  testWidgets(
+    'mobile detail title inherits theme font and scales with system text size',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final controller = _ContentDesignController();
+      addTearDown(controller.dispose);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.runAsync(controller.reloadGames);
+      final game = controller.games.first;
+
+      double? heightAt1x;
+      for (final width in [320.0, 390.0]) {
+        for (final scale in [1.0, 1.5, 2.0]) {
+          await tester.binding.setSurfaceSize(Size(width, 844));
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.buildTheme(PaletteRegistry.warmwoodStudy),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: GameDetailScreen(controller: controller, game: game),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final titleFinder = find.byKey(const ValueKey('mobile-detail-title'));
+          expect(titleFinder, findsOneWidget);
+          final richText = tester.widget<RichText>(
+            find.descendant(of: titleFinder, matching: find.byType(RichText)),
+          );
+          expect(richText.text.style?.fontFamily, 'Noto Sans SC');
+          expect(richText.textScaler, TextScaler.linear(scale));
+
+          final titleSize = tester.getSize(titleFinder);
+          if (width == 390.0 && scale == 1.0) {
+            heightAt1x = titleSize.height;
+          } else if (width == 390.0 && scale == 2.0) {
+            expect(titleSize.height, greaterThan(heightAt1x!));
+          }
+          expect(tester.takeException(), isNull);
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'mobile settings separates theme and public library cards across themes',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final controller = _ContentDesignController();
+      addTearDown(controller.dispose);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.runAsync(controller.reloadGames);
+
+      for (final scheme in ColorSchemeOption.values) {
+        final palette = PaletteRegistry.of(scheme);
+        for (final width in [320.0, 390.0]) {
+          await tester.binding.setSurfaceSize(Size(width, 844));
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.buildTheme(palette),
+              home: MobileSettingsScreen(
+                controller: controller,
+                onOpenAbout: () {},
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final themeCard = find.byKey(
+            const ValueKey('mobile-settings-theme-card'),
+          );
+          final publicLibraryCard = find.byKey(
+            const ValueKey('mobile-settings-public-library'),
+          );
+          expect(themeCard, findsOneWidget);
+          expect(publicLibraryCard, findsOneWidget);
+          final gap =
+              tester.getTopLeft(publicLibraryCard).dy -
+              tester.getBottomLeft(themeCard).dy;
+          expect(gap, closeTo(UiTokens.sectionGap, 0.5));
+          expect(tester.takeException(), isNull);
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

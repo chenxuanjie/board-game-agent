@@ -39,6 +39,7 @@ import 'package:board_game_agent/core/localization/app_copy.dart';
 import 'package:board_game_agent/core/models/app_activity.dart';
 import 'package:board_game_agent/core/theme/color_scheme_option.dart';
 import 'package:board_game_agent/core/theme/palette_registry.dart';
+import 'package:board_game_agent/core/theme/ui_tokens.dart';
 import 'package:board_game_agent/features/games/models/favorite_game_record.dart';
 import 'package:board_game_agent/features/games/models/recent_game_record.dart';
 import 'package:board_game_agent/features/assistant/models/ai_conversation.dart';

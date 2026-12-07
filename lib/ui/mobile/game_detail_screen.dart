@@ -304,8 +304,8 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Expanded(
-                                  child: RichText(
-                                    text: TextSpan(
+                                  child: Text.rich(
+                                    TextSpan(
                                       children: [
                                         TextSpan(
                                           text: game.title,
@@ -332,6 +332,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                                           ),
                                       ],
                                     ),
+                                    key: const ValueKey('mobile-detail-title'),
                                   ),
                                 ),
                                 Icon(

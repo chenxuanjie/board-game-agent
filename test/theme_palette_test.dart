@@ -273,6 +273,62 @@ void main() {
 
     activePalette.dispose();
   });
+
+  test(
+    'switchTheme visually distinguishes disabled switches in every theme',
+    () {
+      for (final option in ColorSchemeOption.values) {
+        final palette = PaletteRegistry.of(option);
+        final switchTheme = AppTheme.buildTheme(palette).switchTheme;
+        const enabledSelected = <WidgetState>{WidgetState.selected};
+        const enabledUnselected = <WidgetState>{};
+        const disabledSelected = <WidgetState>{
+          WidgetState.disabled,
+          WidgetState.selected,
+        };
+        const disabledUnselected = <WidgetState>{WidgetState.disabled};
+
+        expect(
+          switchTheme.trackColor?.resolve(enabledSelected),
+          palette.primary,
+        );
+        expect(
+          switchTheme.thumbColor?.resolve(enabledSelected),
+          palette.onPrimary,
+        );
+        expect(
+          switchTheme.trackColor?.resolve(enabledUnselected),
+          palette.disabledBackground,
+        );
+        expect(
+          switchTheme.thumbColor?.resolve(enabledUnselected),
+          palette.disabledForeground,
+        );
+
+        final disabledSelectedTrack = switchTheme.trackColor?.resolve(
+          disabledSelected,
+        );
+        final disabledSelectedThumb = switchTheme.thumbColor?.resolve(
+          disabledSelected,
+        );
+        final disabledUnselectedTrack = switchTheme.trackColor?.resolve(
+          disabledUnselected,
+        );
+        final disabledUnselectedThumb = switchTheme.thumbColor?.resolve(
+          disabledUnselected,
+        );
+
+        expect(disabledSelectedTrack, isNot(palette.primary));
+        expect(disabledSelectedThumb, isNot(palette.onPrimary));
+        expect(disabledSelectedTrack, isNot(disabledUnselectedTrack));
+        expect(disabledSelectedThumb, isNot(disabledUnselectedThumb));
+        expect(
+          switchTheme.trackOutlineColor?.resolve(disabledSelected)?.a,
+          lessThan(switchTheme.trackOutlineColor!.resolve(enabledSelected)!.a),
+        );
+      }
+    },
+  );
 }
 
 double _contrast(Color first, Color second) {

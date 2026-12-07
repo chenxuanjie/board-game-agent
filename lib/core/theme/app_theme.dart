@@ -278,17 +278,33 @@ class AppTheme {
         ),
       ),
       switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.resolveWith<Color?>(
-          (states) => states.contains(WidgetState.selected)
-              ? palette.onPrimary
-              : palette.disabledForeground,
+        thumbColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          final selected = states.contains(WidgetState.selected);
+          if (states.contains(WidgetState.disabled)) {
+            return selected
+                ? palette.disabledForeground
+                : palette.disabledForeground.withValues(alpha: 0.55);
+          }
+          return selected ? palette.onPrimary : palette.disabledForeground;
+        }),
+        trackColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          final selected = states.contains(WidgetState.selected);
+          if (states.contains(WidgetState.disabled)) {
+            return selected
+                ? Color.lerp(
+                    palette.disabledBackground,
+                    palette.disabledForeground,
+                    0.25,
+                  )
+                : palette.disabledBackground.withValues(alpha: 0.65);
+          }
+          return selected ? palette.primary : palette.disabledBackground;
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith<Color?>(
+          (states) => states.contains(WidgetState.disabled)
+              ? palette.outline.withValues(alpha: 0.45)
+              : palette.outline,
         ),
-        trackColor: WidgetStateProperty.resolveWith<Color?>(
-          (states) => states.contains(WidgetState.selected)
-              ? palette.primary
-              : palette.disabledBackground,
-        ),
-        trackOutlineColor: WidgetStatePropertyAll<Color>(palette.outline),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: palette.primary,

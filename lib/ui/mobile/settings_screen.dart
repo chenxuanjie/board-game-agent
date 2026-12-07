@@ -215,6 +215,7 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                       ),
                       const SizedBox(height: 10),
                       _SectionCard(
+                        key: const ValueKey('mobile-settings-theme-card'),
                         palette: palette,
                         child: LayoutBuilder(
                           builder: (context, box) {
@@ -251,8 +252,9 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                           },
                         ),
                       ),
-
+                      const SizedBox(height: UiTokens.sectionGap),
                       _SectionCard(
+                        key: const ValueKey('mobile-settings-public-library'),
                         palette: palette,
                         padding: EdgeInsets.zero,
                         child: Column(
@@ -1066,6 +1068,7 @@ class _SectionTitle extends StatelessWidget {
 
 class _SectionCard extends StatelessWidget {
   const _SectionCard({
+    super.key,
     required this.palette,
     required this.child,
     this.padding = const EdgeInsets.all(14),
