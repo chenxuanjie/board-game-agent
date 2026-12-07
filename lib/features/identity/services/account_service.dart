@@ -878,6 +878,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
         IdentityFailureCode.accountDenied => '此账号暂不能使用登录服务',
         IdentityFailureCode.passwordChangeRequired => '请先在群晖 DSM 中更新密码，再登录',
         IdentityFailureCode.cancelled => null,
+        IdentityFailureCode.unsavedChanges => '更改尚未保存，请重试后再切换账号',
         IdentityFailureCode.localCleanupFailed => '退出未完成，请重试后再登录',
         IdentityFailureCode.remoteSignOutUnconfirmed => '已退出本机，请联网确认服务端退出',
         IdentityFailureCode.storage => '无法访问账号安全存储，请重试',
