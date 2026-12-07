@@ -338,34 +338,43 @@ class _DesktopGameDetailPaneState extends State<DesktopGameDetailPane> {
                                 builder: (context, bounds) {
                                   final columns = textScale > 1.4 ? 2 : 3;
                                   final width = bounds.maxWidth / columns;
+                                  final items = [
+                                    (
+                                      Icons.group_rounded,
+                                      GameMetadataText.players(
+                                        game.playerCount,
+                                      ),
+                                      '推荐人数',
+                                    ),
+                                    (
+                                      Icons.schedule_rounded,
+                                      GameMetadataText.playTime(game.playTime),
+                                      '游戏时长',
+                                    ),
+                                    (
+                                      Icons.bar_chart_rounded,
+                                      value(game.complexity),
+                                      '游戏难度',
+                                    ),
+                                  ];
                                   return Wrap(
                                     runSpacing: metrics.px(12),
                                     children: [
-                                      _HeroMetric(
-                                        Icons.group_rounded,
-                                        GameMetadataText.players(
-                                          game.playerCount,
+                                      for (var i = 0; i < items.length; i++)
+                                        _HeroMetric(
+                                          items[i].$1,
+                                          items[i].$2,
+                                          items[i].$3,
+                                          key: ValueKey<String>(
+                                            'desktop-detail-hero-metric-$i',
+                                          ),
+                                          width: width,
+                                          compact: condensed,
+                                          leadingPadding: i % columns > 0,
+                                          showDivider:
+                                              (i + 1) % columns != 0 &&
+                                              i != items.length - 1,
                                         ),
-                                        '推荐人数',
-                                        width: width,
-                                        compact: condensed,
-                                      ),
-                                      _HeroMetric(
-                                        Icons.schedule_rounded,
-                                        GameMetadataText.playTime(
-                                          game.playTime,
-                                        ),
-                                        '游戏时长',
-                                        width: width,
-                                        compact: condensed,
-                                      ),
-                                      _HeroMetric(
-                                        Icons.bar_chart_rounded,
-                                        value(game.complexity),
-                                        '游戏难度',
-                                        width: width,
-                                        compact: condensed,
-                                      ),
                                     ],
                                   );
                                 },
@@ -1156,23 +1165,33 @@ class _HeroMetric extends StatelessWidget {
     this.icon,
     this.value,
     this.label, {
+    super.key,
     required this.width,
     required this.compact,
+    this.leadingPadding = false,
+    this.showDivider = true,
   });
   final IconData icon;
   final String value;
   final String label;
   final double width;
   final bool compact;
+  final bool leadingPadding;
+  final bool showDivider;
   @override
   Widget build(BuildContext context) {
     final metrics = DesktopMetricsScope.of(context);
     return Container(
       width: width,
-      padding: EdgeInsets.only(right: metrics.px(16)),
-      decoration: BoxDecoration(
-        border: Border(right: BorderSide(color: Color(0x55FFFFFF))),
+      padding: EdgeInsets.only(
+        left: leadingPadding ? metrics.px(12) : 0,
+        right: showDivider ? metrics.px(12) : 0,
       ),
+      decoration: showDivider
+          ? const BoxDecoration(
+              border: Border(right: BorderSide(color: Color(0x55FFFFFF))),
+            )
+          : null,
       child: Row(
         children: [
           Icon(icon, size: metrics.px(compact ? 20 : 24), color: Colors.white),

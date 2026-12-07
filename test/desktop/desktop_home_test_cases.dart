@@ -539,11 +539,32 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
     ];
     expect(recommendationRects, hasLength(5));
     expect(recommendationRects.map((rect) => rect.top).toSet(), hasLength(1));
-    expect(recommendationRects.first.width, closeTo(210, 0.1));
+    expect(recommendationRects.first.width, inInclusiveRange(188, 210));
+    expect(
+      recommendationRects.first.left,
+      closeTo(tester.getRect(header).left, 1),
+    );
+    expect(
+      recommendationRects.last.right,
+      closeTo(tester.getRect(header).right, 1),
+    );
     expect(
       recommendationRects.map((rect) => rect.bottom).toSet(),
       hasLength(1),
     );
+    final firstCover = find.byKey(
+      ValueKey<String>(
+        'desktop-home-recommendation-cover-${context.controller.dailyRecommendedGames.first.id}',
+      ),
+    );
+    expect(tester.widget<AspectRatio>(firstCover).aspectRatio, 1);
+    final firstCoverImage = tester.widget<DesktopResolvedImage>(
+      find.descendant(
+        of: firstCover,
+        matching: find.byType(DesktopResolvedImage),
+      ),
+    );
+    expect(firstCoverImage.alignment, const Alignment(0, -0.25));
 
     final firstCard = find.byKey(
       ValueKey<String>(

@@ -74,8 +74,8 @@ class _GeneralCard extends StatelessWidget {
               key: ValueKey<String>('desktop-settings-startup-update-check'),
               title: copy.localized('启动时检查更新', 'Check for updates on startup'),
               subtitle: copy.localized(
-                '当前更新源仅支持 Android APK',
-                'The current update source supports Android APK only',
+                '启动应用时自动检查当前平台的新版本',
+                'Automatically check for updates on startup',
               ),
               value: controller.checkForUpdates,
               onChanged: saving ? null : onStartupUpdates,

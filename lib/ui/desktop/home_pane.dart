@@ -192,8 +192,9 @@ class _HomeGameSections extends StatelessWidget {
             if (games.isEmpty) return const SizedBox.shrink();
 
             final gap = metrics.px(13);
-            final minimumCardWidth = metrics.px(210);
+            final minimumCardWidth = metrics.px(188);
             final fiveCardMinimumWidth = minimumCardWidth * 5 + gap * 4;
+            final sixCardMinimumCardWidth = metrics.px(200);
 
             if (constraints.maxWidth < fiveCardMinimumWidth) {
               final visibleGames = games.take(5).toList();
@@ -240,7 +241,7 @@ class _HomeGameSections extends StatelessWidget {
             final fittedCount =
                 count > 5 &&
                     constraints.maxWidth <
-                        minimumCardWidth * count + gap * (count - 1)
+                        sixCardMinimumCardWidth * count + gap * (count - 1)
                 ? 5
                 : count;
             final visibleGames = games.take(fittedCount).toList();
@@ -668,8 +669,14 @@ class _GameCard extends StatelessWidget {
               ClipRRect(
                 borderRadius: BorderRadius.circular(metrics.radius(6)),
                 child: AspectRatio(
-                  aspectRatio: 132 / 116,
-                  child: SizedBox(width: double.infinity, child: game.cover()),
+                  key: ValueKey<String>(
+                    'desktop-home-recommendation-cover-${game.data.id}',
+                  ),
+                  aspectRatio: 1,
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: game.cover(alignment: const Alignment(0, -0.25)),
+                  ),
                 ),
               ),
               SizedBox(height: metrics.px(9)),

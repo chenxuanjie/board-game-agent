@@ -20,6 +20,7 @@ class DesktopResolvedImage extends StatefulWidget {
     required this.palette,
     this.placeholderBuilder,
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
   });
 
   final AppController controller;
@@ -27,6 +28,7 @@ class DesktopResolvedImage extends StatefulWidget {
   final AppPalette palette;
   final WidgetBuilder? placeholderBuilder;
   final BoxFit fit;
+  final AlignmentGeometry alignment;
 
   @override
   State<DesktopResolvedImage> createState() => _DesktopResolvedImageState();
@@ -95,6 +97,7 @@ class _DesktopResolvedImageState extends State<DesktopResolvedImage> {
               path,
               gaplessPlayback: true,
               fit: widget.fit,
+              alignment: widget.alignment,
               frameBuilder: revealImageFrame,
               errorBuilder: (_, _, _) => _placeholder(context),
             );
@@ -104,6 +107,7 @@ class _DesktopResolvedImageState extends State<DesktopResolvedImage> {
               gaplessPlayback: true,
               Uri.parse(path).data!.contentAsBytes(),
               fit: widget.fit,
+              alignment: widget.alignment,
               frameBuilder: revealImageFrame,
               errorBuilder: (_, _, _) => _placeholder(context),
             );
@@ -113,6 +117,7 @@ class _DesktopResolvedImageState extends State<DesktopResolvedImage> {
             frameBuilder: revealImageFrame,
             File(path),
             fit: widget.fit,
+            alignment: widget.alignment,
             errorBuilder:
                 (BuildContext context, Object error, StackTrace? stackTrace) =>
                     _placeholder(context),

@@ -1,4 +1,4 @@
-import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import '../../core/theme/app_motion.dart';
@@ -15,13 +15,11 @@ class DesktopLibraryPosterCard extends StatefulWidget {
     required this.controller,
     required this.game,
     required this.onTap,
-    this.onOpenAssistant,
   });
 
   final AppController controller;
   final GameInfo game;
   final VoidCallback onTap;
-  final VoidCallback? onOpenAssistant;
 
   @override
   State<DesktopLibraryPosterCard> createState() => _DesktopPosterCardState();
@@ -30,27 +28,24 @@ class DesktopLibraryPosterCard extends StatefulWidget {
 class _DesktopPosterCardState extends State<DesktopLibraryPosterCard> {
   static const double _previewWidth = 290;
   static const double _previewGap = 14;
-  static const double _previewEstimatedHeight = 318;
+  static const double _previewViewportMargin = 16;
 
-  final LayerLink _previewLink = LayerLink();
+  final GlobalKey _posterKey = GlobalKey();
   OverlayEntry? _previewEntry;
-  Timer? _previewHideTimer;
+  ScrollPosition? _scrollPosition;
   bool _hovered = false;
   bool _focused = false;
   bool _previewOnLeft = false;
-  bool _previewAlignBottom = false;
 
   bool get _highlighted => _hovered || _focused;
 
   @override
   void dispose() {
-    _previewHideTimer?.cancel();
     _removePreview();
     super.dispose();
   }
 
   void _handlePointerEnter() {
-    _previewHideTimer?.cancel();
     if (!_hovered) setState(() => _hovered = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _hovered) _showPreview();
@@ -59,77 +54,76 @@ class _DesktopPosterCardState extends State<DesktopLibraryPosterCard> {
 
   void _handlePointerExit() {
     if (_hovered) setState(() => _hovered = false);
-    _schedulePreviewHide();
+    _removePreview();
   }
 
-  void _schedulePreviewHide() {
-    _previewHideTimer?.cancel();
-    _previewHideTimer = Timer(const Duration(milliseconds: 110), () {
-      if (mounted) _removePreview();
-    });
+  void _handleAncestorScroll() {
+    if (_previewEntry != null) {
+      if (_hovered && mounted) setState(() => _hovered = false);
+      _removePreview();
+    }
+  }
+
+  void _attachScrollListener() {
+    final ScrollPosition? position = Scrollable.maybeOf(context)?.position;
+    if (_scrollPosition == position) return;
+    _detachScrollListener();
+    _scrollPosition = position;
+    _scrollPosition?.addListener(_handleAncestorScroll);
+  }
+
+  void _detachScrollListener() {
+    _scrollPosition?.removeListener(_handleAncestorScroll);
+    _scrollPosition = null;
   }
 
   void _showPreview() {
-    _previewHideTimer?.cancel();
     if (_previewEntry != null) {
       _previewEntry!.markNeedsBuild();
       return;
     }
 
-    final RenderObject? renderObject = context.findRenderObject();
-    if (renderObject is! RenderBox || !renderObject.hasSize) return;
+    final OverlayState overlay = Overlay.of(context);
+    final RenderObject? overlayObject = overlay.context.findRenderObject();
+    final RenderObject? posterObject =
+        _posterKey.currentContext?.findRenderObject() ??
+        context.findRenderObject();
+    if (overlayObject is! RenderBox ||
+        !overlayObject.hasSize ||
+        posterObject is! RenderBox ||
+        !posterObject.hasSize) {
+      return;
+    }
 
-    final Offset globalOrigin = renderObject.localToGlobal(Offset.zero);
-    final Rect cardRect = globalOrigin & renderObject.size;
-    final Size viewport = MediaQuery.sizeOf(context);
+    final Offset posterOrigin = posterObject.localToGlobal(
+      Offset.zero,
+      ancestor: overlayObject,
+    );
+    final Rect posterRect = posterOrigin & posterObject.size;
+    final Size overlaySize = overlayObject.size;
 
     _previewOnLeft =
-        cardRect.right + _previewGap + _previewWidth > viewport.width - 16;
-    _previewAlignBottom =
-        cardRect.top + _previewEstimatedHeight > viewport.height - 20 &&
-        cardRect.bottom - _previewEstimatedHeight > 20;
+        posterRect.right + _previewGap + _previewWidth >
+        overlaySize.width - _previewViewportMargin;
 
-    final OverlayState overlay = Overlay.of(context);
+    _attachScrollListener();
     _previewEntry = OverlayEntry(
       builder: (BuildContext overlayContext) {
-        final Alignment targetAnchor = _previewAlignBottom
-            ? (_previewOnLeft ? Alignment.bottomLeft : Alignment.bottomRight)
-            : (_previewOnLeft ? Alignment.topLeft : Alignment.topRight);
-        final Alignment followerAnchor = _previewAlignBottom
-            ? (_previewOnLeft ? Alignment.bottomRight : Alignment.bottomLeft)
-            : (_previewOnLeft ? Alignment.topRight : Alignment.topLeft);
-        final Offset offset = Offset(
-          _previewOnLeft ? -_previewGap : _previewGap,
-          0,
-        );
-
-        // Overlay entries are laid out by a full-screen Stack. Keep the
-        // follower in the original finite preview box so its child cannot
-        // expand to the viewport and override _previewWidth.
-        return Positioned(
-          left: 0,
-          top: 0,
-          width: _previewWidth,
-          child: CompositedTransformFollower(
-            link: _previewLink,
-            showWhenUnlinked: false,
-            targetAnchor: targetAnchor,
-            followerAnchor: followerAnchor,
-            offset: offset,
-            child: Material(
-              type: MaterialType.transparency,
-              child: MouseRegion(
-                onEnter: (_) => _previewHideTimer?.cancel(),
-                onExit: (_) => _schedulePreviewHide(),
+        return Positioned.fill(
+          child: IgnorePointer(
+            child: CustomSingleChildLayout(
+              delegate: _ViewportClampedPreviewDelegate(
+                anchorRect: posterRect,
+                width: _previewWidth,
+                gap: _previewGap,
+                margin: _previewViewportMargin,
+                preferLeft: _previewOnLeft,
+              ),
+              child: Material(
+                type: MaterialType.transparency,
                 child: _DesktopGameHoverPreview(
                   controller: widget.controller,
                   game: widget.game,
-                  onOpenAssistant: widget.onOpenAssistant == null
-                      ? null
-                      : () {
-                          _removePreview();
-                          widget.onOpenAssistant!.call();
-                        },
                   enterFromRight: _previewOnLeft,
                 ),
               ),
@@ -142,8 +136,7 @@ class _DesktopPosterCardState extends State<DesktopLibraryPosterCard> {
   }
 
   void _removePreview() {
-    _previewHideTimer?.cancel();
-    _previewHideTimer = null;
+    _detachScrollListener();
     _previewEntry?.remove();
     _previewEntry = null;
   }
@@ -157,119 +150,136 @@ class _DesktopPosterCardState extends State<DesktopLibraryPosterCard> {
       button: true,
       label:
           '${game.title}，${GameMetadataText.players(game.playerCount)}，${game.complexity}',
-      child: CompositedTransformTarget(
-        link: _previewLink,
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          onEnter: (_) => _handlePointerEnter(),
-          onExit: (_) => _handlePointerExit(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Expanded(
-                child: InkWell(
-                  onTap: () {
-                    _removePreview();
-                    widget.onTap();
-                  },
-                  onFocusChange: (value) => setState(() => _focused = value),
-                  child: AnimatedContainer(
-                    key: ValueKey<String>('desktop-poster-${game.id}'),
-                    duration: AppMotion.duration(context),
-                    curve: AppMotion.curve,
-                    transformAlignment: Alignment.topCenter,
-                    transform: Matrix4.translationValues(
-                      0,
-                      _hovered && !AppMotion.reduced(context) ? -2 : 0,
-                      0,
-                    ),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: <Color>[
-                          accent.withValues(alpha: 0.9),
-                          Color.lerp(accent, palette.pageBackground, 0.72) ??
-                              palette.pageBackground,
-                        ],
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                      ),
-                      borderRadius: BorderRadius.circular(3),
-                      border: Border.all(
-                        color: _highlighted
-                            ? palette.primary
-                            : const Color(0x14FFFFFF),
-                        width: 1,
-                      ),
-                      boxShadow: <BoxShadow>[
-                        BoxShadow(
-                          color: _hovered
-                              ? const Color(0x28000000)
-                              : const Color(0x1C000000),
-                          blurRadius: _hovered ? 14 : 8,
-                          offset: Offset(0, _hovered ? 5 : 3),
-                        ),
+      child: InkWell(
+        onTap: () {
+          _removePreview();
+          widget.onTap();
+        },
+        borderRadius: BorderRadius.circular(11),
+        onFocusChange: (value) => setState(() => _focused = value),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            MouseRegion(
+              key: _posterKey,
+              cursor: SystemMouseCursors.click,
+              onEnter: (_) => _handlePointerEnter(),
+              onExit: (_) => _handlePointerExit(),
+              child: AspectRatio(
+                aspectRatio: 1 / 1.49,
+                child: AnimatedContainer(
+                  key: ValueKey<String>('desktop-poster-${game.id}'),
+                  duration: AppMotion.duration(context),
+                  curve: AppMotion.curve,
+                  transformAlignment: Alignment.topCenter,
+                  transform: Matrix4.translationValues(
+                    0,
+                    _hovered && !AppMotion.reduced(context) ? -2 : 0,
+                    0,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: <Color>[
+                        accent.withValues(alpha: 0.9),
+                        Color.lerp(accent, palette.pageBackground, 0.72) ??
+                            palette.pageBackground,
                       ],
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
                     ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(3),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: <Widget>[
-                          DesktopResolvedImage(
-                            controller: widget.controller,
-                            assetPath: game.coverAssetPath,
-                            palette: palette,
-                            fit: BoxFit.cover,
-                            placeholderBuilder: (BuildContext context) =>
-                                DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      colors: <Color>[
-                                        accent.withValues(alpha: 0.9),
-                                        Color.lerp(
-                                              accent,
-                                              palette.pageBackground,
-                                              0.72,
-                                            ) ??
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(
+                      color: _highlighted
+                          ? palette.primary
+                          : palette.outline.withValues(alpha: 0.7),
+                      width: 1,
+                    ),
+                    boxShadow: <BoxShadow>[
+                      BoxShadow(
+                        color: _hovered
+                            ? palette.shadow.withValues(alpha: 0.2)
+                            : palette.shadow.withValues(alpha: 0.12),
+                        blurRadius: _hovered ? 14 : 8,
+                        offset: Offset(0, _hovered ? 5 : 3),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(11),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: <Widget>[
+                        DesktopResolvedImage(
+                          controller: widget.controller,
+                          assetPath: game.coverAssetPath,
+                          palette: palette,
+                          fit: BoxFit.cover,
+                          placeholderBuilder: (BuildContext context) =>
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: <Color>[
+                                      accent.withValues(alpha: 0.9),
+                                      Color.lerp(
+                                            accent,
                                             palette.pageBackground,
-                                      ],
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
-                                    ),
-                                  ),
-                                  child: Center(
-                                    child: Icon(
-                                      _posterIcon(game),
-                                      size: 78,
-                                      color: accent,
-                                    ),
+                                            0.72,
+                                          ) ??
+                                          palette.pageBackground,
+                                    ],
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
                                   ),
                                 ),
-                          ),
-                          const IgnorePointer(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: <Color>[
-                                    Color(0x0FFFFFFF),
-                                    Colors.transparent,
-                                    Color(0x10000000),
-                                  ],
-                                  stops: <double>[0, 0.72, 1.0],
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
+                                child: Center(
+                                  child: Icon(
+                                    _posterIcon(game),
+                                    size: 78,
+                                    color: accent,
+                                  ),
                                 ),
+                              ),
+                        ),
+                        const IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: <Color>[
+                                  Color(0x0FFFFFFF),
+                                  Colors.transparent,
+                                  Color(0x10000000),
+                                ],
+                                stops: <double>[0, 0.72, 1.0],
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
                               ),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Text(
+                game.title,
+                key: ValueKey<String>('desktop-poster-title-${game.id}'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  height: 1.25,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -288,23 +298,95 @@ class _DesktopPosterCardState extends State<DesktopLibraryPosterCard> {
   }
 }
 
+class _ViewportClampedPreviewDelegate extends SingleChildLayoutDelegate {
+  const _ViewportClampedPreviewDelegate({
+    required this.anchorRect,
+    required this.width,
+    required this.gap,
+    required this.margin,
+    required this.preferLeft,
+  });
+
+  final Rect anchorRect;
+  final double width;
+  final double gap;
+  final double margin;
+  final bool preferLeft;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints(
+        minWidth: width,
+        maxWidth: width,
+        maxHeight: math.max(0, constraints.maxHeight - margin * 2),
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final double preferredLeft = preferLeft
+        ? anchorRect.left - gap - childSize.width
+        : anchorRect.right + gap;
+    final double maxLeft = math.max(
+      margin,
+      size.width - childSize.width - margin,
+    );
+    final double left = preferredLeft.clamp(margin, maxLeft).toDouble();
+
+    final double maxTop = math.max(
+      margin,
+      size.height - childSize.height - margin,
+    );
+    final double top = anchorRect.top.clamp(margin, maxTop).toDouble();
+    return Offset(left, top);
+  }
+
+  @override
+  bool shouldRelayout(covariant _ViewportClampedPreviewDelegate oldDelegate) =>
+      anchorRect != oldDelegate.anchorRect ||
+      width != oldDelegate.width ||
+      gap != oldDelegate.gap ||
+      margin != oldDelegate.margin ||
+      preferLeft != oldDelegate.preferLeft;
+}
+
 class _DesktopGameHoverPreview extends StatelessWidget {
   const _DesktopGameHoverPreview({
     required this.controller,
     required this.game,
     required this.enterFromRight,
-    this.onOpenAssistant,
   });
 
   final AppController controller;
   final GameInfo game;
-  final VoidCallback? onOpenAssistant;
   final bool enterFromRight;
 
   @override
   Widget build(BuildContext context) {
     final AppPalette palette = AppPalette.of(context);
     final Color accent = Color(game.cardAccent);
+    final bool isLight =
+        ThemeData.estimateBrightnessForColor(palette.surface) ==
+        Brightness.light;
+    final Color surfaceTop = Color.lerp(
+      palette.surface,
+      accent,
+      isLight ? 0.13 : 0.16,
+    )!;
+    final Color surfaceBottom = Color.lerp(
+      palette.surface,
+      accent,
+      isLight ? 0.06 : 0.08,
+    )!;
+    final Color borderColor = Color.lerp(
+      palette.outline,
+      accent,
+      isLight ? 0.24 : 0.20,
+    )!.withValues(alpha: isLight ? 0.78 : 0.85);
+    final Color dividerColor = Color.lerp(
+      palette.outline,
+      accent,
+      0.22,
+    )!.withValues(alpha: 0.42);
     final String bannerPath = game.bannerAssetPath.trim().isNotEmpty
         ? game.bannerAssetPath
         : game.coverAssetPath;
@@ -332,143 +414,174 @@ class _DesktopGameHoverPreview extends StatelessWidget {
         width: _DesktopPosterCardState._previewWidth,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: const Color(0xF517212E),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0x5966C0F4)),
-            boxShadow: const <BoxShadow>[
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: <Color>[surfaceTop, surfaceTop, surfaceBottom],
+              stops: const <double>[0.0, 0.50, 1.0],
+            ),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: borderColor),
+            boxShadow: <BoxShadow>[
               BoxShadow(
-                color: Color(0xD9000000),
-                blurRadius: 50,
-                offset: Offset(0, 20),
+                color: palette.shadow.withValues(alpha: 0.18),
+                blurRadius: 30,
+                offset: const Offset(0, 14),
               ),
-              BoxShadow(color: Color(0x2E66C0F4), blurRadius: 22),
+              BoxShadow(
+                color: palette.shadow.withValues(alpha: 0.06),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
             ],
           ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                SizedBox(
-                  height: 96,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: <Widget>[
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: <Color>[
-                              accent.withValues(alpha: 0.82),
-                              const Color(0xFF132235),
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
+          child: Padding(
+            padding: const EdgeInsets.all(1),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(13),
+              child: Stack(
+                children: <Widget>[
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    height: 146,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: <Widget>[
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: <Color>[
+                                accent.withValues(alpha: 0.72),
+                                surfaceTop,
+                              ],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
                           ),
                         ),
-                      ),
-                      DesktopResolvedImage(
-                        controller: controller,
-                        assetPath: bannerPath,
-                        palette: palette,
-                        fit: BoxFit.cover,
-                        placeholderBuilder: (_) => const SizedBox.shrink(),
-                      ),
-                      const DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: <Color>[
-                              Colors.transparent,
-                              Color(0xF517212E),
-                            ],
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                          ),
+                        DesktopResolvedImage(
+                          controller: controller,
+                          assetPath: bannerPath,
+                          palette: palette,
+                          fit: BoxFit.cover,
+                          alignment: const Alignment(0, -0.2),
+                          placeholderBuilder: (_) => const SizedBox.shrink(),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      Text(
-                        title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
+                  // Paint an opaque-ended multi-stop scrim extending past the
+                  // image box so fractional display scales (e.g. 125% / 150% DPI)
+                  // can never leak a 1px image edge like ShaderMask saveLayer.
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    height: 152,
+                    child: DecoratedBox(
+                      key: ValueKey<String>(
+                        'desktop-game-hover-fade-${game.id}',
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: <Color>[
+                            surfaceTop.withValues(alpha: 0.0),
+                            surfaceTop.withValues(alpha: 0.0),
+                            surfaceTop.withValues(alpha: 0.16),
+                            surfaceTop.withValues(alpha: 0.46),
+                            surfaceTop.withValues(alpha: 0.76),
+                            surfaceTop.withValues(alpha: 0.93),
+                            surfaceTop.withValues(alpha: 0.99),
+                            surfaceTop,
+                            surfaceTop,
+                          ],
+                          stops: const <double>[
+                            0.0,
+                            0.23,
+                            0.37,
+                            0.50,
+                            0.63,
+                            0.75,
+                            0.84,
+                            0.90,
+                            1.0,
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      const Divider(height: 1, color: Color(0x14FFFFFF)),
-                      const SizedBox(height: 10),
-                      const Text(
-                        '游玩时长',
-                        style: TextStyle(
-                          color: Color(0xFF8F98A0),
-                          fontSize: 10.5,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        playTime,
-                        style: const TextStyle(
-                          color: Color(0xFFC7D5E0),
-                          fontSize: 11.5,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: _DesktopGameHoverStat(
-                              label: '适合人数',
-                              value: GameMetadataText.players(game.playerCount),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: _DesktopGameHoverStat(
-                              label: '策略重度',
-                              value: complexity,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      SizedBox(
-                        height: 36,
-                        child: FilledButton(
-                          onPressed: onOpenAssistant,
-                          style: FilledButton.styleFrom(
-                            padding: EdgeInsets.zero,
-                            backgroundColor: const Color(0xFF75B022),
-                            foregroundColor: const Color(0xFFD8F5A2),
-                            disabledBackgroundColor: const Color(0xFF3A4A2A),
-                            disabledForegroundColor: const Color(0xFF8F98A0),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                          child: const Text(
-                            '启动 AI 规则问答',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 126, 18, 18),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        Text(
+                          title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w700,
+                            height: 1.25,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Divider(height: 1, thickness: 0.8, color: dividerColor),
+                        const SizedBox(height: 14),
+                        Text(
+                          '游玩时长',
+                          style: TextStyle(
+                            color: palette.textSecondary,
+                            fontSize: 10.5,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          playTime,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500,
+                            height: 1.25,
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: _DesktopGameHoverStat(
+                                accent: accent,
+                                label: '适合人数',
+                                value: GameMetadataText.players(
+                                  game.playerCount,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _DesktopGameHoverStat(
+                                accent: accent,
+                                label: '策略重度',
+                                value: complexity,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -485,38 +598,66 @@ class _DesktopGameHoverPreview extends StatelessWidget {
 }
 
 class _DesktopGameHoverStat extends StatelessWidget {
-  const _DesktopGameHoverStat({required this.label, required this.value});
+  const _DesktopGameHoverStat({
+    required this.accent,
+    required this.label,
+    required this.value,
+  });
 
+  final Color accent;
   final String label;
   final String value;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(8),
-    decoration: BoxDecoration(
-      color: const Color(0xB30E1621),
-      borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: const Color(0x0DFFFFFF)),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(
-          label,
-          style: const TextStyle(color: Color(0xFF8F98A0), fontSize: 9.5),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) {
+    final AppPalette palette = AppPalette.of(context);
+    final bool isLight =
+        ThemeData.estimateBrightnessForColor(palette.surface) ==
+        Brightness.light;
+    final Color tileColor = Color.lerp(
+      palette.surfaceContainer,
+      accent,
+      isLight ? 0.12 : 0.14,
+    )!.withValues(alpha: isLight ? 0.72 : 0.82);
+    final Color tileBorder = Color.lerp(
+      palette.outline,
+      accent,
+      0.24,
+    )!.withValues(alpha: 0.42);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      decoration: BoxDecoration(
+        color: tileColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tileBorder, width: 0.8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: palette.textSecondary,
+              fontSize: 10,
+              letterSpacing: 0.3,
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+          const SizedBox(height: 5),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              height: 1.2,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

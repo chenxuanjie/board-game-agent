@@ -697,7 +697,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                                 : EdgeInsets.fromLTRB(
                                     narrow ? 10 : (_page == 'games' ? 20 : 15),
                                     0,
-                                    narrow ? 10 : (_page == 'games' ? 55 : 12),
+                                    narrow ? 10 : (_page == 'games' ? 20 : 12),
                                     14,
                                   ),
                             child: switch (_page) {

@@ -70,8 +70,9 @@ void main() {
           find.text(controller.copy.checkForUpdatesTitle),
           kIsWeb ? findsNothing : findsOneWidget,
         );
+        expect(find.text('当前更新源仅支持 Android APK'), findsNothing);
         expect(
-          find.text('当前更新源仅支持 Android APK'),
+          find.text('启动应用时自动检查当前平台的新版本'),
           kIsWeb || width < 700 ? findsNothing : findsOneWidget,
         );
         expect(

@@ -114,11 +114,13 @@ class DesktopContentGame {
   String get quote => desktopContentValue(data.heroTagline);
   List<String> get mechanisms =>
       tags; // The source provides keywords, not a separate mechanism taxonomy.
-  Widget cover() => DesktopResolvedImage(
-    controller: controller,
-    assetPath: data.coverAssetPath,
-    palette: controller.palette,
-  );
+  Widget cover({AlignmentGeometry alignment = Alignment.center}) =>
+      DesktopResolvedImage(
+        controller: controller,
+        assetPath: data.coverAssetPath,
+        palette: controller.palette,
+        alignment: alignment,
+      );
 }
 
 class DesktopContentColumns extends StatelessWidget {

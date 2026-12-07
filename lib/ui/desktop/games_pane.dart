@@ -121,10 +121,6 @@ class _DesktopGamesPaneState extends State<DesktopGamesPane> {
               posterAspectRatio: widget.posterAspectRatio,
               selectedCategory: _category,
               onSelectGame: (i) => widget.onOpenGame(games[i].data),
-              onOpenAssistant: (game) {
-                widget.controller.selectGame(game.id);
-                widget.onNavigate('assistant');
-              },
               onCategory: (i) => setState(() => _category = i),
               sortLabel: _sort.label,
               hasFilter: _hasFilter,
@@ -273,7 +269,6 @@ class _LibraryMain extends StatelessWidget {
   final List<DesktopContentGame> games;
   final int selectedCategory;
   final ValueChanged<int> onSelectGame;
-  final ValueChanged<GameInfo> onOpenAssistant;
   final ValueChanged<int> onCategory;
   final String sortLabel;
   final bool hasFilter;
@@ -290,7 +285,6 @@ class _LibraryMain extends StatelessWidget {
     required this.games,
     required this.selectedCategory,
     required this.onSelectGame,
-    required this.onOpenAssistant,
     required this.onCategory,
     required this.sortLabel,
     required this.hasFilter,
@@ -388,6 +382,8 @@ class _LibraryMain extends StatelessWidget {
                     1,
                     12,
                   )
+                : constraints.maxWidth >= 1400
+                ? 6
                 : constraints.maxWidth >= 1130
                 ? 5
                 : constraints.maxWidth >= 860
@@ -395,12 +391,8 @@ class _LibraryMain extends StatelessWidget {
                 : constraints.maxWidth >= 640
                 ? 3
                 : 2;
-            final fittedWidth =
-                (constraints.maxWidth - gap * (columns - 1)) / columns;
             final posterWidth =
-                (posterAspectRatio == null && columns == 5
-                        ? fittedWidth.clamp(198.0, 210.0)
-                        : fittedWidth)
+                ((constraints.maxWidth - gap * (columns - 1)) / columns)
                     .toDouble();
             return Align(
               alignment: Alignment.topLeft,
@@ -428,7 +420,7 @@ class _LibraryMain extends StatelessWidget {
                         width: posterWidth,
                         height: posterAspectRatio != null
                             ? posterWidth / posterAspectRatio!
-                            : posterWidth * 1.49,
+                            : null,
                         child:
                             posterBuilder?.call(
                               games[index].data,
@@ -437,8 +429,6 @@ class _LibraryMain extends StatelessWidget {
                             _LibraryGameCard(
                               game: games[index],
                               onTap: () => onSelectGame(index),
-                              onOpenAssistant: () =>
-                                  onOpenAssistant(games[index].data),
                             ),
                       ),
                     ),
@@ -1095,13 +1085,8 @@ class _OptionChip extends StatelessWidget {
 class _LibraryGameCard extends StatelessWidget {
   final DesktopContentGame game;
   final VoidCallback onTap;
-  final VoidCallback onOpenAssistant;
 
-  const _LibraryGameCard({
-    required this.game,
-    required this.onTap,
-    required this.onOpenAssistant,
-  });
+  const _LibraryGameCard({required this.game, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -1110,7 +1095,6 @@ class _LibraryGameCard extends StatelessWidget {
       controller: game.controller,
       game: game.data,
       onTap: onTap,
-      onOpenAssistant: onOpenAssistant,
     );
   }
 }

@@ -30,6 +30,7 @@ class DesktopSidebar extends StatelessWidget {
     (asset: 'sidebar_settings.png', zh: '设置', en: 'Settings'),
   ];
   static const double _headerHeight = 152;
+  static const double _compactHeaderHeight = 72;
 
   @override
   Widget build(BuildContext context) {
@@ -89,7 +90,9 @@ class DesktopSidebar extends StatelessWidget {
                 ConstrainedBox(
                   constraints: BoxConstraints(
                     minHeight: metrics.px(
-                      compact || copy.isChinese ? _headerHeight : 216,
+                      compact
+                          ? _compactHeaderHeight
+                          : (copy.isChinese ? _headerHeight : 216),
                     ),
                   ),
                   child: compact

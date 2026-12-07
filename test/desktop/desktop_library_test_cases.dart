@@ -272,7 +272,7 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
         compactHomeIconRect.center.dx,
         closeTo(fullHomeIconRect.center.dx, 0.5),
       );
-      expect(compactHomeIconRect.top, closeTo(fullHomeIconRect.top, 0.5));
+      expect(compactHomeIconRect.top, closeTo(fullHomeIconRect.top - 80, 1.0));
       expect(tester.takeException(), isNull);
 
       await tester.binding.setSurfaceSize(const Size(720, 700));
@@ -508,6 +508,23 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
       );
       final Rect posterRect = tester.getRect(poster);
       expect(posterRect.width / posterRect.height, closeTo(1 / 1.49, 0.005));
+      final BoxDecoration posterDecoration =
+          tester.widget<AnimatedContainer>(poster).decoration! as BoxDecoration;
+      expect(posterDecoration.borderRadius, BorderRadius.circular(11));
+      expect(
+        find.byKey(ValueKey<String>('desktop-poster-title-${game.id}')),
+        findsOneWidget,
+      );
+      final Rect sidebarRect = tester.getRect(
+        find.byKey(const ValueKey<String>('desktop-sidebar-full')),
+      );
+      final Rect postersRect = tester.getRect(
+        find.byKey(const ValueKey<String>('desktop-library-posters')),
+      );
+      final double leftMargin = postersRect.left - sidebarRect.right;
+      final double rightMargin = 1440 - postersRect.right;
+      expect(leftMargin, closeTo(20, 1));
+      expect(rightMargin, closeTo(20, 1));
       expect(
         find.descendant(of: poster, matching: find.byType(AnimatedOpacity)),
         findsNothing,
@@ -528,10 +545,94 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
         ValueKey<String>('desktop-game-hover-preview-${game.id}'),
       );
       expect(preview, findsOneWidget);
-      expect(tester.getSize(preview).width, closeTo(290, 1));
+      final Size previewSize = tester.getSize(preview);
+      expect(previewSize.width, closeTo(290, 1));
+      expect(previewSize.height, inInclusiveRange(260, 355));
+      final AppPalette palette = context.controller.palette;
+      final BoxDecoration previewDecoration =
+          tester
+                  .widget<DecoratedBox>(
+                    find
+                        .descendant(
+                          of: preview,
+                          matching: find.byType(DecoratedBox),
+                        )
+                        .first,
+                  )
+                  .decoration
+              as BoxDecoration;
+      final Color accent = Color(game.cardAccent);
+      final LinearGradient previewGradient =
+          previewDecoration.gradient! as LinearGradient;
+      expect(
+        previewGradient.colors.first,
+        Color.lerp(palette.surface, accent, 0.13),
+      );
+      expect(
+        previewGradient.colors.last,
+        Color.lerp(palette.surface, accent, 0.06),
+      );
+      expect(
+        (previewDecoration.border! as Border).top.color,
+        Color.lerp(palette.outline, accent, 0.24)!.withValues(alpha: 0.78),
+      );
+      expect(
+        find.descendant(of: preview, matching: find.byType(FilledButton)),
+        findsNothing,
+      );
+      expect(find.text('启动 AI 规则问答'), findsNothing);
+      final DecoratedBox heroFade = tester.widget<DecoratedBox>(
+        find.byKey(ValueKey<String>('desktop-game-hover-fade-${game.id}')),
+      );
+      final LinearGradient fadeGradient =
+          (heroFade.decoration as BoxDecoration).gradient! as LinearGradient;
+      expect(fadeGradient.colors.last, previewGradient.colors.first);
+      expect(fadeGradient.stops!.last, 1.0);
+      expect(
+        find.descendant(of: preview, matching: find.byType(ShaderMask)),
+        findsNothing,
+      );
+
+      // Moving onto the preview area (over the adjacent poster) immediately
+      // dismisses this preview and allows hovering the next poster unobstructed.
+      final GameInfo nextGame = context.controller.games[2];
+      final Rect nextPosterRect = tester.getRect(
+        find.byKey(ValueKey<String>('desktop-poster-${nextGame.id}')),
+      );
+      await mouse.moveTo(nextPosterRect.center);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 220));
+      expect(preview, findsNothing);
+      expect(
+        find.byKey(
+          ValueKey<String>('desktop-game-hover-preview-${nextGame.id}'),
+        ),
+        findsOneWidget,
+      );
+
+      // Hovering a poster peeking near the bottom edge clamps the preview fully
+      // inside the visible viewport instead of clipping off the bottom.
+      final GameInfo bottomRowGame = context.controller.games[5];
+      final Rect bottomPosterRect = tester.getRect(
+        find.byKey(ValueKey<String>('desktop-poster-${bottomRowGame.id}')),
+      );
+      expect(bottomPosterRect.bottom, greaterThan(800));
+      await mouse.moveTo(
+        Offset(bottomPosterRect.center.dx, (bottomPosterRect.top + 800) / 2),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 220));
+      final Finder bottomPreview = find.byKey(
+        ValueKey<String>('desktop-game-hover-preview-${bottomRowGame.id}'),
+      );
+      expect(bottomPreview, findsOneWidget);
+      final Rect bottomPreviewRect = tester.getRect(bottomPreview);
+      expect(bottomPreviewRect.top, greaterThanOrEqualTo(15));
+      expect(bottomPreviewRect.bottom, lessThanOrEqualTo(800 - 15));
 
       await mouse.moveTo(Offset.zero);
-      await tester.pump(const Duration(milliseconds: 130));
+      await tester.pump();
+      expect(bottomPreview, findsNothing);
       await tester.tap(poster);
       await tester.pumpAndSettle();
       expect(
@@ -539,6 +640,26 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
         findsOneWidget,
       );
       expect(find.byType(DesktopGameDetailPane), findsOneWidget);
+      for (final index in [0, 1]) {
+        final Container metricBox = tester.widget<Container>(
+          find.descendant(
+            of: find.byKey(
+              ValueKey<String>('desktop-detail-hero-metric-$index'),
+            ),
+            matching: find.byType(Container),
+          ),
+        );
+        expect(metricBox.decoration, isA<BoxDecoration>());
+      }
+      final Container thirdMetricBox = tester.widget<Container>(
+        find.descendant(
+          of: find.byKey(
+            const ValueKey<String>('desktop-detail-hero-metric-2'),
+          ),
+          matching: find.byType(Container),
+        ),
+      );
+      expect(thirdMetricBox.decoration, isNull);
       expect(tester.takeException(), isNull);
     },
   );

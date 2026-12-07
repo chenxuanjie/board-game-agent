@@ -55,6 +55,7 @@ import 'package:board_game_agent/features/assistant/services/tts_service.dart';
 import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/theme/app_palette.dart';
 import 'package:board_game_agent/ui/desktop/business_panes.dart';
+import 'package:board_game_agent/ui/desktop/desktop_resolved_image.dart';
 import 'package:board_game_agent/ui/desktop/workspace.dart';
 import 'package:board_game_agent/ui/desktop/theme.dart';
 import 'package:board_game_agent/ui/desktop/sidebar.dart';
