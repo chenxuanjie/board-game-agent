@@ -16,12 +16,10 @@ import '../../app/state/app_controller.dart';
 import '../../features/games/models/game_info.dart';
 import '../../features/games/models/game_metadata_text.dart';
 import '../../features/games/services/related_game_recommender.dart';
-import '../../features/identity/services/account_service.dart';
-import '../../features/identity/services/tv_pairing_client.dart';
 import '../../features/library/models/resolved_document.dart';
 import '../shared/documents/document_viewer_launcher.dart';
 import 'assistant_chat_screen.dart';
-import 'connect_tv_screen.dart';
+import '../shared/tv_cast_button.dart';
 import 'game_cover.dart';
 
 import '../desktop/desktop_resolved_image.dart';
@@ -51,7 +49,6 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
   late final PageController _galleryController;
   int _galleryIndex = 0;
   bool _openingRulebook = false;
-  bool _sendingToTv = false;
 
   @override
   void initState() {
@@ -114,7 +111,6 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
         .where((value) => value.isNotEmpty)
         .toList();
     final summary = game.summary.trim().isEmpty ? '-' : game.summary;
-    final account = AccountScope.maybeOf(context);
 
     return Scaffold(
       key: const ValueKey('mobile-game-detail'),
@@ -135,14 +131,10 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                         onTap: () => Navigator.of(context).pop(),
                       ),
                       const Spacer(),
-                      if (account != null && account.isSignedIn)
-                        IconButton(
-                          icon: const Icon(Icons.cast),
-                          tooltip: copy.localized('在电视上打开', 'Open on TV'),
-                          onPressed: _sendingToTv
-                              ? null
-                              : () => _openOnTv(account, game),
-                        ),
+                      TvCastButton(
+                        key: ValueKey('cast-${game.id}'),
+                        game: game,
+                      ),
                       FavoriteToggleButton(
                         key: ValueKey('mobile-detail-favorite-${game.id}'),
                         controller: controller,
@@ -888,80 +880,6 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
         setState(() => _openingRulebook = false);
       }
     }
-  }
-
-  Future<void> _openOnTv(AccountService account, GameInfo game) async {
-    if (_sendingToTv) return;
-    setState(() => _sendingToTv = true);
-    try {
-      await _chooseTvTarget(account, game);
-    } finally {
-      if (mounted) setState(() => _sendingToTv = false);
-    }
-  }
-
-  Future<void> _chooseTvTarget(AccountService account, GameInfo game) async {
-    final copy = widget.controller.copy;
-    final scope = account.currentAccountScope;
-    final target = await showModalBottomSheet<TvLaunchTarget>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: Text(copy.localized('在电视上打开', 'Open on TV')),
-              subtitle: Text(game.title),
-            ),
-            ListTile(
-              leading: const Icon(Icons.tv),
-              title: Text(copy.localized('打开桌游详情', 'Open game details')),
-              onTap: () => Navigator.of(context).pop(TvLaunchTarget.detail),
-            ),
-            ListTile(
-              leading: const Icon(Icons.menu_book_outlined),
-              title: Text(copy.localized('打开规则书', 'Open rulebook')),
-              onTap: () => Navigator.of(context).pop(TvLaunchTarget.rulebook),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (!mounted || target == null || scope != account.currentAccountScope) {
-      return;
-    }
-    final connection = account.tvRemote.connection;
-    if (connection != null) {
-      try {
-        await account.sendTvLaunch(
-          connection.tvId,
-          connection.remoteId,
-          TvLaunchRequest(game.id, target),
-        );
-        if (!mounted || scope != account.currentAccountScope) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(copy.localized('已发送到电视', 'Sent to TV'))),
-        );
-      } catch (_) {
-        if (!mounted || scope != account.currentAccountScope) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              copy.localized('发送失败，请重试', 'Could not send. Try again.'),
-            ),
-          ),
-        );
-      }
-      return;
-    }
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => ConnectTvScreen(
-          account: account,
-          launch: TvLaunchRequest(game.id, target),
-        ),
-      ),
-    );
   }
 
   bool _isRatingCountLabel(String value) {

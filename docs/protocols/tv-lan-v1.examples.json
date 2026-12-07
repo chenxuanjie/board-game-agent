@@ -1,0 +1,17 @@
+{
+  "hello": {
+    "request": {"jsonrpc":"2.0","id":1,"method":"tv.hello","params":{"version":1}},
+    "response":{"jsonrpc":"2.0","id":1,"result":{"version":1,"deviceId":"bcdc524f-a5f7-467e-b50a-d7c4b459bfe4","name":"Fixture TV"}}
+  },
+  "open": {
+    "request":{"jsonrpc":"2.0","id":"open-1","method":"tv.open","params":{"gameId":"sample-1","target":"detail"}},
+    "response":{"jsonrpc":"2.0","id":"open-1","result":{"accepted":true,"revision":1}}
+  },
+  "invalidCode": {
+    "request":{"jsonrpc":"2.0","id":2,"method":"tv.pair","params":{"code":"000000"}},
+    "response":{"jsonrpc":"2.0","id":2,"error":{"code":-32002,"message":"TV code invalid or expired"}}
+  },
+  "stateChanged":{
+    "jsonrpc":"2.0","method":"tv.stateChanged","params":{"revision":1,"screen":"detail","gameId":"sample-1","page":null}
+  }
+}

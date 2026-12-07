@@ -53,6 +53,8 @@ dependencies:
     path: ../apps/app-foundation/packages/webdav_sync
   win32_registry: ^2.1.0
   window_manager: ^0.5.2
+  bonsoir: ">=7.0.0 <7.1.5"
+  web_socket_channel: 3.0.3
 
 dependency_overrides:
   # Keep the Windows SAPI implementation in-repo so its compatibility fixes

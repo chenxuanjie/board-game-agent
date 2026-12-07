@@ -1,8 +1,11 @@
 import 'package:app_client/app_client.dart';
 
+import '../../television/tv_lan_protocol.dart';
+
 enum TvDeviceKind {
   android,
-  web;
+  web,
+  windows;
 
   static TvDeviceKind parse(Object? value) => values.singleWhere(
     (kind) => kind.name == value,
@@ -98,11 +101,12 @@ class TvLaunchRequest {
 typedef TvRemoteCommand = ({TvRemoteKey? key, TvLaunchRequest? launch});
 
 class OnlineTv {
-  const OnlineTv(this.id, this.kind, this.status);
+  const OnlineTv(this.id, this.kind, this.status, {this.lan});
 
   final String id;
   final TvDeviceKind kind;
   final OnlineTvStatus status;
+  final TvLanPeer? lan;
 }
 
 class TvPairingClient {
@@ -227,6 +231,7 @@ class TvPairingClient {
             id,
             TvDeviceKind.parse(data['kind']),
             OnlineTvStatus.values.byName(data['status'] as String),
+            lan: _lan(data['lan'], id),
           );
         })
         .toList(growable: false);
@@ -243,16 +248,47 @@ class TvPairingClient {
     return _remoteId(result);
   }
 
-  Future<TvHeartbeat> onlineHeartbeat(String id, String token) async {
+  TvLanPeer? _lan(Object? raw, String deviceId) {
+    final peer = TvLanPeer.fromJson(raw);
+    return peer?.id == deviceId ? peer : null;
+  }
+
+  Future<TvHeartbeat> onlineHeartbeat(
+    String id,
+    String token, {
+    TvDeviceKind? kind,
+    TvLanPeer? lan,
+  }) async {
     if (!_uuid.hasMatch(id)) throw const FormatException('Invalid TV ID');
-    final result = await _client.request(
+    final deviceKind =
+        kind ?? (browser ? TvDeviceKind.web : TvDeviceKind.android);
+    Future<Map<String, dynamic>> heartbeat(
+      TvDeviceKind kind,
+      TvLanPeer? peer,
+    ) => _client.request(
       '/v1/tv/online/$id/heartbeat?remote=true',
       body: {
-        'kind': browser ? TvDeviceKind.web.name : TvDeviceKind.android.name,
+        'kind': kind.name,
+        if (peer != null)
+          'lan': {'host': peer.host, 'port': peer.port, 'name': peer.name},
       },
       token: token,
       timeout: _timeout,
     );
+    Map<String, dynamic> result;
+    try {
+      result = await heartbeat(deviceKind, lan);
+    } on AppClientFailure catch (error) {
+      if (error.status != 422 ||
+          (lan == null && deviceKind != TvDeviceKind.windows)) {
+        rethrow;
+      }
+      // Older NAS versions reject the optional presence fields.
+      result = await heartbeat(
+        deviceKind == TvDeviceKind.windows ? TvDeviceKind.android : deviceKind,
+        null,
+      );
+    }
     return (
       connected: result['connected'] as bool,
       remoteId: _remoteId(result),

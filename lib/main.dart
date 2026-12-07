@@ -59,6 +59,8 @@ import 'ui/desktop/workspace.dart';
 import 'ui/desktop/desktop_window_frame.dart';
 import 'ui/desktop/desktop_responsive.dart';
 import 'ui/desktop/theme.dart';
+import 'features/television/tv_lan_protocol.dart';
+import 'ui/mobile/connect_tv_screen.dart';
 import 'ui/tv/tv_workspace.dart';
 import 'ui/tv/web_tv_fullscreen.dart';
 
@@ -523,8 +525,21 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
                 onOpenAbout: _openAbout,
               ),
             },
-            onGenerateRoute: (settings) =>
-                _agentPageRoute(settings, desktop: desktopLayout),
+            onGenerateRoute: (settings) {
+              final pairing = kIsWeb
+                  ? TvLanPairing.parse(settings.name ?? '')
+                  : null;
+              if (pairing != null && widget.accountService != null) {
+                return MaterialPageRoute<void>(
+                  settings: settings,
+                  builder: (_) => ConnectTvScreen(
+                    account: widget.accountService!,
+                    initialPairing: pairing,
+                  ),
+                );
+              }
+              return _agentPageRoute(settings, desktop: desktopLayout);
+            },
             navigatorKey: _navigatorKey,
             navigatorObservers: [_windowChrome],
             title: widget.controller.copy.appTitle,
@@ -565,6 +580,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
 
                 if (widget.isAndroidTv) {
                   return TvWorkspace(
+                    localReceiver: true,
                     key: ValueKey(widget.accountService?.nicknameKey),
                     controller: widget.controller,
                   );

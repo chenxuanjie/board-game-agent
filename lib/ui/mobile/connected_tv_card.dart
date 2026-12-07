@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../shared/account_scope.dart';
 import '../../features/identity/services/tv_pairing_client.dart';
+import '../../features/identity/services/tv_remote_session.dart';
 import 'tv_remote_screen.dart';
 
 class ConnectedTvCard extends StatelessWidget {
@@ -26,7 +27,12 @@ class ConnectedTvCard extends StatelessWidget {
             title: Text(copy.localized('电视遥控器', 'TV remote')),
             subtitle: Text(
               account.tvRemote.isConnected
-                  ? copy.localized('已连接 · $label', 'Connected · $label')
+                  ? account.tvRemote.transport == TvRemoteTransport.lan
+                        ? copy.localized(
+                            '局域网直连 · $label',
+                            'Local connection · $label',
+                          )
+                        : copy.localized('已连接 · $label', 'Connected · $label')
                   : copy.localized('正在恢复连接…', 'Reconnecting…'),
             ),
             trailing: const Icon(Icons.chevron_right),

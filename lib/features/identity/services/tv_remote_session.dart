@@ -3,6 +3,10 @@ import 'dart:async';
 import 'package:app_client/app_client.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../television/tv_lan_protocol.dart';
+
+enum TvRemoteTransport { lan, relay }
+
 /// Keeps a phone's acknowledged remote alive across application routes.
 class TvRemoteSession extends ChangeNotifier {
   TvRemoteSession({
@@ -21,15 +25,31 @@ class TvRemoteSession extends ChangeNotifier {
 
   ({String tvId, String remoteId})? get connection => _connection;
   bool get isConnected => _connected;
+  TvRemoteTransport transport = TvRemoteTransport.relay;
+  TvLanState? tvState;
+
+  void updateTransport(TvRemoteTransport value, [TvLanState? state]) {
+    if (_disposed || (transport == value && identical(tvState, state))) return;
+    transport = value;
+    tvState = state;
+    notifyListeners();
+  }
 
   bool matches(String tvId, String remoteId) =>
       _connection == (tvId: tvId, remoteId: remoteId);
 
-  void attach(String tvId, String remoteId) {
+  void attach(
+    String tvId,
+    String remoteId, {
+    TvRemoteTransport transport = TvRemoteTransport.relay,
+    TvLanState? state,
+  }) {
     if (_disposed) return;
     ++_generation;
     _timer?.cancel();
     _connection = (tvId: tvId, remoteId: remoteId);
+    this.transport = transport;
+    tvState = state;
     _unavailable = false;
     _connected = true;
     notifyListeners();
@@ -41,6 +61,7 @@ class TvRemoteSession extends ChangeNotifier {
     if (_connection == null) return;
     ++_generation;
     _connection = null;
+    tvState = null;
     _unavailable = false;
     _connected = false;
     if (!_disposed) notifyListeners();

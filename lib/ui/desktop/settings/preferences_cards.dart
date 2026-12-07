@@ -15,6 +15,29 @@ class _GeneralCard extends StatelessWidget {
   final ValueChanged<bool> onStartupUpdates;
   final ValueChanged<bool> onVoiceReply;
 
+  Future<void> _openWindowsTv(BuildContext context) async {
+    final navigator = Navigator.of(context);
+    bool restoreWindow = false;
+    try {
+      if (!await windowManager.isFullScreen()) {
+        await windowManager.setFullScreen(true);
+        restoreWindow = true;
+      }
+      if (!context.mounted) return;
+      await navigator.push<void>(
+        MaterialPageRoute(
+          builder: (route) => TvWorkspace(
+            controller: controller,
+            localReceiver: true,
+            onExitFullscreen: () => Navigator.of(route).pop(),
+          ),
+        ),
+      );
+    } finally {
+      if (restoreWindow) await windowManager.setFullScreen(false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppCopy copy = controller.copy;
@@ -25,6 +48,22 @@ class _GeneralCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           const WebTvFullscreenSetting(),
+          if (AccountScope.maybeOf(context) case final account?)
+            ListTile(
+              leading: const Icon(Icons.cast),
+              title: Text(copy.localized('连接电视', 'Connect a TV')),
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => ConnectTvScreen(account: account),
+                ),
+              ),
+            ),
+          if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows)
+            ListTile(
+              leading: const Icon(Icons.tv_rounded),
+              title: Text(copy.localized('打开电视模式', 'Open TV mode')),
+              onTap: () => _openWindowsTv(context),
+            ),
           _FieldLabel(label: copy.localized('语言', 'Language')),
           SizedBox(height: _px(context, 5)),
           SizedBox(

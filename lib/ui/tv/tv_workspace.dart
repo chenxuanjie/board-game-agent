@@ -1,19 +1,27 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:bonsoir/bonsoir.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../app/state/app_controller.dart';
 import '../../core/theme/app_palette.dart';
 import '../../features/games/models/game_info.dart';
 import '../../features/identity/services/tv_pairing_client.dart';
 import '../../features/library/services/tv_reading_history.dart';
+import '../../features/television/tv_lan_discovery.dart';
+import '../../features/television/tv_lan_protocol.dart';
+import '../../features/television/tv_lan_receiver.dart';
+import '../../features/television/tv_lan_store.dart';
 import '../mobile/game_cover.dart';
 import '../shared/account_scope.dart';
 import 'tv_sign_in_page.dart';
 import 'tv_focus_button.dart';
 import 'tv_game_detail.dart';
 import 'tv_online_status.dart';
+import 'tv_remote_keys.dart';
 
 enum _Destination { discover, catalog }
 
@@ -22,16 +30,18 @@ class TvWorkspace extends StatefulWidget {
     super.key,
     required this.controller,
     this.onExitFullscreen,
+    this.localReceiver = false,
   });
 
   final AppController controller;
   final VoidCallback? onExitFullscreen;
+  final bool localReceiver;
 
   @override
   State<TvWorkspace> createState() => _TvWorkspaceState();
 }
 
-class _TvWorkspaceState extends State<TvWorkspace> {
+class _TvWorkspaceState extends State<TvWorkspace> with WidgetsBindingObserver {
   static const _gamesPerPage = 24;
   static const _shelfLimit = 14;
 
@@ -53,6 +63,213 @@ class _TvWorkspaceState extends State<TvWorkspace> {
   AppController get _controller => widget.controller;
   FocusNode get _currentNavNode =>
       _destination == _Destination.discover ? _discoverNode : _catalogNode;
+
+  TvLanReceiver? _receiver;
+  BonsoirBroadcast? _advertisement;
+  Timer? _addressTimer;
+  bool _refreshingAddress = false;
+  Future<void> _receiverWork = Future.value();
+  int _receiverGeneration = 0;
+  bool _receiverWanted = false;
+  bool _receiverFailed = false;
+  String? _localDeviceId;
+  Future<void> _commands = Future.value();
+  String? _activeGame;
+  bool _reading = false;
+  int? _readingPage;
+  int _commandCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.localReceiver || kIsWeb) return;
+    WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _setReceiverWanted(
+      lifecycle == null ||
+          lifecycle == AppLifecycleState.resumed ||
+          lifecycle == AppLifecycleState.inactive,
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _setReceiverWanted(
+      state == AppLifecycleState.resumed || state == AppLifecycleState.inactive,
+    );
+  }
+
+  void _setReceiverWanted(bool value) {
+    if (_receiverWanted == value) return;
+    _receiverWanted = value;
+    final generation = ++_receiverGeneration;
+    _receiverWork = _receiverWork.then((_) async {
+      await _stopReceiver();
+      if (!mounted || !value || generation != _receiverGeneration) return;
+      try {
+        final id = await TvLanStore.deviceId();
+        if (!mounted || generation != _receiverGeneration) return;
+        setState(() => _localDeviceId = id);
+        final platform = defaultTargetPlatform == TargetPlatform.windows
+            ? 'Windows TV'
+            : 'Android TV';
+        final receiver = await TvLanReceiver.start(
+          deviceId: id,
+          name: '$platform · ${NearbyTv.label(id)}',
+          dispatch: _dispatchRemote,
+        );
+        if (!mounted || generation != _receiverGeneration) {
+          await receiver.close();
+          return;
+        }
+        setState(() {
+          _receiver = receiver;
+          _receiverFailed = false;
+        });
+        _publishLanScreen();
+        await _advertiseIfAvailable(receiver);
+        if (mounted && generation == _receiverGeneration) {
+          _addressTimer = Timer.periodic(
+            const Duration(seconds: 10),
+            (_) => unawaited(_refreshAddress(receiver)),
+          );
+        }
+      } catch (_) {
+        if (mounted && generation == _receiverGeneration) {
+          setState(() => _receiverFailed = true);
+        }
+      }
+    });
+  }
+
+  Future<void> _advertiseIfAvailable(TvLanReceiver receiver) async {
+    final peer = receiver.peer;
+    if (peer == null || !canDiscoverLocalTvs || _advertisement != null) return;
+    final advertisement = tvAdvertisement(peer);
+    _advertisement = advertisement;
+    try {
+      await advertiseLocalTv(advertisement);
+    } catch (_) {
+      // Manual address and pairing still work without mDNS.
+    }
+  }
+
+  Future<void> _refreshAddress(TvLanReceiver receiver) async {
+    if (_refreshingAddress || !_receiverWanted) return;
+    _refreshingAddress = true;
+    try {
+      final previous = receiver.peer?.host;
+      await receiver.refreshAddress();
+      if (!mounted || !identical(_receiver, receiver)) return;
+      if (previous != receiver.peer?.host) setState(() {});
+      await _advertiseIfAvailable(receiver);
+    } catch (_) {
+      // A temporary adapter error doesn't close established remote sockets.
+    } finally {
+      _refreshingAddress = false;
+    }
+  }
+
+  Future<void> _stopReceiver() async {
+    _addressTimer?.cancel();
+    _addressTimer = null;
+    final receiver = _receiver;
+    final advertisement = _advertisement;
+    _receiver = null;
+    _advertisement = null;
+    await receiver?.close();
+    try {
+      await advertisement?.stop().timeout(const Duration(seconds: 3));
+    } catch (_) {
+      // The OS may have stopped the advertiser on a network transition.
+    }
+  }
+
+  void _publishLanScreen() {
+    final gameId = _activeGame;
+    final screen = gameId == null
+        ? _destination.name
+        : _reading
+        ? 'rulebook'
+        : 'detail';
+    _receiver?.updateState(
+      screen,
+      gameId: gameId,
+      page: _reading ? _readingPage : null,
+    );
+  }
+
+  Future<void> _dispatchRemote(TvRemoteCommand command) {
+    if (_commandCount >= 24) {
+      return Future.error(const TvLanFault(TvLanFault.busy, 'TV is busy'));
+    }
+    _commandCount++;
+    final work = _commands.then((_) async {
+      try {
+        if (!mounted) {
+          throw const TvLanFault(TvLanFault.unavailable, 'TV is closing');
+        }
+        if (command.key case final key?) {
+          await handleTvRemoteKey(
+            context,
+            key,
+            focusContent: _focusContent,
+            onDiscover: _returnToDiscover,
+          );
+        }
+        if (command.launch case final request?) _launchFromPhone(request);
+      } finally {
+        _commandCount--;
+      }
+    });
+    _commands = work.then<void>((_) {}, onError: (Object _) {});
+    return work;
+  }
+
+  Future<void> _showLanPairing() async {
+    final receiver = _receiver;
+    final peer = receiver?.peer;
+    if (receiver == null || peer == null) return;
+    final copy = _controller.copy;
+    final code = receiver.newCode();
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(copy.localized('局域网配对', 'Local TV pairing')),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox.square(
+                dimension: 184,
+                child: QrImageView(
+                  data: TvLanPairing(peer, code).link(),
+                  backgroundColor: Colors.white,
+                ),
+              ),
+              SelectableText(
+                code,
+                style: Theme.of(dialog).textTheme.headlineMedium,
+              ),
+              SelectableText(peer.address),
+              Text(
+                copy.localized(
+                  '配对码两分钟内使用一次',
+                  'Use the code once within two minutes',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(),
+            child: Text(copy.back),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -98,6 +315,9 @@ class _TvWorkspaceState extends State<TvWorkspace> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _receiverGeneration++;
+    unawaited(_receiverWork.then((_) => _stopReceiver()));
     _discoverNode.dispose();
     _catalogNode.dispose();
     _entryNode.dispose();
@@ -119,6 +339,7 @@ class _TvWorkspaceState extends State<TvWorkspace> {
   void _changePage(VoidCallback update) {
     _navigationRevision++;
     setState(update);
+    _publishLanScreen();
     if (_scroll.hasClients) _scroll.jumpTo(0);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && ModalRoute.isCurrentOf(context) == true) _focusContent();
@@ -143,6 +364,8 @@ class _TvWorkspaceState extends State<TvWorkspace> {
 
   void _returnToDiscover() {
     if (!_popToWorkspace()) return;
+    _activeGame = null;
+    _reading = false;
     _changePage(() => _destination = _Destination.discover);
   }
 
@@ -162,9 +385,14 @@ class _TvWorkspaceState extends State<TvWorkspace> {
           ),
         ),
       );
-      return;
+      throw const TvLanFault(
+        TvLanFault.commandFailed,
+        'Game is unavailable on TV',
+      );
     }
-    if (!_popToWorkspace()) return;
+    if (!_popToWorkspace()) {
+      throw const TvLanFault(TvLanFault.unavailable, 'TV is closing');
+    }
     _navigationRevision++;
     unawaited(
       _openGame(game, openRulebook: request.target == TvLaunchTarget.rulebook),
@@ -177,8 +405,12 @@ class _TvWorkspaceState extends State<TvWorkspace> {
     TvReadingBookmark? resume,
   }) async {
     final focusedCard = FocusManager.instance.primaryFocus;
-    final revision = _navigationRevision;
+    final revision = ++_navigationRevision;
     final scope = _readingScope;
+    _activeGame = game.id;
+    _reading = false;
+    _readingPage = null;
+    _publishLanScreen();
     unawaited(_controller.recordRecentlyViewed(game));
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
@@ -187,10 +419,27 @@ class _TvWorkspaceState extends State<TvWorkspace> {
           game: game,
           openRulebook: openRulebook,
           resume: resume,
-          onReadingProgress: (bookmark) => _recordReading(scope, bookmark),
+          onReadingProgress: (bookmark) {
+            _recordReading(scope, bookmark);
+            if (mounted && revision == _navigationRevision) {
+              _readingPage = bookmark.position.page;
+              _publishLanScreen();
+            }
+          },
+          onReadingVisibility: (visible) {
+            if (!mounted || revision != _navigationRevision) return;
+            _reading = visible;
+            _readingPage = null;
+            _publishLanScreen();
+          },
         ),
       ),
     );
+    if (mounted && revision == _navigationRevision) {
+      _activeGame = null;
+      _reading = false;
+      _publishLanScreen();
+    }
     if (mounted &&
         revision == _navigationRevision &&
         ModalRoute.isCurrentOf(context) == true &&
@@ -286,18 +535,28 @@ class _TvWorkspaceState extends State<TvWorkspace> {
                                 ),
                                 if (account != null) ...[
                                   const SizedBox(height: 18),
-                                  if (account.isSignedIn)
-                                    TvOnlineStatus(
-                                      key: ValueKey((
-                                        account,
-                                        account.currentAccountScope,
-                                      )),
-                                      account: account,
-                                      focusContent: _focusContent,
-                                      onDiscover: _returnToDiscover,
-                                      onLaunch: _launchFromPhone,
-                                    )
-                                  else
+                                  if (account.isSignedIn) ...[
+                                    if (!widget.localReceiver ||
+                                        _localDeviceId != null ||
+                                        _receiverFailed)
+                                      TvOnlineStatus(
+                                        key: ValueKey((
+                                          account,
+                                          account.currentAccountScope,
+                                          _localDeviceId,
+                                        )),
+                                        account: account,
+                                        dispatch: _dispatchRemote,
+                                        deviceId: _localDeviceId,
+                                        kind:
+                                            widget.localReceiver &&
+                                                defaultTargetPlatform ==
+                                                    TargetPlatform.windows
+                                            ? TvDeviceKind.windows
+                                            : null,
+                                        lan: _receiver?.peer,
+                                      ),
+                                  ] else
                                     TvFocusButton(
                                       onPressed: account.isBusy
                                           ? null
@@ -322,6 +581,33 @@ class _TvWorkspaceState extends State<TvWorkspace> {
                                         ),
                                       ),
                                     ),
+                                ],
+                                if (widget.localReceiver && !kIsWeb) ...[
+                                  const SizedBox(height: 12),
+                                  TvFocusButton(
+                                    onPressed: _receiver?.peer != null
+                                        ? _showLanPairing
+                                        : null,
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(12),
+                                      child: Text(
+                                        _receiver?.peer != null
+                                            ? copy.localized(
+                                                '局域网配对',
+                                                'Local TV pairing',
+                                              )
+                                            : _receiverFailed
+                                            ? copy.localized(
+                                                '局域网服务不可用',
+                                                'Local TV service unavailable',
+                                              )
+                                            : copy.localized(
+                                                '等待局域网',
+                                                'Waiting for local network',
+                                              ),
+                                      ),
+                                    ),
+                                  ),
                                 ],
                                 if (widget.onExitFullscreen
                                     case final exit?) ...[

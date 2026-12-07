@@ -7,6 +7,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../television/tv_lan_client.dart';
+import '../../television/tv_lan_protocol.dart';
 // Use the existing platform proxy policy instead of an ad-hoc HTTP client.
 import '../../../core/network/app_http_client.dart';
 import '../../../app/state/app_controller.dart';
@@ -38,7 +42,9 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     bool? signInSupported,
     bool? browserAccounts,
     Uri? browserOrigin,
-  }) : _controller = controller,
+    TvLanConnector? tvLanConnector,
+  }) : _tvLanConnector = tvLanConnector ?? TvLanClient.open,
+       _controller = controller,
        _savedLogins = SavedLoginStore(storage: savedLoginStorage),
        _gatewayFactory = gatewayFactory,
        _storeFactory = sessionStoreFactory,
@@ -57,6 +63,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   final AppController _controller;
   final bool usesWebAccount, supportsSignIn;
   final Uri? _browserOrigin;
+  final TvLanConnector _tvLanConnector;
   final Future<IdentityGateway> Function(ServiceConfiguration)? _gatewayFactory;
   final RefreshSessionStore Function(ServiceConfiguration)? _storeFactory;
   final http.Client Function() _httpClientFactory;
@@ -85,7 +92,139 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   String? _publicSyncError;
   final _publicGeneration = WorkspaceGeneration();
   final _statisticsReaders = <String, ServiceGameStatistics>{};
-  late final tvRemote = TvRemoteSession(readStatus: tvRemoteStatus);
+  late final tvRemote = TvRemoteSession(readStatus: tvRemoteStatus)
+    ..addListener(_releaseEndedTvLink);
+  _LocalTvLink? _localTv;
+  int _localTvIntent = 0;
+
+  _LocalTvLink? _localLink(String tvId, String id) {
+    final local = _localTv;
+    return local != null && local.tvId == tvId && local.id == id ? local : null;
+  }
+
+  void _releaseEndedTvLink() {
+    final local = _localTv;
+    if (local == null || tvRemote.matches(local.tvId, local.id)) return;
+    _localTv = null;
+    unawaited(local.client.close());
+  }
+
+  Future<TvLanPeer> connectLocalTv(
+    TvLanPeer peer, {
+    String? code,
+    Future<String?> Function()? requestCode,
+    required bool Function() active,
+  }) async {
+    final intent = ++_localTvIntent;
+    final scope = currentAccountScope;
+    final client = await _tvLanConnector(
+      peer,
+      code: code,
+      requestCode: requestCode,
+    );
+    bool current() =>
+        !_disposed &&
+        intent == _localTvIntent &&
+        scope == currentAccountScope &&
+        active();
+    try {
+      if (!current()) {
+        throw const TvLanFault(
+          TvLanFault.pairingRequired,
+          'Connection cancelled',
+        );
+      }
+      final existing = tvRemote.connection;
+      if (existing != null) {
+        final oldLocal = _localLink(existing.tvId, existing.remoteId);
+        final oldRelay = oldLocal == null
+            ? existing.remoteId
+            : oldLocal.relayId;
+        tvRemote.clear();
+        if (oldRelay != null) {
+          // The old NAS session is cleanup work. An unreachable NAS must
+          // never block attaching the newly authorized local socket.
+          unawaited(
+            _closeRelay(existing.tvId, oldRelay).catchError((Object _) {}),
+          );
+        }
+      }
+      final link = _LocalTvLink(const Uuid().v4(), client);
+      _localTv = link;
+      tvRemote.attach(
+        link.tvId,
+        link.id,
+        transport: TvRemoteTransport.lan,
+        state: client.state.value,
+      );
+      _observeLocalTv(link);
+      return client.peer;
+    } catch (_) {
+      await client.close();
+      rethrow;
+    }
+  }
+
+  void _observeLocalTv(_LocalTvLink link) {
+    final client = link.client;
+    client.state.addListener(() {
+      if (identical(_localTv, link) &&
+          identical(link.client, client) &&
+          link.relayId == null) {
+        tvRemote.updateTransport(TvRemoteTransport.lan, client.state.value);
+      }
+    });
+  }
+
+  Future<bool> _localTvStatus(_LocalTvLink link) async {
+    final relay = link.relayId;
+    final tvId = link.tvId;
+    if (relay != null) {
+      return _relayStatus(tvId, relay);
+    }
+    if (link.client.isOpen) {
+      try {
+        await link.client.call('tv.state');
+        return true;
+      } on TvLanFault catch (error) {
+        if (error.code != TvLanFault.unavailable) rethrow;
+        await link.client.close();
+      }
+    }
+    try {
+      final client = await _tvLanConnector(
+        link.client.peer,
+        connectTimeout: const Duration(seconds: 3),
+      );
+      if (!identical(_localTv, link)) {
+        await client.close();
+        return false;
+      }
+      await link.client.close();
+      link.client = client;
+      _observeLocalTv(link);
+      tvRemote.updateTransport(TvRemoteTransport.lan, client.state.value);
+      return true;
+    } on TvLanFault catch (error) {
+      if (error.code != TvLanFault.unavailable) return false;
+    }
+    if (!identical(_localTv, link) || !isSignedIn) return false;
+    final online = (await onlineTvs()).where((tv) => tv.id == tvId).firstOrNull;
+    if (online == null || !identical(_localTv, link)) return false;
+    final pairing = _requireServiceGateway().tvPairing;
+    final token = await _verifiedAccessToken();
+    if (!identical(_localTv, link)) return false;
+    final remote = await pairing.connectOnline(online, token);
+    if (remote == null) return false;
+    if (!identical(_localTv, link)) {
+      await pairing.disconnectRemote(tvId, remote, token);
+      return false;
+    }
+    link.relayId = remote;
+    tvRemote.updateTransport(TvRemoteTransport.relay);
+    return pairing.remoteStatus(tvId, remote, token);
+  }
+
   String? _tvRemoteScope;
 
   /// The application shell owns native discovery; public sync never installs.
@@ -254,19 +393,43 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     return pairing.connectOnline(tv, await _verifiedAccessToken());
   }
 
-  Future<TvHeartbeat> heartbeatOnlineTv(String id) async {
+  Future<TvHeartbeat> heartbeatOnlineTv(
+    String id, {
+    TvDeviceKind? kind,
+    TvLanPeer? lan,
+  }) async {
     final pairing = _requireServiceGateway().tvPairing;
-    return pairing.onlineHeartbeat(id, await _verifiedAccessToken());
+    return pairing.onlineHeartbeat(
+      id,
+      await _verifiedAccessToken(),
+      kind: kind,
+      lan: lan,
+    );
   }
 
-  Future<bool> tvRemoteStatus(String tvId, String id) async {
+  Future<bool> tvRemoteStatus(String tvId, String id) {
+    final local = _localLink(tvId, id);
+    return local == null ? _relayStatus(tvId, id) : _localTvStatus(local);
+  }
+
+  Future<bool> _relayStatus(String tvId, String id) async {
     final pairing = _requireServiceGateway().tvPairing;
     return pairing.remoteStatus(tvId, id, await _verifiedAccessToken());
   }
 
   Future<void> sendTvRemoteKey(String tvId, String id, TvRemoteKey key) async {
+    final local = _localLink(tvId, id);
+    if (local != null && local.relayId == null) {
+      await local.client.call('tv.key', {'key': key.name});
+      return;
+    }
     final pairing = _requireServiceGateway().tvPairing;
-    await pairing.remoteKey(tvId, id, key, await _verifiedAccessToken());
+    await pairing.remoteKey(
+      tvId,
+      local?.relayId ?? id,
+      key,
+      await _verifiedAccessToken(),
+    );
   }
 
   Future<void> sendTvLaunch(
@@ -274,8 +437,18 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     String id,
     TvLaunchRequest launch,
   ) async {
+    final local = _localLink(tvId, id);
+    if (local != null && local.relayId == null) {
+      await local.client.call('tv.open', launch.toJson());
+      return;
+    }
     final pairing = _requireServiceGateway().tvPairing;
-    await pairing.remoteOpen(tvId, id, launch, await _verifiedAccessToken());
+    await pairing.remoteOpen(
+      tvId,
+      local?.relayId ?? id,
+      launch,
+      await _verifiedAccessToken(),
+    );
   }
 
   Future<List<TvRemoteCommand>> readTvRemote(String tvId, String id) async {
@@ -283,9 +456,21 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     return pairing.readRemote(tvId, id, await _verifiedAccessToken());
   }
 
-  Future<void> disconnectTvRemote(String tvId, String id) async {
+  Future<void> _closeRelay(String tvId, String remoteId) async {
     final pairing = _requireServiceGateway().tvPairing;
-    await pairing.disconnectRemote(tvId, id, await _verifiedAccessToken());
+    await pairing.disconnectRemote(
+      tvId,
+      remoteId,
+      await _verifiedAccessToken(),
+    );
+  }
+
+  Future<void> disconnectTvRemote(String tvId, String id) async {
+    final local = _localLink(tvId, id);
+    if (local == null || local.relayId != null) {
+      await _closeRelay(tvId, local?.relayId ?? id);
+    }
+    if (local != null) await local.client.close();
     if (tvRemote.matches(tvId, id)) tvRemote.clear();
   }
 
@@ -453,7 +638,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     final target = currentAccountScope;
     if (_tvRemoteScope != target) {
       _tvRemoteScope = target;
-      tvRemote.clear();
+      if (tvRemote.transport != TvRemoteTransport.lan) tvRemote.clear();
     }
     if (target != _requestedScope ||
         target != _appliedScope && !_scopeChanging) {
@@ -958,7 +1143,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _disconnect() async {
-    tvRemote.clear();
+    if (tvRemote.transport != TvRemoteTransport.lan) tvRemote.clear();
     _stopPersonalRefresh();
     await _stopPublicSync();
     _verificationTimer?.cancel();
@@ -1058,6 +1243,9 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   void dispose() {
     _loginGeneration.advance();
     _disposed = true;
+    final local = _localTv;
+    _localTv = null;
+    if (local != null) unawaited(local.client.close());
     tvRemote.dispose();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_disconnect());
@@ -1072,4 +1260,14 @@ final class _PersonalRefresh {
   final bool Function() active;
   Timer? timer;
   bool pending = false, conversationsPending = false, running = false;
+}
+
+class _LocalTvLink {
+  _LocalTvLink(this.id, this.client);
+
+  final String id;
+  TvLanClient client;
+  String? relayId;
+
+  String get tvId => client.peer.id!;
 }

@@ -1,27 +1,28 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../features/identity/services/account_service.dart';
 import '../../features/identity/services/tv_pairing_client.dart';
-import '../shared/documents/document_page_intent.dart';
+import '../../features/television/tv_lan_protocol.dart';
 
 /// Keeps this TV view discoverable while it is visible and signed in.
 class TvOnlineStatus extends StatefulWidget {
   const TvOnlineStatus({
     super.key,
     required this.account,
-    required this.focusContent,
-    required this.onDiscover,
-    required this.onLaunch,
+    required this.dispatch,
+    this.deviceId,
+    this.kind,
+    this.lan,
   });
 
   final AccountService account;
-  final VoidCallback focusContent;
-  final VoidCallback onDiscover;
-  final ValueChanged<TvLaunchRequest> onLaunch;
+  final Future<void> Function(TvRemoteCommand) dispatch;
+  final String? deviceId;
+  final TvDeviceKind? kind;
+  final TvLanPeer? lan;
 
   @override
   State<TvOnlineStatus> createState() => _TvOnlineStatusState();
@@ -29,7 +30,7 @@ class TvOnlineStatus extends StatefulWidget {
 
 class _TvOnlineStatusState extends State<TvOnlineStatus>
     with WidgetsBindingObserver {
-  final _id = const Uuid().v4();
+  late final _id = widget.deviceId ?? const Uuid().v4();
   late final AccountService _account;
   late final String? _scope;
   Future<void> _heartbeatWork = Future.value();
@@ -84,7 +85,11 @@ class _TvOnlineStatusState extends State<TvOnlineStatus>
     _heartbeatWork = _heartbeatWork.then((_) async {
       if (!_current(generation)) return;
       try {
-        final state = await _account.heartbeatOnlineTv(_id);
+        final state = await _account.heartbeatOnlineTv(
+          _id,
+          kind: widget.kind,
+          lan: widget.lan,
+        );
         if (!_current(generation)) return;
         _confirmedGeneration = generation;
         _updateConnection(state.connected, state.remoteId);
@@ -124,8 +129,11 @@ class _TvOnlineStatusState extends State<TvOnlineStatus>
       for (var index = 0; index < commands.length; index++) {
         if (!_current(generation) || _remoteId != remote) return;
         final command = commands[index];
-        if (command.key case final key?) await _handleKey(key);
-        if (command.launch case final launch?) widget.onLaunch(launch);
+        try {
+          await widget.dispatch(command);
+        } catch (_) {
+          // An unavailable game or cancelled navigation does not discard later commands.
+        }
         if (index + 1 < commands.length) {
           await WidgetsBinding.instance.endOfFrame;
         }
@@ -166,84 +174,6 @@ class _TvOnlineStatusState extends State<TvOnlineStatus>
         ),
       ),
     );
-  }
-
-  Future<void> _handleKey(TvRemoteKey key) async {
-    if (key == TvRemoteKey.home) {
-      widget.onDiscover();
-      return;
-    }
-    final navigator = Navigator.of(context);
-    final focusManager = FocusManager.instance;
-    var node = focusManager.primaryFocus;
-    if ((node == null || node is FocusScopeNode) &&
-        ModalRoute.isCurrentOf(context) == true &&
-        key != TvRemoteKey.back) {
-      widget.focusContent();
-      focusManager.applyFocusChangesIfNeeded();
-      node = focusManager.primaryFocus;
-    }
-    final focus = node?.context;
-    if (node == null ||
-        focus == null ||
-        Navigator.maybeOf(focus) != navigator) {
-      return;
-    }
-    if (key == TvRemoteKey.back) {
-      await navigator.maybePop();
-      return;
-    }
-    if (key == TvRemoteKey.previousPage || key == TvRemoteKey.nextPage) {
-      final result = Actions.maybeInvoke(
-        focus,
-        DocumentPageIntent(key == TvRemoteKey.previousPage ? -1 : 1),
-      );
-      if (result is Future<void>) await result;
-      return;
-    }
-    final (physical, logical) = switch (key) {
-      TvRemoteKey.up => (
-        PhysicalKeyboardKey.arrowUp,
-        LogicalKeyboardKey.arrowUp,
-      ),
-      TvRemoteKey.down => (
-        PhysicalKeyboardKey.arrowDown,
-        LogicalKeyboardKey.arrowDown,
-      ),
-      TvRemoteKey.left => (
-        PhysicalKeyboardKey.arrowLeft,
-        LogicalKeyboardKey.arrowLeft,
-      ),
-      TvRemoteKey.right => (
-        PhysicalKeyboardKey.arrowRight,
-        LogicalKeyboardKey.arrowRight,
-      ),
-      TvRemoteKey.select => (
-        PhysicalKeyboardKey.select,
-        LogicalKeyboardKey.select,
-      ),
-      TvRemoteKey.back ||
-      TvRemoteKey.home ||
-      TvRemoteKey.previousPage ||
-      TvRemoteKey.nextPage => throw StateError(
-        'The active TV route handles this command',
-      ),
-    };
-    final event = KeyDownEvent(
-      physicalKey: physical,
-      logicalKey: logical,
-      timeStamp: Duration.zero,
-    );
-    // Use the focused TV control and its Flutter shortcuts without changing
-    // the platform keyboard state.
-    for (final target in [node, ...node.ancestors]) {
-      final result = target.onKeyEvent?.call(target, event);
-      if (result == KeyEventResult.handled ||
-          result == KeyEventResult.skipRemainingHandlers) {
-        break;
-      }
-    }
-    focusManager.applyFocusChangesIfNeeded();
   }
 
   Future<void> _stop() async {

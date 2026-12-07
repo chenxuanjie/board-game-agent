@@ -18,6 +18,7 @@ import '../shared/hover_horizontal_scrollbar.dart';
 import '../shared/favorite_feedback.dart';
 import '../shared/content_entrance.dart';
 import '../shared/game_comments.dart';
+import '../shared/tv_cast_button.dart';
 
 class DesktopGameDetailPane extends StatefulWidget {
   const DesktopGameDetailPane({
@@ -242,6 +243,10 @@ class _DesktopGameDetailPaneState extends State<DesktopGameDetailPane> {
                             onTap: widget.onBack,
                           ),
                           const Spacer(),
+                          TvCastButton(
+                            key: ValueKey('cast-${game.id}'),
+                            game: game,
+                          ),
                           if (heroPath.isNotEmpty &&
                               AppPalette.of(context).scheme ==
                                   ColorSchemeOption.warmwoodStudy)

@@ -2,7 +2,11 @@ import 'dart:async';
 
 import 'package:app_ai_client/app_ai_client.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import 'package:window_manager/window_manager.dart';
+import '../mobile/connect_tv_screen.dart';
+import '../tv/tv_workspace.dart';
 import '../tv/web_tv_fullscreen.dart';
 import '../../core/theme/app_motion.dart';
 import 'package:package_info_plus/package_info_plus.dart';

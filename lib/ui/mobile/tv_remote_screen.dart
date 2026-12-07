@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../features/identity/services/account_service.dart';
 import '../../features/identity/services/tv_pairing_client.dart';
+import '../../features/identity/services/tv_remote_session.dart';
 
 class TvRemoteScreen extends StatefulWidget {
   const TvRemoteScreen({
@@ -32,7 +33,9 @@ class _TvRemoteScreenState extends State<TvRemoteScreen> {
   bool _disconnecting = false;
   String? _error;
 
-  bool get _sameAccount => _scope == widget.account.currentAccountScope;
+  bool get _sameAccount =>
+      widget.account.tvRemote.transport == TvRemoteTransport.lan ||
+      _scope == widget.account.currentAccountScope;
   bool get _ended =>
       !_sameAccount ||
       !widget.account.tvRemote.matches(widget.tvId, widget.remoteId);
@@ -160,6 +163,24 @@ class _TvRemoteScreenState extends State<TvRemoteScreen> {
                         textAlign: TextAlign.center,
                       ),
                     ),
+                    if (_connected) ...[
+                      Text(
+                        widget.account.tvRemote.transport ==
+                                TvRemoteTransport.lan
+                            ? copy.localized('局域网直连', 'Local connection')
+                            : copy.localized(
+                                '通过 NAS 连接',
+                                'Connected through NAS',
+                              ),
+                        textAlign: TextAlign.center,
+                      ),
+                      if (widget.account.tvRemote.tvState?.page
+                          case final page?)
+                        Text(
+                          copy.localized('电视第 $page 页', 'TV page $page'),
+                          textAlign: TextAlign.center,
+                        ),
+                    ],
                     const SizedBox(height: 32),
                     _directionRow([
                       _button(

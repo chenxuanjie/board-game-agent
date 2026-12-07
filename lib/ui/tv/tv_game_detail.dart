@@ -20,6 +20,7 @@ class TvGameDetail extends StatefulWidget {
     this.openRulebook = false,
     this.resume,
     this.onReadingProgress,
+    this.onReadingVisibility,
   });
 
   final AppController controller;
@@ -27,6 +28,7 @@ class TvGameDetail extends StatefulWidget {
   final bool openRulebook;
   final TvReadingBookmark? resume;
   final ValueChanged<TvReadingBookmark>? onReadingProgress;
+  final ValueChanged<bool>? onReadingVisibility;
 
   @override
   State<TvGameDetail> createState() => _TvGameDetailState();
@@ -76,21 +78,26 @@ class _TvGameDetailState extends State<TvGameDetail> {
       final resume = widget.resume;
       final onProgress = widget.onReadingProgress;
       final gameId = widget.game.id;
-      await DocumentViewerLauncher.open(
-        context,
-        controller: widget.controller,
-        document: document,
-        title: '${widget.game.title} · ${copy.rulesBook}',
-        remoteControl: true,
-        initialPosition: resume?.document == fingerprint
-            ? resume?.position
-            : null,
-        onPositionChanged: onProgress == null
-            ? null
-            : (position) {
-                onProgress(TvReadingBookmark(gameId, fingerprint, position));
-              },
-      );
+      widget.onReadingVisibility?.call(true);
+      try {
+        await DocumentViewerLauncher.open(
+          context,
+          controller: widget.controller,
+          document: document,
+          title: '${widget.game.title} · ${copy.rulesBook}',
+          remoteControl: true,
+          initialPosition: resume?.document == fingerprint
+              ? resume?.position
+              : null,
+          onPositionChanged: onProgress == null
+              ? null
+              : (position) {
+                  onProgress(TvReadingBookmark(gameId, fingerprint, position));
+                },
+        );
+      } finally {
+        widget.onReadingVisibility?.call(false);
+      }
       if (mounted && ModalRoute.isCurrentOf(context) == true) {
         _rulebookFocus.requestFocus();
       }

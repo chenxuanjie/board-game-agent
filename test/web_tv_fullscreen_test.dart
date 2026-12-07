@@ -10,10 +10,13 @@ import 'package:board_game_agent/features/assistant/services/tts_service.dart';
 import 'package:board_game_agent/features/games/models/game_catalog_manifest.dart';
 import 'package:board_game_agent/features/games/services/game_manifest_service.dart';
 import 'package:board_game_agent/features/identity/services/account_service.dart';
+import 'package:board_game_agent/features/television/tv_lan_client.dart';
+import 'package:board_game_agent/features/television/tv_lan_protocol.dart';
 import 'package:board_game_agent/features/identity/services/board_personal_store.dart';
 import 'package:board_game_agent/features/library/models/asset_source_config.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
+import 'package:board_game_agent/ui/desktop/game_detail_pane.dart';
 import 'package:board_game_agent/ui/mobile/game_detail_screen.dart';
 import 'package:board_game_agent/ui/mobile/connect_tv_screen.dart';
 import 'package:board_game_agent/ui/mobile/connected_tv_card.dart';
@@ -362,12 +365,13 @@ void main() {
   );
 
   testWidgets(
-    'phone keeps its remote on home and reopens it without connecting again',
+    'LAN failure falls back to the same TV and home retains the remote session',
     (tester) async {
       const tvId = '3e9169fb-384c-464f-a896-722db5bf1de5';
       const remoteId = '4e9169fb-384c-464f-a896-722db5bf1de8';
       var status = 'available';
       var requests = 0;
+      var localAttempts = 0;
       var statusRequests = 0;
       var disconnects = 0;
       var failStatusOnce = false;
@@ -379,6 +383,11 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final harness = await _pumpApp(
         tester,
+        tvLanConnector: (peer, {code, requestCode, connectTimeout}) async {
+          localAttempts++;
+          expect(peer.id, tvId);
+          throw const TvLanFault(TvLanFault.unavailable, 'Browser denied LAN');
+        },
         accountResponse: (request) {
           if ([
             'online',
@@ -407,7 +416,12 @@ void main() {
             },
             'online' => {
               'devices': [
-                {'id': tvId, 'kind': 'web', 'status': status},
+                {
+                  'id': tvId,
+                  'kind': 'web',
+                  'status': status,
+                  'lan': {'id': tvId, 'host': '192.168.1.50', 'port': 8765},
+                },
               ],
             },
             'connect' => () {
@@ -458,6 +472,7 @@ void main() {
       await tester.tap(find.text('网页全屏 · 1DE5'));
       await tester.pump();
       await tester.pump();
+      expect(localAttempts, 1);
       expect(requests, 1);
       expect(find.text('正在连接…'), findsOneWidget);
       expect(find.text('已连接'), findsNothing);
@@ -484,6 +499,37 @@ void main() {
       expect(find.byType(ConnectTvScreen), findsNothing);
       expect(find.byType(TvRemoteScreen), findsNothing);
       expect(requests, 1);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      harness.navigator.currentState!.push<void>(
+        MaterialPageRoute(
+          builder: (_) => Scaffold(
+            body: SingleChildScrollView(
+              child: DesktopGameDetailPane(
+                controller: account.controller,
+                game: game,
+                backTooltip: 'Back',
+                onBack: () => harness.navigator.currentState!.pop(),
+                onOpenRules: () {},
+                onAskAi: () {},
+                onToggleFavorite: (_) {},
+                onOpenGame: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('在电视上打开'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('打开规则书'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DesktopGameDetailPane), findsOneWidget);
+      expect(find.byType(TvRemoteScreen), findsNothing);
+      expect(launched, {'gameId': game.id, 'target': 'rulebook'});
+      expect(requests, 1);
+      harness.navigator.currentState!.pop();
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
 
@@ -591,6 +637,7 @@ _pumpApp(
   Size size = const Size(960, 540),
   Future<void>? initialization,
   FutureOr<http.Response> Function(http.Request)? accountResponse,
+  TvLanConnector? tvLanConnector,
 }) async {
   final viewport = ValueNotifier(size);
   final fullscreen = _FullscreenFake();
@@ -613,6 +660,7 @@ _pumpApp(
       : AccountService(
           controller: controller,
           browserAccounts: true,
+          tvLanConnector: tvLanConnector,
           browserOrigin: Uri.parse('https://games.test'),
           switchScope: (_) async {},
           personalStoreFactory: (_, dataset) async =>
