@@ -65,7 +65,6 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.byType(LibraryCheckActions), findsOneWidget);
         expect(
           find.text(controller.copy.checkForUpdatesTitle),
           kIsWeb ? findsNothing : findsOneWidget,
@@ -75,6 +74,19 @@ void main() {
           find.text('启动应用时自动检查当前平台的新版本'),
           kIsWeb || width < 700 ? findsNothing : findsOneWidget,
         );
+        if (width >= 700) {
+          await tester.tap(
+            find.byKey(const ValueKey<String>('desktop-settings-tab-data')),
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(find.byType(LibraryCheckActions), findsOneWidget);
+        if (width >= 700) {
+          await tester.tap(
+            find.byKey(const ValueKey<String>('desktop-settings-tab-about')),
+          );
+          await tester.pumpAndSettle();
+        }
         expect(
           find.byKey(const ValueKey('desktop-settings-check-updates')),
           !kIsWeb && width >= 700 ? findsOneWidget : findsNothing,

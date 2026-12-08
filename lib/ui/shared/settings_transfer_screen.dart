@@ -18,11 +18,13 @@ class SettingsTransferMenu extends StatelessWidget {
     this.scope = ConfigurationScope.all,
     this.onApplied,
     this.enabled = true,
+    this.child,
   });
   final SettingsTransferService service;
   final ConfigurationScope scope;
   final VoidCallback? onApplied;
   final bool enabled;
+  final Widget? child;
   @override
   Widget build(BuildContext context) {
     final copy = service.controller.copy;
@@ -30,11 +32,13 @@ class SettingsTransferMenu extends StatelessWidget {
       key: ValueKey('settings-transfer-menu-${scope.name}'),
       enabled: enabled && !service.isBusy,
       tooltip: copy.localized('导入 / 导出', 'Import / Export'),
-      icon: Icon(
-        scope == ConfigurationScope.all
-            ? Icons.import_export_rounded
-            : Icons.more_horiz_rounded,
-      ),
+      icon: child == null
+          ? Icon(
+              scope == ConfigurationScope.all
+                  ? Icons.import_export_rounded
+                  : Icons.more_horiz_rounded,
+            )
+          : null,
       onSelected: (export) => Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => SettingsTransferScreen(
@@ -55,6 +59,7 @@ class SettingsTransferMenu extends StatelessWidget {
           child: Text(copy.localized('复制配置', 'Copy configuration')),
         ),
       ],
+      child: child,
     );
   }
 }

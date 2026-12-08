@@ -36,6 +36,8 @@ part 'settings/preferences_cards.dart';
 part 'settings/ai_service_card.dart';
 part 'settings/sync_about_cards.dart';
 
+enum _DesktopSettingsTab { general, ai, data, about }
+
 class DesktopSettingsPane extends StatefulWidget {
   const DesktopSettingsPane({
     super.key,
@@ -81,12 +83,26 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
     });
   }
 
-  Widget _transferMenu(ConfigurationScope scope) => SettingsTransferMenu(
-    service: _transfer,
-    scope: scope,
-    onApplied: _importApplied,
-    enabled: !_savingAi && !_checkingSources,
-  );
+  Widget _transferMenu(ConfigurationScope scope) {
+    final AppCopy copy = widget.controller.copy;
+    final bool isAll = scope == ConfigurationScope.all;
+    final bool enabled = !_savingAi && !_checkingSources;
+    return SettingsTransferMenu(
+      service: _transfer,
+      scope: scope,
+      onApplied: _importApplied,
+      enabled: enabled,
+      child: _SettingsTransferButton(
+        icon: isAll ? Icons.import_export_rounded : null,
+        label: isAll
+            ? copy.localized('导入导出全部配置', 'Import / Export all')
+            : copy.localized('导入 / 导出配置', 'Import / Export'),
+        compact: !isAll,
+        enabled: enabled && !_transfer.isBusy,
+      ),
+    );
+  }
+
   Future<void> _editResourceConnection() async {
     if (_transfer.webDav == null || _transfer.isBusy || _checkingSources) {
       return;
@@ -99,6 +115,7 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
     if (mounted) _importApplied();
   }
 
+  late _DesktopSettingsTab _activeTab;
   late final Future<String> _version = _loadVersion();
   late final DesktopAiSettingsService _desktopAiSettings;
   late final TextEditingController _aiProvider;
@@ -120,6 +137,9 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
   @override
   void initState() {
     super.initState();
+    _activeTab = widget.focusAiSettings
+        ? _DesktopSettingsTab.ai
+        : _DesktopSettingsTab.general;
     _desktopAiSettings = DesktopAiSettingsService(widget.controller);
     final AiApiConfig config = widget.controller.aiApiConfig;
     _aiProvider = TextEditingController(text: config.name);
@@ -129,6 +149,14 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
     _aiProviderOptionId = _providerOptionId(config);
     _aiReasoningEffort = config.reasoningEffort;
     _aiResponseSpeed = config.responseSpeed;
+  }
+
+  @override
+  void didUpdateWidget(covariant DesktopSettingsPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.focusAiSettings && !oldWidget.focusAiSettings) {
+      _activeTab = _DesktopSettingsTab.ai;
+    }
   }
 
   @override
@@ -362,211 +390,448 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
     listenable: widget.controller,
     builder: (context, _) {
       final DesktopMetrics metrics = DesktopMetricsScope.of(context);
-      final List<Widget> cards = <Widget>[
-        if (AccountScope.maybeOf(context) != null)
-          _SettingsCard(
-            icon: Icons.account_circle_outlined,
-            title: widget.controller.copy.localized('账户', 'Account'),
-            child: AccountEntry(
-              title: widget.controller.copy.localized(
-                '个人中心',
-                'Account details',
+      final AppCopy copy = widget.controller.copy;
+      final Widget activeContent = switch (_activeTab) {
+        _DesktopSettingsTab.general => Column(
+          key: const ValueKey<String>('desktop-settings-panel-general'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            if (AccountScope.maybeOf(context) != null) ...<Widget>[
+              _SettingsGroupSurface(
+                cardKey: ValueKey<String>(
+                  'desktop-settings-card-${copy.localized('账户', 'Account')}',
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: metrics.px(24),
+                    vertical: metrics.px(8),
+                  ),
+                  child: AccountEntry(
+                    title: copy.localized('个人中心', 'Account details'),
+                  ),
+                ),
+              ),
+              SizedBox(height: metrics.px(22)),
+            ],
+            _GeneralCard(
+              controller: widget.controller,
+              saving: _saving,
+              onLanguage: (AppLanguage language) => unawaited(
+                _save(() => widget.controller.setLanguage(language)),
+              ),
+              onStartupUpdates: (bool enabled) => unawaited(
+                _save(() => widget.controller.setCheckForUpdates(enabled)),
+              ),
+              onVoiceReply: (bool enabled) => unawaited(
+                _save(() => widget.controller.setVoiceReplyEnabled(enabled)),
               ),
             ),
-          ),
-        _GeneralCard(
-          controller: widget.controller,
-          saving: _saving,
-          onLanguage: (AppLanguage language) =>
-              unawaited(_save(() => widget.controller.setLanguage(language))),
-          onStartupUpdates: (bool enabled) => unawaited(
-            _save(() => widget.controller.setCheckForUpdates(enabled)),
-          ),
-          onVoiceReply: (bool enabled) => unawaited(
-            _save(() => widget.controller.setVoiceReplyEnabled(enabled)),
+            SizedBox(height: metrics.px(22)),
+            _AppearanceCard(
+              controller: widget.controller,
+              saving: _saving,
+              onSelectTheme: (ColorSchemeOption scheme) => unawaited(
+                _save(() => widget.controller.setColorScheme(scheme)),
+              ),
+            ),
+          ],
+        ),
+        _DesktopSettingsTab.ai => KeyedSubtree(
+          key: const ValueKey<String>('desktop-settings-panel-ai'),
+          child: SettingsSectionFocus(
+            reveal: widget.focusAiSettings,
+            child: _AiServiceCard(
+              transferMenu: _transferMenu(ConfigurationScope.ai),
+              controller: widget.controller,
+              providerOptions: _providerOptions(),
+              selectedProviderId: _aiProviderOptionId,
+              providerController: _aiProvider,
+              modelController: _aiModel,
+              apiKeyController: _aiApiKey,
+              baseUrlController: _aiBaseUrl,
+              showApiKey: _showApiKey,
+              saving: _savingAi,
+              checkStep: _aiCheckStep,
+              reasoningEffort: _aiReasoningEffort,
+              responseSpeed: _aiResponseSpeed,
+              feedback: _aiFeedback,
+              feedbackSucceeded: _aiFeedbackSucceeded,
+              onProviderChanged: _selectAiProvider,
+              onAiFieldChanged: _invalidateAiDiscovery,
+              onModelChanged: _selectAiModel,
+              onReasoningChanged: (AiReasoningEffort value) => setState(() {
+                _aiReasoningEffort = value;
+                _aiFeedback = null;
+                _aiFeedbackSucceeded = null;
+              }),
+              onSpeedChanged: (AiResponseSpeed value) => setState(() {
+                _aiResponseSpeed = value;
+                _aiFeedback = null;
+                _aiFeedbackSucceeded = null;
+              }),
+              onToggleApiKey: () => setState(() => _showApiKey = !_showApiKey),
+              onSaveAndCheck: () => unawaited(_saveAndCheckAi()),
+            ),
           ),
         ),
-        SettingsSectionFocus(
-          reveal: widget.focusAiSettings,
-          child: _AiServiceCard(
-            transferMenu: _transferMenu(ConfigurationScope.ai),
+        _DesktopSettingsTab.data => KeyedSubtree(
+          key: const ValueKey<String>('desktop-settings-panel-data'),
+          child: _LibraryConnectionsCard(
+            onManageConnections: _transfer.webDav == null
+                ? null
+                : () => _editResourceConnection(),
+            transferMenu: _transferMenu(ConfigurationScope.webDav),
             controller: widget.controller,
-            providerOptions: _providerOptions(),
-            selectedProviderId: _aiProviderOptionId,
-            providerController: _aiProvider,
-            modelController: _aiModel,
-            apiKeyController: _aiApiKey,
-            baseUrlController: _aiBaseUrl,
-            showApiKey: _showApiKey,
-            saving: _savingAi,
-            checkStep: _aiCheckStep,
-            reasoningEffort: _aiReasoningEffort,
-            responseSpeed: _aiResponseSpeed,
-            feedback: _aiFeedback,
-            feedbackSucceeded: _aiFeedbackSucceeded,
-            onProviderChanged: _selectAiProvider,
-            onAiFieldChanged: _invalidateAiDiscovery,
-            onModelChanged: _selectAiModel,
-            onReasoningChanged: (AiReasoningEffort value) => setState(() {
-              _aiReasoningEffort = value;
-              _aiFeedback = null;
-              _aiFeedbackSucceeded = null;
-            }),
-            onSpeedChanged: (AiResponseSpeed value) => setState(() {
-              _aiResponseSpeed = value;
-              _aiFeedback = null;
-              _aiFeedbackSucceeded = null;
-            }),
-            onToggleApiKey: () => setState(() => _showApiKey = !_showApiKey),
-            onSaveAndCheck: () => unawaited(_saveAndCheckAi()),
+            settingsController: widget.webDavSettingsController,
+            checking: _checkingSources,
+            onCheckSources: _checkResourceSources,
           ),
         ),
-        _AppearanceCard(
-          controller: widget.controller,
-          saving: _saving,
-          onSelectTheme: (ColorSchemeOption scheme) =>
-              unawaited(_save(() => widget.controller.setColorScheme(scheme))),
-        ),
-        _SettingsCard(
-          icon: Icons.fact_check_outlined,
-          title: widget.controller.copy.localized(
-            '桌游检查',
-            'Game library checks',
+        _DesktopSettingsTab.about => KeyedSubtree(
+          key: const ValueKey<String>('desktop-settings-panel-about'),
+          child: _AboutUpdatesCard(
+            controller: widget.controller,
+            version: _version,
+            onOpenAbout: widget.onOpenAbout,
+            onCheckUpdates: widget.onCheckUpdates ?? widget.onOpenAbout,
           ),
-          child: LibraryCheckActions(controller: widget.controller),
         ),
-        _SyncBackupCard(
-          onManageConnections: _transfer.webDav == null
-              ? null
-              : () => _editResourceConnection(),
-          transferMenu: _transferMenu(ConfigurationScope.webDav),
-          controller: widget.controller,
-          settingsController: widget.webDavSettingsController,
-          checking: _checkingSources,
-          onCheckSources: _checkResourceSources,
-        ),
-        _AboutUpdatesCard(
-          controller: widget.controller,
-          version: _version,
-          onOpenAbout: widget.onOpenAbout,
-          onCheckUpdates: widget.onCheckUpdates ?? widget.onOpenAbout,
-        ),
-      ];
+      };
 
       return Padding(
-        padding: metrics.insets(EdgeInsets.only(top: 12, bottom: 16)),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final int columns = DesktopResponsive.settingsColumnsFor(
-              constraints.maxWidth,
-            );
-            final double gap = metrics.px(16);
-            final List<Widget> rows = <Widget>[];
-            for (int start = 0; start < cards.length; start += columns) {
-              final int end = (start + columns).clamp(0, cards.length);
-              rows.add(
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    for (int index = start; index < end; index++) ...<Widget>[
-                      if (index > start) SizedBox(width: gap),
-                      Expanded(child: cards[index]),
-                    ],
-                  ],
-                ),
-              );
-              if (end < cards.length) rows.add(SizedBox(height: gap));
-            }
-
-            return Column(
+        padding: metrics.insets(const EdgeInsets.only(top: 28, bottom: 36)),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: metrics.px(780)),
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: <Widget>[
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            widget.controller.copy.localized('设置', 'Settings'),
-                            style: TextStyle(
-                              fontSize: metrics.font(28),
-                              height: 1.1,
-                              fontWeight: FontWeight.w700,
-                              color: desktopColors(context).text,
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        copy.localized('设置', 'Settings'),
+                        style: TextStyle(
+                          fontSize: metrics.font(30),
+                          height: 1.15,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
+                          color: desktopColors(context).text,
+                        ),
                       ),
                     ),
-                    if (_saving)
+                    if (_saving) ...<Widget>[
                       SizedBox(
-                        width: metrics.px(20),
-                        height: metrics.px(20),
+                        width: metrics.px(18),
+                        height: metrics.px(18),
                         child: CircularProgressIndicator(
                           strokeWidth: metrics.px(2),
                           color: desktopColors(context).orange,
                         ),
                       ),
+                      SizedBox(width: metrics.px(12)),
+                    ],
                     _transferMenu(ConfigurationScope.all),
                   ],
                 ),
-                SizedBox(height: metrics.px(16)),
-                ...rows,
+                SizedBox(height: metrics.px(24)),
+                _SettingsTabBar(
+                  activeTab: _activeTab,
+                  copy: copy,
+                  onSelect: (_DesktopSettingsTab tab) =>
+                      setState(() => _activeTab = tab),
+                ),
+                SizedBox(height: metrics.px(24)),
+                activeContent,
                 if (_failure != null) ...<Widget>[
-                  SizedBox(height: metrics.px(10)),
+                  SizedBox(height: metrics.px(14)),
                   Text(
                     _failure!,
                     style: TextStyle(
-                      fontSize: metrics.font(12),
+                      fontSize: metrics.font(12.5),
                       color: desktopTone(
                         context,
-                        Color(0xFF9F4D5D),
+                        const Color(0xFF9F4D5D),
                         DesktopToneRole.error,
                       ),
                     ),
                   ),
                 ],
               ],
-            );
-          },
+            ),
+          ),
         ),
       );
     },
   );
 }
 
-class _SettingsCard extends StatelessWidget {
-  const _SettingsCard({
-    required this.icon,
-    required this.title,
-    required this.child,
-    this.trailing,
+class _SettingsTransferButton extends StatefulWidget {
+  const _SettingsTransferButton({
+    this.icon,
+    required this.label,
+    required this.compact,
+    required this.enabled,
   });
 
-  final IconData icon;
-  final String title;
+  final IconData? icon;
+  final String label;
+  final bool compact;
+  final bool enabled;
+
+  @override
+  State<_SettingsTransferButton> createState() =>
+      _SettingsTransferButtonState();
+}
+
+class _SettingsTransferButtonState extends State<_SettingsTransferButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final DesktopMetrics metrics = DesktopMetricsScope.of(context);
+    final Color foreground = widget.enabled
+        ? (_hovered
+              ? desktopColors(context).text
+              : desktopColors(context).secondaryText)
+        : desktopColors(context).secondaryText.withValues(alpha: 0.5);
+    return MouseRegion(
+      cursor: widget.enabled
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: AppMotion.duration(context, AppMotion.feedback),
+        curve: AppMotion.curve,
+        padding: EdgeInsets.symmetric(
+          horizontal: metrics.px(widget.compact ? 12 : 14),
+          vertical: metrics.px(widget.compact ? 7 : 9),
+        ),
+        decoration: BoxDecoration(
+          color: _hovered && widget.enabled
+              ? desktopColors(context).soft
+              : desktopColors(context).card,
+          borderRadius: BorderRadius.circular(
+            metrics.radius(widget.compact ? 8 : 10),
+          ),
+          border: Border.all(
+            color: desktopTone(
+              context,
+              const Color(0x24A76D48),
+              DesktopToneRole.line,
+            ),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (widget.icon != null) ...<Widget>[
+              Icon(widget.icon, size: metrics.px(16), color: foreground),
+              SizedBox(width: metrics.px(7)),
+            ],
+            Text(
+              widget.label,
+              style: TextStyle(
+                fontSize: metrics.font(widget.compact ? 12.5 : 13),
+                height: 1.15,
+                fontWeight: FontWeight.w500,
+                color: foreground,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsTabBar extends StatelessWidget {
+  const _SettingsTabBar({
+    required this.activeTab,
+    required this.copy,
+    required this.onSelect,
+  });
+
+  final _DesktopSettingsTab activeTab;
+  final AppCopy copy;
+  final ValueChanged<_DesktopSettingsTab> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final DesktopMetrics metrics = DesktopMetricsScope.of(context);
+    final List<({_DesktopSettingsTab tab, String keyName, String label})> tabs =
+        [
+          (
+            tab: _DesktopSettingsTab.general,
+            keyName: 'desktop-settings-tab-general',
+            label: copy.localized('常规与外观', 'General & Appearance'),
+          ),
+          (
+            tab: _DesktopSettingsTab.ai,
+            keyName: 'desktop-settings-tab-ai',
+            label: copy.localized('AI 服务', 'AI Service'),
+          ),
+          (
+            tab: _DesktopSettingsTab.data,
+            keyName: 'desktop-settings-tab-data',
+            label: copy.localized('资料与连接', 'Library & Connections'),
+          ),
+          (
+            tab: _DesktopSettingsTab.about,
+            keyName: 'desktop-settings-tab-about',
+            label: kIsWeb
+                ? copy.localized('关于', 'About')
+                : copy.localized('关于与更新', 'About & Updates'),
+          ),
+        ];
+
+    return Container(
+      key: const ValueKey<String>('desktop-settings-tab-bar'),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: desktopTone(
+              context,
+              const Color(0x1FA76D48),
+              DesktopToneRole.line,
+            ),
+          ),
+        ),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: <Widget>[
+            for (int index = 0; index < tabs.length; index++) ...<Widget>[
+              if (index > 0) SizedBox(width: metrics.px(8)),
+              _SettingsTabItem(
+                key: ValueKey<String>(tabs[index].keyName),
+                label: tabs[index].label,
+                selected: activeTab == tabs[index].tab,
+                onTap: () => onSelect(tabs[index].tab),
+                metrics: metrics,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsTabItem extends StatefulWidget {
+  const _SettingsTabItem({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    required this.metrics,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final DesktopMetrics metrics;
+
+  @override
+  State<_SettingsTabItem> createState() => _SettingsTabItemState();
+}
+
+class _SettingsTabItemState extends State<_SettingsTabItem> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final DesktopMetrics metrics = widget.metrics;
+    final Color activeColor = desktopColors(context).orange;
+    final Color labelColor = widget.selected
+        ? activeColor
+        : _hovered
+        ? desktopColors(context).text
+        : desktopColors(context).secondaryText;
+
+    return Semantics(
+      button: true,
+      selected: widget.selected,
+      label: widget.label,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: InkWell(
+          onTap: widget.onTap,
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(metrics.radius(8)),
+          ),
+          child: AnimatedContainer(
+            duration: AppMotion.duration(context, AppMotion.feedback),
+            curve: AppMotion.curve,
+            padding: EdgeInsets.fromLTRB(
+              metrics.px(16),
+              metrics.px(10),
+              metrics.px(16),
+              metrics.px(13),
+            ),
+            decoration: BoxDecoration(
+              color: _hovered && !widget.selected
+                  ? desktopColors(context).soft.withValues(alpha: 0.5)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.vertical(
+                top: Radius.circular(metrics.radius(8)),
+              ),
+              border: Border(
+                bottom: BorderSide(
+                  color: widget.selected ? activeColor : Colors.transparent,
+                  width: metrics.px(2.5),
+                ),
+              ),
+            ),
+            child: Text(
+              widget.label,
+              style: TextStyle(
+                fontSize: metrics.font(15.5),
+                height: 1.2,
+                fontWeight: widget.selected ? FontWeight.w700 : FontWeight.w500,
+                color: labelColor,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsGroupSurface extends StatelessWidget {
+  const _SettingsGroupSurface({this.cardKey, required this.child});
+
+  final Key? cardKey;
   final Widget child;
-  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     final DesktopMetrics metrics = DesktopMetricsScope.of(context);
     return Container(
-      key: ValueKey<String>('desktop-settings-card-$title'),
-      padding: EdgeInsets.all(metrics.px(17)),
+      key: cardKey,
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: desktopColors(context).card,
-        borderRadius: BorderRadius.circular(metrics.radius(13)),
+        borderRadius: BorderRadius.circular(metrics.radius(14)),
         border: Border.all(
-          color: desktopTone(context, Color(0x1AA76D48), DesktopToneRole.line),
+          color: desktopTone(
+            context,
+            const Color(0x1AA76D48),
+            DesktopToneRole.line,
+          ),
         ),
         boxShadow: <BoxShadow>[
           BoxShadow(
             color: desktopTone(
               context,
-              Color(0x0A704728),
+              const Color(0x0A704728),
               DesktopToneRole.shadow,
             ),
             blurRadius: metrics.px(12),
@@ -574,36 +839,127 @@ class _SettingsCard extends StatelessWidget {
           ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
+      child: child,
+    );
+  }
+}
+
+class _SettingsUtilityBar extends StatelessWidget {
+  const _SettingsUtilityBar({required this.summary, this.trailing});
+
+  final String summary;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final DesktopMetrics metrics = DesktopMetricsScope.of(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: metrics.px(24),
+        vertical: metrics.px(14),
+      ),
+      child: Row(
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Icon(
-                icon,
-                color: desktopColors(context).orange,
-                size: metrics.px(23),
+          Expanded(
+            child: Text(
+              summary,
+              style: TextStyle(
+                fontSize: metrics.font(13),
+                height: 1.35,
+                color: desktopColors(context).secondaryText,
               ),
-              SizedBox(width: metrics.px(9)),
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: metrics.font(16),
-                    height: 1.15,
-                    fontWeight: FontWeight.w700,
-                    color: desktopColors(context).text,
-                  ),
-                ),
-              ),
-              ?trailing,
-            ],
+            ),
           ),
-          SizedBox(height: metrics.px(13)),
-          child,
+          if (trailing != null) ...<Widget>[
+            SizedBox(width: metrics.px(16)),
+            trailing!,
+          ],
         ],
       ),
+    );
+  }
+}
+
+class _SettingsGroupDivider extends StatelessWidget {
+  const _SettingsGroupDivider();
+
+  @override
+  Widget build(BuildContext context) => Divider(
+    height: 1,
+    thickness: 1,
+    color: desktopTone(context, const Color(0x14A76D48), DesktopToneRole.line),
+  );
+}
+
+class _SettingsActionRow extends StatelessWidget {
+  const _SettingsActionRow({
+    required this.title,
+    this.subtitle = '',
+    required this.trailing,
+  });
+
+  final String title;
+  final String subtitle;
+  final Widget trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final DesktopMetrics metrics = DesktopMetricsScope.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool stack =
+            constraints.maxWidth < 460 ||
+            MediaQuery.textScalerOf(context).scale(14) > 20;
+        final Widget labelColumn = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: metrics.font(15.5),
+                height: 1.25,
+                fontWeight: FontWeight.w600,
+                color: desktopColors(context).text,
+              ),
+            ),
+            if (subtitle.isNotEmpty) ...<Widget>[
+              SizedBox(height: metrics.px(4)),
+              Text(
+                subtitle,
+                style: TextStyle(
+                  fontSize: metrics.font(13),
+                  height: 1.35,
+                  color: desktopColors(context).secondaryText,
+                ),
+              ),
+            ],
+          ],
+        );
+
+        return Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: metrics.px(24),
+            vertical: metrics.px(20),
+          ),
+          child: stack
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    labelColumn,
+                    SizedBox(height: metrics.px(14)),
+                    trailing,
+                  ],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: <Widget>[
+                    Expanded(child: labelColumn),
+                    SizedBox(width: metrics.px(24)),
+                    trailing,
+                  ],
+                ),
+        );
+      },
     );
   }
 }
@@ -623,46 +979,18 @@ class _SettingSwitchRow extends StatelessWidget {
   final ValueChanged<bool>? onChanged;
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: <Widget>[
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: _font(context, 13),
-                fontWeight: FontWeight.w600,
-                color: desktopColors(context).text,
-              ),
-            ),
-            if (subtitle.isNotEmpty) ...[
-              SizedBox(height: _px(context, 2)),
-              Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: _font(context, 11),
-                  color: desktopColors(context).secondaryText,
-                ),
-              ),
-            ],
-          ],
-        ),
+  Widget build(BuildContext context) => _SettingsActionRow(
+    title: title,
+    subtitle: subtitle,
+    trailing: Transform.scale(
+      scale: 0.9,
+      alignment: Alignment.centerRight,
+      child: Switch.adaptive(
+        value: value,
+        onChanged: onChanged,
+        activeThumbColor: desktopColors(context).orange,
       ),
-      SizedBox(width: _px(context, 5)),
-      Transform.scale(
-        scale: 0.86,
-        alignment: Alignment.centerRight,
-        child: Switch.adaptive(
-          value: value,
-          onChanged: onChanged,
-          activeThumbColor: desktopColors(context).orange,
-        ),
-      ),
-    ],
+    ),
   );
 }
 
@@ -743,14 +1071,29 @@ class _DesktopDropdownOptionState extends State<_DesktopDropdownOption> {
 
 ButtonStyle _settingsButtonStyle(BuildContext context) =>
     OutlinedButton.styleFrom(
-      minimumSize: Size(0, _px(context, 39)),
+      minimumSize: Size(0, _px(context, 40)),
       foregroundColor: desktopColors(context).brown,
       side: BorderSide(
-        color: desktopTone(context, Color(0x1FA76D48), DesktopToneRole.line),
+        color: desktopTone(
+          context,
+          const Color(0x26A76D48),
+          DesktopToneRole.line,
+        ),
       ),
-      padding: EdgeInsets.symmetric(horizontal: _px(context, 8)),
+      padding: EdgeInsets.symmetric(horizontal: _px(context, 14)),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(_px(context, 9)),
+        borderRadius: BorderRadius.circular(_px(context, 10)),
+      ),
+    );
+
+ButtonStyle _settingsPrimaryButtonStyle(BuildContext context) =>
+    FilledButton.styleFrom(
+      minimumSize: Size(0, _px(context, 40)),
+      backgroundColor: desktopColors(context).orange,
+      foregroundColor: Colors.white,
+      padding: EdgeInsets.symmetric(horizontal: _px(context, 16)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(_px(context, 10)),
       ),
     );
 

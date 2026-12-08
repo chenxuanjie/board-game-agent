@@ -140,44 +140,45 @@ void _registerDesktopShellTests(_DesktopWorkspaceTestContext context) {
       expect(tester.takeException(), isNull);
       await _navigate(tester, '设置');
       expect(find.byType(DesktopSettingsPane), findsOneWidget);
-      expect(find.text('通用'), findsOneWidget);
-      expect(find.text('AI 服务'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('desktop-settings-tab-bar')),
+        findsOneWidget,
+      );
+      expect(find.text('常规与外观'), findsOneWidget);
+      expect(find.text('界面语言'), findsOneWidget);
+      expect(find.text('导入导出全部配置'), findsOneWidget);
       expect(find.text('外观与主题'), findsOneWidget);
+      expect(find.text('AI 服务'), findsOneWidget);
+      expect(find.text('资料与连接'), findsOneWidget);
+      expect(find.text('关于与更新'), findsOneWidget);
+      expect(find.text('通知设置'), findsNothing);
+      final metrics = DesktopResponsive.metricsFor(size);
+      final Rect generalCardRect = tester.getRect(
+        find.byKey(const ValueKey<String>('desktop-settings-card-通用')),
+      );
+      expect(generalCardRect.width, lessThanOrEqualTo(metrics.px(780) + 1));
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('desktop-settings-tab-data')),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('桌游检查'), findsOneWidget);
       expect(find.byKey(const ValueKey('library-check-quick')), findsOneWidget);
       expect(find.byKey(const ValueKey('library-check-full')), findsNothing);
-      expect(find.text('通知设置'), findsNothing);
-      expect(find.text('服务器与资料'), findsOneWidget);
-      expect(find.text('关于与更新'), findsOneWidget);
-      final Finder settingsPane = find.byType(DesktopSettingsPane);
-      final int columns = DesktopResponsive.settingsColumnsFor(
-        tester.getSize(settingsPane).width,
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('desktop-settings-tab-about')),
       );
-      const List<String> cardTitles = <String>[
-        '通用',
-        'AI 服务',
-        '外观与主题',
-        '桌游检查',
-        '服务器与资料',
-        '关于与更新',
-      ];
-      for (int start = 0; start < cardTitles.length; start += columns) {
-        final int end = (start + columns).clamp(0, cardTitles.length);
-        final List<Rect> rowRects = <Rect>[
-          for (int index = start; index < end; index++)
-            tester.getRect(
-              find.byKey(
-                ValueKey<String>('desktop-settings-card-${cardTitles[index]}'),
-              ),
-            ),
-        ];
-        for (final Rect rect in rowRects.skip(1)) {
-          expect(rect.top, closeTo(rowRects.first.top, 0.1));
-        }
-        for (int index = 1; index < rowRects.length; index++) {
-          expect(rowRects[index].left, greaterThan(rowRects[index - 1].right));
-        }
-      }
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('desktop-settings-open-about')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('desktop-settings-tab-ai')),
+      );
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.ensureVisible(
         find.byKey(const ValueKey<String>('desktop-settings-ai-save-check')),

@@ -17,6 +17,9 @@ class LoadingActionButton extends StatefulWidget {
     required this.foreground,
     required this.successBackground,
     required this.successForeground,
+    this.borderRadius,
+    this.minHeight = 48,
+    this.padding = const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
   });
 
   final VoidCallback? onPressed;
@@ -31,6 +34,9 @@ class LoadingActionButton extends StatefulWidget {
   final Color foreground;
   final Color successBackground;
   final Color successForeground;
+  final double? borderRadius;
+  final double minHeight;
+  final EdgeInsetsGeometry padding;
 
   @override
   State<LoadingActionButton> createState() => _LoadingActionButtonState();
@@ -208,19 +214,19 @@ class _LoadingActionButtonState extends State<LoadingActionButton>
           color: Colors.transparent,
           child: InkWell(
             onTap: active ? widget.onPressed : null,
-            borderRadius: BorderRadius.circular(30),
+            borderRadius: BorderRadius.circular(widget.borderRadius ?? 30),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              constraints: BoxConstraints(
+                minWidth: widget.minHeight,
+                minHeight: widget.minHeight,
+              ),
               child: Stack(
                 alignment: Alignment.center,
                 children: [
                   Opacity(
                     opacity: 0,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 22,
-                        vertical: 14,
-                      ),
+                      padding: widget.padding,
                       child: Stack(
                         alignment: Alignment.center,
                         children: [
@@ -273,6 +279,16 @@ class _LoadingActionButtonState extends State<LoadingActionButton>
                                 _phase == _Phase.done ||
                                 _phase == _Phase.fade ||
                                 _phase == _Phase.expandSuccess && p > .5;
+                            final restingRadius =
+                                widget.borderRadius ?? (_height / 2);
+                            final circleT = _width > _circle
+                                ? ((_width - _currentWidth) /
+                                          (_width - _circle))
+                                      .clamp(0.0, 1.0)
+                                : 1.0;
+                            final activeRadius =
+                                restingRadius +
+                                ((_height / 2) - restingRadius) * circleT;
                             return Center(
                               child: Opacity(
                                 opacity: alpha,
@@ -288,7 +304,7 @@ class _LoadingActionButtonState extends State<LoadingActionButton>
                                       success,
                                     ),
                                     borderRadius: BorderRadius.circular(
-                                      _height / 2,
+                                      activeRadius,
                                     ),
                                   ),
                                   child: DefaultTextStyle(

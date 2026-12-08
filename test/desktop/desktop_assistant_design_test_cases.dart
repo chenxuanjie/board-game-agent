@@ -440,6 +440,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         webDavSettingsController: webDav,
       );
       await _navigate(tester, '设置');
+      await _selectDesktopSettingsTab(tester, 'data');
       final summary = find.byKey(const ValueKey('resource-access-summary'));
       await tester.ensureVisible(summary);
       await tester.pumpAndSettle();

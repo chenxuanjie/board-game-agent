@@ -672,6 +672,10 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
     expect(find.byType(DesktopAssistantPane), findsOneWidget);
     await _navigate(tester, '设置');
     expect(find.byType(DesktopSettingsPane), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey<String>('desktop-settings-tab-ai')),
+    );
+    await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey<String>('desktop-settings-ai-provider')),
       findsOneWidget,

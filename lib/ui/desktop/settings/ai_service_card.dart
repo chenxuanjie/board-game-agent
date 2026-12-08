@@ -65,29 +65,82 @@ class _AiServiceCard extends StatelessWidget {
         reasoningEffort != savedConfig.reasoningEffort ||
         responseSpeed != savedConfig.responseSpeed;
 
-    return _SettingsCard(
-      icon: Icons.auto_awesome_rounded,
-      title: copy.localized('AI 服务', 'AI Service'),
-      trailing: transferMenu,
+    final Widget saveCheckAction =
+        AppPalette.of(context).scheme == ColorSchemeOption.warmwoodStudy
+        ? LoadingActionButton(
+            key: const ValueKey<String>('desktop-settings-ai-save-check'),
+            onPressed: saving ? null : onSaveAndCheck,
+            loading: saving,
+            succeeded:
+                feedbackSucceeded == true &&
+                controller.aiConnectivityStatus.state ==
+                    ConnectivityState.success,
+            label: copy.localized('保存并检测', 'Save & check'),
+            loadingLabel: copy.localized('正在检查', 'Checking'),
+            doneLabel: copy.localized('完成', 'Done'),
+            background: desktopColors(context).orange,
+            foreground: Colors.white,
+            successBackground: AppPalette.of(context).success,
+            successForeground: AppPalette.of(context).onSuccess,
+            borderRadius: _px(context, 10),
+            minHeight: _px(context, 40),
+            padding: EdgeInsets.symmetric(
+              horizontal: _px(context, 18),
+              vertical: _px(context, 10),
+            ),
+          )
+        : FilledButton.icon(
+            key: const ValueKey<String>('desktop-settings-ai-save-check'),
+            onPressed: saving ? null : onSaveAndCheck,
+            icon: saving
+                ? SizedBox.square(
+                    dimension: _px(context, 15),
+                    child: CircularProgressIndicator(
+                      strokeWidth: _px(context, 1.8),
+                      color: Colors.white,
+                    ),
+                  )
+                : Icon(Icons.sync_rounded, size: _px(context, 17)),
+            label: Text(
+              saving
+                  ? copy.localized('检测中', 'Checking')
+                  : copy.localized('保存并检测', 'Save & check'),
+            ),
+            style: _settingsPrimaryButtonStyle(context),
+          );
+
+    return _SettingsGroupSurface(
+      cardKey: ValueKey<String>(
+        'desktop-settings-card-${copy.localized('AI 服务', 'AI Service')}',
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: _AiProviderDropdownField(
-                  fieldKey: ValueKey<String>('desktop-settings-ai-provider'),
+          _SettingsUtilityBar(
+            summary: copy.localized(
+              '配置模型供应商、接口密钥与推理参数，并验证实时连通性',
+              'Configure provider, API credentials, reasoning options, and verify connectivity',
+            ),
+            trailing: transferMenu,
+          ),
+          const _SettingsGroupDivider(),
+          Padding(
+            padding: EdgeInsets.all(_px(context, 24)),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final bool stackPairs = constraints.maxWidth < 460;
+                final Widget providerField = _AiProviderDropdownField(
+                  fieldKey: const ValueKey<String>(
+                    'desktop-settings-ai-provider',
+                  ),
                   label: copy.localized('供应商', 'Provider'),
                   options: providerOptions,
                   selectedId: selectedProviderId,
                   enabled: !saving,
                   onChanged: onProviderChanged,
-                ),
-              ),
-              SizedBox(width: _px(context, 9)),
-              Expanded(
-                child: _AiModelDropdownField(
-                  fieldKey: ValueKey<String>('desktop-settings-ai-model'),
+                );
+                final Widget modelField = _AiModelDropdownField(
+                  fieldKey: const ValueKey<String>('desktop-settings-ai-model'),
                   label: copy.localized('模型', 'Model'),
                   models: managed && controller.availableAiModels.isEmpty
                       ? const [
@@ -102,148 +155,161 @@ class _AiServiceCard extends StatelessWidget {
                   enabled: !saving,
                   copy: copy,
                   onChanged: onModelChanged,
-                ),
-              ),
-            ],
-          ),
-          if (selectedProviderId == 'custom:new') ...<Widget>[
-            SizedBox(height: _px(context, 8)),
-            _EditableValueField(
-              fieldKey: ValueKey<String>('desktop-settings-ai-custom-provider'),
-              label: copy.aiApiProviderNameLabel,
-              controller: providerController,
-              enabled: !saving,
-              onChanged: onAiFieldChanged,
-            ),
-          ],
-          SizedBox(height: _px(context, 8)),
-          if (!managed)
-            _EditableValueField(
-              fieldKey: ValueKey<String>('desktop-settings-ai-api-key'),
-              label: 'API Key',
-              controller: apiKeyController,
-              enabled: !saving,
-              obscureText: !showApiKey,
-              onChanged: onAiFieldChanged,
-              trailing: IconButton(
-                tooltip: showApiKey
-                    ? copy.localized('隐藏 API Key', 'Hide API Key')
-                    : copy.localized('显示 API Key', 'Show API Key'),
-                onPressed: saving ? null : onToggleApiKey,
-                icon: Icon(
-                  showApiKey
-                      ? Icons.visibility_off_outlined
-                      : Icons.visibility_outlined,
-                  size: _px(context, 18),
-                ),
-                visualDensity: VisualDensity.compact,
-              ),
-            ),
-          SizedBox(height: _px(context, 8)),
-          _EditableValueField(
-            fieldKey: ValueKey<String>('desktop-settings-ai-base-url'),
-            label: copy.localized('接口地址', 'Base URL'),
-            controller: baseUrlController,
-            enabled: !saving && !managed,
-            onChanged: onAiFieldChanged,
-          ),
-          SizedBox(height: _px(context, 10)),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: _AiOptionDropdownField<AiReasoningEffort>(
-                  fieldKey: ValueKey<String>('desktop-settings-ai-reasoning'),
-                  label: copy.aiApiReasoningEffortLabel,
-                  placeholder: copy.aiApiReasoningSelectHint,
-                  value: reasoningEffort,
-                  values: visibleEfforts,
-                  itemLabel: copy.aiApiReasoningEffortName,
-                  enabled: !saving,
-                  onChanged: (AiReasoningEffort? value) {
-                    if (value != null) onReasoningChanged(value);
-                  },
-                ),
-              ),
-              SizedBox(width: _px(context, 9)),
-              Expanded(
-                child: _AiOptionDropdownField<AiResponseSpeed>(
-                  fieldKey: ValueKey<String>('desktop-settings-ai-speed'),
-                  label: copy.aiApiResponseSpeedLabel,
-                  value: responseSpeed,
-                  values: AiResponseSpeed.selectableValues,
-                  itemLabel: copy.aiApiResponseSpeedName,
-                  enabled: !saving,
-                  onChanged: (AiResponseSpeed? value) {
-                    if (value != null) onSpeedChanged(value);
-                  },
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: _px(context, 10)),
-          _AiStatusLabel(
-            status: controller.aiConnectivityStatus,
-            hasKey: hasKey,
-            copy: copy,
-            saving: saving,
-            checkStep: checkStep,
-            draftChanged: draftChanged,
-            feedback: feedback,
-            feedbackSucceeded: feedbackSucceeded,
-            fastSelected: responseSpeed == AiResponseSpeed.fast,
-          ),
-          SizedBox(height: _px(context, 8)),
-          Align(
-            alignment: Alignment.centerRight,
-            child:
-                AppPalette.of(context).scheme == ColorSchemeOption.warmwoodStudy
-                ? LoadingActionButton(
-                    key: const ValueKey<String>(
-                      'desktop-settings-ai-save-check',
-                    ),
-                    onPressed: saving ? null : onSaveAndCheck,
-                    loading: saving,
-                    succeeded:
-                        feedbackSucceeded == true &&
-                        controller.aiConnectivityStatus.state ==
-                            ConnectivityState.success,
-                    label: copy.localized('保存并检测', 'Save & check'),
-                    loadingLabel: copy.localized('正在检查', 'Checking'),
-                    doneLabel: copy.localized('完成', 'Done'),
-                    background: desktopColors(context).orange,
-                    foreground: Colors.white,
-                    successBackground: AppPalette.of(context).success,
-                    successForeground: AppPalette.of(context).onSuccess,
-                  )
-                : FilledButton.icon(
-                    key: ValueKey<String>('desktop-settings-ai-save-check'),
-                    onPressed: saving ? null : onSaveAndCheck,
-                    icon: saving
-                        ? SizedBox.square(
-                            dimension: _px(context, 15),
-                            child: CircularProgressIndicator(
-                              strokeWidth: _px(context, 1.8),
-                              color: Colors.white,
-                            ),
-                          )
-                        : Icon(Icons.sync_rounded, size: _px(context, 17)),
-                    label: Text(
-                      saving
-                          ? copy.localized('检测中', 'Checking')
-                          : copy.localized('保存并检测', 'Save & check'),
-                    ),
-                    style: FilledButton.styleFrom(
-                      minimumSize: Size(0, _px(context, 38)),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: _px(context, 11),
+                );
+                final Widget reasoningField =
+                    _AiOptionDropdownField<AiReasoningEffort>(
+                      fieldKey: const ValueKey<String>(
+                        'desktop-settings-ai-reasoning',
                       ),
-                      backgroundColor: desktopColors(context).orange,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(_px(context, 9)),
+                      label: copy.aiApiReasoningEffortLabel,
+                      placeholder: copy.aiApiReasoningSelectHint,
+                      value: reasoningEffort,
+                      values: visibleEfforts,
+                      itemLabel: copy.aiApiReasoningEffortName,
+                      enabled: !saving,
+                      onChanged: (AiReasoningEffort? value) {
+                        if (value != null) onReasoningChanged(value);
+                      },
+                    );
+                final Widget speedField =
+                    _AiOptionDropdownField<AiResponseSpeed>(
+                      fieldKey: const ValueKey<String>(
+                        'desktop-settings-ai-speed',
                       ),
+                      label: copy.aiApiResponseSpeedLabel,
+                      value: responseSpeed,
+                      values: AiResponseSpeed.selectableValues,
+                      itemLabel: copy.aiApiResponseSpeedName,
+                      enabled: !saving,
+                      onChanged: (AiResponseSpeed? value) {
+                        if (value != null) onSpeedChanged(value);
+                      },
+                    );
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    if (stackPairs) ...<Widget>[
+                      providerField,
+                      SizedBox(height: _px(context, 16)),
+                      modelField,
+                    ] else
+                      Row(
+                        children: <Widget>[
+                          Expanded(child: providerField),
+                          SizedBox(width: _px(context, 16)),
+                          Expanded(child: modelField),
+                        ],
+                      ),
+                    if (selectedProviderId == 'custom:new') ...<Widget>[
+                      SizedBox(height: _px(context, 16)),
+                      _EditableValueField(
+                        fieldKey: const ValueKey<String>(
+                          'desktop-settings-ai-custom-provider',
+                        ),
+                        label: copy.aiApiProviderNameLabel,
+                        controller: providerController,
+                        enabled: !saving,
+                        onChanged: onAiFieldChanged,
+                      ),
+                    ],
+                    if (!managed) ...<Widget>[
+                      SizedBox(height: _px(context, 16)),
+                      _EditableValueField(
+                        fieldKey: const ValueKey<String>(
+                          'desktop-settings-ai-api-key',
+                        ),
+                        label: 'API Key',
+                        controller: apiKeyController,
+                        enabled: !saving,
+                        obscureText: !showApiKey,
+                        onChanged: onAiFieldChanged,
+                        trailing: IconButton(
+                          tooltip: showApiKey
+                              ? copy.localized('隐藏 API Key', 'Hide API Key')
+                              : copy.localized('显示 API Key', 'Show API Key'),
+                          onPressed: saving ? null : onToggleApiKey,
+                          icon: Icon(
+                            showApiKey
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                            size: _px(context, 18),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                    ],
+                    SizedBox(height: _px(context, 16)),
+                    _EditableValueField(
+                      fieldKey: const ValueKey<String>(
+                        'desktop-settings-ai-base-url',
+                      ),
+                      label: copy.localized('接口地址', 'Base URL'),
+                      controller: baseUrlController,
+                      enabled: !saving && !managed,
+                      onChanged: onAiFieldChanged,
                     ),
-                  ),
+                    SizedBox(height: _px(context, 16)),
+                    if (stackPairs) ...<Widget>[
+                      reasoningField,
+                      SizedBox(height: _px(context, 16)),
+                      speedField,
+                    ] else
+                      Row(
+                        children: <Widget>[
+                          Expanded(child: reasoningField),
+                          SizedBox(width: _px(context, 16)),
+                          Expanded(child: speedField),
+                        ],
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+          const _SettingsGroupDivider(),
+          Container(
+            color: desktopColors(context).soft.withValues(alpha: 0.4),
+            padding: EdgeInsets.symmetric(
+              horizontal: _px(context, 24),
+              vertical: _px(context, 16),
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final Widget statusLabel = _AiStatusLabel(
+                  status: controller.aiConnectivityStatus,
+                  hasKey: hasKey,
+                  copy: copy,
+                  saving: saving,
+                  checkStep: checkStep,
+                  draftChanged: draftChanged,
+                  feedback: feedback,
+                  feedbackSucceeded: feedbackSucceeded,
+                  fastSelected: responseSpeed == AiResponseSpeed.fast,
+                );
+                if (constraints.maxWidth < 460) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      statusLabel,
+                      SizedBox(height: _px(context, 12)),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: saveCheckAction,
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: <Widget>[
+                    Expanded(child: statusLabel),
+                    SizedBox(width: _px(context, 16)),
+                    saveCheckAction,
+                  ],
+                );
+              },
+            ),
           ),
         ],
       ),

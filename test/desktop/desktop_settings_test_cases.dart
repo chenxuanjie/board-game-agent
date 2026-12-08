@@ -14,6 +14,21 @@ class _DesktopSettingsTestContext {
   _InMemoryPreferencesService get preferences => _preferences();
 }
 
+Future<void> _selectDesktopSettingsTab(
+  WidgetTester tester,
+  String tab, {
+  bool settle = true,
+}) async {
+  final finder = find.byKey(ValueKey<String>('desktop-settings-tab-$tab'));
+  await tester.ensureVisible(finder);
+  await tester.tap(finder);
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+}
+
 void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
   testWidgets(
     'desktop Windows update shortcut invokes the check action separately from About',
@@ -27,6 +42,7 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
         onOpenAbout: () => about++,
       );
       await _navigate(tester, '设置');
+      await _selectDesktopSettingsTab(tester, 'about');
       final update = find.byKey(
         const ValueKey('desktop-settings-check-updates'),
       );
@@ -50,11 +66,13 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
       onOpenAbout: () => aboutCalls++,
     );
     await _navigate(tester, '设置');
+    await _selectDesktopSettingsTab(tester, 'about');
     await tester.ensureVisible(find.text('关于应用'));
     await tester.tap(find.text('关于应用'));
     await tester.pumpAndSettle();
     expect(aboutCalls, 1);
     expect(find.byType(DesktopSettingsPane), findsOneWidget);
+    await _selectDesktopSettingsTab(tester, 'ai');
     expect(
       find.byKey(const ValueKey<String>('desktop-settings-ai-save-check')),
       findsOneWidget,
@@ -75,18 +93,6 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
       expect(context.preferences._aiApiConfig?.apiKey, 'test-secret-key');
       await _mount(tester, context.controller, const Size(1280, 800));
       await _navigate(tester, '设置');
-
-      final Finder apiKeyField = find.byKey(
-        const ValueKey<String>('desktop-settings-ai-api-key'),
-      );
-      expect(tester.widget<TextField>(apiKeyField).obscureText, isTrue);
-      await tester.tap(find.byTooltip('显示 API Key'));
-      await tester.pumpAndSettle();
-      expect(tester.widget<TextField>(apiKeyField).obscureText, isFalse);
-      expect(
-        tester.widget<TextField>(apiKeyField).controller?.text,
-        'test-secret-key',
-      );
 
       final Finder updateSwitchRow = find.byKey(
         const ValueKey<String>('desktop-settings-startup-update-check'),
@@ -138,6 +144,19 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
       expect(context.controller.colorScheme, ColorSchemeOption.warmwoodStudy);
       expect(context.preferences._colorScheme, ColorSchemeOption.warmwoodStudy);
 
+      await _selectDesktopSettingsTab(tester, 'ai');
+      final Finder apiKeyField = find.byKey(
+        const ValueKey<String>('desktop-settings-ai-api-key'),
+      );
+      expect(tester.widget<TextField>(apiKeyField).obscureText, isTrue);
+      await tester.tap(find.byTooltip('显示 API Key'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(apiKeyField).obscureText, isFalse);
+      expect(
+        tester.widget<TextField>(apiKeyField).controller?.text,
+        'test-secret-key',
+      );
+
       expect(find.byType(Slider), findsNothing);
       expect(find.text('立即同步'), findsNothing);
       expect(find.text('恢复默认设置'), findsNothing);
@@ -150,6 +169,7 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
   ) async {
     await _mount(tester, context.controller, const Size(1280, 800));
     await _navigate(tester, '设置');
+    await _selectDesktopSettingsTab(tester, 'ai');
 
     for (final key in <String>[
       'desktop-settings-ai-provider',
@@ -201,6 +221,7 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
       webDavSettingsController: webDav,
     );
     await _navigate(tester, '设置');
+    await _selectDesktopSettingsTab(tester, 'data');
     final entry = find.byKey(const ValueKey('desktop-settings-webdav-config'));
     await tester.ensureVisible(entry);
     await tester.tap(entry);
@@ -272,6 +293,7 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
     );
     await _mount(tester, context.controller, const Size(1280, 800));
     await _navigate(tester, '设置');
+    await _selectDesktopSettingsTab(tester, 'ai');
 
     final Finder effort = find.descendant(
       of: find.byKey(const ValueKey<String>('desktop-settings-ai-reasoning')),
@@ -363,7 +385,11 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
         theme: buildDesktopTheme(),
         home: Scaffold(
           body: SingleChildScrollView(
-            child: DesktopSettingsPane(controller: local, onOpenAbout: () {}),
+            child: DesktopSettingsPane(
+              controller: local,
+              focusAiSettings: true,
+              onOpenAbout: () {},
+            ),
           ),
         ),
       ),
@@ -491,21 +517,24 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
     await tester.tap(find.text('English').last);
     for (int attempt = 0; attempt < 30; attempt++) {
       await tester.pump(const Duration(milliseconds: 100));
-      if (find.text('General').evaluate().isNotEmpty) {
+      if (find.text('General & Appearance').evaluate().isNotEmpty) {
         break;
       }
     }
 
     expect(context.controller.language, AppLanguage.en);
     expect(find.text('App preferences and services'), findsNothing);
-    expect(find.text('General'), findsOneWidget);
+    expect(find.text('General & Appearance'), findsOneWidget);
+    expect(find.text('Interface language'), findsOneWidget);
+    expect(find.text('Import / Export all'), findsOneWidget);
     expect(find.text('AI Service'), findsOneWidget);
     expect(find.text('Appearance & Theme'), findsOneWidget);
     expect(find.text('Notification Settings'), findsNothing);
-    expect(find.text('Servers & resources'), findsOneWidget);
+    expect(find.text('Library & Connections'), findsOneWidget);
     expect(find.text('About & Updates'), findsOneWidget);
     expect(find.text('应用偏好与服务'), findsNothing);
     expect(find.text('通知设置'), findsNothing);
+    await _selectDesktopSettingsTab(tester, 'ai', settle: false);
     final speed = find.byKey(
       const ValueKey<String>('desktop-settings-ai-speed'),
     );
@@ -520,6 +549,95 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
     expect(find.text('快速'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'focusAiSettings opens AI tab directly and settings tabs unify 10px button shapes',
+    (tester) async {
+      final webDav = WebDavSettingsController(
+        store: _MemoryWebDavSettingsStore(const WebDavSettings()),
+        connectionTester: const _SuccessfulWebDavConnectionTester(),
+      );
+      await webDav.load();
+      addTearDown(webDav.dispose);
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildDesktopTheme(),
+          home: Scaffold(
+            body: DesktopMetricsScope(
+              metrics: DesktopResponsive.metricsFor(const Size(1280, 800)),
+              child: SingleChildScrollView(
+                child: DesktopSettingsPane(
+                  controller: context.controller,
+                  focusAiSettings: true,
+                  webDavSettingsController: webDav,
+                  onOpenAbout: () {},
+                  onCheckUpdates: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // focusAiSettings opens straight on the AI tab.
+      expect(
+        find.byKey(const ValueKey<String>('desktop-settings-panel-ai')),
+        findsOneWidget,
+      );
+      final saveSurface = tester.widget<Container>(
+        find.byKey(const ValueKey('loading-action-surface')),
+      );
+      expect(
+        (saveSurface.decoration as BoxDecoration?)?.borderRadius,
+        BorderRadius.circular(10),
+      );
+      expect(
+        tester
+            .getSize(
+              find.byKey(
+                const ValueKey<String>('desktop-settings-ai-save-check'),
+              ),
+            )
+            .height,
+        closeTo(40, 1.0),
+      );
+
+      // Library & Connections tab unifies all action buttons to 10px rounded-rect.
+      await _selectDesktopSettingsTab(tester, 'data');
+      for (final key in const <String>[
+        'library-check-quick',
+        'desktop-settings-test-sources',
+        'desktop-settings-webdav-config',
+      ]) {
+        final button = tester.widget<ButtonStyleButton>(
+          find.byKey(ValueKey<String>(key)),
+        );
+        final shape =
+            button.style?.shape?.resolve(<WidgetState>{})
+                as RoundedRectangleBorder?;
+        expect(shape?.borderRadius, BorderRadius.circular(10));
+      }
+
+      // About tab unifies both buttons to 10px rounded-rect.
+      await _selectDesktopSettingsTab(tester, 'about');
+      for (final key in const <String>[
+        'desktop-settings-check-updates',
+        'desktop-settings-open-about',
+      ]) {
+        final button = tester.widget<ButtonStyleButton>(
+          find.byKey(ValueKey<String>(key)),
+        );
+        final shape =
+            button.style?.shape?.resolve(<WidgetState>{})
+                as RoundedRectangleBorder?;
+        expect(shape?.borderRadius, BorderRadius.circular(10));
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _GatedDesktopAiService extends _FakeAiService {

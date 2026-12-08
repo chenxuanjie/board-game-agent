@@ -24,6 +24,10 @@ void _registerDesktopTypographyTests(_DesktopWorkspaceTestContext context) {
       expect(tester.takeException(), isNull);
 
       await _navigate(tester, '设置');
+      await tester.tap(
+        find.byKey(const ValueKey<String>('desktop-settings-tab-ai')),
+      );
+      await tester.pumpAndSettle();
       final speed = find.byKey(
         const ValueKey<String>('desktop-settings-ai-speed'),
       );

@@ -18,60 +18,69 @@ class _GeneralCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppCopy copy = controller.copy;
-    return _SettingsCard(
-      icon: Icons.tune_rounded,
-      title: copy.localized('通用', 'General'),
+    return _SettingsGroupSurface(
+      cardKey: ValueKey<String>(
+        'desktop-settings-card-${copy.localized('通用', 'General')}',
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          _FieldLabel(label: copy.localized('语言', 'Language')),
-          SizedBox(height: _px(context, 5)),
-          SizedBox(
-            height: _px(context, 42),
-            child: Theme(
-              data: _dropdownTheme(context),
-              child: DropdownButtonFormField<AppLanguage>(
-                key: ValueKey<String>('desktop-settings-language'),
-                initialValue: controller.language,
-                isExpanded: true,
-                borderRadius: BorderRadius.circular(_px(context, 12)),
-                dropdownColor: desktopColors(context).card,
-                decoration: _fieldDecoration(context),
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  fontSize: _font(context, 13),
-                  color: desktopColors(context).text,
-                ),
-                items: AppLanguage.values
-                    .map(
-                      (AppLanguage language) => DropdownMenuItem<AppLanguage>(
-                        value: language,
-                        child: _dropdownOption(
-                          context,
-                          language.label,
-                          selected: language == controller.language,
+          _SettingsActionRow(
+            title: copy.localized('界面语言', 'Interface language'),
+            subtitle: copy.localized(
+              '切换应用界面显示与提示语言',
+              'Switch interface display and prompt language',
+            ),
+            trailing: SizedBox(
+              width: _px(context, 196),
+              height: _px(context, 42),
+              child: Theme(
+                data: _dropdownTheme(context),
+                child: DropdownButtonFormField<AppLanguage>(
+                  key: const ValueKey<String>('desktop-settings-language'),
+                  initialValue: controller.language,
+                  isExpanded: true,
+                  borderRadius: BorderRadius.circular(_px(context, 12)),
+                  dropdownColor: desktopColors(context).card,
+                  decoration: _fieldDecoration(context),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontSize: _font(context, 13),
+                    color: desktopColors(context).text,
+                  ),
+                  items: AppLanguage.values
+                      .map(
+                        (AppLanguage language) => DropdownMenuItem<AppLanguage>(
+                          value: language,
+                          child: _dropdownOption(
+                            context,
+                            language.label,
+                            selected: language == controller.language,
+                          ),
                         ),
+                      )
+                      .toList(growable: false),
+                  selectedItemBuilder: (context) => <Widget>[
+                    for (final language in AppLanguage.values)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(language.label),
                       ),
-                    )
-                    .toList(growable: false),
-                selectedItemBuilder: (context) => <Widget>[
-                  for (final language in AppLanguage.values)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(language.label),
-                    ),
-                ],
-                onChanged: saving
-                    ? null
-                    : (value) {
-                        if (value != null) onLanguage(value);
-                      },
+                  ],
+                  onChanged: saving
+                      ? null
+                      : (value) {
+                          if (value != null) onLanguage(value);
+                        },
+                ),
               ),
             ),
           ),
-          SizedBox(height: _px(context, 7)),
-          if (!kIsWeb) ...[
+          if (!kIsWeb) ...<Widget>[
+            const _SettingsGroupDivider(),
             _SettingSwitchRow(
-              key: ValueKey<String>('desktop-settings-startup-update-check'),
+              key: const ValueKey<String>(
+                'desktop-settings-startup-update-check',
+              ),
               title: copy.localized('启动时检查更新', 'Check for updates on startup'),
               subtitle: copy.localized(
                 '启动应用时自动检查当前平台的新版本',
@@ -80,13 +89,16 @@ class _GeneralCard extends StatelessWidget {
               value: controller.checkForUpdates,
               onChanged: saving ? null : onStartupUpdates,
             ),
-            SizedBox(height: _px(context, 4)),
           ],
+          const _SettingsGroupDivider(),
           _SettingSwitchRow(
-            key: ValueKey<String>('desktop-settings-voice-reply'),
+            key: const ValueKey<String>('desktop-settings-voice-reply'),
             title: copy.localized('语音朗读', 'Voice output'),
             subtitle: controller.voiceReplyAvailable
-                ? ''
+                ? copy.localized(
+                    '回答完成后自动朗读内容',
+                    'Read assistant replies aloud automatically',
+                  )
                 : copy.localized('当前设备不可用', 'Unavailable on this device'),
             value: controller.voiceReplyEnabled,
             onChanged: !saving && controller.voiceReplyAvailable
@@ -117,29 +129,61 @@ class _AppearanceCard extends StatelessWidget {
       ColorSchemeOption.spatialCinema,
     ];
     final AppCopy copy = controller.copy;
-    return _SettingsCard(
-      icon: Icons.palette_outlined,
-      title: copy.localized('外观与主题', 'Appearance & Theme'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              for (int index = 0; index < schemes.length; index++) ...<Widget>[
-                if (index > 0) SizedBox(width: _px(context, 7)),
-                Expanded(
-                  child: _ThemePreview(
-                    scheme: schemes[index],
-                    selected: controller.colorScheme == schemes[index],
-                    enabled: !saving,
-                    label: controller.copy.colorSchemeName(schemes[index]),
-                    onTap: () => onSelectTheme(schemes[index]),
+    return _SettingsGroupSurface(
+      cardKey: ValueKey<String>(
+        'desktop-settings-card-${copy.localized('外观与主题', 'Appearance & Theme')}',
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(_px(context, 24)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              copy.localized('外观与主题', 'Appearance & Theme'),
+              style: TextStyle(
+                fontSize: _font(context, 16),
+                height: 1.25,
+                fontWeight: FontWeight.w700,
+                color: desktopColors(context).text,
+              ),
+            ),
+            SizedBox(height: _px(context, 4)),
+            Text(
+              copy.colorSchemeHint,
+              style: TextStyle(
+                fontSize: _font(context, 13),
+                height: 1.35,
+                color: desktopColors(context).secondaryText,
+              ),
+            ),
+            SizedBox(height: _px(context, 18)),
+            Row(
+              children: <Widget>[
+                for (
+                  int index = 0;
+                  index < schemes.length;
+                  index++
+                ) ...<Widget>[
+                  if (index > 0) SizedBox(width: _px(context, 16)),
+                  Expanded(
+                    child: _ThemePreview(
+                      scheme: schemes[index],
+                      selected: controller.colorScheme == schemes[index],
+                      enabled: !saving,
+                      label: controller.copy.colorSchemeName(schemes[index]),
+                      statusText: controller.colorScheme == schemes[index]
+                          ? copy.localized('使用中', 'Active')
+                          : schemes[index] == ColorSchemeOption.spatialCinema
+                          ? copy.localized('深色沉浸', 'Dark cinema')
+                          : copy.localized('温暖浅色', 'Warm light'),
+                      onTap: () => onSelectTheme(schemes[index]),
+                    ),
                   ),
-                ),
+                ],
               ],
-            ],
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -151,6 +195,7 @@ class _ThemePreview extends StatelessWidget {
     required this.selected,
     required this.enabled,
     required this.label,
+    required this.statusText,
     required this.onTap,
   });
 
@@ -158,12 +203,14 @@ class _ThemePreview extends StatelessWidget {
   final bool selected;
   final bool enabled;
   final String label;
+  final String statusText;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final DesktopMetrics metrics = DesktopMetricsScope.of(context);
     final AppPalette palette = PaletteRegistry.of(scheme);
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
     return Tooltip(
       message: label,
       child: Semantics(
@@ -175,53 +222,74 @@ class _ThemePreview extends StatelessWidget {
           cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
           child: InkWell(
             onTap: enabled ? onTap : null,
-            borderRadius: BorderRadius.circular(metrics.radius(9)),
+            borderRadius: BorderRadius.circular(metrics.radius(12)),
             child: AnimatedContainer(
               key: ValueKey<String>('desktop-settings-theme-${scheme.code}'),
               duration: AppMotion.duration(context),
-              padding: EdgeInsets.all(metrics.px(5)),
+              padding: EdgeInsets.all(metrics.px(14)),
               decoration: BoxDecoration(
                 color: selected
                     ? desktopTone(
                         context,
-                        Color(0xFFFFF2E9),
+                        const Color(0xFFFFF4ED),
                         DesktopToneRole.selected,
                       )
                     : desktopColors(context).card,
-                borderRadius: BorderRadius.circular(metrics.radius(9)),
+                borderRadius: BorderRadius.circular(metrics.radius(12)),
                 border: Border.all(
                   color: selected
                       ? desktopColors(context).orange
                       : desktopTone(
                           context,
-                          Color(0x1AA76D48),
+                          const Color(0x1FA76D48),
                           DesktopToneRole.line,
                         ),
-                  width: selected ? metrics.px(1.5) : 1,
+                  width: selected ? metrics.px(2) : 1,
                 ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   SizedBox(
-                    height: metrics.px(45),
+                    height: metrics.px(84),
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(metrics.radius(5)),
+                      borderRadius: BorderRadius.circular(metrics.radius(8)),
                       child: _ThemeMiniature(palette: palette),
                     ),
                   ),
-                  SizedBox(height: metrics.px(4)),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: metrics.font(11),
-                      height: 1.1,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                      color: desktopColors(context).text,
-                    ),
+                  SizedBox(height: metrics.px(12)),
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: metrics.font(14),
+                            height: 1.2,
+                            fontWeight: selected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: desktopColors(context).text,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        statusText,
+                        style: TextStyle(
+                          fontSize: metrics.font(12.5),
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: selected
+                              ? (isDark
+                                    ? Colors.white
+                                    : desktopColors(context).orange)
+                              : desktopColors(context).secondaryText,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
