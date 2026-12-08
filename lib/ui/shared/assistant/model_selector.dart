@@ -21,6 +21,7 @@ class AssistantModelSelector extends StatefulWidget {
     this.useGlobalMode = false,
     this.compact = false,
     this.iconOnly = false,
+    this.iconColor,
     this.onOpenChanged,
   });
 
@@ -30,6 +31,7 @@ class AssistantModelSelector extends StatefulWidget {
   final bool useGlobalMode;
   final bool compact;
   final bool iconOnly;
+  final Color? iconColor;
   final ValueChanged<bool>? onOpenChanged;
 
   @override
@@ -220,7 +222,11 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 if (widget.iconOnly)
-                  Icon(Icons.tune_rounded, size: 22, color: palette.textPrimary)
+                  Icon(
+                    Icons.tune_rounded,
+                    size: 22,
+                    color: widget.iconColor ?? palette.textPrimary,
+                  )
                 else ...[
                   Flexible(
                     child: Text(

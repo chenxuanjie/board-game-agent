@@ -14,12 +14,19 @@ import 'package:board_game_agent/features/skins/models/skin_shop_models.dart';
 import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
 import 'package:board_game_agent/ui/desktop/settings_pane.dart';
 import 'package:board_game_agent/ui/mobile/settings_screen.dart';
+import 'package:board_game_agent/ui/shared/assistant/assistant_presentation.dart';
+import 'package:board_game_agent/ui/shared/assistant/fireside_composer_surface.dart';
 import 'package:board_game_agent/ui/shared/skin_shop_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/catalog_fixture.dart';
+
+Widget _reduceMotion(BuildContext context, Widget? child) => MediaQuery(
+  data: MediaQuery.of(context).copyWith(disableAnimations: true),
+  child: child!,
+);
 
 AppController _createController() => AppController(
   preferencesService: PreferencesService(),
@@ -172,6 +179,7 @@ void main() {
             animation: controller,
             builder: (BuildContext context, Widget? _) {
               return MaterialApp(
+                builder: _reduceMotion,
                 theme: AppTheme.buildTheme(controller.palette),
                 home: DesktopMetricsScope(
                   metrics: DesktopResponsive.metricsFor(const Size(1280, 900)),
@@ -218,6 +226,11 @@ void main() {
         await tester.ensureVisible(firesideCard);
         await tester.tap(firesideCard);
         await tester.pumpAndSettle();
+        expect(find.byType(FiresideComposerSurface), findsOneWidget);
+        expect(
+          controller.equippedSkinIdFor(SkinSlot.composer),
+          SkinShopCatalog.composerDefaultId,
+        );
 
         await tester.enterText(
           find.byKey(const ValueKey<String>('skin-shop-sandbox-input')),
@@ -257,6 +270,79 @@ void main() {
     );
 
     testWidgets(
+      'Equipped Fireside renders in the wide composer and preserves the draft and focus across width changes',
+      (tester) async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final controller = _createController();
+        final draft = TextEditingController();
+        addTearDown(controller.dispose);
+        addTearDown(draft.dispose);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(1280, 900);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: _reduceMotion,
+            theme: AppTheme.buildTheme(controller.palette),
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 820,
+                  child: AssistantComposer(
+                    controller: controller,
+                    textController: draft,
+                    useGlobalMode: true,
+                    onSend: () async {},
+                    desktop: true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final field = find.byKey(const ValueKey('assistant-draft'));
+        await tester.enterText(field, '未发送的桌游问题');
+        final editable = tester.state<EditableTextState>(
+          find.byType(EditableText),
+        );
+        expect(find.byType(FiresideComposerSurface), findsNothing);
+
+        await controller.unlockSkin(SkinShopCatalog.composerFiresideId);
+        await controller.equipSkin(
+          SkinSlot.composer,
+          SkinShopCatalog.composerFiresideId,
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(FiresideComposerSurface), findsOneWidget);
+        expect(
+          tester.state<EditableTextState>(find.byType(EditableText)),
+          same(editable),
+        );
+
+        tester.view.physicalSize = const Size(690, 900);
+        await tester.pumpAndSettle();
+        expect(find.byType(FiresideComposerSurface), findsNothing);
+        expect(draft.text, '未发送的桌游问题');
+        expect(
+          tester.state<EditableTextState>(find.byType(EditableText)),
+          same(editable),
+        );
+        expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+
+        await controller.equipSkin(
+          SkinSlot.composer,
+          SkinShopCatalog.composerDefaultId,
+        );
+        tester.view.physicalSize = const Size(1280, 900);
+        await tester.pumpAndSettle();
+        expect(find.byType(FiresideComposerSurface), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
       'Soft theme recommendation dialog lets user keep theme or switch theme on equip',
       (WidgetTester tester) async {
         SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -272,7 +358,8 @@ void main() {
             builder: (BuildContext context, Widget? _) {
               return MaterialApp(
                 theme: AppTheme.buildTheme(controller.palette),
-                home: SkinShopScreen(controller: controller),
+                builder: _reduceMotion,
+                home: SkinShopScreen(controller: controller, desktop: true),
               );
             },
           ),

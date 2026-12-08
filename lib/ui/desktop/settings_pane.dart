@@ -117,7 +117,8 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
   Future<void> _openSkinShop() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => SkinShopScreen(controller: widget.controller),
+        builder: (_) =>
+            SkinShopScreen(controller: widget.controller, desktop: true),
       ),
     );
   }

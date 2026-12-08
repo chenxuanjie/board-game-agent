@@ -104,6 +104,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('LIGHT-PREVIEW'), findsOneWidget);
+      final AnimatedContainer stageBox = tester.widget<AnimatedContainer>(
+        find.byKey(const ValueKey<String>('skin-shop-preview-stage')),
+      );
+      expect(stageBox.clipBehavior, Clip.antiAlias);
       await tester.tap(find.text('影院背景'));
       await tester.pumpAndSettle();
       expect(find.text('DARK-PREVIEW'), findsOneWidget);

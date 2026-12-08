@@ -9,6 +9,7 @@ import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/color_scheme_option.dart';
 import '../../features/skins/models/skin_shop_models.dart';
+import 'assistant/fireside_composer_surface.dart';
 import 'skin_shop_kit/skin_shop_kit.dart';
 
 /// Multi-slot Skin Shop screen shared by both desktop and mobile settings.
@@ -21,10 +22,12 @@ class SkinShopScreen extends StatefulWidget {
     super.key,
     required this.controller,
     this.initialSlot = SkinSlot.composer,
+    this.desktop = false,
   });
 
   final AppController controller;
   final SkinSlot initialSlot;
+  final bool desktop;
 
   @override
   State<SkinShopScreen> createState() => _SkinShopScreenState();
@@ -323,6 +326,7 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
             skinId: skin.id,
             previewDark: previewDark,
             isChinese: copy.isChinese,
+            desktop: widget.desktop,
           ),
     );
   }
@@ -553,11 +557,13 @@ class _SkinComposerSandboxPreview extends StatefulWidget {
     required this.skinId,
     required this.previewDark,
     required this.isChinese,
+    required this.desktop,
   });
 
   final String skinId;
   final bool previewDark;
   final bool isChinese;
+  final bool desktop;
 
   @override
   State<_SkinComposerSandboxPreview> createState() =>
@@ -569,6 +575,7 @@ class _SkinComposerSandboxPreviewState
   final TextEditingController _textController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   bool _sentHintVisible = false;
+  int _sendPulse = 0;
 
   @override
   void initState() {
@@ -603,6 +610,7 @@ class _SkinComposerSandboxPreviewState
     setState(() {
       _textController.clear();
       _sentHintVisible = true;
+      _sendPulse++;
     });
   }
 
@@ -616,9 +624,38 @@ class _SkinComposerSandboxPreviewState
     final String hintText = widget.isChinese
         ? '在这里试打几字，体验输入栏皮肤手感与光效...'
         : 'Type here to test this composer skin feel & glow...';
+    final bool fireside =
+        widget.skinId == SkinShopCatalog.composerFiresideId &&
+        FiresideComposerSurface.supportsViewport(
+          context,
+          desktop: widget.desktop,
+        );
 
     final Widget composer = switch (widget.skinId) {
-      SkinShopCatalog.composerFiresideId => _buildFiresideComposer(
+      SkinShopCatalog.composerFiresideId when fireside => Padding(
+        padding: const EdgeInsets.fromLTRB(34, 44, 34, 16),
+        child: FiresideComposerSurface(
+          textController: _textController,
+          focused: _focusNode.hasFocus,
+          sendPulse: _sendPulse,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
+            child: _composerInner(
+              textColor: FiresideComposerSurface.textColor,
+              hintColor: FiresideComposerSurface.hintColor,
+              hintText: hintText,
+              chipColor: const Color(0xFFF7E4CC),
+              chipTextColor: const Color(0xFF8F4221),
+              sendBackground: FiresideComposerSurface.actionColor,
+              sendForeground: Colors.white,
+              chipLabel: widget.isChinese ? '壁炉暖光' : 'Fireside',
+              chipIcon: Icons.local_fire_department_rounded,
+              fireside: true,
+            ),
+          ),
+        ),
+      ),
+      SkinShopCatalog.composerFiresideId => _buildCompactFiresideComposer(
         context,
         duration: duration,
         energy: energy,
@@ -648,13 +685,13 @@ class _SkinComposerSandboxPreviewState
 
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
+        constraints: BoxConstraints(maxWidth: fireside ? 820 : 560),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             composer,
-            const SizedBox(height: 16),
+            SizedBox(height: fireside ? 22 : 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: <Widget>[
@@ -749,7 +786,7 @@ class _SkinComposerSandboxPreviewState
     );
   }
 
-  Widget _buildFiresideComposer(
+  Widget _buildCompactFiresideComposer(
     BuildContext context, {
     required Duration duration,
     required double energy,
@@ -965,6 +1002,7 @@ class _SkinComposerSandboxPreviewState
     required Color sendForeground,
     required String chipLabel,
     IconData chipIcon = Icons.auto_awesome_outlined,
+    bool fireside = false,
   }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -978,7 +1016,11 @@ class _SkinComposerSandboxPreviewState
           maxLines: 2,
           textInputAction: TextInputAction.send,
           onSubmitted: (_) => _handleSandboxSend(),
-          style: TextStyle(fontSize: 13.5, height: 1.35, color: textColor),
+          style: TextStyle(
+            fontSize: fireside ? 15 : 13.5,
+            height: fireside ? 1.6 : 1.35,
+            color: textColor,
+          ),
           decoration: InputDecoration(
             isDense: true,
             filled: false,
@@ -989,7 +1031,10 @@ class _SkinComposerSandboxPreviewState
             focusedBorder: InputBorder.none,
             contentPadding: const EdgeInsets.symmetric(vertical: 4),
             hintText: hintText,
-            hintStyle: TextStyle(fontSize: 13.5, color: hintColor),
+            hintStyle: TextStyle(
+              fontSize: fireside ? 15 : 13.5,
+              color: hintColor,
+            ),
           ),
         ),
         const SizedBox(height: 8),
@@ -1021,16 +1066,24 @@ class _SkinComposerSandboxPreviewState
             Material(
               color: sendBackground,
               borderRadius: BorderRadius.circular(999),
-              child: InkWell(
-                onTap: _handleSandboxSend,
-                borderRadius: BorderRadius.circular(999),
-                child: SizedBox(
-                  width: 30,
-                  height: 30,
-                  child: Icon(
-                    Icons.arrow_upward_rounded,
-                    size: 16,
-                    color: sendForeground,
+              child: Ink(
+                decoration: fireside && !MediaQuery.highContrastOf(context)
+                    ? const BoxDecoration(
+                        gradient: FiresideComposerSurface.actionGradient,
+                        shape: BoxShape.circle,
+                      )
+                    : null,
+                child: InkWell(
+                  onTap: _handleSandboxSend,
+                  borderRadius: BorderRadius.circular(999),
+                  child: SizedBox(
+                    width: fireside ? 40 : 30,
+                    height: fireside ? 40 : 30,
+                    child: Icon(
+                      Icons.arrow_upward_rounded,
+                      size: fireside ? 20 : 16,
+                      color: sendForeground,
+                    ),
                   ),
                 ),
               ),

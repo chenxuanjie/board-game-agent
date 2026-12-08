@@ -385,6 +385,7 @@ class SkinShopPreviewStage extends StatelessWidget {
                 key: const ValueKey<String>('skin-shop-preview-stage'),
                 duration: style.duration(context),
                 curve: style.animationCurve,
+                clipBehavior: Clip.antiAlias,
                 padding: EdgeInsets.symmetric(
                   horizontal: style.px(16),
                   vertical: style.px(22),
