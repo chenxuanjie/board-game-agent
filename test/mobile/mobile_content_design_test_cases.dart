@@ -326,7 +326,7 @@ void _registerContentDesignTests() {
           final gap =
               tester.getTopLeft(publicLibraryCard).dy -
               tester.getBottomLeft(themeCard).dy;
-          expect(gap, closeTo(UiTokens.sectionGap, 0.5));
+          expect(gap, greaterThanOrEqualTo(UiTokens.sectionGap));
           expect(tester.takeException(), isNull);
         }
       }

@@ -295,69 +295,35 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
     await _navigate(tester, '设置');
     await _selectDesktopSettingsTab(tester, 'ai');
 
-    final Finder effort = find.descendant(
-      of: find.byKey(const ValueKey<String>('desktop-settings-ai-reasoning')),
-      matching: find.byType(DropdownButtonFormField<AiReasoningEffort>),
+    final Finder effort = find.byKey(
+      const ValueKey<String>('desktop-settings-ai-reasoning'),
     );
-    final Finder speed = find.descendant(
-      of: find.byKey(const ValueKey<String>('desktop-settings-ai-speed')),
-      matching: find.byType(DropdownButtonFormField<AiResponseSpeed>),
+    final Finder speed = find.byKey(
+      const ValueKey<String>('desktop-settings-ai-speed'),
     );
     expect(effort, findsOneWidget);
     expect(speed, findsOneWidget);
     await tester.ensureVisible(effort);
-    await tester.tap(effort);
-    await tester.pumpAndSettle();
     expect(find.text('无'), findsNothing);
-    final reasoningDropdown = tester.widget<DropdownButton<AiReasoningEffort>>(
-      find.descendant(
-        of: effort,
-        matching: find.byType(DropdownButton<AiReasoningEffort>),
-      ),
-    );
+    expect(find.text('自动'), findsNothing);
     expect(
-      reasoningDropdown.items!.map((item) => item.value),
-      isNot(contains(AiReasoningEffort.automatic)),
+      find.descendant(of: effort, matching: find.text('最高')),
+      findsOneWidget,
     );
-    expect(
-      reasoningDropdown.items!.map((item) => item.value),
-      isNot(contains(AiReasoningEffort.none)),
-    );
-    expect(find.text('最高'), findsWidgets);
-    await tester.tap(find.text('最高').last);
+    await tester.tap(find.descendant(of: effort, matching: find.text('最高')));
     await tester.pumpAndSettle();
     expect(find.textContaining('配置已修改，请保存并检测'), findsOneWidget);
     expect(find.textContaining('请求值：'), findsNothing);
 
-    final speedDropdown = tester.widget<DropdownButton<AiResponseSpeed>>(
-      find.descendant(
-        of: speed,
-        matching: find.byType(DropdownButton<AiResponseSpeed>),
-      ),
-    );
-    expect(speedDropdown.value, AiResponseSpeed.standard);
-    expect(speedDropdown.items!.map((item) => item.value), [
+    final speedControl = tester
+        .widget<SettingsSegmentedControl<AiResponseSpeed>>(speed);
+    expect(speedControl.selectedValue, AiResponseSpeed.standard);
+    expect(speedControl.options.map((option) => option.value), [
       AiResponseSpeed.standard,
       AiResponseSpeed.fast,
     ]);
     await tester.ensureVisible(speed);
-    await tester.tap(speed);
-    await tester.pumpAndSettle();
-    final selectedOption = find
-        .ancestor(of: find.text('标准').last, matching: find.byType(Container))
-        .first;
-    final selectedDecoration =
-        tester.widget<Container>(selectedOption).decoration as BoxDecoration?;
-    expect(selectedDecoration?.borderRadius, BorderRadius.circular(8));
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-    await tester.pumpAndSettle();
-    final focusedOption = find
-        .ancestor(of: find.text('快速').last, matching: find.byType(Container))
-        .first;
-    final focusedDecoration =
-        tester.widget<Container>(focusedOption).decoration as BoxDecoration?;
-    expect(focusedDecoration?.color, DesktopColors.soft);
-    await tester.tap(find.text('快速').last);
+    await tester.tap(find.descendant(of: speed, matching: find.text('快速')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Fast 可能额外计费'), findsOneWidget);
     expect(find.textContaining('service_tier='), findsNothing);
@@ -426,14 +392,11 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
       findsNothing,
     );
 
-    final Finder speed = find.descendant(
-      of: find.byKey(const ValueKey<String>('desktop-settings-ai-speed')),
-      matching: find.byType(DropdownButtonFormField<AiResponseSpeed>),
+    final Finder speed = find.byKey(
+      const ValueKey<String>('desktop-settings-ai-speed'),
     );
     await tester.ensureVisible(speed);
-    await tester.tap(speed);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('快速').last);
+    await tester.tap(find.descendant(of: speed, matching: find.text('快速')));
     await tester.pumpAndSettle();
     expect(find.textContaining('配置已修改，请保存并检测'), findsOneWidget);
     expect(find.textContaining('连接正常：'), findsNothing);
@@ -526,7 +489,7 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
     expect(find.text('App preferences and services'), findsNothing);
     expect(find.text('General & Appearance'), findsOneWidget);
     expect(find.text('Interface language'), findsOneWidget);
-    expect(find.text('Import / Export all'), findsOneWidget);
+    expect(find.text('Import / Export'), findsOneWidget);
     expect(find.text('AI Service'), findsOneWidget);
     expect(find.text('Appearance & Theme'), findsOneWidget);
     expect(find.text('Notification Settings'), findsNothing);
@@ -539,11 +502,14 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
       const ValueKey<String>('desktop-settings-ai-speed'),
     );
     await tester.ensureVisible(speed);
-    await tester.tap(speed);
-    // Background service status may still animate after changing language.
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Standard').last.hitTestable(), findsOneWidget);
-    expect(find.text('Fast').last.hitTestable(), findsOneWidget);
+    expect(
+      find.descendant(of: speed, matching: find.text('Standard')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: speed, matching: find.text('Fast')).hitTestable(),
+      findsOneWidget,
+    );
     expect(find.text('Standard (Default)'), findsNothing);
     expect(find.text('标准'), findsNothing);
     expect(find.text('快速'), findsNothing);
@@ -582,11 +548,28 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
       );
       await tester.pumpAndSettle();
 
-      // focusAiSettings opens straight on the AI tab.
+      // focusAiSettings opens straight on the AI tab, hides reasoning for
+      // non-reasoning models, and unifies all input/control heights to 40px.
       expect(
         find.byKey(const ValueKey<String>('desktop-settings-panel-ai')),
         findsOneWidget,
       );
+      expect(
+        find.byKey(const ValueKey<String>('desktop-settings-ai-reasoning')),
+        findsNothing,
+      );
+      for (final key in const <String>[
+        'desktop-settings-ai-provider',
+        'desktop-settings-ai-base-url',
+        'desktop-settings-ai-api-key',
+        'desktop-settings-ai-model',
+        'desktop-settings-ai-speed',
+      ]) {
+        expect(
+          tester.getSize(find.byKey(ValueKey<String>(key))).height,
+          closeTo(40, 1.0),
+        );
+      }
       final saveSurface = tester.widget<Container>(
         find.byKey(const ValueKey('loading-action-surface')),
       );
@@ -635,6 +618,18 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
                 as RoundedRectangleBorder?;
         expect(shape?.borderRadius, BorderRadius.circular(10));
       }
+
+      // Spatial Cinema keeps LoadingActionButton parity on AI Save & check.
+      await context.controller.setColorScheme(ColorSchemeOption.spatialCinema);
+      await tester.pumpAndSettle();
+      await _selectDesktopSettingsTab(tester, 'ai');
+      final spatialSaveSurface = tester.widget<Container>(
+        find.byKey(const ValueKey('loading-action-surface')),
+      );
+      expect(
+        (spatialSaveSurface.decoration as BoxDecoration?)?.borderRadius,
+        BorderRadius.circular(10),
+      );
       expect(tester.takeException(), isNull);
     },
   );

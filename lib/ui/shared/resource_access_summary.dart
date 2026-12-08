@@ -25,7 +25,10 @@ class ResourceAccessSummary extends StatelessWidget {
   final bool refreshing;
   final bool refreshEnabled;
 
-  String _label(ConnectivityState state) => controller.copy.localized(
+  static String statusLabel(
+    AppController controller,
+    ConnectivityState state,
+  ) => controller.copy.localized(
     switch (state) {
       ConnectivityState.success => '资源可用',
       ConnectivityState.loading => '正在检测',
@@ -40,38 +43,12 @@ class ResourceAccessSummary extends StatelessWidget {
     },
   );
 
-  Widget _availability(BuildContext context) {
-    final state = controller.assetConnectivityStatus.state;
-    final palette = AppPalette.of(context);
-    final color = switch (state) {
-      ConnectivityState.success => palette.success,
-      ConnectivityState.failure => palette.error,
-      _ => palette.textSecondary,
-    };
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(
-          state == ConnectivityState.success
-              ? Icons.check_circle_outline_rounded
-              : Icons.circle_outlined,
-          size: 16,
-          color: color,
-        ),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(
-            _label(state),
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: color),
-          ),
-        ),
-      ],
-    );
-  }
-
-  void _details(BuildContext context) {
+  static void showDetailsDialog(
+    BuildContext context,
+    AppController controller, {
+    ValueChanged<AssetSourceConfig>? onEdit,
+    void Function(int, int)? onReorder,
+  }) {
     showAppDialog<void>(
       context: context,
       builder: (context) => AnimatedBuilder(
@@ -91,7 +68,7 @@ class ResourceAccessSummary extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _availability(context),
+                    _buildAvailability(context, controller),
                     const SizedBox(height: 12),
                     Text(
                       controller.copy.localized(
@@ -112,7 +89,7 @@ class ResourceAccessSummary extends StatelessWidget {
                           ? null
                           : (source) {
                               Navigator.of(context).pop();
-                              onEdit!(source);
+                              onEdit(source);
                             },
                       onReorder: onReorder,
                     ),
@@ -131,6 +108,50 @@ class ResourceAccessSummary extends StatelessWidget {
       ),
     );
   }
+
+  static Widget _buildAvailability(
+    BuildContext context,
+    AppController controller,
+  ) {
+    final state = controller.assetConnectivityStatus.state;
+    final palette = AppPalette.of(context);
+    final color = switch (state) {
+      ConnectivityState.success => palette.success,
+      ConnectivityState.failure => palette.error,
+      _ => palette.textSecondary,
+    };
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          state == ConnectivityState.success
+              ? Icons.check_circle_outline_rounded
+              : Icons.circle_outlined,
+          size: 16,
+          color: color,
+        ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            statusLabel(controller, state),
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: color),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _availability(BuildContext context) =>
+      _buildAvailability(context, controller);
+
+  void _details(BuildContext context) => showDetailsDialog(
+    context,
+    controller,
+    onEdit: onEdit,
+    onReorder: onReorder,
+  );
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
