@@ -25,10 +25,10 @@ import '../shared/settings_transfer_screen.dart';
 import '../shared/library_check_actions.dart';
 import '../shared/loading_action_button.dart';
 import '../shared/settings_kit/settings_kit.dart';
+import '../shared/theme_preview_miniature.dart';
 import '../../features/settings/models/configuration_transfer.dart';
 import '../../features/settings/services/settings_transfer_service.dart';
 
-import '../../core/theme/palette_registry.dart';
 import '../../core/localization/app_copy.dart';
 import 'desktop_responsive.dart';
 import 'theme.dart';

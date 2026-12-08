@@ -219,6 +219,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    final sourcesEntry = find.byKey(
+      const ValueKey('mobile-settings-data-sources'),
+    );
+    await tester.ensureVisible(sourcesEntry);
+    await tester.tap(sourcesEntry);
+    await tester.pumpAndSettle();
     final entry = find.byKey(
       const ValueKey('mobile-settings-webdav-connection'),
     );

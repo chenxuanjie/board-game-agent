@@ -29,6 +29,7 @@ import 'package:board_game_agent/ui/mobile/game_search_screen.dart';
 import 'package:board_game_agent/ui/mobile/game_detail_screen.dart';
 import 'package:board_game_agent/ui/mobile/rule_materials_screen.dart';
 import 'package:board_game_agent/ui/mobile/settings_screen.dart';
+import 'package:board_game_agent/ui/shared/settings_kit/settings_kit.dart';
 import 'package:board_game_agent/ui/mobile/game_cover.dart';
 import 'package:board_game_agent/ui/shared/game_cover_motion.dart';
 import 'package:board_game_agent/ui/shared/game_ranking_screen.dart';
@@ -318,12 +319,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(MobileSettingsScreen), findsOneWidget);
       expect(
-        tester
-            .widget<ExpansionTile>(
-              find.byKey(const ValueKey('mobile-settings-ai')),
-            )
-            .initiallyExpanded,
-        isTrue,
+        find.byKey(const ValueKey('mobile-settings-ai-page')),
+        findsOneWidget,
       );
       expect(find.byType(TextField).hitTestable(), findsWidgets);
       final highlight = tester.widget<AnimatedContainer>(
@@ -767,10 +764,10 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(720, 1080));
     await tester.pumpAndSettle();
     final appBarBottom = tester.getBottomLeft(find.byType(AppBar)).dy;
-    final languageTop = tester
-        .getTopLeft(find.byKey(const ValueKey('mobile-settings-language')))
+    final themeTop = tester
+        .getTopLeft(find.byKey(const ValueKey('mobile-settings-theme-card')))
         .dy;
-    expect(languageTop - appBarBottom, lessThan(100));
+    expect(themeTop - appBarBottom, lessThan(100));
     await tester.binding.setSurfaceSize(const Size(320, 640));
     await tester.pumpAndSettle();
 
@@ -783,6 +780,10 @@ void main() {
     }
 
     controller.addListener(onLanguageChanged);
+    final languageRow = find.byKey(const ValueKey('mobile-settings-language'));
+    await tester.ensureVisible(languageRow);
+    await tester.tap(languageRow);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('English'));
     await tester.runAsync(
       () => languageChanged.future.timeout(const Duration(seconds: 5)),
@@ -800,7 +801,11 @@ void main() {
       find.byKey(const ValueKey('mobile-settings-theme-cinema')),
       findsNothing,
     );
-    await tester.tap(find.text('Spatial Cinema'));
+    final spatialCard = find.byKey(
+      ValueKey('mobile-settings-theme-${ColorSchemeOption.spatialCinema.code}'),
+    );
+    await tester.ensureVisible(spatialCard);
+    await tester.tap(spatialCard);
     await tester.pumpAndSettle();
     expect(controller.colorScheme, ColorSchemeOption.spatialCinema);
 
@@ -808,40 +813,50 @@ void main() {
     await tester.ensureVisible(aiSection);
     await tester.tap(aiSection);
     await tester.pumpAndSettle();
-    expect(find.text(controller.copy.aiApiPresetLabel), findsOneWidget);
-    final reasoningDropdown = tester.widget<DropdownButton<AiReasoningEffort>>(
-      find.byType(DropdownButton<AiReasoningEffort>),
-    );
     expect(
-      reasoningDropdown.items!.map((item) => item.value),
+      find.byKey(const ValueKey('mobile-settings-ai-page')),
+      findsOneWidget,
+    );
+    expect(find.text(controller.copy.aiApiPresetLabel), findsOneWidget);
+    final reasoningFinder = find.byKey(
+      const ValueKey('mobile-settings-ai-reasoning'),
+    );
+    expect(reasoningFinder, findsOneWidget);
+    final reasoningControl = tester
+        .widget<SettingsSegmentedControl<AiReasoningEffort>>(reasoningFinder);
+    expect(
+      reasoningControl.options.map((item) => item.value),
       isNot(contains(AiReasoningEffort.automatic)),
     );
     expect(
-      reasoningDropdown.items!.map((item) => item.value),
+      reasoningControl.options.map((item) => item.value),
       isNot(contains(AiReasoningEffort.none)),
     );
 
-    final speedDropdown = tester.widget<DropdownButton<AiResponseSpeed>>(
-      find.byType(DropdownButton<AiResponseSpeed>),
-    );
-    expect(speedDropdown.value, AiResponseSpeed.standard);
-    expect(speedDropdown.items!.map((item) => item.value), [
+    final speedFinder = find.byKey(const ValueKey('mobile-settings-ai-speed'));
+    await tester.ensureVisible(speedFinder);
+    final speedControl = tester
+        .widget<SettingsSegmentedControl<AiResponseSpeed>>(speedFinder);
+    expect(speedControl.selectedValue, AiResponseSpeed.standard);
+    expect(speedControl.options.map((item) => item.value), [
       AiResponseSpeed.standard,
       AiResponseSpeed.fast,
     ]);
     expect(find.text(controller.copy.aiApiResponseSpeedHint), findsNothing);
     expect(find.textContaining('请求值：'), findsNothing);
-    final speedField = find.byType(DropdownButton<AiResponseSpeed>);
-    await tester.ensureVisible(speedField);
-    await tester.tap(speedField);
-    await tester.pumpAndSettle();
     await tester.tap(
-      find
-          .text(controller.copy.aiApiResponseSpeedName(AiResponseSpeed.fast))
-          .last,
+      find.descendant(
+        of: speedFinder,
+        matching: find.text(
+          controller.copy.aiApiResponseSpeedName(AiResponseSpeed.fast),
+        ),
+      ),
     );
     await tester.pumpAndSettle();
     expect(find.text(controller.copy.aiApiResponseSpeedHint), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
 
     final aboutEntry = find.byKey(const ValueKey('mobile-settings-about'));
     await tester.ensureVisible(aboutEntry);

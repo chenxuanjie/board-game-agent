@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/platform/android_public_reminders.dart';
 import '../../features/identity/models/service_configuration.dart';
 import '../shared/account_scope.dart';
+import '../shared/settings_kit/settings_kit.dart';
 
 /// Optional system-scheduled public reminders; available to guests as well.
 class AndroidPublicRemindersTile extends StatefulWidget {
@@ -9,9 +10,11 @@ class AndroidPublicRemindersTile extends StatefulWidget {
     super.key,
     required this.checkUpdates,
     this.isChinese = true,
+    this.compact = false,
   });
   final bool checkUpdates;
   final bool isChinese;
+  final bool compact;
   @override
   State<AndroidPublicRemindersTile> createState() =>
       _AndroidPublicRemindersTileState();
@@ -110,21 +113,75 @@ class _AndroidPublicRemindersTileState extends State<AndroidPublicRemindersTile>
   }
 
   @override
-  Widget build(BuildContext context) => SwitchListTile.adaptive(
-    key: const ValueKey('android-public-reminders'),
-    contentPadding: EdgeInsets.zero,
-    value: _enabled,
-    onChanged: _busy ? null : _change,
-    secondary: const Icon(Icons.notifications_active_outlined),
-    title: Text(widget.isChinese ? 'NAS 实时更新提醒' : 'NAS live update reminders'),
-    subtitle: Text(
-      _enabled && !_allowed
-          ? (widget.isChinese
-                ? '系统通知已关闭，请在系统设置中允许通知'
-                : 'Enable notifications in system settings')
-          : (widget.isChinese
-                ? '后台保持连接并显示常驻通知，系统限制可能中断'
-                : 'Keeps a connection and ongoing notification; system limits may interrupt it'),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final bool permissionDenied = _enabled && !_allowed;
+    final Widget? subtitleWidget = widget.compact
+        ? (permissionDenied
+              ? Text(
+                  widget.isChinese
+                      ? '系统通知已关闭，请在系统设置中允许通知'
+                      : 'Enable notifications in system settings',
+                )
+              : null)
+        : Text(
+            permissionDenied
+                ? (widget.isChinese
+                      ? '系统通知已关闭，请在系统设置中允许通知'
+                      : 'Enable notifications in system settings')
+                : (widget.isChinese
+                      ? '后台保持连接并显示常驻通知，系统限制可能中断'
+                      : 'Keeps a connection and ongoing notification; system limits may interrupt it'),
+          );
+    final Widget tile = SwitchListTile.adaptive(
+      key: const ValueKey('android-public-reminders'),
+      contentPadding: widget.compact
+          ? const EdgeInsets.symmetric(horizontal: 16, vertical: 2)
+          : EdgeInsets.zero,
+      value: _enabled,
+      onChanged: _busy ? null : _change,
+      secondary: widget.compact
+          ? null
+          : const Icon(Icons.notifications_active_outlined),
+      title: Text(
+        widget.isChinese ? 'NAS 实时更新提醒' : 'NAS live update reminders',
+        style: widget.compact
+            ? const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)
+            : null,
+      ),
+      subtitle: subtitleWidget,
+    );
+    if (!widget.compact) return tile;
+    final SettingsKitStyle style = SettingsKitScope.of(context);
+    return Theme(
+      data: Theme.of(context).copyWith(
+        switchTheme: SwitchThemeData(
+          thumbColor: WidgetStateProperty.resolveWith<Color?>((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return style.isDark
+                  ? Colors.white.withValues(alpha: 0.45)
+                  : Colors.white.withValues(alpha: 0.9);
+            }
+            return Colors.white;
+          }),
+          trackColor: WidgetStateProperty.resolveWith<Color?>((states) {
+            final bool selected = states.contains(WidgetState.selected);
+            if (states.contains(WidgetState.disabled)) {
+              return style.switchInactiveTrackColor.withValues(alpha: 0.55);
+            }
+            return selected
+                ? style.accentColor
+                : style.switchInactiveTrackColor;
+          }),
+          trackOutlineColor: WidgetStateProperty.resolveWith<Color?>((states) {
+            if (states.contains(WidgetState.selected)) {
+              return Colors.transparent;
+            }
+            return style.borderColor;
+          }),
+          trackOutlineWidth: const WidgetStatePropertyAll<double>(1),
+        ),
+      ),
+      child: tile,
+    );
+  }
 }

@@ -18,6 +18,8 @@ dependencies:
     path: ../apps/app-foundation/packages/app_ai_client
   app_client:
     path: ../apps/app-foundation/packages/app_client
+  app_core:
+    path: ../apps/app-foundation/packages/app_core
   app_identity:
     path: ../apps/app-foundation/packages/app_identity
   app_notifications:
