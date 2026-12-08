@@ -89,49 +89,28 @@ class _AiServiceCard extends StatelessWidget {
     };
     final double fieldWidth = style.px(style.rowFieldWidth);
 
-    final Widget saveCheckAction =
-        AppPalette.of(context).scheme == ColorSchemeOption.warmwoodStudy
-        ? LoadingActionButton(
-            key: const ValueKey<String>('desktop-settings-ai-save-check'),
-            onPressed: saving ? null : onSaveAndCheck,
-            loading: saving,
-            succeeded:
-                feedbackSucceeded == true &&
-                controller.aiConnectivityStatus.state ==
-                    ConnectivityState.success,
-            label: copy.localized('保存并检测', 'Save & check'),
-            loadingLabel: copy.localized('正在检查', 'Checking'),
-            doneLabel: copy.localized('完成', 'Done'),
-            background: style.accentColor,
-            foreground: style.onAccentColor,
-            successBackground: AppPalette.of(context).success,
-            successForeground: AppPalette.of(context).onSuccess,
-            borderRadius: style.px(style.controlRadius),
-            minHeight: style.px(style.controlHeight),
-            padding: EdgeInsets.symmetric(
-              horizontal: style.px(18),
-              vertical: style.px(10),
-            ),
-          )
-        : FilledButton.icon(
-            key: const ValueKey<String>('desktop-settings-ai-save-check'),
-            onPressed: saving ? null : onSaveAndCheck,
-            icon: saving
-                ? SizedBox.square(
-                    dimension: style.px(15),
-                    child: CircularProgressIndicator(
-                      strokeWidth: style.px(1.8),
-                      color: style.onAccentColor,
-                    ),
-                  )
-                : Icon(Icons.sync_rounded, size: style.px(17)),
-            label: Text(
-              saving
-                  ? copy.localized('检测中', 'Checking')
-                  : copy.localized('保存并检测', 'Save & check'),
-            ),
-            style: style.primaryButtonStyle(context),
-          );
+    final AppPalette palette = AppPalette.of(context);
+    final Widget saveCheckAction = LoadingActionButton(
+      key: const ValueKey<String>('desktop-settings-ai-save-check'),
+      onPressed: saving ? null : onSaveAndCheck,
+      loading: saving,
+      succeeded:
+          feedbackSucceeded == true &&
+          controller.aiConnectivityStatus.state == ConnectivityState.success,
+      label: copy.localized('保存并检测', 'Save & check'),
+      loadingLabel: copy.localized('正在检查', 'Checking'),
+      doneLabel: copy.localized('完成', 'Done'),
+      background: style.accentColor,
+      foreground: style.onAccentColor,
+      successBackground: palette.success,
+      successForeground: palette.onSuccess,
+      borderRadius: style.px(style.controlRadius),
+      minHeight: style.px(style.controlHeight),
+      padding: EdgeInsets.symmetric(
+        horizontal: style.px(18),
+        vertical: style.px(10),
+      ),
+    );
 
     final Widget statusBadge = _AiStatusBadge(
       status: controller.aiConnectivityStatus,
@@ -205,8 +184,9 @@ class _AiServiceCard extends StatelessWidget {
                 onChanged: onProviderChanged,
               ),
             ),
-            if (selectedProviderId == 'custom:new')
-              SettingsRow(
+            SettingsAnimatedReveal(
+              visible: selectedProviderId == 'custom:new',
+              child: SettingsRow(
                 title: copy.aiApiProviderNameLabel,
                 subtitle: copy.localized(
                   '为当前自定义接口命名，方便后续区分与切换',
@@ -222,6 +202,7 @@ class _AiServiceCard extends StatelessWidget {
                   onChanged: onAiFieldChanged,
                 ),
               ),
+            ),
             SettingsRow(
               title: copy.localized('接口地址', 'Base URL'),
               subtitle: managed
@@ -244,8 +225,9 @@ class _AiServiceCard extends StatelessWidget {
                 onChanged: onAiFieldChanged,
               ),
             ),
-            if (!managed)
-              SettingsRow(
+            SettingsAnimatedReveal(
+              visible: !managed,
+              child: SettingsRow(
                 title: 'API Key',
                 subtitle: copy.localized(
                   '仅保存在本机配置中，用于鉴权与拉取可用模型',
@@ -265,17 +247,34 @@ class _AiServiceCard extends StatelessWidget {
                         ? copy.localized('隐藏 API Key', 'Hide API Key')
                         : copy.localized('显示 API Key', 'Show API Key'),
                     onPressed: saving ? null : onToggleApiKey,
-                    icon: Icon(
-                      showApiKey
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                      size: style.px(18),
-                      color: style.secondaryTextColor,
+                    icon: AnimatedSwitcher(
+                      duration: style.duration(context),
+                      switchInCurve: style.animationCurve,
+                      switchOutCurve: Curves.easeIn,
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: ScaleTransition(
+                          scale: Tween<double>(
+                            begin: 0.82,
+                            end: 1.0,
+                          ).animate(animation),
+                          child: child,
+                        ),
+                      ),
+                      child: Icon(
+                        showApiKey
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                        key: ValueKey<bool>(showApiKey),
+                        size: style.px(18),
+                        color: style.secondaryTextColor,
+                      ),
                     ),
                     visualDensity: VisualDensity.compact,
                   ),
                 ),
               ),
+            ),
             SettingsRow(
               title: copy.localized('对话模型', 'Model'),
               subtitle: models.isEmpty
@@ -313,20 +312,32 @@ class _AiServiceCard extends StatelessWidget {
           children: <Widget>[
             SettingsRow(
               title: copy.aiApiResponseSpeedLabel,
-              subtitleWidget: Text(
-                isFast
-                    ? copy.localized(
-                        'Fast 可能额外计费，是否生效由服务商决定。',
-                        'Fast may cost more; availability depends on the provider.',
-                      )
-                    : copy.localized(
-                        '控制请求响应优先级，可随时一键切换',
-                        'Choose request speed tier with one click',
-                      ),
-                style: TextStyle(
-                  fontSize: style.font(13),
-                  height: 1.35,
-                  color: isFast ? style.warningColor : style.secondaryTextColor,
+              subtitleWidget: AnimatedSwitcher(
+                duration: style.duration(context),
+                switchInCurve: style.animationCurve,
+                switchOutCurve: Curves.easeIn,
+                layoutBuilder: (currentChild, previousChildren) => Stack(
+                  alignment: Alignment.centerLeft,
+                  children: <Widget>[...previousChildren, ?currentChild],
+                ),
+                child: Text(
+                  isFast
+                      ? copy.localized(
+                          'Fast 可能额外计费，是否生效由服务商决定。',
+                          'Fast may cost more; availability depends on the provider.',
+                        )
+                      : copy.localized(
+                          '控制请求响应优先级，可随时一键切换',
+                          'Choose request speed tier with one click',
+                        ),
+                  key: ValueKey<bool>(isFast),
+                  style: TextStyle(
+                    fontSize: style.font(13),
+                    height: 1.35,
+                    color: isFast
+                        ? style.warningColor
+                        : style.secondaryTextColor,
+                  ),
                 ),
               ),
               trailing: SettingsSegmentedControl<AiResponseSpeed>(
@@ -345,8 +356,9 @@ class _AiServiceCard extends StatelessWidget {
                 onChanged: onSpeedChanged,
               ),
             ),
-            if (visibleEfforts.isNotEmpty)
-              SettingsRow(
+            SettingsAnimatedReveal(
+              visible: visibleEfforts.isNotEmpty,
+              child: SettingsRow(
                 title: copy.aiApiReasoningEffortLabel,
                 subtitle: copy.localized(
                   '调节当前推理模型的思考深度与响应耗时',
@@ -368,6 +380,7 @@ class _AiServiceCard extends StatelessWidget {
                   onChanged: onReasoningChanged,
                 ),
               ),
+            ),
           ],
         ),
       ],

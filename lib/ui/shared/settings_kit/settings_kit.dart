@@ -35,6 +35,7 @@ class SettingsKitStyle {
     this.dropdownMenuRadius = 12.0,
     this.rowFieldWidth = 340.0,
     this.animationDuration = const Duration(milliseconds: 160),
+    this.contentAnimationDuration = const Duration(milliseconds: 180),
     this.animationCurve = Curves.easeOutCubic,
   });
 
@@ -44,6 +45,7 @@ class SettingsKitStyle {
     ThemeData theme, {
     double scale = 1.0,
     Duration animationDuration = const Duration(milliseconds: 160),
+    Duration contentAnimationDuration = const Duration(milliseconds: 180),
     Curve animationCurve = Curves.easeOutCubic,
   }) {
     final ColorScheme scheme = theme.colorScheme;
@@ -77,6 +79,7 @@ class SettingsKitStyle {
       isDark: dark,
       scale: scale,
       animationDuration: animationDuration,
+      contentAnimationDuration: contentAnimationDuration,
       animationCurve: animationCurve,
     );
   }
@@ -108,6 +111,7 @@ class SettingsKitStyle {
   final double dropdownMenuRadius;
   final double rowFieldWidth;
   final Duration animationDuration;
+  final Duration contentAnimationDuration;
   final Curve animationCurve;
 
   double px(double value) => value * scale;
@@ -118,6 +122,11 @@ class SettingsKitStyle {
       MediaQuery.disableAnimationsOf(context)
       ? Duration.zero
       : animationDuration;
+
+  Duration contentDuration(BuildContext context) =>
+      MediaQuery.disableAnimationsOf(context)
+      ? Duration.zero
+      : contentAnimationDuration;
 
   ButtonStyle outlinedButtonStyle(BuildContext context) =>
       OutlinedButton.styleFrom(
@@ -238,7 +247,7 @@ class SettingsTabSpec {
 }
 
 /// Centered single-column tabbed settings page shell (Paradigm 1).
-class SettingsPageScaffold extends StatelessWidget {
+class SettingsPageScaffold extends StatefulWidget {
   const SettingsPageScaffold({
     super.key,
     required this.title,
@@ -261,12 +270,45 @@ class SettingsPageScaffold extends StatelessWidget {
   final String? errorMessage;
 
   @override
+  State<SettingsPageScaffold> createState() => _SettingsPageScaffoldState();
+}
+
+class _SettingsPageScaffoldState extends State<SettingsPageScaffold> {
+  int _lastTabIndex = 0;
+  double _slideDirection = 1.0;
+
+  int _indexFor(String id, List<SettingsTabSpec> tabs) {
+    final int index = tabs.indexWhere((SettingsTabSpec item) => item.id == id);
+    return index >= 0 ? index : 0;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _lastTabIndex = _indexFor(widget.activeTabId, widget.tabs);
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsPageScaffold oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final int nextIndex = _indexFor(widget.activeTabId, widget.tabs);
+    if (nextIndex != _lastTabIndex) {
+      _slideDirection = nextIndex >= _lastTabIndex ? 1.0 : -1.0;
+      _lastTabIndex = nextIndex;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final SettingsKitStyle style = SettingsKitScope.of(context);
-    final SettingsTabSpec activeSpec = tabs.firstWhere(
-      (SettingsTabSpec item) => item.id == activeTabId,
-      orElse: () => tabs.first,
+    final SettingsTabSpec activeSpec = widget.tabs.firstWhere(
+      (SettingsTabSpec item) => item.id == widget.activeTabId,
+      orElse: () => widget.tabs.first,
     );
+    final Key activePanelKey =
+        activeSpec.panelKey ??
+        ValueKey<String>('settings-panel-${activeSpec.id}');
+    final Duration panelDuration = style.contentDuration(context);
 
     return Padding(
       padding: EdgeInsets.only(top: style.px(28), bottom: style.px(36)),
@@ -283,18 +325,28 @@ class SettingsPageScaffold extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: <Widget>[
                   Expanded(
-                    child: Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: style.font(30),
-                        height: 1.15,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.3,
-                        color: style.textColor,
-                      ),
+                    child: AnimatedDefaultTextStyle(
+                      duration: style.duration(context),
+                      curve: style.animationCurve,
+                      style:
+                          Theme.of(context).textTheme.headlineMedium?.copyWith(
+                            fontSize: style.font(30),
+                            height: 1.15,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.3,
+                            color: style.textColor,
+                          ) ??
+                          TextStyle(
+                            fontSize: style.font(30),
+                            height: 1.15,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.3,
+                            color: style.textColor,
+                          ),
+                      child: Text(widget.title),
                     ),
                   ),
-                  if (saving) ...<Widget>[
+                  if (widget.saving) ...<Widget>[
                     SizedBox(
                       width: style.px(18),
                       height: style.px(18),
@@ -305,25 +357,64 @@ class SettingsPageScaffold extends StatelessWidget {
                     ),
                     SizedBox(width: style.px(12)),
                   ],
-                  ?headerTrailing,
+                  ?widget.headerTrailing,
                 ],
               ),
               SizedBox(height: style.px(24)),
               SettingsTabBar(
-                key: tabBarKey,
-                tabs: tabs,
+                key: widget.tabBarKey,
+                tabs: widget.tabs,
                 activeTabId: activeSpec.id,
-                onSelect: onSelectTab,
+                onSelect: widget.onSelectTab,
               ),
               SizedBox(height: style.px(24)),
-              KeyedSubtree(
-                key: activeSpec.panelKey,
-                child: activeSpec.builder(context),
+              AnimatedSwitcher(
+                duration: panelDuration,
+                reverseDuration: style.duration(context),
+                switchInCurve: style.animationCurve,
+                switchOutCurve: Curves.easeInCubic,
+                layoutBuilder:
+                    (Widget? currentChild, List<Widget> previousChildren) {
+                      return Stack(
+                        alignment: Alignment.topCenter,
+                        children: <Widget>[...previousChildren, ?currentChild],
+                      );
+                    },
+                transitionBuilder: (Widget child, Animation<double> animation) {
+                  final bool entering = child.key == activePanelKey;
+                  final double travel =
+                      style.px(entering ? 12 : 8) * _slideDirection;
+                  final Widget animated = AnimatedBuilder(
+                    animation: animation,
+                    builder: (BuildContext context, Widget? inner) {
+                      final double progress = animation.value.clamp(0.0, 1.0);
+                      final double dx = entering
+                          ? (1.0 - progress) * travel
+                          : -(1.0 - progress) * travel;
+                      return Opacity(
+                        opacity: progress,
+                        child: Transform.translate(
+                          offset: Offset(dx, 0),
+                          child: inner,
+                        ),
+                      );
+                    },
+                    child: child,
+                  );
+                  if (entering) return animated;
+                  return IgnorePointer(
+                    child: ExcludeSemantics(child: animated),
+                  );
+                },
+                child: KeyedSubtree(
+                  key: activePanelKey,
+                  child: activeSpec.builder(context),
+                ),
               ),
-              if (errorMessage != null) ...<Widget>[
+              if (widget.errorMessage != null) ...<Widget>[
                 SizedBox(height: style.px(14)),
                 Text(
-                  errorMessage!,
+                  widget.errorMessage!,
                   style: TextStyle(
                     fontSize: style.font(12.5),
                     color: style.errorColor,
@@ -338,8 +429,9 @@ class SettingsPageScaffold extends StatelessWidget {
   }
 }
 
-/// Clean pure-text horizontal underline tab bar.
-class SettingsTabBar extends StatelessWidget {
+/// Clean pure-text horizontal underline tab bar with a continuous sliding
+/// underline indicator.
+class SettingsTabBar extends StatefulWidget {
   const SettingsTabBar({
     super.key,
     required this.tabs,
@@ -352,25 +444,175 @@ class SettingsTabBar extends StatelessWidget {
   final ValueChanged<String> onSelect;
 
   @override
+  State<SettingsTabBar> createState() => _SettingsTabBarState();
+}
+
+class _SettingsTabBarState extends State<SettingsTabBar> {
+  final GlobalKey _rowKey = GlobalKey();
+  late List<GlobalKey> _tabKeys;
+  double _indicatorLeft = 0;
+  double _indicatorWidth = 0;
+  bool _measured = false;
+  bool _animateIndicator = false;
+  String _lastSignature = '';
+  double? _lastScale;
+
+  String _signatureOf(List<SettingsTabSpec> tabs) =>
+      tabs.map((SettingsTabSpec item) => '${item.id}:${item.label}').join('|');
+
+  @override
+  void initState() {
+    super.initState();
+    _tabKeys = List<GlobalKey>.generate(widget.tabs.length, (_) => GlobalKey());
+    _lastSignature = _signatureOf(widget.tabs);
+    _scheduleMeasure(animate: false);
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsTabBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final bool countChanged = _tabKeys.length != widget.tabs.length;
+    if (countChanged) {
+      _tabKeys = List<GlobalKey>.generate(
+        widget.tabs.length,
+        (_) => GlobalKey(),
+      );
+      _measured = false;
+    }
+    final String nextSignature = _signatureOf(widget.tabs);
+    final bool labelsChanged = nextSignature != _lastSignature;
+    if (oldWidget.activeTabId != widget.activeTabId &&
+        !countChanged &&
+        !labelsChanged &&
+        _measured) {
+      _applySpanSync(animate: true);
+    }
+    if (oldWidget.activeTabId != widget.activeTabId || labelsChanged) {
+      _lastSignature = nextSignature;
+      _scheduleMeasure(animate: true);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final double scale = SettingsKitScope.of(context).scale;
+    if (_lastScale != null && _lastScale != scale) {
+      _scheduleMeasure(animate: false);
+    }
+    _lastScale = scale;
+  }
+
+  ({double left, double width})? _readActiveSpan() {
+    final int activeIndex = widget.tabs.indexWhere(
+      (SettingsTabSpec item) => item.id == widget.activeTabId,
+    );
+    final int resolvedIndex = activeIndex >= 0 ? activeIndex : 0;
+    if (resolvedIndex >= _tabKeys.length) return null;
+    final RenderBox? rowBox =
+        _rowKey.currentContext?.findRenderObject() as RenderBox?;
+    final RenderBox? tabBox =
+        _tabKeys[resolvedIndex].currentContext?.findRenderObject()
+            as RenderBox?;
+    if (rowBox == null ||
+        tabBox == null ||
+        !rowBox.hasSize ||
+        !tabBox.hasSize) {
+      return null;
+    }
+    final Offset offset = tabBox.localToGlobal(Offset.zero, ancestor: rowBox);
+    return (left: offset.dx, width: tabBox.size.width);
+  }
+
+  void _applySpanSync({required bool animate}) {
+    final ({double left, double width})? span = _readActiveSpan();
+    if (span == null) return;
+    _indicatorLeft = span.left;
+    _indicatorWidth = span.width;
+    _animateIndicator = _measured && animate;
+    _measured = true;
+  }
+
+  void _scheduleMeasure({required bool animate}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ({double left, double width})? span = _readActiveSpan();
+      if (span == null) return;
+      if (!_measured ||
+          (_indicatorLeft - span.left).abs() > 0.5 ||
+          (_indicatorWidth - span.width).abs() > 0.5) {
+        setState(() {
+          _indicatorLeft = span.left;
+          _indicatorWidth = span.width;
+          _animateIndicator = _measured && animate;
+          _measured = true;
+        });
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final SettingsKitStyle style = SettingsKitScope.of(context);
-    return Container(
+    return AnimatedContainer(
+      duration: style.duration(context),
+      curve: style.animationCurve,
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: style.borderColor)),
       ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        child: Row(
+        child: Stack(
+          clipBehavior: Clip.none,
           children: <Widget>[
-            for (int index = 0; index < tabs.length; index++) ...<Widget>[
-              if (index > 0) SizedBox(width: style.px(8)),
-              _SettingsTabButton(
-                key: tabs[index].tabKey,
-                label: tabs[index].label,
-                selected: tabs[index].id == activeTabId,
-                onTap: () => onSelect(tabs[index].id),
+            Row(
+              key: _rowKey,
+              children: <Widget>[
+                for (
+                  int index = 0;
+                  index < widget.tabs.length;
+                  index++
+                ) ...<Widget>[
+                  if (index > 0) SizedBox(width: style.px(8)),
+                  KeyedSubtree(
+                    key: _tabKeys[index],
+                    child: _SettingsTabButton(
+                      key: widget.tabs[index].tabKey,
+                      label: widget.tabs[index].label,
+                      selected: widget.tabs[index].id == widget.activeTabId,
+                      showFallbackIndicator:
+                          !_measured &&
+                          widget.tabs[index].id == widget.activeTabId,
+                      onTap: () => widget.onSelect(widget.tabs[index].id),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            if (_measured)
+              AnimatedPositioned(
+                key: const ValueKey<String>('settings-tab-indicator'),
+                duration: _animateIndicator
+                    ? style.duration(context)
+                    : Duration.zero,
+                curve: style.animationCurve,
+                left: _indicatorLeft,
+                width: _indicatorWidth,
+                bottom: 0,
+                height: style.px(2.5),
+                child: IgnorePointer(
+                  child: AnimatedContainer(
+                    duration: style.duration(context),
+                    curve: style.animationCurve,
+                    decoration: BoxDecoration(
+                      color: style.accentColor,
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(style.px(2)),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ],
           ],
         ),
       ),
@@ -383,11 +625,13 @@ class _SettingsTabButton extends StatefulWidget {
     super.key,
     required this.label,
     required this.selected,
+    required this.showFallbackIndicator,
     required this.onTap,
   });
 
   final String label;
   final bool selected;
+  final bool showFallbackIndicator;
   final VoidCallback onTap;
 
   @override
@@ -405,6 +649,8 @@ class _SettingsTabButtonState extends State<_SettingsTabButton> {
         : _hovered
         ? style.textColor
         : style.secondaryTextColor;
+    final TextStyle baseStyle =
+        Theme.of(context).textTheme.titleMedium ?? const TextStyle();
     return Semantics(
       button: true,
       selected: widget.selected,
@@ -436,21 +682,23 @@ class _SettingsTabButtonState extends State<_SettingsTabButton> {
               ),
               border: Border(
                 bottom: BorderSide(
-                  color: widget.selected
+                  color: widget.showFallbackIndicator
                       ? style.accentColor
                       : Colors.transparent,
                   width: style.px(2.5),
                 ),
               ),
             ),
-            child: Text(
-              widget.label,
-              style: TextStyle(
+            child: AnimatedDefaultTextStyle(
+              duration: style.duration(context),
+              curve: style.animationCurve,
+              style: baseStyle.copyWith(
                 fontSize: style.font(15.5),
                 height: 1.2,
                 fontWeight: widget.selected ? FontWeight.w700 : FontWeight.w500,
                 color: labelColor,
               ),
+              child: Text(widget.label),
             ),
           ),
         ),
@@ -466,7 +714,141 @@ class SettingsGroupDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final SettingsKitStyle style = SettingsKitScope.of(context);
-    return Divider(height: 1, thickness: 1, color: style.borderColor);
+    return AnimatedContainer(
+      duration: style.duration(context),
+      curve: style.animationCurve,
+      height: 1,
+      color: style.borderColor,
+    );
+  }
+}
+
+/// Smoothly unfolds and collapses conditional settings rows inside
+/// [SettingsGroupCard] without leaving dangling dividers or hidden tree nodes.
+class SettingsAnimatedReveal extends StatefulWidget {
+  const SettingsAnimatedReveal({
+    super.key,
+    required this.visible,
+    required this.child,
+    this.includeLeadingDivider = true,
+  });
+
+  final bool visible;
+  final Widget? child;
+  final bool includeLeadingDivider;
+
+  @override
+  State<SettingsAnimatedReveal> createState() => _SettingsAnimatedRevealState();
+}
+
+class _SettingsAnimatedRevealState extends State<SettingsAnimatedReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final CurvedAnimation _sizeAnimation;
+  late final CurvedAnimation _fadeAnimation;
+  Widget? _cachedChild;
+  Duration _duration = const Duration(milliseconds: 160);
+
+  @override
+  void initState() {
+    super.initState();
+    _cachedChild = widget.visible ? widget.child : null;
+    _controller = AnimationController(
+      vsync: this,
+      value: widget.visible ? 1.0 : 0.0,
+    )..addStatusListener(_handleStatus);
+    _sizeAnimation = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _fadeAnimation = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOut,
+      reverseCurve: Curves.easeIn,
+    );
+  }
+
+  void _handleStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && !widget.visible && mounted) {
+      setState(() => _cachedChild = null);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final SettingsKitStyle style = SettingsKitScope.of(context);
+    _duration = style.duration(context);
+    _sizeAnimation.curve = style.animationCurve;
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsAnimatedReveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.visible) {
+      _cachedChild = widget.child;
+      if (!oldWidget.visible) {
+        if (_duration == Duration.zero) {
+          _controller.value = 1.0;
+        } else {
+          _controller.duration = _duration;
+          _controller.forward();
+        }
+      }
+    } else if (oldWidget.visible) {
+      if (_duration == Duration.zero) {
+        _controller.value = 0.0;
+        _cachedChild = null;
+      } else {
+        _controller.reverseDuration = _duration;
+        _controller.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.removeStatusListener(_handleStatus);
+    _sizeAnimation.dispose();
+    _fadeAnimation.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.visible && _controller.isDismissed) {
+      return const SizedBox.shrink();
+    }
+    final Widget? content = widget.visible ? widget.child : _cachedChild;
+    if (content == null) {
+      return const SizedBox.shrink();
+    }
+    return ClipRect(
+      child: SizeTransition(
+        sizeFactor: _sizeAnimation,
+        axisAlignment: -1.0,
+        child: FadeTransition(
+          opacity: _fadeAnimation,
+          child: IgnorePointer(
+            ignoring: !widget.visible,
+            child: ExcludeSemantics(
+              excluding: !widget.visible,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (widget.includeLeadingDivider)
+                    const SettingsGroupDivider(),
+                  content,
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -501,12 +883,15 @@ class SettingsGroupCard extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               for (int index = 0; index < children.length; index++) ...<Widget>[
-                if (index > 0) const SettingsGroupDivider(),
+                if (index > 0 && children[index] is! SettingsAnimatedReveal)
+                  const SettingsGroupDivider(),
                 children[index],
               ],
               if (footer != null) ...<Widget>[
                 if (children.isNotEmpty) const SettingsGroupDivider(),
-                Container(
+                AnimatedContainer(
+                  duration: style.duration(context),
+                  curve: style.animationCurve,
                   color: style.softSurfaceColor.withValues(alpha: 0.6),
                   padding: EdgeInsets.symmetric(
                     horizontal: style.px(24),
@@ -518,7 +903,9 @@ class SettingsGroupCard extends StatelessWidget {
             ],
           );
 
-    return Container(
+    return AnimatedContainer(
+      duration: style.duration(context),
+      curve: style.animationCurve,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: style.cardColor,
@@ -794,7 +1181,8 @@ class SettingsSwitchRow extends StatelessWidget {
 enum SettingsStatusTone { neutral, info, success, warning, error }
 
 /// Tinted status pill with colored dot used in card footers and status rows.
-class SettingsStatusBadge extends StatelessWidget {
+/// Pulses subtly when [tone] is [SettingsStatusTone.info] and crossfades copy.
+class SettingsStatusBadge extends StatefulWidget {
   const SettingsStatusBadge({
     super.key,
     required this.label,
@@ -811,9 +1199,56 @@ class SettingsStatusBadge extends StatelessWidget {
   final bool liveRegion;
 
   @override
+  State<SettingsStatusBadge> createState() => _SettingsStatusBadgeState();
+}
+
+class _SettingsStatusBadgeState extends State<SettingsStatusBadge>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  );
+  bool _reducedMotion = false;
+
+  void _syncPulse() {
+    final bool shouldPulse =
+        widget.tone == SettingsStatusTone.info && !_reducedMotion;
+    if (shouldPulse) {
+      if (!_pulse.isAnimating) {
+        _pulse.repeat(reverse: true);
+      }
+    } else if (_pulse.isAnimating || _pulse.value != 0) {
+      _pulse
+        ..stop()
+        ..value = 0;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reducedMotion = MediaQuery.disableAnimationsOf(context);
+    _syncPulse();
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsStatusBadge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tone != widget.tone) {
+      _syncPulse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final SettingsKitStyle style = SettingsKitScope.of(context);
-    final (Color foreground, Color background) = switch (tone) {
+    final (Color foreground, Color background) = switch (widget.tone) {
       SettingsStatusTone.success => (
         style.successColor,
         style.successSurfaceColor,
@@ -833,14 +1268,33 @@ class SettingsStatusBadge extends StatelessWidget {
       ),
     };
 
-    final Widget textWidget = Text(
-      label,
-      key: textKey,
-      style: TextStyle(
-        fontSize: style.font(compact ? 12 : 13),
-        height: 1.3,
-        fontWeight: FontWeight.w500,
-        color: foreground,
+    final double dotSize = style.px(widget.compact ? 6 : 7);
+    final Key currentLabelKey = ValueKey<String>(widget.label);
+    final Widget switchedText = AnimatedSwitcher(
+      key: widget.textKey,
+      duration: style.duration(context),
+      switchInCurve: style.animationCurve,
+      switchOutCurve: Curves.easeIn,
+      layoutBuilder: (Widget? currentChild, List<Widget> previousChildren) {
+        return Stack(
+          alignment: Alignment.centerLeft,
+          children: <Widget>[...previousChildren, ?currentChild],
+        );
+      },
+      transitionBuilder: (Widget child, Animation<double> animation) {
+        final bool entering = child.key == currentLabelKey;
+        final Widget faded = FadeTransition(opacity: animation, child: child);
+        return entering ? faded : ExcludeSemantics(child: faded);
+      },
+      child: Text(
+        widget.label,
+        key: currentLabelKey,
+        style: TextStyle(
+          fontSize: style.font(widget.compact ? 12 : 13),
+          height: 1.3,
+          fontWeight: FontWeight.w500,
+          color: foreground,
+        ),
       ),
     );
 
@@ -848,31 +1302,56 @@ class SettingsStatusBadge extends StatelessWidget {
       duration: style.duration(context),
       curve: style.animationCurve,
       padding: EdgeInsets.symmetric(
-        horizontal: style.px(compact ? 9 : 11),
-        vertical: style.px(compact ? 3 : 6),
+        horizontal: style.px(widget.compact ? 9 : 11),
+        vertical: style.px(widget.compact ? 3 : 6),
       ),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(style.px(compact ? 6 : 8)),
+        borderRadius: BorderRadius.circular(style.px(widget.compact ? 6 : 8)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: <Widget>[
-          AnimatedContainer(
-            duration: style.duration(context),
-            width: style.px(compact ? 6 : 7),
-            height: style.px(compact ? 6 : 7),
-            decoration: BoxDecoration(
-              color: foreground,
-              shape: BoxShape.circle,
-            ),
+          AnimatedBuilder(
+            animation: _pulse,
+            builder: (BuildContext context, Widget? _) {
+              final bool pulsing =
+                  widget.tone == SettingsStatusTone.info && !_reducedMotion;
+              final double t = pulsing
+                  ? Curves.easeInOut.transform(_pulse.value)
+                  : 0.0;
+              return Transform.scale(
+                scale: pulsing ? 0.92 + 0.16 * t : 1.0,
+                child: AnimatedContainer(
+                  key: const ValueKey<String>('settings-status-dot'),
+                  duration: style.duration(context),
+                  width: dotSize,
+                  height: dotSize,
+                  decoration: BoxDecoration(
+                    color: foreground,
+                    shape: BoxShape.circle,
+                    boxShadow: pulsing
+                        ? <BoxShadow>[
+                            BoxShadow(
+                              color: foreground.withValues(
+                                alpha: 0.14 + 0.28 * t,
+                              ),
+                              blurRadius: style.px(2 + 4 * t),
+                              spreadRadius: style.px(0.5 + 1.5 * t),
+                            ),
+                          ]
+                        : null,
+                  ),
+                ),
+              );
+            },
           ),
-          SizedBox(width: style.px(compact ? 6 : 8)),
+          SizedBox(width: style.px(widget.compact ? 6 : 8)),
           Flexible(
-            child: liveRegion
-                ? Semantics(liveRegion: true, child: textWidget)
-                : textWidget,
+            child: widget.liveRegion
+                ? Semantics(liveRegion: true, child: switchedText)
+                : switchedText,
           ),
         ],
       ),
@@ -893,8 +1372,9 @@ class SettingsSegmentOption<T> {
   final bool highlightAccent;
 }
 
-/// Unified 40px-tall, 10px-radius desktop segmented control for 2–4 choices.
-class SettingsSegmentedControl<T> extends StatelessWidget {
+/// Unified 40px-tall, 10px-radius desktop segmented control for 2–4 choices
+/// with a physical sliding pill thumb.
+class SettingsSegmentedControl<T> extends StatefulWidget {
   const SettingsSegmentedControl({
     super.key,
     required this.options,
@@ -909,9 +1389,137 @@ class SettingsSegmentedControl<T> extends StatelessWidget {
   final bool enabled;
 
   @override
+  State<SettingsSegmentedControl<T>> createState() =>
+      _SettingsSegmentedControlState<T>();
+}
+
+class _SettingsSegmentedControlState<T>
+    extends State<SettingsSegmentedControl<T>> {
+  final GlobalKey _rowKey = GlobalKey();
+  late List<GlobalKey> _itemKeys;
+  double _thumbLeft = 0;
+  double _thumbWidth = 0;
+  bool _measured = false;
+  bool _hasSelection = false;
+  bool _animateThumb = false;
+  String _lastSignature = '';
+  double? _lastScale;
+
+  String _signatureOf(List<SettingsSegmentOption<T>> options) =>
+      options.map((SettingsSegmentOption<T> item) => item.label).join('|');
+
+  int get _selectedIndex => widget.options.indexWhere(
+    (SettingsSegmentOption<T> option) => option.value == widget.selectedValue,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _itemKeys = List<GlobalKey>.generate(
+      widget.options.length,
+      (_) => GlobalKey(),
+    );
+    _lastSignature = _signatureOf(widget.options);
+    _hasSelection = _selectedIndex >= 0;
+    _scheduleMeasure(animate: false);
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsSegmentedControl<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final bool countChanged = _itemKeys.length != widget.options.length;
+    if (countChanged) {
+      _itemKeys = List<GlobalKey>.generate(
+        widget.options.length,
+        (_) => GlobalKey(),
+      );
+      _measured = false;
+    }
+    final String nextSignature = _signatureOf(widget.options);
+    final bool labelsChanged = nextSignature != _lastSignature;
+    final bool selectionChanged =
+        oldWidget.selectedValue != widget.selectedValue;
+    if (selectionChanged || labelsChanged) {
+      final bool hadSelection = _hasSelection;
+      _hasSelection = _selectedIndex >= 0;
+      _lastSignature = nextSignature;
+      final bool animate = hadSelection && _hasSelection;
+      if (selectionChanged && !countChanged && !labelsChanged && _measured) {
+        _applySpanSync(animate: animate);
+      }
+      _scheduleMeasure(animate: animate);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final double scale = SettingsKitScope.of(context).scale;
+    if (_lastScale != null && _lastScale != scale) {
+      _scheduleMeasure(animate: false);
+    }
+    _lastScale = scale;
+  }
+
+  ({double left, double width})? _readActiveSpan() {
+    final int index = _selectedIndex;
+    if (index < 0 || index >= _itemKeys.length) return null;
+    final RenderBox? rowBox =
+        _rowKey.currentContext?.findRenderObject() as RenderBox?;
+    final RenderBox? itemBox =
+        _itemKeys[index].currentContext?.findRenderObject() as RenderBox?;
+    if (rowBox == null ||
+        itemBox == null ||
+        !rowBox.hasSize ||
+        !itemBox.hasSize) {
+      return null;
+    }
+    final Offset offset = itemBox.localToGlobal(Offset.zero, ancestor: rowBox);
+    return (left: offset.dx, width: itemBox.size.width);
+  }
+
+  void _applySpanSync({required bool animate}) {
+    final ({double left, double width})? span = _readActiveSpan();
+    if (span == null) return;
+    _thumbLeft = span.left;
+    _thumbWidth = span.width;
+    _animateThumb = _measured && animate;
+    _measured = true;
+    _hasSelection = true;
+  }
+
+  void _scheduleMeasure({required bool animate}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ({double left, double width})? span = _readActiveSpan();
+      if (span == null) {
+        if (_hasSelection) {
+          setState(() => _hasSelection = false);
+        }
+        return;
+      }
+      if (!_measured ||
+          !_hasSelection ||
+          (_thumbLeft - span.left).abs() > 0.5 ||
+          (_thumbWidth - span.width).abs() > 0.5) {
+        setState(() {
+          _thumbLeft = span.left;
+          _thumbWidth = span.width;
+          _animateThumb = _measured && animate;
+          _measured = true;
+          _hasSelection = true;
+        });
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final SettingsKitStyle style = SettingsKitScope.of(context);
-    return Container(
+    final int selectedIndex = _selectedIndex;
+    return AnimatedContainer(
+      duration: style.duration(context),
+      curve: style.animationCurve,
       height: style.px(style.controlHeight),
       padding: EdgeInsets.all(style.px(4)),
       decoration: BoxDecoration(
@@ -919,16 +1527,57 @@ class SettingsSegmentedControl<T> extends StatelessWidget {
         borderRadius: BorderRadius.circular(style.px(style.controlRadius)),
         border: Border.all(color: style.borderColor),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Stack(
+        clipBehavior: Clip.none,
         children: <Widget>[
-          for (final option in options)
-            _SettingsSegmentButton<T>(
-              option: option,
-              selected: option.value == selectedValue,
-              enabled: enabled,
-              onTap: () => onChanged(option.value),
+          if (_measured)
+            AnimatedPositioned(
+              key: const ValueKey<String>('settings-segment-thumb'),
+              duration: _animateThumb ? style.duration(context) : Duration.zero,
+              curve: style.animationCurve,
+              left: _thumbLeft,
+              width: _thumbWidth,
+              top: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  duration: style.duration(context),
+                  opacity: selectedIndex >= 0 ? 1.0 : 0.0,
+                  child: AnimatedContainer(
+                    duration: style.duration(context),
+                    curve: style.animationCurve,
+                    decoration: BoxDecoration(
+                      color: style.cardColor,
+                      borderRadius: BorderRadius.circular(style.px(7)),
+                      boxShadow: <BoxShadow>[
+                        BoxShadow(
+                          color: style.shadowColor,
+                          blurRadius: style.px(4),
+                          offset: Offset(0, style.px(1)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
+          Row(
+            key: _rowKey,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              for (int index = 0; index < widget.options.length; index++)
+                KeyedSubtree(
+                  key: _itemKeys[index],
+                  child: _SettingsSegmentButton<T>(
+                    option: widget.options[index],
+                    selected: index == selectedIndex,
+                    showFallbackPill: !_measured && index == selectedIndex,
+                    enabled: widget.enabled,
+                    onTap: () => widget.onChanged(widget.options[index].value),
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -939,12 +1588,14 @@ class _SettingsSegmentButton<T> extends StatefulWidget {
   const _SettingsSegmentButton({
     required this.option,
     required this.selected,
+    required this.showFallbackPill,
     required this.enabled,
     required this.onTap,
   });
 
   final SettingsSegmentOption<T> option;
   final bool selected;
+  final bool showFallbackPill;
   final bool enabled;
   final VoidCallback onTap;
 
@@ -964,6 +1615,8 @@ class _SettingsSegmentButtonState<T> extends State<_SettingsSegmentButton<T>> {
         : _hovered && widget.enabled
         ? style.textColor
         : style.secondaryTextColor;
+    final TextStyle baseStyle =
+        Theme.of(context).textTheme.labelLarge ?? const TextStyle();
     return Semantics(
       button: true,
       selected: widget.selected,
@@ -985,9 +1638,13 @@ class _SettingsSegmentButtonState<T> extends State<_SettingsSegmentButton<T>> {
             alignment: Alignment.center,
             padding: EdgeInsets.symmetric(horizontal: style.px(14)),
             decoration: BoxDecoration(
-              color: widget.selected ? style.cardColor : Colors.transparent,
+              color: widget.showFallbackPill
+                  ? style.cardColor
+                  : _hovered && widget.enabled && !widget.selected
+                  ? style.cardColor.withValues(alpha: style.isDark ? 0.25 : 0.4)
+                  : Colors.transparent,
               borderRadius: BorderRadius.circular(style.px(7)),
-              boxShadow: widget.selected
+              boxShadow: widget.showFallbackPill
                   ? <BoxShadow>[
                       BoxShadow(
                         color: style.shadowColor,
@@ -997,17 +1654,21 @@ class _SettingsSegmentButtonState<T> extends State<_SettingsSegmentButton<T>> {
                     ]
                   : null,
             ),
-            child: Text(
-              widget.option.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
+            child: AnimatedDefaultTextStyle(
+              duration: style.duration(context),
+              curve: style.animationCurve,
+              style: baseStyle.copyWith(
                 fontSize: style.font(13),
                 height: 1.15,
                 fontWeight: widget.selected ? FontWeight.w600 : FontWeight.w500,
                 color: widget.enabled
                     ? textColor
                     : textColor.withValues(alpha: 0.5),
+              ),
+              child: Text(
+                widget.option.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           ),

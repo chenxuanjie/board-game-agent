@@ -76,15 +76,35 @@ class _LibraryConnectionsCard extends StatelessWidget {
               OutlinedButton.icon(
                 key: const ValueKey<String>('desktop-settings-test-sources'),
                 onPressed: checking ? null : onCheckSources,
-                icon: checking
-                    ? SizedBox.square(
-                        dimension: style.px(15),
-                        child: CircularProgressIndicator(
-                          strokeWidth: style.px(1.8),
-                          color: style.accentColor,
+                icon: AnimatedSwitcher(
+                  duration: style.duration(context),
+                  switchInCurve: style.animationCurve,
+                  switchOutCurve: Curves.easeIn,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: ScaleTransition(
+                      scale: Tween<double>(
+                        begin: 0.78,
+                        end: 1.0,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  ),
+                  child: checking
+                      ? SizedBox.square(
+                          key: const ValueKey<String>('sources-checking'),
+                          dimension: style.px(15),
+                          child: CircularProgressIndicator(
+                            strokeWidth: style.px(1.8),
+                            color: style.accentColor,
+                          ),
+                        )
+                      : Icon(
+                          Icons.refresh_rounded,
+                          key: const ValueKey<String>('sources-idle'),
+                          size: style.px(17),
                         ),
-                      )
-                    : Icon(Icons.refresh_rounded, size: style.px(17)),
+                ),
                 label: Text(copy.localized('检测资源访问', 'Check resource access')),
                 style: style.outlinedButtonStyle(context),
               ),

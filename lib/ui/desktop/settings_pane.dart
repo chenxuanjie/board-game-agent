@@ -590,6 +590,7 @@ SettingsKitStyle _desktopSettingsKitStyle(BuildContext context) {
     isDark: isDark,
     scale: metrics.scale,
     animationDuration: AppMotion.feedback,
+    contentAnimationDuration: AppMotion.content,
     animationCurve: AppMotion.curve,
   );
 }

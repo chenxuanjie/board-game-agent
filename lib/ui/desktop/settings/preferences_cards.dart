@@ -144,7 +144,7 @@ class _AppearanceCard extends StatelessWidget {
   }
 }
 
-class _ThemePreview extends StatelessWidget {
+class _ThemePreview extends StatefulWidget {
   const _ThemePreview({
     required this.scheme,
     required this.selected,
@@ -162,33 +162,78 @@ class _ThemePreview extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_ThemePreview> createState() => _ThemePreviewState();
+}
+
+class _ThemePreviewState extends State<_ThemePreview> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final SettingsKitStyle style = SettingsKitScope.of(context);
-    final AppPalette palette = PaletteRegistry.of(scheme);
+    final AppPalette palette = PaletteRegistry.of(widget.scheme);
+    final bool hoverActive = _hovered && widget.enabled;
+    final Duration duration = style.duration(context);
+    final Color borderColor = widget.selected
+        ? style.accentColor
+        : hoverActive
+        ? Color.lerp(style.strongBorderColor, style.accentColor, 0.45)!
+        : style.strongBorderColor;
+    final TextStyle baseTitle =
+        Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
+    final TextStyle baseStatus =
+        Theme.of(context).textTheme.bodySmall ?? const TextStyle();
+
     return Tooltip(
-      message: label,
+      message: widget.label,
       child: Semantics(
         button: true,
-        selected: selected,
-        enabled: enabled,
-        label: label,
+        selected: widget.selected,
+        enabled: widget.enabled,
+        label: widget.label,
         child: MouseRegion(
-          cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          cursor: widget.enabled
+              ? SystemMouseCursors.click
+              : SystemMouseCursors.basic,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
           child: InkWell(
-            onTap: enabled ? onTap : null,
+            onTap: widget.enabled ? widget.onTap : null,
             borderRadius: BorderRadius.circular(style.px(12)),
             child: AnimatedContainer(
-              key: ValueKey<String>('desktop-settings-theme-${scheme.code}'),
-              duration: style.duration(context),
+              key: ValueKey<String>(
+                'desktop-settings-theme-${widget.scheme.code}',
+              ),
+              duration: duration,
               curve: style.animationCurve,
+              transform: Matrix4.translationValues(
+                0,
+                hoverActive && !widget.selected ? -style.px(2) : 0,
+                0,
+              ),
               padding: EdgeInsets.all(style.px(14)),
               decoration: BoxDecoration(
-                color: selected ? style.selectedSurfaceColor : style.cardColor,
+                color: widget.selected
+                    ? style.selectedSurfaceColor
+                    : hoverActive
+                    ? Color.lerp(style.cardColor, style.softSurfaceColor, 0.35)
+                    : style.cardColor,
                 borderRadius: BorderRadius.circular(style.px(12)),
                 border: Border.all(
-                  color: selected ? style.accentColor : style.strongBorderColor,
-                  width: selected ? style.px(2) : 1,
+                  color: borderColor,
+                  width: widget.selected ? style.px(2) : 1,
                 ),
+                boxShadow: hoverActive
+                    ? <BoxShadow>[
+                        BoxShadow(
+                          color: style.shadowColor.withValues(
+                            alpha: style.isDark ? 0.38 : 0.14,
+                          ),
+                          blurRadius: style.px(12),
+                          offset: Offset(0, style.px(4)),
+                        ),
+                      ]
+                    : null,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -197,40 +242,53 @@ class _ThemePreview extends StatelessWidget {
                     height: style.px(88),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(style.px(8)),
-                      child: _ThemeMiniature(palette: palette),
+                      child: AnimatedScale(
+                        scale: hoverActive ? 1.025 : 1.0,
+                        duration: duration,
+                        curve: style.animationCurve,
+                        child: _ThemeMiniature(palette: palette),
+                      ),
                     ),
                   ),
                   SizedBox(height: style.px(12)),
                   Row(
                     children: <Widget>[
                       Expanded(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                        child: AnimatedDefaultTextStyle(
+                          duration: duration,
+                          curve: style.animationCurve,
+                          style: baseTitle.copyWith(
                             fontSize: style.font(14),
                             height: 1.2,
-                            fontWeight: selected
+                            fontWeight: widget.selected
                                 ? FontWeight.w700
                                 : FontWeight.w500,
                             color: style.textColor,
                           ),
+                          child: Text(
+                            widget.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ),
-                      Text(
-                        statusText,
-                        style: TextStyle(
+                      AnimatedDefaultTextStyle(
+                        duration: duration,
+                        curve: style.animationCurve,
+                        style: baseStatus.copyWith(
                           fontSize: style.font(12.5),
-                          fontWeight: selected
+                          fontWeight: widget.selected
                               ? FontWeight.w600
                               : FontWeight.w400,
-                          color: selected
+                          color: widget.selected
                               ? (style.isDark
                                     ? Colors.white
                                     : style.accentColor)
+                              : hoverActive
+                              ? style.textColor
                               : style.secondaryTextColor,
                         ),
+                        child: Text(widget.statusText),
                       ),
                     ],
                   ),

@@ -618,6 +618,18 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
                 as RoundedRectangleBorder?;
         expect(shape?.borderRadius, BorderRadius.circular(10));
       }
+
+      // Spatial Cinema keeps LoadingActionButton parity on AI Save & check.
+      await context.controller.setColorScheme(ColorSchemeOption.spatialCinema);
+      await tester.pumpAndSettle();
+      await _selectDesktopSettingsTab(tester, 'ai');
+      final spatialSaveSurface = tester.widget<Container>(
+        find.byKey(const ValueKey('loading-action-surface')),
+      );
+      expect(
+        (spatialSaveSurface.decoration as BoxDecoration?)?.borderRadius,
+        BorderRadius.circular(10),
+      );
       expect(tester.takeException(), isNull);
     },
   );
