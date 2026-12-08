@@ -18,95 +18,58 @@ class _GeneralCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppCopy copy = controller.copy;
-    return _SettingsGroupSurface(
-      cardKey: ValueKey<String>(
+    final SettingsKitStyle style = SettingsKitScope.of(context);
+    return SettingsGroupCard(
+      key: ValueKey<String>(
         'desktop-settings-card-${copy.localized('通用', 'General')}',
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          _SettingsActionRow(
-            title: copy.localized('界面语言', 'Interface language'),
+      children: <Widget>[
+        SettingsRow(
+          title: copy.localized('界面语言', 'Interface language'),
+          subtitle: copy.localized(
+            '切换应用界面显示与提示语言',
+            'Switch interface display and prompt language',
+          ),
+          trailing: SettingsDropdownField<AppLanguage>(
+            formFieldKey: const ValueKey<String>('desktop-settings-language'),
+            value: controller.language,
+            items: AppLanguage.values,
+            labelOf: (AppLanguage language) => language.label,
+            enabled: !saving,
+            width: style.px(210),
+            onChanged: (AppLanguage? value) {
+              if (value != null) onLanguage(value);
+            },
+          ),
+        ),
+        if (!kIsWeb)
+          SettingsSwitchRow(
+            key: const ValueKey<String>(
+              'desktop-settings-startup-update-check',
+            ),
+            title: copy.localized('启动时检查更新', 'Check for updates on startup'),
             subtitle: copy.localized(
-              '切换应用界面显示与提示语言',
-              'Switch interface display and prompt language',
+              '启动应用时自动检查当前平台的新版本',
+              'Automatically check for updates on startup',
             ),
-            trailing: SizedBox(
-              width: _px(context, 196),
-              height: _px(context, 42),
-              child: Theme(
-                data: _dropdownTheme(context),
-                child: DropdownButtonFormField<AppLanguage>(
-                  key: const ValueKey<String>('desktop-settings-language'),
-                  initialValue: controller.language,
-                  isExpanded: true,
-                  borderRadius: BorderRadius.circular(_px(context, 12)),
-                  dropdownColor: desktopColors(context).card,
-                  decoration: _fieldDecoration(context),
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    fontSize: _font(context, 13),
-                    color: desktopColors(context).text,
-                  ),
-                  items: AppLanguage.values
-                      .map(
-                        (AppLanguage language) => DropdownMenuItem<AppLanguage>(
-                          value: language,
-                          child: _dropdownOption(
-                            context,
-                            language.label,
-                            selected: language == controller.language,
-                          ),
-                        ),
-                      )
-                      .toList(growable: false),
-                  selectedItemBuilder: (context) => <Widget>[
-                    for (final language in AppLanguage.values)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(language.label),
-                      ),
-                  ],
-                  onChanged: saving
-                      ? null
-                      : (value) {
-                          if (value != null) onLanguage(value);
-                        },
-                ),
-              ),
-            ),
+            value: controller.checkForUpdates,
+            onChanged: saving ? null : onStartupUpdates,
           ),
-          if (!kIsWeb) ...<Widget>[
-            const _SettingsGroupDivider(),
-            _SettingSwitchRow(
-              key: const ValueKey<String>(
-                'desktop-settings-startup-update-check',
-              ),
-              title: copy.localized('启动时检查更新', 'Check for updates on startup'),
-              subtitle: copy.localized(
-                '启动应用时自动检查当前平台的新版本',
-                'Automatically check for updates on startup',
-              ),
-              value: controller.checkForUpdates,
-              onChanged: saving ? null : onStartupUpdates,
-            ),
-          ],
-          const _SettingsGroupDivider(),
-          _SettingSwitchRow(
-            key: const ValueKey<String>('desktop-settings-voice-reply'),
-            title: copy.localized('语音朗读', 'Voice output'),
-            subtitle: controller.voiceReplyAvailable
-                ? copy.localized(
-                    '回答完成后自动朗读内容',
-                    'Read assistant replies aloud automatically',
-                  )
-                : copy.localized('当前设备不可用', 'Unavailable on this device'),
-            value: controller.voiceReplyEnabled,
-            onChanged: !saving && controller.voiceReplyAvailable
-                ? onVoiceReply
-                : null,
-          ),
-        ],
-      ),
+        SettingsSwitchRow(
+          key: const ValueKey<String>('desktop-settings-voice-reply'),
+          title: copy.localized('语音朗读', 'Voice output'),
+          subtitle: controller.voiceReplyAvailable
+              ? copy.localized(
+                  '回答完成后自动朗读内容',
+                  'Read assistant replies aloud automatically',
+                )
+              : copy.localized('当前设备不可用', 'Unavailable on this device'),
+          value: controller.voiceReplyEnabled,
+          onChanged: !saving && controller.voiceReplyAvailable
+              ? onVoiceReply
+              : null,
+        ),
+      ],
     );
   }
 }
@@ -129,62 +92,54 @@ class _AppearanceCard extends StatelessWidget {
       ColorSchemeOption.spatialCinema,
     ];
     final AppCopy copy = controller.copy;
-    return _SettingsGroupSurface(
-      cardKey: ValueKey<String>(
+    final SettingsKitStyle style = SettingsKitScope.of(context);
+    return SettingsGroupCard(
+      key: ValueKey<String>(
         'desktop-settings-card-${copy.localized('外观与主题', 'Appearance & Theme')}',
       ),
-      child: Padding(
-        padding: EdgeInsets.all(_px(context, 24)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+      padding: EdgeInsets.all(style.px(24)),
+      children: <Widget>[
+        Text(
+          copy.localized('外观与主题', 'Appearance & Theme'),
+          style: TextStyle(
+            fontSize: style.font(16),
+            height: 1.25,
+            fontWeight: FontWeight.w700,
+            color: style.textColor,
+          ),
+        ),
+        SizedBox(height: style.px(4)),
+        Text(
+          copy.colorSchemeHint,
+          style: TextStyle(
+            fontSize: style.font(13),
+            height: 1.35,
+            color: style.secondaryTextColor,
+          ),
+        ),
+        SizedBox(height: style.px(18)),
+        Row(
           children: <Widget>[
-            Text(
-              copy.localized('外观与主题', 'Appearance & Theme'),
-              style: TextStyle(
-                fontSize: _font(context, 16),
-                height: 1.25,
-                fontWeight: FontWeight.w700,
-                color: desktopColors(context).text,
+            for (int index = 0; index < schemes.length; index++) ...<Widget>[
+              if (index > 0) SizedBox(width: style.px(16)),
+              Expanded(
+                child: _ThemePreview(
+                  scheme: schemes[index],
+                  selected: controller.colorScheme == schemes[index],
+                  enabled: !saving,
+                  label: controller.copy.colorSchemeName(schemes[index]),
+                  statusText: controller.colorScheme == schemes[index]
+                      ? copy.localized('使用中', 'Active')
+                      : schemes[index] == ColorSchemeOption.spatialCinema
+                      ? copy.localized('深色沉浸', 'Dark cinema')
+                      : copy.localized('温暖浅色', 'Warm light'),
+                  onTap: () => onSelectTheme(schemes[index]),
+                ),
               ),
-            ),
-            SizedBox(height: _px(context, 4)),
-            Text(
-              copy.colorSchemeHint,
-              style: TextStyle(
-                fontSize: _font(context, 13),
-                height: 1.35,
-                color: desktopColors(context).secondaryText,
-              ),
-            ),
-            SizedBox(height: _px(context, 18)),
-            Row(
-              children: <Widget>[
-                for (
-                  int index = 0;
-                  index < schemes.length;
-                  index++
-                ) ...<Widget>[
-                  if (index > 0) SizedBox(width: _px(context, 16)),
-                  Expanded(
-                    child: _ThemePreview(
-                      scheme: schemes[index],
-                      selected: controller.colorScheme == schemes[index],
-                      enabled: !saving,
-                      label: controller.copy.colorSchemeName(schemes[index]),
-                      statusText: controller.colorScheme == schemes[index]
-                          ? copy.localized('使用中', 'Active')
-                          : schemes[index] == ColorSchemeOption.spatialCinema
-                          ? copy.localized('深色沉浸', 'Dark cinema')
-                          : copy.localized('温暖浅色', 'Warm light'),
-                      onTap: () => onSelectTheme(schemes[index]),
-                    ),
-                  ),
-                ],
-              ],
-            ),
+            ],
           ],
         ),
-      ),
+      ],
     );
   }
 }
@@ -208,9 +163,8 @@ class _ThemePreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final DesktopMetrics metrics = DesktopMetricsScope.of(context);
+    final SettingsKitStyle style = SettingsKitScope.of(context);
     final AppPalette palette = PaletteRegistry.of(scheme);
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
     return Tooltip(
       message: label,
       child: Semantics(
@@ -222,42 +176,31 @@ class _ThemePreview extends StatelessWidget {
           cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
           child: InkWell(
             onTap: enabled ? onTap : null,
-            borderRadius: BorderRadius.circular(metrics.radius(12)),
+            borderRadius: BorderRadius.circular(style.px(12)),
             child: AnimatedContainer(
               key: ValueKey<String>('desktop-settings-theme-${scheme.code}'),
-              duration: AppMotion.duration(context),
-              padding: EdgeInsets.all(metrics.px(14)),
+              duration: style.duration(context),
+              curve: style.animationCurve,
+              padding: EdgeInsets.all(style.px(14)),
               decoration: BoxDecoration(
-                color: selected
-                    ? desktopTone(
-                        context,
-                        const Color(0xFFFFF4ED),
-                        DesktopToneRole.selected,
-                      )
-                    : desktopColors(context).card,
-                borderRadius: BorderRadius.circular(metrics.radius(12)),
+                color: selected ? style.selectedSurfaceColor : style.cardColor,
+                borderRadius: BorderRadius.circular(style.px(12)),
                 border: Border.all(
-                  color: selected
-                      ? desktopColors(context).orange
-                      : desktopTone(
-                          context,
-                          const Color(0x1FA76D48),
-                          DesktopToneRole.line,
-                        ),
-                  width: selected ? metrics.px(2) : 1,
+                  color: selected ? style.accentColor : style.strongBorderColor,
+                  width: selected ? style.px(2) : 1,
                 ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   SizedBox(
-                    height: metrics.px(84),
+                    height: style.px(88),
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(metrics.radius(8)),
+                      borderRadius: BorderRadius.circular(style.px(8)),
                       child: _ThemeMiniature(palette: palette),
                     ),
                   ),
-                  SizedBox(height: metrics.px(12)),
+                  SizedBox(height: style.px(12)),
                   Row(
                     children: <Widget>[
                       Expanded(
@@ -266,27 +209,27 @@ class _ThemePreview extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: metrics.font(14),
+                            fontSize: style.font(14),
                             height: 1.2,
                             fontWeight: selected
                                 ? FontWeight.w700
                                 : FontWeight.w500,
-                            color: desktopColors(context).text,
+                            color: style.textColor,
                           ),
                         ),
                       ),
                       Text(
                         statusText,
                         style: TextStyle(
-                          fontSize: metrics.font(12.5),
+                          fontSize: style.font(12.5),
                           fontWeight: selected
                               ? FontWeight.w600
                               : FontWeight.w400,
                           color: selected
-                              ? (isDark
+                              ? (style.isDark
                                     ? Colors.white
-                                    : desktopColors(context).orange)
-                              : desktopColors(context).secondaryText,
+                                    : style.accentColor)
+                              : style.secondaryTextColor,
                         ),
                       ),
                     ],
@@ -307,143 +250,295 @@ class _ThemeMiniature extends StatelessWidget {
   final AppPalette palette;
 
   @override
-  Widget build(BuildContext context) =>
-      palette.scheme == ColorSchemeOption.spatialCinema
-      ? Container(
-          color: const Color(0xFF93836D),
-          padding: const EdgeInsets.all(5),
-          child: Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: palette.surfaceContainer.withValues(alpha: .85),
-              borderRadius: BorderRadius.circular(7),
-              border: Border.all(color: Colors.white.withValues(alpha: .22)),
-            ),
-            child: Row(
-              children: [
-                Container(width: 9, color: palette.surface),
-                const SizedBox(width: 3),
-                Expanded(
-                  child: Column(
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: Row(
-                          children: [
-                            Expanded(
-                              flex: 5,
-                              child: ColoredBox(color: palette.secondary),
-                            ),
-                            const SizedBox(width: 2),
-                            Expanded(
-                              flex: 2,
-                              child: ColoredBox(color: palette.surfaceVariant),
-                            ),
-                            const SizedBox(width: 2),
-                            Expanded(
-                              flex: 2,
-                              child: ColoredBox(color: palette.surfaceVariant),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Expanded(
-                        child: Row(
-                          children: [
-                            for (var i = 0; i < 4; i++)
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.only(right: 2),
-                                  child: ColoredBox(
-                                    color: palette.primaryContainer,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
+  Widget build(BuildContext context) {
+    if (palette.scheme == ColorSchemeOption.spatialCinema) {
+      return Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFF36302A),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+        ),
+        padding: const EdgeInsets.all(6),
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF141414),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 44,
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1E1D1B),
+                  border: Border(
+                    right: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.08),
+                    ),
                   ),
                 ),
-              ],
-            ),
-          ),
-        )
-      : ColoredBox(
-          color: palette.pageBackground,
-          child: Padding(
-            padding: EdgeInsets.all(5),
-            child: Column(
-              children: <Widget>[
-                Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Container(
-                      width: 12,
-                      height: 5,
+                      width: 24,
+                      height: 6,
                       decoration: BoxDecoration(
-                        color: palette.primary,
+                        color: const Color(0xFFE50914),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      width: 28,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.24),
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
-                    Spacer(),
+                    const SizedBox(height: 5),
                     Container(
-                      width: 7,
+                      width: 22,
                       height: 4,
-                      color: palette.textSecondary,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      height: 9,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
                     ),
                   ],
                 ),
-                SizedBox(height: 4),
-                Expanded(
-                  child: Row(
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(7),
+                  child: Column(
                     children: <Widget>[
-                      Container(
-                        width: 16,
-                        decoration: BoxDecoration(
-                          color: palette.surfaceContainer,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                      SizedBox(width: 4),
                       Expanded(
-                        child: Column(
+                        flex: 3,
+                        child: Row(
                           children: <Widget>[
                             Expanded(
+                              flex: 2,
                               child: Container(
                                 decoration: BoxDecoration(
-                                  color: palette.surface,
-                                  borderRadius: BorderRadius.circular(2),
-                                  border: Border.all(color: palette.outline),
+                                  borderRadius: BorderRadius.circular(4),
+                                  gradient: const LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: <Color>[
+                                      Color(0xFF4A3327),
+                                      Color(0xFF202024),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
-                            SizedBox(height: 3),
+                            const SizedBox(width: 5),
                             Expanded(
-                              child: Row(
-                                children: <Widget>[
-                                  Expanded(
-                                    child: ColoredBox(
-                                      color: palette.primaryContainer,
-                                    ),
-                                  ),
-                                  SizedBox(width: 3),
-                                  Expanded(
-                                    child: ColoredBox(
-                                      color: palette.secondaryContainer,
-                                    ),
-                                  ),
-                                ],
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF26262A),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
                               ),
                             ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Expanded(
+                        flex: 2,
+                        child: Row(
+                          children: <Widget>[
+                            for (final color in const <Color>[
+                              Color(0xFF332623),
+                              Color(0xFF252B36),
+                              Color(0xFF2E2A23),
+                              Color(0xFF28282B),
+                            ]) ...<Widget>[
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 4),
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: color,
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
                     ],
                   ),
                 ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: DesktopColors.background,
+        border: Border.all(color: const Color(0x2EA76D48)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 50,
+            color: DesktopColors.sidebar,
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Container(
+                  width: 14,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: DesktopColors.orange,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  width: 28,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0x477D756D),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Container(
+                  width: 22,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0x337D756D),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const Spacer(),
+                Container(
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: DesktopColors.orange,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
               ],
             ),
           ),
-        );
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.all(9),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Container(
+                        width: 44,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF2C2622),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                      const Spacer(),
+                      Container(
+                        width: 34,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: const Color(0x38A76D48),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: DesktopColors.card,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: const Color(0x28A76D48)),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: <Widget>[
+                          Row(
+                            children: <Widget>[
+                              Container(
+                                width: 52,
+                                height: 5,
+                                decoration: BoxDecoration(
+                                  color: const Color(0x40171412),
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                              const Spacer(),
+                              Container(
+                                width: 32,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: DesktopColors.soft,
+                                  borderRadius: BorderRadius.circular(3),
+                                  border: Border.all(
+                                    color: const Color(0x28A76D48),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          Row(
+                            children: <Widget>[
+                              Container(
+                                width: 42,
+                                height: 5,
+                                decoration: BoxDecoration(
+                                  color: const Color(0x30171412),
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                              const Spacer(),
+                              Container(
+                                width: 20,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: DesktopColors.orange,
+                                  borderRadius: BorderRadius.circular(5),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

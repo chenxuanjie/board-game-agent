@@ -21,7 +21,7 @@ class LibraryCheckActions extends StatelessWidget {
               height: 18,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
-          : const Icon(Icons.refresh, size: 18),
+          : const Icon(Icons.refresh_rounded, size: 17),
       label: Text(controller.copy.localized('检查资料更新', 'Check library updates')),
     ),
   );

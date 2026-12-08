@@ -146,7 +146,7 @@ void _registerDesktopShellTests(_DesktopWorkspaceTestContext context) {
       );
       expect(find.text('常规与外观'), findsOneWidget);
       expect(find.text('界面语言'), findsOneWidget);
-      expect(find.text('导入导出全部配置'), findsOneWidget);
+      expect(find.text('导入 / 导出配置'), findsOneWidget);
       expect(find.text('外观与主题'), findsOneWidget);
       expect(find.text('AI 服务'), findsOneWidget);
       expect(find.text('资料与连接'), findsOneWidget);

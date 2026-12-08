@@ -39,18 +39,28 @@ void _registerDesktopTypographyTests(_DesktopWorkspaceTestContext context) {
         expect(dropdown.style?.fontFamily, 'Noto Sans SC');
       }
       await _captureDesktopTypography(tester, 'settings');
-      await tester.tap(speed);
-      await tester.pumpAndSettle();
-      await _captureDesktopTypography(tester, 'speed-menu');
-      expect(find.text('快速').last.hitTestable(), findsOneWidget);
-      expect(find.text('标准').last.hitTestable(), findsOneWidget);
+      expect(
+        find.descendant(of: speed, matching: find.text('快速')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: speed, matching: find.text('标准')).hitTestable(),
+        findsOneWidget,
+      );
       for (final label in ['标准', '快速']) {
         final rendered = tester.renderObject<RenderParagraph>(
-          find.text(label).last,
+          find.descendant(of: speed, matching: find.text(label)),
         );
         expect(rendered.text.style?.fontFamily, 'Noto Sans SC');
         expect(rendered.didExceedMaxLines, isFalse);
       }
+      final provider = find.byKey(
+        const ValueKey<String>('desktop-settings-ai-provider'),
+      );
+      await tester.ensureVisible(provider);
+      await tester.tap(provider);
+      await tester.pumpAndSettle();
+      await _captureDesktopTypography(tester, 'speed-menu');
       expect(tester.takeException(), isNull);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
