@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/platform/android_public_reminders.dart';
 import '../../features/identity/models/service_configuration.dart';
 import '../shared/account_scope.dart';
-import '../shared/settings_kit/settings_kit.dart';
+import 'package:app_core/settings_ui.dart';
 
 /// Optional system-scheduled public reminders; available to guests as well.
 class AndroidPublicRemindersTile extends StatefulWidget {

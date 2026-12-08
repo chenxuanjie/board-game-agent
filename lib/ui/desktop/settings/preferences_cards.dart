@@ -144,6 +144,58 @@ class _AppearanceCard extends StatelessWidget {
   }
 }
 
+class _SkinShopCard extends StatelessWidget {
+  const _SkinShopCard({required this.controller, required this.onOpenShop});
+
+  final AppController controller;
+  final VoidCallback onOpenShop;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppCopy copy = controller.copy;
+    final SettingsKitStyle style = SettingsKitScope.of(context);
+    final SkinDefinition equippedComposer = controller.equippedSkinFor(
+      SkinSlot.composer,
+    );
+    final bool canClaimFree = controller.canClaimFreeSkin;
+    return SettingsGroupCard(
+      key: ValueKey<String>(
+        'desktop-settings-card-${copy.localized('皮肤商店', 'Skin Shop')}',
+      ),
+      children: <Widget>[
+        SettingsRow(
+          key: const ValueKey<String>('desktop-settings-skin-shop'),
+          title: copy.localized('皮肤商店', 'Skin Shop'),
+          titleBadge: SettingsStatusBadge(
+            label: canClaimFree
+                ? copy.localized('首款免费', '1 Free Pick')
+                : copy.localized(
+                    '${controller.skinCoins} 金币',
+                    '${controller.skinCoins} coins',
+                  ),
+            tone: canClaimFree
+                ? SettingsStatusTone.success
+                : SettingsStatusTone.warning,
+            compact: true,
+          ),
+          subtitle: copy.localized(
+            'AI 输入栏：${equippedComposer.localizedName(true)} · 支持试玩预览与每日签到攒金币兑换',
+            'AI Composer: ${equippedComposer.localizedName(false)} · Live preview & daily coin check-in',
+          ),
+          onTap: onOpenShop,
+          trailing: OutlinedButton.icon(
+            key: const ValueKey<String>('desktop-settings-open-skin-shop'),
+            onPressed: onOpenShop,
+            icon: Icon(Icons.storefront_outlined, size: style.px(17)),
+            label: Text(copy.localized('进入商店', 'Open shop')),
+            style: style.outlinedButtonStyle(context),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _ThemePreview extends StatefulWidget {
   const _ThemePreview({
     required this.scheme,

@@ -17,6 +17,7 @@ import '../../games/models/daily_recommendation_record.dart';
 import '../../games/models/favorite_game_record.dart';
 import '../../games/models/recent_game_record.dart';
 import '../../games/models/search_history_record.dart';
+import '../../skins/models/skin_shop_models.dart';
 
 class PreferencesService {
   PreferencesService({String? identityUserId, this.personalStore})
@@ -103,6 +104,7 @@ class PreferencesService {
   static const _nationalDayGamesKey = 'national_day_game_slugs_v1';
   static const _gameVoteCacheKey = 'national_day_votes_v1';
   static const _gameGallerySelectionsKey = 'game_gallery_selections_v1';
+  static const _skinShopKey = 'skin_shop_v1';
   static const int recentSearchesLimit = 8;
   static const int recentGamesLimit = 20;
 
@@ -249,6 +251,32 @@ class PreferencesService {
   Future<void> saveColorScheme(ColorSchemeOption scheme) async {
     final prefs = await _prefs;
     await prefs.setString(_colorSchemeKey, scheme.code);
+  }
+
+  Future<SkinShopState> loadSkinShopState() async {
+    final prefs = await _prefs;
+    final String? raw = prefs.getString(_personalKey(_skinShopKey));
+    if (raw == null || raw.trim().isEmpty) {
+      return SkinShopState.initial();
+    }
+    try {
+      final Object? decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        return SkinShopState.fromMap(decoded);
+      }
+    } catch (_) {
+      // Ignore damaged local cache and fall back to initial state.
+    }
+    return SkinShopState.initial();
+  }
+
+  Future<void> saveSkinShopState(SkinShopState state) async {
+    await _trackPersonalWrite(() async {
+      final prefs = await _prefs;
+      await _requirePersonalWrite(
+        prefs.setString(_personalKey(_skinShopKey), jsonEncode(state.toMap())),
+      );
+    });
   }
 
   Future<AiApiConfig> loadAiApiConfig() async {

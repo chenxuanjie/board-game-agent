@@ -29,7 +29,7 @@ import 'package:board_game_agent/ui/mobile/game_search_screen.dart';
 import 'package:board_game_agent/ui/mobile/game_detail_screen.dart';
 import 'package:board_game_agent/ui/mobile/rule_materials_screen.dart';
 import 'package:board_game_agent/ui/mobile/settings_screen.dart';
-import 'package:board_game_agent/ui/shared/settings_kit/settings_kit.dart';
+import 'package:app_core/settings_ui.dart';
 import 'package:board_game_agent/ui/mobile/game_cover.dart';
 import 'package:board_game_agent/ui/shared/game_cover_motion.dart';
 import 'package:board_game_agent/ui/shared/game_ranking_screen.dart';

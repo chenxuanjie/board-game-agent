@@ -1,0 +1,409 @@
+import 'dart:io';
+
+import 'package:board_game_agent/app/state/app_controller.dart';
+import 'package:board_game_agent/core/theme/app_theme.dart';
+import 'package:board_game_agent/core/theme/color_scheme_option.dart';
+import 'package:board_game_agent/features/assistant/services/ai_service.dart';
+import 'package:board_game_agent/features/assistant/services/speech_service.dart';
+import 'package:board_game_agent/features/assistant/services/tts_service.dart';
+import 'package:board_game_agent/features/library/models/asset_source_config.dart';
+import 'package:board_game_agent/features/library/models/cached_asset.dart';
+import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
+import 'package:board_game_agent/features/settings/services/preferences_service.dart';
+import 'package:board_game_agent/features/skins/models/skin_shop_models.dart';
+import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
+import 'package:board_game_agent/ui/desktop/settings_pane.dart';
+import 'package:board_game_agent/ui/mobile/settings_screen.dart';
+import 'package:board_game_agent/ui/shared/skin_shop_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/catalog_fixture.dart';
+
+AppController _createController() => AppController(
+  preferencesService: PreferencesService(),
+  aiService: _UnusedAiService(),
+  gameManifestService: FixtureGameManifestService(),
+  remoteAssetService: _NoNetworkAssetService(),
+  speechService: SpeechService(),
+  ttsService: _UnavailableTtsService(),
+);
+
+class _UnusedAiService extends Fake implements AiService {}
+
+class _UnavailableTtsService extends TtsService {
+  @override
+  bool get isAvailable => false;
+}
+
+class _NoNetworkAssetService extends RemoteAssetService {
+  @override
+  Future<File?> cachedFileFor(String remotePath) async => null;
+
+  @override
+  Future<CachedAsset?> ensureCached({
+    required List<AssetSourceConfig> sources,
+    required String remotePath,
+    bool forceRefresh = false,
+    bool allowCachedFallback = true,
+  }) async => null;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('SkinShopState & AppSkinShopController', () {
+    test(
+      'first free pick, daily check-in streak, coin unlock, and persistence',
+      () async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final AppController controller = _createController();
+        addTearDown(controller.dispose);
+        await controller.initialize();
+
+        expect(controller.canClaimFreeSkin, isTrue);
+        expect(controller.skinCoins, 0);
+        expect(
+          controller.equippedSkinIdFor(SkinSlot.composer),
+          SkinShopCatalog.composerDefaultId,
+        );
+
+        // 1. Free first-pick claims paid skin without requiring coins.
+        final SkinUnlockOutcome freeOutcome = await controller.unlockSkin(
+          SkinShopCatalog.composerFiresideId,
+        );
+        expect(freeOutcome, SkinUnlockOutcome.claimedFree);
+        expect(controller.canClaimFreeSkin, isFalse);
+        expect(
+          controller.isSkinOwned(SkinShopCatalog.composerFiresideId),
+          isTrue,
+        );
+        await controller.equipSkin(
+          SkinSlot.composer,
+          SkinShopCatalog.composerFiresideId,
+        );
+        expect(
+          controller.equippedSkinIdFor(SkinSlot.composer),
+          SkinShopCatalog.composerFiresideId,
+        );
+
+        // 2. Second paid skin requires coins.
+        expect(
+          await controller.unlockSkin(SkinShopCatalog.composerParchmentId),
+          SkinUnlockOutcome.insufficientCoins,
+        );
+
+        // 3. Daily check-in awards +50 coins, prevents same-day duplicates,
+        // and tracks consecutive streak across days.
+        final DateTime day1 = DateTime(2026, 12, 1, 10, 0);
+        final SkinCheckInResult r1 = await controller.checkInForSkinCoins(
+          now: day1,
+        );
+        expect(r1.succeeded, isTrue);
+        expect(r1.rewardCoins, SkinShopCatalog.dailyCheckInReward);
+        expect(r1.streak, 1);
+        expect(controller.skinCoins, 50);
+
+        final SkinCheckInResult duplicate = await controller
+            .checkInForSkinCoins(now: DateTime(2026, 12, 1, 22, 0));
+        expect(duplicate.succeeded, isFalse);
+        expect(controller.skinCoins, 50);
+
+        final SkinCheckInResult r2 = await controller.checkInForSkinCoins(
+          now: DateTime(2026, 12, 2, 9, 0),
+        );
+        expect(r2.succeeded, isTrue);
+        expect(r2.streak, 2);
+        expect(controller.skinCoins, 100);
+
+        // Skip one day -> streak resets to 1, coins reach 150.
+        final SkinCheckInResult r3 = await controller.checkInForSkinCoins(
+          now: DateTime(2026, 12, 4, 9, 0),
+        );
+        expect(r3.succeeded, isTrue);
+        expect(r3.streak, 1);
+        expect(controller.skinCoins, 150);
+
+        // 4. Now 150 coins unlocks Parchment Table (150 coins).
+        final SkinUnlockOutcome coinOutcome = await controller.unlockSkin(
+          SkinShopCatalog.composerParchmentId,
+        );
+        expect(coinOutcome, SkinUnlockOutcome.unlockedWithCoins);
+        expect(controller.skinCoins, 0);
+        expect(
+          controller.isSkinOwned(SkinShopCatalog.composerParchmentId),
+          isTrue,
+        );
+
+        // 5. Persistence round-trip across controller instances.
+        final AppController restored = _createController();
+        addTearDown(restored.dispose);
+        await restored.initialize();
+        expect(restored.canClaimFreeSkin, isFalse);
+        expect(
+          restored.equippedSkinIdFor(SkinSlot.composer),
+          SkinShopCatalog.composerFiresideId,
+        );
+        expect(
+          restored.isSkinOwned(SkinShopCatalog.composerParchmentId),
+          isTrue,
+        );
+        expect(
+          restored.equippedSkinIdFor(SkinSlot.chatBubble),
+          SkinSlot.chatBubble.defaultSkinId,
+        );
+      },
+    );
+  });
+
+  group('SkinShopScreen & Settings UI integration', () {
+    testWidgets(
+      'Desktop settings opens Skin Shop, supports sandbox typing, check-in, free claim, and reserved slots',
+      (WidgetTester tester) async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final AppController controller = _createController();
+        addTearDown(controller.dispose);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.binding.setSurfaceSize(const Size(1280, 900));
+
+        await tester.pumpWidget(
+          AnimatedBuilder(
+            animation: controller,
+            builder: (BuildContext context, Widget? _) {
+              return MaterialApp(
+                theme: AppTheme.buildTheme(controller.palette),
+                home: DesktopMetricsScope(
+                  metrics: DesktopResponsive.metricsFor(const Size(1280, 900)),
+                  child: Scaffold(
+                    body: DesktopSettingsPane(
+                      controller: controller,
+                      onOpenAbout: () {},
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final Finder openShopButton = find.byKey(
+          const ValueKey<String>('desktop-settings-open-skin-shop'),
+        );
+        expect(openShopButton, findsOneWidget);
+        await tester.ensureVisible(openShopButton);
+        await tester.tap(openShopButton);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey<String>('skin-shop-screen')),
+          findsOneWidget,
+        );
+
+        // Daily check-in gives +50 coins.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('skin-shop-checkin-button')),
+        );
+        await tester.pumpAndSettle();
+        expect(controller.skinCoins, 50);
+        expect(find.text('50 金币'), findsOneWidget);
+
+        // Select Fireside Christmas, type in interactive sandbox, claim free.
+        final Finder firesideCard = find.byKey(
+          const ValueKey<String>(
+            'skin-shop-item-${SkinShopCatalog.composerFiresideId}',
+          ),
+        );
+        await tester.ensureVisible(firesideCard);
+        await tester.tap(firesideCard);
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('skin-shop-sandbox-input')),
+          '璀璨宝石有哪些开局策略？',
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('skin-shop-primary-action')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          controller.equippedSkinIdFor(SkinSlot.composer),
+          SkinShopCatalog.composerFiresideId,
+        );
+        expect(controller.canClaimFreeSkin, isFalse);
+
+        // Switch to reserved future slots.
+        for (final SkinSlot slot in <SkinSlot>[
+          SkinSlot.chatBubble,
+          SkinSlot.workspaceBackdrop,
+          SkinSlot.gameCard,
+        ]) {
+          final Finder tab = find.byKey(
+            ValueKey<String>('skin-shop-slot-${slot.code}'),
+          );
+          await tester.tap(tab);
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(ValueKey<String>('skin-shop-empty-${slot.code}')),
+            findsOneWidget,
+          );
+        }
+
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Soft theme recommendation dialog lets user keep theme or switch theme on equip',
+      (WidgetTester tester) async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final AppController controller = _createController();
+        addTearDown(controller.dispose);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await controller.setColorScheme(ColorSchemeOption.spatialCinema);
+        await tester.binding.setSurfaceSize(const Size(1024, 860));
+
+        await tester.pumpWidget(
+          AnimatedBuilder(
+            animation: controller,
+            builder: (BuildContext context, Widget? _) {
+              return MaterialApp(
+                theme: AppTheme.buildTheme(controller.palette),
+                home: SkinShopScreen(controller: controller),
+              );
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Claim Fireside Christmas (recommended warmwoodStudy) while in spatialCinema.
+        final Finder firesideCard = find.byKey(
+          const ValueKey<String>(
+            'skin-shop-item-${SkinShopCatalog.composerFiresideId}',
+          ),
+        );
+        await tester.ensureVisible(firesideCard);
+        await tester.tap(firesideCard);
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('skin-shop-primary-action')),
+        );
+        await tester.pumpAndSettle();
+
+        // Soft dialog appears; choose keep current theme first.
+        expect(
+          find.byKey(const ValueKey<String>('skin-shop-keep-theme-equip')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('skin-shop-keep-theme-equip')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          controller.equippedSkinIdFor(SkinSlot.composer),
+          SkinShopCatalog.composerFiresideId,
+        );
+        expect(controller.colorScheme, ColorSchemeOption.spatialCinema);
+
+        // Switch back to default, then equip Fireside again and choose switch theme.
+        final Finder defaultCard = find.byKey(
+          const ValueKey<String>(
+            'skin-shop-item-${SkinShopCatalog.composerDefaultId}',
+          ),
+        );
+        await tester.ensureVisible(defaultCard);
+        await tester.tap(defaultCard);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('skin-shop-primary-action')),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(firesideCard);
+        await tester.tap(firesideCard);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('skin-shop-primary-action')),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('skin-shop-switch-theme-equip')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(controller.colorScheme, ColorSchemeOption.warmwoodStudy);
+        expect(
+          controller.equippedSkinIdFor(SkinSlot.composer),
+          SkinShopCatalog.composerFiresideId,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    for (final double width in <double>[320, 390]) {
+      testWidgets(
+        'Mobile settings opens Skin Shop cleanly without overflow at $width',
+        (WidgetTester tester) async {
+          SharedPreferences.setMockInitialValues(<String, Object>{});
+          final AppController controller = _createController();
+          addTearDown(controller.dispose);
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          await tester.binding.setSurfaceSize(Size(width, 844));
+
+          await tester.pumpWidget(
+            AnimatedBuilder(
+              animation: controller,
+              builder: (BuildContext context, Widget? _) {
+                return MaterialApp(
+                  theme: AppTheme.buildTheme(controller.palette),
+                  home: MobileSettingsScreen(
+                    controller: controller,
+                    onOpenAbout: () {},
+                  ),
+                );
+              },
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final Finder skinRow = find.byKey(
+            const ValueKey<String>('mobile-settings-skin-shop'),
+          );
+          await tester.scrollUntilVisible(
+            skinRow,
+            220,
+            scrollable: find
+                .descendant(
+                  of: find.byKey(
+                    const ValueKey<String>('mobile-settings-scroll'),
+                  ),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+          await tester.pumpAndSettle();
+          expect(skinRow, findsOneWidget);
+
+          await tester.tap(skinRow);
+          await tester.pumpAndSettle();
+
+          expect(
+            find.byKey(const ValueKey<String>('skin-shop-screen')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey<String>('skin-shop-preview-stage')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  });
+}
