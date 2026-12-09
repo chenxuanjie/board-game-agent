@@ -17,7 +17,6 @@ import '../../features/assistant/models/assistant_mode.dart';
 import '../../features/identity/services/account_service.dart';
 import '../../features/settings/models/configuration_transfer.dart';
 import '../../features/settings/services/settings_transfer_service.dart';
-import '../../features/skins/models/skin_shop_models.dart';
 import '../shared/account_scope.dart';
 import '../shared/account_screen.dart';
 import '../shared/library_check_actions.dart';
@@ -50,6 +49,7 @@ class MobileSettingsScreen extends StatefulWidget {
 }
 
 class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
+  final _realtimeVoiceInfoKey = GlobalKey<TooltipState>();
   late final SettingsTransferService _transfer =
       widget.transferService ??
       SettingsTransferService(controller: widget.controller);
@@ -369,10 +369,6 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                           'mobile-settings-skin-shop',
                         ),
                         title: copy.localized('皮肤商店', 'Skin Shop'),
-                        subtitle: copy.localized(
-                          'AI 输入栏 · ${controller.equippedSkinFor(SkinSlot.composer).localizedName(true)}',
-                          'AI Composer · ${controller.equippedSkinFor(SkinSlot.composer).localizedName(false)}',
-                        ),
                         trailingBadge: SettingsStatusBadge(
                           label: controller.hasActiveSeasonalFreeSkin()
                               ? copy.localized('限时免费', 'Limited free')
@@ -413,21 +409,7 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                             ? _toggleVoiceReply
                             : null,
                       ),
-                      SettingsCompactSwitchRow(
-                        key: const ValueKey<String>(
-                          'mobile-settings-realtime-voice',
-                        ),
-                        title: copy.assistantRealtimeModeLabel,
-                        subtitle: controller.realtimeVoiceAvailable
-                            ? null
-                            : copy.assistantRealtimeModeHint,
-                        value:
-                            controller.assistantMode ==
-                            AssistantMode.realtimeVoice,
-                        onChanged: controller.realtimeVoiceAvailable
-                            ? _toggleRealtimeVoice
-                            : null,
-                      ),
+                      _buildRealtimeVoiceRow(controller, copy, kitStyle),
                       if (!kIsWeb)
                         SettingsCompactSwitchRow(
                           key: const ValueKey<String>(
@@ -469,6 +451,51 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildRealtimeVoiceRow(
+    AppController controller,
+    AppCopy copy,
+    SettingsKitStyle style,
+  ) {
+    const rowKey = ValueKey<String>('mobile-settings-realtime-voice');
+    final selected = controller.assistantMode == AssistantMode.realtimeVoice;
+    if (controller.realtimeVoiceAvailable) {
+      return SettingsCompactSwitchRow(
+        key: rowKey,
+        title: copy.assistantRealtimeModeLabel,
+        value: selected,
+        onChanged: _toggleRealtimeVoice,
+      );
+    }
+
+    return SettingsNavRow(
+      key: rowKey,
+      title: copy.assistantRealtimeModeLabel,
+      showChevron: false,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Tooltip(
+            key: _realtimeVoiceInfoKey,
+            message: copy.assistantRealtimeModeHint,
+            triggerMode: TooltipTriggerMode.manual,
+            child: IconButton(
+              onPressed: () =>
+                  _realtimeVoiceInfoKey.currentState?.ensureTooltipVisible(),
+              icon: const Icon(Icons.info_outline_rounded, size: 20),
+              color: style.secondaryTextColor,
+              style: IconButton.styleFrom(minimumSize: const Size.square(48)),
+            ),
+          ),
+          Transform.scale(
+            scale: 0.84,
+            alignment: Alignment.centerRight,
+            child: Switch(value: selected, onChanged: null),
+          ),
+        ],
+      ),
     );
   }
 
@@ -523,9 +550,7 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
               ? copy.localized('登录账户', 'Sign in')
               : copy.localized('访客', 'Guest'));
     final String? subtitle = signedIn
-        ? (account.serviceAddress.trim().isNotEmpty
-              ? account.serviceAddress.trim()
-              : null)
+        ? null
         : (account.supportsSignIn
               ? copy.localized('同步偏好与托管服务', 'Sync preferences & services')
               : copy.localized('网页版暂不支持登录', 'Web sign-in unavailable'));

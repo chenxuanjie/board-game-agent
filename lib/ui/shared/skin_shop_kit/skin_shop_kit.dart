@@ -33,7 +33,6 @@ class SkinShopItemViewData {
     required this.id,
     required this.slotId,
     required this.name,
-    required this.tagline,
     required this.priceCoins,
     required this.owned,
     required this.equipped,
@@ -42,7 +41,6 @@ class SkinShopItemViewData {
     required this.stagePreviewBuilder,
     this.seasonalFree = false,
     this.promoBadgeLabel,
-    this.badgeLabel,
     this.recommendedThemeLabel,
     this.preferDarkStage = false,
   });
@@ -50,7 +48,6 @@ class SkinShopItemViewData {
   final String id;
   final String slotId;
   final String name;
-  final String tagline;
   final int priceCoins;
   final bool owned;
   final bool equipped;
@@ -60,7 +57,6 @@ class SkinShopItemViewData {
   final WidgetBuilder thumbnailBuilder;
   final Widget Function(BuildContext context, bool previewDark)
   stagePreviewBuilder;
-  final String? badgeLabel;
   final String? recommendedThemeLabel;
   final bool preferDarkStage;
 }
@@ -74,7 +70,6 @@ class SkinShopWalletBanner extends StatelessWidget {
     required this.checkedInToday,
     required this.onCheckIn,
     this.freeClaimLabel,
-    this.streakLabel,
     this.checkInButtonKey,
   });
 
@@ -83,7 +78,6 @@ class SkinShopWalletBanner extends StatelessWidget {
   final bool checkedInToday;
   final VoidCallback? onCheckIn;
   final String? freeClaimLabel;
-  final String? streakLabel;
   final Key? checkInButtonKey;
 
   @override
@@ -119,44 +113,27 @@ class SkinShopWalletBanner extends StatelessWidget {
                 ),
                 SizedBox(width: style.px(12)),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: style.px(8),
+                    runSpacing: style.px(4),
                     children: <Widget>[
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: style.px(8),
-                        runSpacing: style.px(4),
-                        children: <Widget>[
-                          Text(
-                            coinsLabel,
-                            key: const ValueKey<String>('skin-shop-coins'),
-                            style: TextStyle(
-                              fontSize: style.font(17),
-                              height: 1.2,
-                              fontWeight: FontWeight.w700,
-                              color: style.textColor,
-                            ),
-                          ),
-                          if (freeClaimLabel != null &&
-                              freeClaimLabel!.isNotEmpty)
-                            SettingsStatusBadge(
-                              label: freeClaimLabel!,
-                              tone: SettingsStatusTone.success,
-                              compact: true,
-                            ),
-                        ],
-                      ),
-                      if (streakLabel != null &&
-                          streakLabel!.isNotEmpty) ...<Widget>[
-                        SizedBox(height: style.px(3)),
-                        Text(
-                          streakLabel!,
-                          style: TextStyle(
-                            fontSize: style.font(12.5),
-                            color: style.secondaryTextColor,
-                          ),
+                      Text(
+                        coinsLabel,
+                        key: const ValueKey<String>('skin-shop-coins'),
+                        style: TextStyle(
+                          fontSize: style.font(17),
+                          height: 1.2,
+                          fontWeight: FontWeight.w700,
+                          color: style.textColor,
                         ),
-                      ],
+                      ),
+                      if (freeClaimLabel != null && freeClaimLabel!.isNotEmpty)
+                        SettingsStatusBadge(
+                          label: freeClaimLabel!,
+                          tone: SettingsStatusTone.success,
+                          compact: true,
+                        ),
                     ],
                   ),
                 ),
@@ -265,31 +242,12 @@ class SkinShopPreviewStage extends StatelessWidget {
     return SettingsGroupCard(
       footer: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
-          final bool stack = constraints.maxWidth < style.px(460);
-          final Widget taglineWidget = Text(
-            item.tagline,
-            style: TextStyle(
-              fontSize: style.font(13),
-              height: 1.35,
-              color: style.secondaryTextColor,
-            ),
-          );
-          if (stack) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                taglineWidget,
-                SizedBox(height: style.px(12)),
-                actionButton,
-              ],
-            );
+          if (constraints.maxWidth < style.px(460)) {
+            return SizedBox(width: double.infinity, child: actionButton);
           }
-          return Row(
-            children: <Widget>[
-              Expanded(child: taglineWidget),
-              SizedBox(width: style.px(16)),
-              actionButton,
-            ],
+          return Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: actionButton,
           );
         },
       ),
@@ -317,41 +275,11 @@ class SkinShopPreviewStage extends StatelessWidget {
                           color: style.textColor,
                         ),
                       ),
-                      if (item.badgeLabel != null &&
-                          item.badgeLabel!.isNotEmpty)
-                        Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: style.px(8),
-                            vertical: style.px(3),
-                          ),
-                          decoration: BoxDecoration(
-                            color: style.accentColor.withValues(
-                              alpha: style.isDark ? 0.18 : 0.12,
-                            ),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            item.badgeLabel!,
-                            style: TextStyle(
-                              fontSize: style.font(11.5),
-                              height: 1.2,
-                              fontWeight: FontWeight.w600,
-                              color: style.accentColor,
-                            ),
-                          ),
-                        ),
                       if (item.promoBadgeLabel != null &&
                           item.promoBadgeLabel!.isNotEmpty)
                         SettingsStatusBadge(
                           label: item.promoBadgeLabel!,
                           tone: SettingsStatusTone.success,
-                          compact: true,
-                        ),
-                      if (item.recommendedThemeLabel != null &&
-                          item.recommendedThemeLabel!.isNotEmpty)
-                        SettingsStatusBadge(
-                          label: item.recommendedThemeLabel!,
-                          tone: SettingsStatusTone.neutral,
                           compact: true,
                         ),
                     ],

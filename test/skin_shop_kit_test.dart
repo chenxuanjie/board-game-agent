@@ -27,7 +27,6 @@ void main() {
           SkinShopWalletBanner(
             coinsLabel: '50 金币',
             freeClaimLabel: '首款免费任选',
-            streakLabel: '每日签到 +50 金币',
             checkInButtonKey: const ValueKey<String>('checkin-btn'),
             checkInButtonLabel: '每日签到 +50',
             checkedInToday: false,
@@ -69,12 +68,10 @@ void main() {
         id: 'fireside',
         slotId: 'composer',
         name: '壁炉圣诞夜',
-        tagline: '暖色壁炉光效预览',
         priceCoins: 200,
         owned: false,
         equipped: false,
         freeClaimAvailable: true,
-        badgeLabel: '限定动效',
         recommendedThemeLabel: '推荐 · 暖木书房',
         thumbnailBuilder: (_) => const SizedBox.expand(),
         stagePreviewBuilder: (_, bool dark) =>
@@ -104,6 +101,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('LIGHT-PREVIEW'), findsOneWidget);
+      expect(find.text('推荐 · 暖木书房'), findsNothing);
       final AnimatedContainer stageBox = tester.widget<AnimatedContainer>(
         find.byKey(const ValueKey<String>('skin-shop-preview-stage')),
       );
@@ -128,7 +126,6 @@ void main() {
           id: 'a',
           slotId: 'composer',
           name: '默认极简',
-          tagline: '原生外观',
           priceCoins: 0,
           owned: true,
           equipped: true,
@@ -141,7 +138,6 @@ void main() {
           id: 'b',
           slotId: 'composer',
           name: '壁炉圣诞夜',
-          tagline: '暖色动效',
           priceCoins: 200,
           owned: false,
           equipped: false,
@@ -154,7 +150,6 @@ void main() {
           id: 'c',
           slotId: 'composer',
           name: '影院星轨',
-          tagline: '深色星红',
           priceCoins: 200,
           owned: false,
           equipped: false,

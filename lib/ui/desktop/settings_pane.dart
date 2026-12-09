@@ -12,7 +12,6 @@ import '../../features/assistant/models/ai_model_policy.dart';
 import '../../core/localization/app_language.dart';
 import '../../core/theme/color_scheme_option.dart';
 import '../../core/models/connectivity_status.dart';
-import '../../features/skins/models/skin_shop_models.dart';
 import '../../features/settings/services/desktop_ai_settings_service.dart';
 import '../../app/state/app_controller.dart';
 import '../../core/theme/app_palette.dart';

@@ -154,9 +154,6 @@ class _SkinShopCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppCopy copy = controller.copy;
     final SettingsKitStyle style = SettingsKitScope.of(context);
-    final SkinDefinition equippedComposer = controller.equippedSkinFor(
-      SkinSlot.composer,
-    );
     final bool hasSeasonalFree = controller.hasActiveSeasonalFreeSkin();
     final bool canClaimFree = controller.canClaimFreeSkin;
     return SettingsGroupCard(
@@ -180,10 +177,6 @@ class _SkinShopCard extends StatelessWidget {
                 ? SettingsStatusTone.success
                 : SettingsStatusTone.warning,
             compact: true,
-          ),
-          subtitle: copy.localized(
-            'AI 输入栏：${equippedComposer.localizedName(true)} · 支持试玩预览与每日签到攒金币兑换',
-            'AI Composer: ${equippedComposer.localizedName(false)} · Live preview & daily coin check-in',
           ),
           onTap: onOpenShop,
           trailing: OutlinedButton.icon(

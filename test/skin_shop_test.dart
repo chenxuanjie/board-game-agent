@@ -363,6 +363,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(controller.skinCoins, 50);
         expect(find.text('50 金币'), findsOneWidget);
+        expect(find.text('今日已签'), findsOneWidget);
+        expect(find.textContaining('已连续签到'), findsNothing);
 
         // Select Fireside Christmas, type in interactive sandbox, claim free.
         final Finder firesideCard = find.byKey(
@@ -374,6 +376,10 @@ void main() {
         await tester.tap(firesideCard);
         await tester.pumpAndSettle();
         expect(find.byType(FiresideComposerSurface), findsOneWidget);
+        expect(find.text('限定动效'), findsNothing);
+        expect(find.text('推荐 暖木书房'), findsOneWidget);
+        expect(find.textContaining('实时交互试玩区'), findsNothing);
+        expect(find.textContaining('全部皮肤'), findsNothing);
         expect(
           controller.equippedSkinIdFor(SkinSlot.composer),
           SkinShopCatalog.composerDefaultId,

@@ -77,10 +77,6 @@ class SkinDefinition {
     required this.slot,
     required this.nameZh,
     required this.nameEn,
-    required this.taglineZh,
-    required this.taglineEn,
-    this.badgeZh,
-    this.badgeEn,
     this.priceCoins = 0,
     this.recommendedTheme,
     this.isBuiltInDefault = false,
@@ -92,10 +88,6 @@ class SkinDefinition {
   final SkinSlot slot;
   final String nameZh;
   final String nameEn;
-  final String taglineZh;
-  final String taglineEn;
-  final String? badgeZh;
-  final String? badgeEn;
   final int priceCoins;
 
   /// Null indicates the skin adapts cleanly to every global theme.
@@ -120,10 +112,6 @@ class SkinDefinition {
   }
 
   String localizedName(bool isChinese) => isChinese ? nameZh : nameEn;
-
-  String localizedTagline(bool isChinese) => isChinese ? taglineZh : taglineEn;
-
-  String? localizedBadge(bool isChinese) => isChinese ? badgeZh : badgeEn;
 }
 
 /// Static skin catalog organized by [SkinSlot].
@@ -150,8 +138,6 @@ abstract final class SkinShopCatalog {
       slot: SkinSlot.composer,
       nameZh: '默认极简',
       nameEn: 'Clean Default',
-      taglineZh: '原生克制外观，零额外特效开销',
-      taglineEn: 'Crisp native composer with zero extra effects',
       priceCoins: 0,
       recommendedTheme: null,
       isBuiltInDefault: true,
@@ -161,11 +147,6 @@ abstract final class SkinShopCatalog {
       slot: SkinSlot.composer,
       nameZh: '壁炉圣诞夜',
       nameEn: 'Fireside Christmas',
-      taglineZh: '底部壁炉暖渊、反重力鎏金余烬与指尖擦雾星纹',
-      taglineEn:
-          'Warm hearth underglow, rising gilded embers, and frosted glass',
-      badgeZh: '限定动效',
-      badgeEn: 'Animated',
       priceCoins: 200,
       recommendedTheme: ColorSchemeOption.warmwoodStudy,
     ),
@@ -174,11 +155,6 @@ abstract final class SkinShopCatalog {
       slot: SkinSlot.composer,
       nameZh: '冰霜落雪',
       nameEn: 'Frost & Snow Dust',
-      taglineZh: '局部冬日飘雪帘、可拂散顶边积雪脊与黑曜石窗花冰霜',
-      taglineEn:
-          'Gentle snowfall curtain, brushable snow ridge, and frosted obsidian glass',
-      badgeZh: '限定动效',
-      badgeEn: 'Animated',
       priceCoins: 300,
       recommendedTheme: ColorSchemeOption.spatialCinema,
       seasonalFreeWindow: christmasFreeWindow,
@@ -212,8 +188,6 @@ abstract final class SkinShopCatalog {
         slot: slot,
         nameZh: '默认极简',
         nameEn: 'Default',
-        taglineZh: '应用默认视觉样式',
-        taglineEn: 'Default application style',
         isBuiltInDefault: true,
       );
 }

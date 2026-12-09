@@ -334,7 +334,6 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
       id: skin.id,
       slotId: skin.slot.code,
       name: skin.localizedName(copy.isChinese),
-      tagline: skin.localizedTagline(copy.isChinese),
       priceCoins: skin.priceCoins,
       owned: owned,
       equipped: equipped,
@@ -342,7 +341,6 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
           !owned && !seasonalFree && controller.canClaimFreeSkin,
       seasonalFree: seasonalFree,
       promoBadgeLabel: promoLabel,
-      badgeLabel: skin.localizedBadge(copy.isChinese),
       recommendedThemeLabel: _recommendedLabel(skin, copy),
       preferDarkStage: skin.recommendedTheme == ColorSchemeOption.spatialCinema,
       thumbnailBuilder: (BuildContext context) =>
@@ -409,15 +407,6 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
                     freeClaimLabel: controller.canClaimFreeSkin
                         ? copy.localized('首款免费任选', '1 Free Pick')
                         : null,
-                    streakLabel: controller.skinCheckInStreak > 0
-                        ? copy.localized(
-                            '每日签到 +${SkinShopCatalog.dailyCheckInReward} 金币 · 已连续签到 ${controller.skinCheckInStreak} 天',
-                            'Daily check-in +${SkinShopCatalog.dailyCheckInReward} coins · ${controller.skinCheckInStreak}-day streak',
-                          )
-                        : copy.localized(
-                            '每日签到 +${SkinShopCatalog.dailyCheckInReward} 金币，攒够即可免费兑换皮肤',
-                            'Check in daily for +${SkinShopCatalog.dailyCheckInReward} coins to unlock skins free',
-                          ),
                     checkInButtonKey: const ValueKey<String>(
                       'skin-shop-checkin-button',
                     ),
@@ -461,10 +450,7 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
                       checkedInToday: checkedInToday,
                     ),
                     SettingsSectionLabel(
-                      copy.localized(
-                        '${activeSlotSpec.label} · 全部皮肤 (${viewItems.length})',
-                        '${activeSlotSpec.label} · All Skins (${viewItems.length})',
-                      ),
+                      activeSlotSpec.label,
                       topSpacing: 20,
                       bottomSpacing: 10,
                     ),
@@ -642,7 +628,6 @@ class _SkinComposerSandboxPreviewState
     extends State<_SkinComposerSandboxPreview> {
   final TextEditingController _textController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
-  bool _sentHintVisible = false;
   int _sendPulse = 0;
 
   @override
@@ -677,7 +662,6 @@ class _SkinComposerSandboxPreviewState
   void _handleSandboxSend() {
     setState(() {
       _textController.clear();
-      _sentHintVisible = true;
       _sendPulse++;
     });
   }
@@ -779,59 +763,7 @@ class _SkinComposerSandboxPreviewState
         return Center(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: wideDecorated ? 820 : 560),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                composer,
-                SizedBox(height: fireside && !compactPreview ? 22 : 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: <Widget>[
-                    Icon(
-                      Icons.touch_app_rounded,
-                      size: 13,
-                      color: dark
-                          ? Colors.white.withValues(alpha: 0.48)
-                          : const Color(0xFF8C7765),
-                    ),
-                    const SizedBox(width: 5),
-                    Flexible(
-                      child: Text(
-                        _sentHintVisible
-                            ? (widget.isChinese
-                                  ? '试玩预览 · 当前仅预览效果，不消耗 AI 额度'
-                                  : 'Interactive preview · does not consume AI quota')
-                            : widget.skinId ==
-                                  SkinShopCatalog.composerFrostSnowId
-                            ? (widget.isChinese
-                                  ? (compactPreview
-                                        ? '实时试玩 · 划过顶边积雪脊可拂散雪尘'
-                                        : '实时交互试玩区 · 划过或点击顶边积雪脊可拂散雪尘')
-                                  : (compactPreview
-                                        ? 'Live sandbox · brush the top snow ridge'
-                                        : 'Live sandbox · brush or click the top snow ridge'))
-                            : (widget.isChinese
-                                  ? (compactPreview
-                                        ? '实时试玩 · 打字可升温化雾并燃起火星'
-                                        : '实时交互试玩区 · 点击输入可触发光效升温')
-                                  : (compactPreview
-                                        ? 'Live sandbox · type to warm & clear mist'
-                                        : 'Live interactive sandbox · type to warm up the glow')),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: dark
-                              ? Colors.white.withValues(alpha: 0.56)
-                              : const Color(0xFF8C7765),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+            child: composer,
           ),
         );
       },
