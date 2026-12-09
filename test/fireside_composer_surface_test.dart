@@ -135,4 +135,87 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Compact mobile Fireside spawns 22 top-edge embers, melts fog on focus/typing without wipe stamps, and suppresses embers during recording',
+    (tester) async {
+      final text = TextEditingController();
+      bool focused = false;
+      bool suppress = false;
+      int pulse = 0;
+      late StateSetter updateHost;
+      addTearDown(text.dispose);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+      const double cardWidth = 340;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: StatefulBuilder(
+                builder: (context, setState) {
+                  updateHost = setState;
+                  return FiresideComposerSurface(
+                    textController: text,
+                    focused: focused,
+                    sendPulse: pulse,
+                    compact: true,
+                    capsule: true,
+                    suppressAtmosphere: suppress,
+                    child: const SizedBox(width: cardWidth, height: 64),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+
+      final state = tester.state<FiresideComposerSurfaceState>(
+        find.byType(FiresideComposerSurface),
+      );
+      expect(state.debugEmberPositions.length, 22);
+      for (final Offset pos in state.debugEmberPositions) {
+        expect(pos.dx, inInclusiveRange(-14, cardWidth + 14));
+      }
+
+      // Touch dragging across the card creates zero wipe stamps (no saveLayer).
+      final Rect rect = tester.getRect(find.byType(FiresideComposerSurface));
+      final TestGesture finger = await tester.startGesture(rect.centerLeft);
+      await finger.moveTo(rect.centerRight);
+      await tester.pump(const Duration(milliseconds: 24));
+      await finger.up();
+      expect(state.debugWipeStampCount, 0);
+
+      // Focus + typing warms the hearth and smoothly melts compact fog opacity.
+      final double idleFog = state.debugCompactFogOpacity;
+      updateHost(() => focused = true);
+      text.text = '壁炉温暖测试';
+      for (int i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 25));
+      }
+      expect(state.debugCompactFogOpacity, lessThan(idleFog - 0.15));
+      expect(state.debugWipeStampCount, 0);
+
+      // Send triggers compact 8-spark burst.
+      final int beforeBurst = state.debugBurstCount;
+      updateHost(() => pulse++);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(state.debugBurstCount, greaterThanOrEqualTo(beforeBurst + 8));
+
+      // Suppressing atmosphere (mobile recording banner) fades embers out and
+      // prevents send/typing from adding new bursts.
+      updateHost(() => suppress = true);
+      for (int i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 25));
+      }
+      expect(state.debugAtmosphereOpacity, lessThan(0.05));
+      final int suppressedBursts = state.debugBurstCount;
+      updateHost(() => pulse++);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(state.debugBurstCount, lessThanOrEqualTo(suppressedBursts));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

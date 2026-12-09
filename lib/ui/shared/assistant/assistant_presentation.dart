@@ -335,13 +335,7 @@ class AssistantComposerState extends State<AssistantComposer>
         final String equippedSkin = widget.controller.equippedSkinIdFor(
           SkinSlot.composer,
         );
-        final bool wideSurfaceSupported =
-            FiresideComposerSurface.supportsViewport(
-              context,
-              desktop: widget.desktop,
-            );
         final bool fireside =
-            wideSurfaceSupported &&
             equippedSkin == SkinShopCatalog.composerFiresideId;
         final bool frostSnow =
             equippedSkin == SkinShopCatalog.composerFrostSnowId;
@@ -393,21 +387,21 @@ class AssistantComposerState extends State<AssistantComposer>
                 : mobileKeyboard);
         return LayoutBuilder(
           builder: (context, constraints) {
-            final bool compactFrost =
-                frostSnow &&
-                FrostSnowComposerSurface.isCompactViewport(
+            final bool compactDecorated =
+                decorated &&
+                FiresideComposerSurface.isCompactViewport(
                   context,
                   availableWidth: constraints.maxWidth,
                 );
-            final bool wideDecorated = fireside || (frostSnow && !compactFrost);
+            final bool wideDecorated = decorated && !compactDecorated;
             final double horizontalPad = wideDecorated
                 ? 16
-                : compactFrost
+                : compactDecorated
                 ? 10
                 : 8;
             final double verticalPad = wideDecorated
                 ? 12
-                : compactFrost
+                : compactDecorated
                 ? 8
                 : 5;
             final textWidth =
@@ -450,7 +444,7 @@ class AssistantComposerState extends State<AssistantComposer>
                 ? constraints.maxWidth -
                       (wideDecorated
                           ? 48
-                          : compactFrost
+                          : compactDecorated
                           ? 36
                           : 34)
                 : textWidth;
@@ -682,7 +676,7 @@ class AssistantComposerState extends State<AssistantComposer>
                     contentHeight +
                     (wideDecorated
                         ? 24
-                        : compactFrost
+                        : compactDecorated
                         ? 16
                         : 12),
                 padding: EdgeInsets.symmetric(
@@ -773,24 +767,34 @@ class AssistantComposerState extends State<AssistantComposer>
             return TextFieldTapRegion(
               child: fireside
                   ? Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
+                      padding: EdgeInsets.only(
+                        bottom: compactDecorated ? 0 : 12,
+                      ),
                       child: FiresideComposerSurface(
                         textController: widget.textController,
                         focused: _focused,
                         sendPulse: _sendPulse,
+                        compact: compactDecorated,
+                        capsule: compactDecorated && !expanded,
+                        suppressAtmosphere: listening,
+                        emberHeight: compactDecorated
+                            ? (keyboardOpen ? 44.0 : 68.0)
+                            : null,
                         child: composer,
                       ),
                     )
                   : frostSnow
                   ? Padding(
-                      padding: EdgeInsets.only(bottom: compactFrost ? 0 : 4),
+                      padding: EdgeInsets.only(
+                        bottom: compactDecorated ? 0 : 4,
+                      ),
                       child: FrostSnowComposerSurface(
                         focused: _focused,
                         sendPulse: _sendPulse,
-                        compact: compactFrost,
-                        capsule: compactFrost && !expanded,
+                        compact: compactDecorated,
+                        capsule: compactDecorated && !expanded,
                         suppressCurtain: listening,
-                        curtainHeight: compactFrost
+                        curtainHeight: compactDecorated
                             ? (keyboardOpen ? 44.0 : 64.0)
                             : null,
                         child: composer,

@@ -692,33 +692,34 @@ class _SkinComposerSandboxPreviewState
     final String hintText = widget.isChinese
         ? '在这里试打几字，体验输入栏皮肤手感与光效...'
         : 'Type here to test this composer skin feel & glow...';
-    final bool fireside =
-        widget.skinId == SkinShopCatalog.composerFiresideId &&
-        FiresideComposerSurface.supportsViewport(
-          context,
-          desktop: widget.desktop,
-        );
+    final bool fireside = widget.skinId == SkinShopCatalog.composerFiresideId;
     final bool frostSnow = widget.skinId == SkinShopCatalog.composerFrostSnowId;
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final bool compactFrost =
-            frostSnow &&
+        final bool compactPreview =
+            (fireside || frostSnow) &&
             FrostSnowComposerSurface.isCompactViewport(
               context,
               availableWidth: constraints.maxWidth,
             );
-        final bool wideDecorated = fireside || (frostSnow && !compactFrost);
+        final bool wideDecorated = (fireside || frostSnow) && !compactPreview;
 
         final Widget composer = switch (widget.skinId) {
-          SkinShopCatalog.composerFiresideId when fireside => Padding(
-            padding: const EdgeInsets.fromLTRB(34, 44, 34, 16),
+          SkinShopCatalog.composerFiresideId => Padding(
+            padding: compactPreview
+                ? const EdgeInsets.fromLTRB(10, 52, 10, 10)
+                : const EdgeInsets.fromLTRB(34, 44, 34, 16),
             child: FiresideComposerSurface(
               textController: _textController,
               focused: _focusNode.hasFocus,
               sendPulse: _sendPulse,
+              compact: compactPreview,
+              emberHeight: compactPreview ? 58 : null,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
+                padding: compactPreview
+                    ? const EdgeInsets.fromLTRB(14, 12, 12, 10)
+                    : const EdgeInsets.fromLTRB(20, 16, 16, 12),
                 child: _composerInner(
                   textColor: FiresideComposerSurface.textColor,
                   hintColor: FiresideComposerSurface.hintColor,
@@ -731,27 +732,22 @@ class _SkinComposerSandboxPreviewState
                   chipLabel: widget.isChinese ? '壁炉暖光' : 'Fireside',
                   chipIcon: Icons.local_fire_department_rounded,
                   fireside: true,
+                  compact: compactPreview,
                 ),
               ),
             ),
           ),
-          SkinShopCatalog.composerFiresideId => _buildCompactFiresideComposer(
-            context,
-            duration: duration,
-            energy: energy,
-            hintText: hintText,
-          ),
           SkinShopCatalog.composerFrostSnowId => Padding(
-            padding: compactFrost
+            padding: compactPreview
                 ? const EdgeInsets.fromLTRB(10, 56, 10, 8)
                 : const EdgeInsets.fromLTRB(26, 86, 26, 12),
             child: FrostSnowComposerSurface(
               focused: _focusNode.hasFocus,
               sendPulse: _sendPulse,
-              compact: compactFrost,
-              curtainHeight: compactFrost ? 62 : 96,
+              compact: compactPreview,
+              curtainHeight: compactPreview ? 62 : 96,
               child: Padding(
-                padding: compactFrost
+                padding: compactPreview
                     ? const EdgeInsets.fromLTRB(14, 12, 12, 10)
                     : const EdgeInsets.fromLTRB(20, 16, 16, 12),
                 child: _composerInner(
@@ -766,7 +762,7 @@ class _SkinComposerSandboxPreviewState
                   chipLabel: widget.isChinese ? '冰霜落雪' : 'Frost & Snow',
                   chipIcon: Icons.ac_unit_rounded,
                   frostSnow: true,
-                  compact: compactFrost,
+                  compact: compactPreview,
                 ),
               ),
             ),
@@ -788,7 +784,7 @@ class _SkinComposerSandboxPreviewState
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 composer,
-                SizedBox(height: fireside ? 22 : 16),
+                SizedBox(height: fireside && !compactPreview ? 22 : 16),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: <Widget>[
@@ -809,15 +805,19 @@ class _SkinComposerSandboxPreviewState
                             : widget.skinId ==
                                   SkinShopCatalog.composerFrostSnowId
                             ? (widget.isChinese
-                                  ? (compactFrost
+                                  ? (compactPreview
                                         ? '实时试玩 · 划过顶边积雪脊可拂散雪尘'
                                         : '实时交互试玩区 · 划过或点击顶边积雪脊可拂散雪尘')
-                                  : (compactFrost
+                                  : (compactPreview
                                         ? 'Live sandbox · brush the top snow ridge'
                                         : 'Live sandbox · brush or click the top snow ridge'))
                             : (widget.isChinese
-                                  ? '实时交互试玩区 · 点击输入可触发光效升温'
-                                  : 'Live interactive sandbox · type to warm up the glow'),
+                                  ? (compactPreview
+                                        ? '实时试玩 · 打字可升温化雾并燃起火星'
+                                        : '实时交互试玩区 · 点击输入可触发光效升温')
+                                  : (compactPreview
+                                        ? 'Live sandbox · type to warm & clear mist'
+                                        : 'Live interactive sandbox · type to warm up the glow')),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -890,77 +890,6 @@ class _SkinComposerSandboxPreviewState
         sendBackground: accent,
         sendForeground: Colors.white,
         chipLabel: widget.isChinese ? '规则问答' : 'Rules Q&A',
-      ),
-    );
-  }
-
-  Widget _buildCompactFiresideComposer(
-    BuildContext context, {
-    required Duration duration,
-    required double energy,
-    required String hintText,
-  }) {
-    final double glowAlpha = 0.24 + energy * 0.26;
-    return AnimatedContainer(
-      duration: duration,
-      curve: AppMotion.curve,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[Color(0xFFFFFDF9), Color(0xFFFDF2E4)],
-        ),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: Color.lerp(
-            const Color(0xFFEBC8A0),
-            const Color(0xFFE87A45),
-            energy * 0.7,
-          )!,
-          width: 1.4,
-        ),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: const Color(0xFFF05136).withValues(alpha: glowAlpha),
-            blurRadius: 24 + energy * 14,
-            spreadRadius: -3,
-            offset: Offset(0, 10 + energy * 3),
-          ),
-          BoxShadow(
-            color: const Color(0xFFFFA64A).withValues(alpha: glowAlpha * 0.85),
-            blurRadius: 16 + energy * 8,
-            spreadRadius: -2,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(22.6),
-        child: Stack(
-          children: <Widget>[
-            Positioned.fill(
-              child: IgnorePointer(
-                child: CustomPaint(
-                  painter: _FiresideFiligreePainter(energy: energy),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
-              child: _composerInner(
-                textColor: const Color(0xFF3E2617),
-                hintColor: const Color(0xFF9F7B5E),
-                hintText: hintText,
-                chipColor: const Color(0xFFF7E4CC),
-                chipTextColor: const Color(0xFF9C4E22),
-                sendBackground: const Color(0xFFD95A2B),
-                sendForeground: const Color(0xFFFFF8F0),
-                chipLabel: widget.isChinese ? '壁炉暖光' : 'Fireside',
-                chipIcon: Icons.local_fire_department_rounded,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1321,73 +1250,6 @@ class _ComposerSkinThumbnail extends StatelessWidget {
       ),
     );
   }
-}
-
-class _FiresideFiligreePainter extends CustomPainter {
-  const _FiresideFiligreePainter({required this.energy});
-
-  final double energy;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Rect hearthRect = Rect.fromLTWH(
-      0,
-      size.height * 0.45,
-      size.width,
-      size.height * 0.55,
-    );
-    final Paint hearthPaint = Paint()
-      ..shader = RadialGradient(
-        center: const Alignment(0, 1.1),
-        radius: 0.95,
-        colors: <Color>[
-          const Color(0xFFF05136).withValues(alpha: 0.16 + energy * 0.16),
-          const Color(0xFFFFA64A).withValues(alpha: 0.10 + energy * 0.10),
-          Colors.transparent,
-        ],
-      ).createShader(hearthRect);
-    canvas.drawRect(hearthRect, hearthPaint);
-
-    final Paint starPaint = Paint()
-      ..color = const Color(0xFFD99646).withValues(alpha: 0.45 + energy * 0.30)
-      ..style = PaintingStyle.fill;
-    _drawFourPointStar(canvas, Offset(size.width - 28, 16), 5.5, starPaint);
-    _drawFourPointStar(canvas, Offset(size.width - 48, 25), 3.4, starPaint);
-    _drawFourPointStar(canvas, Offset(20, 14), 3.6, starPaint);
-
-    final Paint emberPaint = Paint()
-      ..color = const Color(0xFFE86F35).withValues(alpha: 0.28 + energy * 0.32);
-    const List<Offset> embers = <Offset>[
-      Offset(0.18, 0.84),
-      Offset(0.36, 0.78),
-      Offset(0.58, 0.86),
-      Offset(0.76, 0.74),
-      Offset(0.84, 0.88),
-    ];
-    for (int i = 0; i < embers.length; i++) {
-      final Offset p = embers[i];
-      canvas.drawCircle(
-        Offset(p.dx * size.width, p.dy * size.height - energy * 5),
-        1.6 + (i % 2) * 0.8,
-        emberPaint,
-      );
-    }
-  }
-
-  void _drawFourPointStar(Canvas canvas, Offset c, double r, Paint paint) {
-    final Path path = Path()
-      ..moveTo(c.dx, c.dy - r)
-      ..quadraticBezierTo(c.dx, c.dy, c.dx + r, c.dy)
-      ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy + r)
-      ..quadraticBezierTo(c.dx, c.dy, c.dx - r, c.dy)
-      ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy - r)
-      ..close();
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _FiresideFiligreePainter oldDelegate) =>
-      oldDelegate.energy != energy;
 }
 
 SettingsKitStyle _skinShopKitStyle(BuildContext context) {
