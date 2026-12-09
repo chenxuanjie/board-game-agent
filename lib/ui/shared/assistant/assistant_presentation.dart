@@ -13,6 +13,7 @@ import 'fireside_composer_surface.dart';
 import 'frost_snow_composer_surface.dart';
 import 'model_selector.dart';
 import 'assistant_context_menu.dart';
+import 'assistant_toolbar_icon.dart';
 
 export 'assistant_motion.dart';
 
@@ -78,6 +79,27 @@ class AssistantWelcome extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
+            if (!compact && gameTitle == null) ...[
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: palette.primary.withValues(
+                    alpha: Theme.of(context).brightness == Brightness.dark
+                        ? 0.16
+                        : 0.09,
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                alignment: Alignment.center,
+                child: AssistantVectorIcon(
+                  glyph: AssistantVectorGlyph.spark,
+                  size: 22,
+                  color: palette.primary,
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
             if (gameTitle != null) ...[
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -210,26 +232,30 @@ class _PromptCardState extends State<_PromptCard> {
         _highlighted && !reduceMotion ? -2 : 0,
         0,
       ),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(18)),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(999)),
       child: Material(
         color: palette.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(999),
           side: BorderSide(
             color: _highlighted
                 ? palette.primary.withValues(alpha: .35)
-                : palette.outline.withValues(alpha: .6),
+                : palette.textPrimary.withValues(
+                    alpha: Theme.of(context).brightness == Brightness.dark
+                        ? .14
+                        : .09,
+                  ),
           ),
         ),
         child: InkWell(
           onTap: widget.onPressed,
           onHover: (value) => setState(() => _highlighted = value),
           onFocusChange: (value) => setState(() => _highlighted = value),
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(999),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
+            constraints: const BoxConstraints(minHeight: 44),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               child: Row(mainAxisSize: MainAxisSize.min, children: contents),
             ),
           ),
@@ -509,11 +535,16 @@ class AssistantComposerState extends State<AssistantComposer>
             final contextButton = Builder(
               builder: (buttonContext) => IconButton(
                 key: const ValueKey('assistant-context-button'),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size.square(48),
+                  maximumSize: const Size.square(48),
+                  padding: EdgeInsets.zero,
+                ),
                 color: fireside
                     ? FiresideComposerSurface.toolColor
                     : frostSnow
                     ? FrostSnowComposerSurface.toolColor
-                    : null,
+                    : palette.textSecondary,
                 tooltip: copy.assistantContextTitle,
                 onPressed: () => showAssistantContextMenu(
                   buttonContext,
@@ -523,7 +554,7 @@ class AssistantComposerState extends State<AssistantComposer>
                 icon: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    const Icon(Icons.add_rounded),
+                    const Icon(Icons.add_rounded, size: 22),
                     if (widget.controller.assistantKnowledgeAvailable &&
                         (!widget.useGlobalMode ||
                             widget.controller.globalUseCurrentGameKnowledge))
@@ -590,7 +621,7 @@ class AssistantComposerState extends State<AssistantComposer>
                               : FrostSnowComposerSurface
                                     .disabledActionBackground)
                         : (enabled
-                              ? palette.primary
+                              ? palette.textPrimary
                               : palette.disabledBackground),
                     gradient:
                         fireside &&
@@ -637,7 +668,7 @@ class AssistantComposerState extends State<AssistantComposer>
                           ? Colors.white
                           : frostSnow
                           ? FrostSnowComposerSurface.actionForeground
-                          : palette.onPrimary,
+                          : palette.surface,
                       disabledForegroundColor: fireside
                           ? FiresideComposerSurface.toolColor
                           : frostSnow
@@ -687,19 +718,27 @@ class AssistantComposerState extends State<AssistantComposer>
                     ? null
                     : BoxDecoration(
                         color: palette.surface,
-                        borderRadius: BorderRadius.circular(expanded ? 25 : 32),
+                        borderRadius: BorderRadius.circular(expanded ? 24 : 28),
                         border: Border.all(
-                          color: _focused
-                              ? palette.primary.withValues(alpha: .28)
-                              : palette.outline.withValues(alpha: .5),
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? Colors.white.withValues(
+                                  alpha: _focused ? .2 : .1,
+                                )
+                              : palette.textPrimary.withValues(
+                                  alpha: _focused ? .16 : .085,
+                                ),
                         ),
                         boxShadow: [
                           BoxShadow(
                             color: palette.shadow.withValues(
-                              alpha: _focused ? .10 : .065,
+                              alpha:
+                                  Theme.of(context).brightness ==
+                                      Brightness.dark
+                                  ? (_focused ? .4 : .3)
+                                  : (_focused ? .09 : .06),
                             ),
-                            blurRadius: _focused ? 24 : 18,
-                            offset: const Offset(0, 4),
+                            blurRadius: _focused ? 24 : 20,
+                            offset: const Offset(0, 6),
                           ),
                         ],
                       ),
@@ -711,9 +750,14 @@ class AssistantComposerState extends State<AssistantComposer>
                       curve: AppMotion.curve,
                       left: expanded ? 8 : 48,
                       right: expanded ? 8 : (showModel ? 96 : 48),
-                      top: expanded ? 0 : (contentHeight - fieldHeight) / 2,
-                      height: fieldHeight,
-                      child: field,
+                      top: 0,
+                      height: expanded ? fieldHeight : contentHeight,
+                      child: Align(
+                        alignment: expanded
+                            ? Alignment.topLeft
+                            : Alignment.centerLeft,
+                        child: field,
+                      ),
                     ),
                     AnimatedPositioned(
                       duration: motion,

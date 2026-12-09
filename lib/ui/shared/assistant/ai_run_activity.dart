@@ -1087,31 +1087,34 @@ class _DurationToggle extends StatelessWidget {
       button: true,
       expanded: expanded,
       label: label,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-          child: Row(
-            children: <Widget>[
-              Text(
-                label,
-                style: theme.textTheme.bodyMedium?.copyWith(
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0, 6, 8, 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  label,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: palette.textSecondary,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                Icon(
+                  expanded
+                      ? Icons.keyboard_arrow_down_rounded
+                      : Icons.chevron_right_rounded,
+                  size: 17,
                   color: palette.textSecondary,
                 ),
-              ),
-              const SizedBox(width: 4),
-              Icon(
-                expanded
-                    ? Icons.keyboard_arrow_down_rounded
-                    : Icons.chevron_right_rounded,
-                size: 20,
-                color: palette.textSecondary,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Divider(color: palette.outline.withValues(alpha: 0.35)),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1180,25 +1183,28 @@ class _EmptyActivityStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        SizedBox(
-          width: 15,
-          height: 15,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            color: palette.primary,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          SizedBox(
+            width: 15,
+            height: 15,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: palette.primary,
+            ),
           ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          copy.isChinese ? '正在处理' : 'Working',
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: palette.textSecondary),
-        ),
-      ],
+          const SizedBox(width: 8),
+          Text(
+            copy.isChinese ? '正在处理' : 'Working',
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: palette.textSecondary),
+          ),
+        ],
+      ),
     );
   }
 }

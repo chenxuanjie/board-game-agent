@@ -1083,6 +1083,62 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  _uiTest(
+    'compact header anchor opens context menu and renders cleanly across widths and high contrast',
+    (tester) async {
+      final controller = await _controller(_MemoryStore());
+      addTearDown(controller.dispose);
+      controller.openGlobalAssistant();
+      await _submitQuestion(controller, useGlobalMode: true);
+      for (final (size, highContrast) in const [
+        (Size(320, 640), false),
+        (Size(390, 844), false),
+        (Size(430, 932), true),
+      ]) {
+        await tester.binding.setSurfaceSize(size);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          MaterialApp(
+            key: UniqueKey(),
+            theme: AppTheme.buildTheme(controller.palette),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                highContrast: highContrast,
+                disableAnimations: highContrast,
+              ),
+              child: child!,
+            ),
+            home: AssistantChatScreen(
+              controller: controller,
+              useGlobalMode: true,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final anchor = find.byKey(
+          const ValueKey('assistant-header-scope-anchor'),
+        );
+        expect(anchor, findsOneWidget);
+        final fade = find.byKey(const ValueKey('assistant-header-fade'));
+        expect(fade, findsOneWidget);
+        expect(tester.getSize(fade).height, greaterThanOrEqualTo(90));
+        final anchorRect = tester.getRect(anchor);
+        expect(anchorRect.left, greaterThanOrEqualTo(0));
+        expect(anchorRect.right, lessThanOrEqualTo(size.width));
+        await tester.tap(anchor);
+        await tester.pumpAndSettle();
+        final menu = find.byKey(const ValueKey('assistant-context-menu'));
+        expect(menu, findsOneWidget);
+        expect(tester.getRect(menu).top, greaterThanOrEqualTo(0));
+        expect(tester.getRect(menu).right, lessThanOrEqualTo(size.width));
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(menu, findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
 }
 
 Future<void> _mount(

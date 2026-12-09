@@ -28,9 +28,23 @@ class AssistantConversationActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color hoverFill = palette.textPrimary.withValues(
+      alpha: isDark ? 0.08 : 0.05,
+    );
+    final Color pressFill = palette.textPrimary.withValues(
+      alpha: isDark ? 0.12 : 0.08,
+    );
+    final ButtonStyle buttonStyle = IconButton.styleFrom(
+      minimumSize: const Size(44, 48),
+      maximumSize: const Size(44, 48),
+      padding: EdgeInsets.zero,
+      hoverColor: hoverFill,
+      highlightColor: pressFill,
+    );
+
     return Material(
-      color: palette.surface.withValues(alpha: .95),
-      borderRadius: BorderRadius.circular(32),
+      color: Colors.transparent,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -39,7 +53,7 @@ class AssistantConversationActions extends StatelessWidget {
               key: const ValueKey('assistant-header-new-conversation'),
               tooltip: copy.newConversation,
               onPressed: creating ? null : onCreate,
-              constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+              style: buttonStyle,
               icon: creating
                   ? const SizedBox.square(
                       dimension: 18,
@@ -47,7 +61,7 @@ class AssistantConversationActions extends StatelessWidget {
                     )
                   : AssistantToolbarIcon(
                       asset: 'assets/mobile/assistant/edit.png',
-                      size: 24,
+                      size: 20.5,
                       color: palette.textPrimary,
                     ),
             ),
@@ -57,19 +71,28 @@ class AssistantConversationActions extends StatelessWidget {
               key: const ValueKey('assistant-more-menu'),
               popUpAnimationStyle: AppMotion.menuStyle(context),
               tooltip: copy.desktopMore,
+              padding: EdgeInsets.zero,
+              style: buttonStyle,
               icon: AssistantToolbarIcon(
                 asset: 'assets/mobile/assistant/more.png',
-                size: 24,
+                size: 21,
                 color: palette.textPrimary,
               ),
               color: palette.surface,
               surfaceTintColor: Colors.transparent,
-              elevation: 6,
-              shadowColor: palette.shadow.withValues(alpha: .2),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(22),
+              elevation: 8,
+              shadowColor: palette.shadow.withValues(
+                alpha: isDark ? 0.36 : 0.14,
               ),
-              constraints: const BoxConstraints(minWidth: 216, maxWidth: 288),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.1)
+                      : palette.textPrimary.withValues(alpha: 0.08),
+                ),
+              ),
+              constraints: const BoxConstraints(minWidth: 204, maxWidth: 272),
               position: PopupMenuPosition.under,
               onSelected: (value) {
                 if (value == 'find') onFind?.call();
@@ -78,7 +101,7 @@ class AssistantConversationActions extends StatelessWidget {
               itemBuilder: (_) => [
                 PopupMenuItem(
                   enabled: false,
-                  height: 40,
+                  height: 36,
                   child: Text(
                     title,
                     maxLines: 1,
@@ -91,16 +114,16 @@ class AssistantConversationActions extends StatelessWidget {
                 PopupMenuItem(
                   key: const ValueKey('assistant-menu-find'),
                   value: 'find',
-                  height: 52,
+                  height: 48,
                   enabled: onFind != null,
                   child: Row(
                     children: [
                       AssistantToolbarIcon(
                         asset: 'assets/mobile/assistant/find.png',
-                        size: 22,
+                        size: 18,
                         color: onFind == null
                             ? palette.disabledForeground
-                            : palette.textSecondary,
+                            : palette.textPrimary,
                       ),
                       const SizedBox(width: 12),
                       Text(copy.localized('查找', 'Find')),
@@ -110,13 +133,13 @@ class AssistantConversationActions extends StatelessWidget {
                 PopupMenuItem(
                   key: const ValueKey('assistant-menu-delete'),
                   value: 'delete',
-                  height: 52,
+                  height: 48,
                   enabled: onDelete != null,
                   child: Row(
                     children: [
                       AssistantToolbarIcon(
                         asset: 'assets/mobile/assistant/delete.png',
-                        size: 22,
+                        size: 18,
                         color: onDelete == null
                             ? palette.disabledForeground
                             : palette.error,
@@ -161,7 +184,7 @@ class _AssistantHeaderPressFeedbackState
     onPointerUp: (_) => setState(() => _pressed = false),
     onPointerCancel: (_) => setState(() => _pressed = false),
     child: AnimatedScale(
-      scale: _pressed && !AppMotion.reduced(context) ? .95 : 1,
+      scale: _pressed && !AppMotion.reduced(context) ? .94 : 1,
       duration: AppMotion.duration(context, AppMotion.feedback),
       curve: _pressed ? Curves.easeOut : Curves.easeOutBack,
       child: widget.child,

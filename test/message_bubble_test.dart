@@ -261,4 +261,69 @@ void main() {
       greaterThan(tester.getBottomLeft(find.text('你好')).dy),
     );
   });
+
+  testWidgets(
+    'inline source pill aligns flush right and long narrow user bubble caps at 82% width',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 700));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final ChatMessage assistantMsg = ChatMessage(
+        id: 'flush-right',
+        role: ChatRole.assistant,
+        text: '简短回答',
+        timestamp: DateTime(2026, 8, 18, 12, 30),
+        source: AnswerSource.generalAdvice,
+      );
+      final ChatMessage longUserMsg = ChatMessage(
+        id: 'long-user',
+        role: ChatRole.user,
+        text: '这是一条很长的窄屏用户消息，用来验证右侧聊天气泡在多行情况下不会撑满整屏宽度，而是保留左侧呼吸留白。' * 3,
+        timestamp: DateTime(2026, 8, 18, 12, 31),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  MessageBubble(
+                    message: assistantMsg,
+                    palette: PaletteRegistry.warmwoodStudy,
+                    copy: AppCopy(AppLanguage.zhHans),
+                    showAssistantAvatar: false,
+                    onSpeak: () {},
+                    onCopy: () {},
+                    copyTooltip: '复制回答',
+                  ),
+                  MessageBubble(
+                    key: const ValueKey('long-user-bubble'),
+                    message: longUserMsg,
+                    palette: PaletteRegistry.warmwoodStudy,
+                    copy: AppCopy(AppLanguage.zhHans),
+                    onSpeak: null,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      const double contentRight = 390 - 18;
+      final Rect sourceRect = tester.getRect(find.text('智能补充'));
+      expect(contentRight - sourceRect.right, lessThanOrEqualTo(14));
+
+      final Rect userTextRect = tester.getRect(
+        find.descendant(
+          of: find.byKey(const ValueKey('long-user-bubble')),
+          matching: find.byType(Ink),
+        ),
+      );
+      expect(userTextRect.width, lessThanOrEqualTo((390 - 36) * 0.82 + 1));
+      expect(userTextRect.right, closeTo(contentRight, 1));
+    },
+  );
 }

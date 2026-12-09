@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_motion.dart';
@@ -18,7 +19,6 @@ Future<void> showConversationDrawer(
   required AppController controller,
   ValueChanged<AiConversation>? onOpenConversation,
 }) {
-  final palette = AppPalette.of(context);
   final render = context.findRenderObject();
   final bounds = render is RenderBox && render.hasSize
       ? render.localToGlobal(Offset.zero) & render.size
@@ -27,6 +27,9 @@ Future<void> showConversationDrawer(
     from: context,
     to: Navigator.of(context, rootNavigator: true).context,
   );
+  final bool isDark = Theme.of(context).brightness == Brightness.dark;
+  final bool blurBarrier =
+      !MediaQuery.highContrastOf(context) && !AppMotion.reduced(context);
   return presentAppModal<void>(
     context: context,
     kind: 'conversation-drawer',
@@ -34,35 +37,50 @@ Future<void> showConversationDrawer(
       reverseDuration: AppMotion.duration(context, AppMotion.menu),
       barrierDismissible: true,
       barrierLabel: controller.copy.closeConversations,
-      barrierColor: palette.textPrimary.withValues(alpha: .16),
+      barrierColor: Colors.black.withValues(alpha: isDark ? .48 : .24),
       transitionDuration: AppMotion.duration(context, AppMotion.panel),
       pageBuilder: (context, animation, secondaryAnimation) => themes.wrap(
-        SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final left = (bounds?.left ?? 0)
-                  .clamp(0.0, math.max(0, constraints.maxWidth - 280))
-                  .toDouble();
-              return Padding(
-                padding: EdgeInsets.fromLTRB(left + 12, 12, 12, 12),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: SizedBox(
-                    width: math.min(320, constraints.maxWidth - left - 46),
-                    height: double.infinity,
-                    child: _DrawerMotion(
-                      animation: animation,
-                      child: ConversationHistoryPanel(
-                        controller: controller,
-                        onClose: () => Navigator.of(context).pop(),
-                        onOpenConversation: onOpenConversation,
-                      ),
-                    ),
+        Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            if (blurBarrier)
+              IgnorePointer(
+                child: FadeTransition(
+                  opacity: animation,
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
+                    child: const SizedBox.expand(),
                   ),
                 ),
-              );
-            },
-          ),
+              ),
+            SafeArea(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final left = (bounds?.left ?? 0)
+                      .clamp(0.0, math.max(0, constraints.maxWidth - 280))
+                      .toDouble();
+                  return Padding(
+                    padding: EdgeInsets.fromLTRB(left + 12, 12, 12, 12),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: SizedBox(
+                        width: math.min(320, constraints.maxWidth - left - 46),
+                        height: double.infinity,
+                        child: _DrawerMotion(
+                          animation: animation,
+                          child: ConversationHistoryPanel(
+                            controller: controller,
+                            onClose: () => Navigator.of(context).pop(),
+                            onOpenConversation: onOpenConversation,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ),
       transitionBuilder: (_, _, _, child) => child,
@@ -359,17 +377,22 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
                 : copy.conversationToday]!
             .add(conversation);
       }
+      final bool isDark = Theme.of(context).brightness == Brightness.dark;
       return Semantics(
         namesRoute: true,
         label: copy.conversationDrawerTitle,
         child: Material(
           key: const ValueKey('assistant-conversation-drawer'),
           color: palette.surface,
-          elevation: 12,
-          shadowColor: palette.shadow.withValues(alpha: .22),
+          elevation: 16,
+          shadowColor: Colors.black.withValues(alpha: isDark ? .45 : .18),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(22),
-            side: BorderSide(color: palette.outline.withValues(alpha: .65)),
+            borderRadius: BorderRadius.circular(24),
+            side: BorderSide(
+              color: isDark
+                  ? Colors.white.withValues(alpha: .1)
+                  : palette.textPrimary.withValues(alpha: .08),
+            ),
           ),
           clipBehavior: Clip.antiAlias,
           child: Padding(
@@ -383,13 +406,18 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
                     Expanded(
                       child: Text(
                         copy.conversationDrawerTitle,
-                        style: Theme.of(context).textTheme.titleMedium,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
                       ),
                     ),
                     IconButton(
                       tooltip: copy.closeConversations,
                       onPressed: widget.onClose,
-                      icon: const Icon(Icons.menu_open_rounded),
+                      icon: AssistantVectorIcon(
+                        glyph: AssistantVectorGlyph.drawerClose,
+                        size: 20,
+                        color: palette.textSecondary,
+                      ),
                       style: IconButton.styleFrom(
                         foregroundColor: palette.textSecondary,
                         minimumSize: const Size(44, 44),
@@ -397,24 +425,31 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 FilledButton.tonalIcon(
                   key: const ValueKey('assistant-new-conversation'),
                   onPressed: _creating || _deletingId != null ? null : _create,
                   icon: _creating
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 18,
                           height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: palette.surface,
+                          ),
                         )
-                      : const Icon(Icons.add_rounded, size: 20),
+                      : AssistantVectorIcon(
+                          glyph: AssistantVectorGlyph.edit,
+                          size: 17,
+                          color: palette.surface,
+                        ),
                   label: Text(copy.newConversation),
                   style: FilledButton.styleFrom(
-                    backgroundColor: palette.primaryContainer,
-                    foregroundColor: palette.onPrimaryContainer,
-                    minimumSize: const Size(0, 48),
+                    backgroundColor: palette.textPrimary,
+                    foregroundColor: palette.surface,
+                    minimumSize: const Size(0, 46),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(16),
                     ),
                   ),
                 ),
@@ -521,16 +556,16 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
               .where((game) => game.id == conversation.gameId)
               .firstOrNull
               ?.title;
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color selectedFill = isDark
+        ? palette.surfaceVariant
+        : Color.lerp(palette.pageBackground, palette.surfaceVariant, 0.8)!;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Semantics(
         selected: selected,
         child: TweenAnimationBuilder<Color?>(
-          tween: ColorTween(
-            end: selected
-                ? palette.primaryContainer.withValues(alpha: .65)
-                : Colors.transparent,
-          ),
+          tween: ColorTween(end: selected ? selectedFill : Colors.transparent),
           duration: AppMotion.duration(context),
           curve: AppMotion.curve,
           builder: (context, color, child) => Material(
@@ -549,7 +584,7 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
                     widget.onOpenConversation?.call(conversation);
                   },
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
               child: Row(
                 children: [
                   Expanded(
@@ -561,11 +596,13 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
                           style: Theme.of(context).textTheme.bodyMedium
                               ?.copyWith(
                                 color: palette.textPrimary,
-                                fontWeight: FontWeight.w500,
+                                fontWeight: selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
                               ),
                         ),
                         if (scope != null) ...[
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 3),
                           Text(
                             scope,
                             style: Theme.of(context).textTheme.bodySmall
@@ -575,10 +612,6 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
                       ],
                     ),
                   ),
-                  if (selected) ...[
-                    const SizedBox(width: 8),
-                    Icon(Icons.check_rounded, size: 18, color: palette.primary),
-                  ],
                   const SizedBox(width: 4),
                   IconButton(
                     key: ValueKey(
@@ -603,8 +636,10 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
                           )
                         : AssistantToolbarIcon(
                             asset: 'assets/mobile/assistant/delete.png',
-                            size: 22,
-                            color: palette.textSecondary,
+                            size: 17,
+                            color: palette.textSecondary.withValues(
+                              alpha: selected ? .7 : .45,
+                            ),
                           ),
                   ),
                 ],

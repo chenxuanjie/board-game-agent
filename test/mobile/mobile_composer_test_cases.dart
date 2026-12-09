@@ -517,6 +517,60 @@ void _registerCompactComposerTests() {
   );
 
   testWidgets(
+    'compact single-line composer keeps plus, draft and action vertically aligned on Windows density',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final controller = _CompactComposerController();
+      final draft = TextEditingController();
+      addTearDown(controller.dispose);
+      addTearDown(draft.dispose);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      for (final width in [320.0, 390.0]) {
+        await tester.binding.setSurfaceSize(Size(width, 700));
+        await tester.pumpWidget(
+          MaterialApp(
+            key: UniqueKey(),
+            theme: AppTheme.buildTheme(controller.palette),
+            home: Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: AssistantComposer(
+                    controller: controller,
+                    textController: draft,
+                    useGlobalMode: true,
+                    onSend: () async {},
+                    onMicTap: () async {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final plus = find.byKey(const ValueKey('assistant-context-button'));
+        final field = find.byKey(const ValueKey('assistant-draft'));
+        final action = find.byKey(const ValueKey('assistant-composer-send'));
+        expect(tester.getSize(plus), const Size(48, 48));
+        expect(tester.getSize(action), const Size(48, 48));
+        expect(
+          tester.getRect(plus).center.dy,
+          closeTo(tester.getRect(action).center.dy, 1),
+        );
+        expect(
+          tester.getRect(field).center.dy,
+          closeTo(tester.getRect(action).center.dy, 1),
+        );
+        expect(tester.takeException(), isNull);
+      }
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
+
+  testWidgets(
     'combined action records, stops recording, sends and exposes generation stop',
     (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});

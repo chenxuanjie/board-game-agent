@@ -1,8 +1,10 @@
 import '../shared/app_modals.dart';
 
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import '../../core/localization/app_copy.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/app_motion.dart';
 
@@ -150,9 +152,9 @@ class _HomeScreenState extends State<HomeScreen> {
       bottomNavigationBar:
           _tab == 2 && MediaQuery.viewInsetsOf(context).bottom > 0
           ? null
-          : BottomNavigationBar(
-              elevation: 0,
+          : _FrostedMobileBottomNav(
               currentIndex: _tab,
+              copy: copy,
               onTap: (index) {
                 if (index == 2 &&
                     widget.controller.selectedConversation?.isGlobal != true) {
@@ -169,42 +171,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   unawaited(widget.controller.checkForLibraryUpdatesQuick());
                 }
               },
-              type: BottomNavigationBarType.fixed,
-              backgroundColor: AppPalette.of(context).surface,
-              selectedItemColor: AppPalette.of(context).primary,
-              unselectedItemColor: AppPalette.of(context).textSecondary,
-              selectedFontSize: 12,
-              unselectedFontSize: 12,
-              items: [
-                BottomNavigationBarItem(
-                  icon: const Icon(
-                    Icons.home_rounded,
-                    key: ValueKey('mobile-tab-home'),
-                  ),
-                  label: copy.localized('首页', 'Home'),
-                ),
-                BottomNavigationBarItem(
-                  icon: const Icon(
-                    Icons.casino_rounded,
-                    key: ValueKey('mobile-tab-library'),
-                  ),
-                  label: copy.localized('桌游库', 'Library'),
-                ),
-                BottomNavigationBarItem(
-                  icon: const Icon(
-                    Icons.smart_toy_rounded,
-                    key: ValueKey('mobile-tab-ai'),
-                  ),
-                  label: copy.localized('AI助手', 'AI helper'),
-                ),
-                BottomNavigationBarItem(
-                  icon: const Icon(
-                    Icons.person_rounded,
-                    key: ValueKey('mobile-tab-mine'),
-                  ),
-                  label: copy.localized('我的', 'Me'),
-                ),
-              ],
             ),
     );
   }
@@ -435,5 +401,94 @@ class _HomeScreenState extends State<HomeScreen> {
     } finally {
       _showingLibraryUpdateDialog = false;
     }
+  }
+}
+
+class _FrostedMobileBottomNav extends StatelessWidget {
+  const _FrostedMobileBottomNav({
+    required this.currentIndex,
+    required this.copy,
+    required this.onTap,
+  });
+
+  final int currentIndex;
+  final AppCopy copy;
+  final ValueChanged<int> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = AppPalette.of(context);
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final bool highContrast = MediaQuery.highContrastOf(context);
+    final Color barColor = highContrast
+        ? palette.surface
+        : palette.pageBackground.withValues(alpha: isDark ? 0.9 : 0.92);
+    final Color borderColor = highContrast
+        ? palette.outline
+        : isDark
+        ? Colors.white.withValues(alpha: 0.09)
+        : palette.textPrimary.withValues(alpha: 0.08);
+
+    final Widget bar = DecoratedBox(
+      decoration: BoxDecoration(
+        color: barColor,
+        border: Border(top: BorderSide(color: borderColor, width: 0.7)),
+      ),
+      child: BottomNavigationBar(
+        elevation: 0,
+        currentIndex: currentIndex,
+        onTap: onTap,
+        type: BottomNavigationBarType.fixed,
+        backgroundColor: Colors.transparent,
+        selectedItemColor: palette.primary,
+        unselectedItemColor: palette.textSecondary,
+        selectedFontSize: 12,
+        unselectedFontSize: 12,
+        selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600),
+        unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500),
+        items: <BottomNavigationBarItem>[
+          BottomNavigationBarItem(
+            icon: Icon(
+              currentIndex == 0 ? Icons.home_rounded : Icons.home_outlined,
+              key: const ValueKey('mobile-tab-home'),
+            ),
+            label: copy.localized('首页', 'Home'),
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(
+              currentIndex == 1 ? Icons.casino_rounded : Icons.casino_outlined,
+              key: const ValueKey('mobile-tab-library'),
+            ),
+            label: copy.localized('桌游库', 'Library'),
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(
+              currentIndex == 2
+                  ? Icons.auto_awesome_rounded
+                  : Icons.auto_awesome_outlined,
+              key: const ValueKey('mobile-tab-ai'),
+            ),
+            label: copy.localized('AI助手', 'AI helper'),
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(
+              currentIndex == 3
+                  ? Icons.person_rounded
+                  : Icons.person_outline_rounded,
+              key: const ValueKey('mobile-tab-mine'),
+            ),
+            label: copy.localized('我的', 'Me'),
+          ),
+        ],
+      ),
+    );
+
+    if (highContrast) return bar;
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: bar,
+      ),
+    );
   }
 }

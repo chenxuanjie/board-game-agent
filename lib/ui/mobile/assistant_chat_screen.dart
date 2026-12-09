@@ -11,6 +11,7 @@ import '../../features/assistant/models/chat_message.dart';
 import '../../app/state/app_controller.dart';
 import '../../core/theme/app_palette.dart';
 import '../shared/assistant/ai_run_activity.dart';
+import '../shared/assistant/assistant_context_menu.dart';
 import '../shared/assistant/assistant_presentation.dart';
 import '../shared/assistant/assistant_view_state.dart';
 import '../shared/assistant/conversation_drawer.dart';
@@ -138,65 +139,92 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final palette = AppPalette.of(context);
     final canGoBack = ModalRoute.of(context)?.canPop ?? false;
-    final headerInset = MediaQuery.paddingOf(context).top + 76;
+    final double topSafeInset = MediaQuery.paddingOf(context).top;
+    final double headerInset = topSafeInset + 78;
     final showRuleSearchNotice = controller.usesIndexedRulesForContext(
       useGlobalMode: _useGlobalMode,
+    );
+    final String? scopedGameTitle = !_useGlobalMode && controller.hasGames
+        ? controller.games
+              .where((g) => g.id == controller.selectedConversation?.gameId)
+              .firstOrNull
+              ?.title
+        : null;
+    final String headerTitle =
+        scopedGameTitle ?? copy.localized('桌游助手', 'Assistant');
+    final String? headerBadge = _useGlobalMode
+        ? (controller.globalUseCurrentGameKnowledge && controller.hasGames
+              ? controller.selectedGame.title
+              : copy.conversationGeneral)
+        : null;
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Widget conversationsTrigger = AssistantHeaderPressFeedback(
+      child: IconButton(
+        key: const ValueKey('assistant-conversations-trigger'),
+        tooltip: copy.openConversations,
+        onPressed: () =>
+            showConversationDrawer(context, controller: controller),
+        style: IconButton.styleFrom(
+          minimumSize: const Size.square(48),
+          maximumSize: const Size.square(48),
+          padding: EdgeInsets.zero,
+          hoverColor: palette.textPrimary.withValues(
+            alpha: isDark ? 0.08 : 0.05,
+          ),
+          highlightColor: palette.textPrimary.withValues(
+            alpha: isDark ? 0.12 : 0.08,
+          ),
+        ),
+        icon: AssistantToolbarIcon(
+          asset: 'assets/mobile/assistant/menu.png',
+          size: 22,
+          color: palette.textPrimary,
+        ),
+      ),
     );
 
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        toolbarHeight: 64,
+        toolbarHeight: 60,
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         automaticallyImplyLeading: false,
-        leading: canGoBack
-            ? BackButton(
-                key: const ValueKey('assistant-header-back'),
-                onPressed: () => Navigator.of(context).maybePop(),
-              )
-            : null,
-        leadingWidth: canGoBack ? 48 : 0,
-        titleSpacing: canGoBack ? 0 : 16,
-        flexibleSpace: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                palette.pageBackground,
-                palette.pageBackground.withValues(alpha: .88),
-                palette.pageBackground.withValues(alpha: 0),
-              ],
-              stops: const [0, .62, 1],
-            ),
+        centerTitle: true,
+        leadingWidth: canGoBack ? 100 : 56,
+        titleSpacing: 4,
+        leading: Padding(
+          padding: EdgeInsets.only(left: canGoBack ? 2 : 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (canGoBack)
+                BackButton(
+                  key: const ValueKey('assistant-header-back'),
+                  onPressed: () => Navigator.of(context).maybePop(),
+                ),
+              conversationsTrigger,
+            ],
           ),
         ),
-        title: Align(
-          alignment: Alignment.centerLeft,
-          child: Material(
-            color: palette.surface.withValues(alpha: .95),
-            shape: const CircleBorder(),
-            child: AssistantHeaderPressFeedback(
-              child: IconButton(
-                key: const ValueKey('assistant-conversations-trigger'),
-                tooltip: copy.openConversations,
-                onPressed: () =>
-                    showConversationDrawer(context, controller: controller),
-                icon: AssistantToolbarIcon(
-                  asset: 'assets/mobile/assistant/menu.png',
-                  size: 24,
-                  color: palette.textPrimary,
-                ),
-              ),
+        title: Builder(
+          builder: (anchorContext) => _AssistantHeaderAnchor(
+            title: headerTitle,
+            badge: headerBadge,
+            compact: screenWidth < 360 || canGoBack,
+            tooltip: copy.assistantContextTitle,
+            onTap: () => showAssistantContextMenu(
+              anchorContext,
+              controller,
+              useGlobalMode: _useGlobalMode,
             ),
           ),
         ),
         actions: <Widget>[
           Padding(
-            padding: const EdgeInsets.only(right: 16),
+            padding: const EdgeInsets.only(right: 6),
             child: AssistantConversationActions(
               copy: copy,
               title:
@@ -231,7 +259,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
               children: <Widget>[
                 if (showRuleSearchNotice)
                   Padding(
-                    padding: EdgeInsets.fromLTRB(20, headerInset, 20, 0),
+                    padding: EdgeInsets.fromLTRB(18, topSafeInset + 72, 18, 4),
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: AssistantRuleSearchNotice(copy: copy),
@@ -270,7 +298,9 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                             animateMessage: _knownMessages.add,
                             messageKeys: _messageKeys,
                             highlightedId: _searchHighlight,
-                            headerInset: showRuleSearchNotice ? 0 : headerInset,
+                            headerInset: showRuleSearchNotice
+                                ? 12
+                                : headerInset + 6,
                             onMetricsChanged: () {
                               if (_followNewMessages) {
                                 _scheduleContentScroll();
@@ -278,6 +308,58 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                             },
                           );
                         },
+                      ),
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: showRuleSearchNotice ? 22 : topSafeInset + 98,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            key: const ValueKey('assistant-header-fade'),
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: showRuleSearchNotice
+                                    ? <Color>[
+                                        palette.pageBackground,
+                                        palette.pageBackground.withValues(
+                                          alpha: 0,
+                                        ),
+                                      ]
+                                    : <Color>[
+                                        palette.pageBackground,
+                                        palette.pageBackground.withValues(
+                                          alpha: 0.99,
+                                        ),
+                                        palette.pageBackground.withValues(
+                                          alpha: 0.94,
+                                        ),
+                                        palette.pageBackground.withValues(
+                                          alpha: 0.68,
+                                        ),
+                                        palette.pageBackground.withValues(
+                                          alpha: 0.24,
+                                        ),
+                                        palette.pageBackground.withValues(
+                                          alpha: 0,
+                                        ),
+                                      ],
+                                stops: showRuleSearchNotice
+                                    ? const <double>[0, 1]
+                                    : const <double>[
+                                        0,
+                                        0.48,
+                                        0.62,
+                                        0.76,
+                                        0.89,
+                                        1,
+                                      ],
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                       Positioned(
                         left: 16,
@@ -881,7 +963,7 @@ class _MessageList extends StatelessWidget {
       ),
       messages: ListView.builder(
         controller: scrollController,
-        padding: EdgeInsets.fromLTRB(16, headerInset + 6, 16, 16),
+        padding: EdgeInsets.fromLTRB(18, headerInset + 4, 18, 16),
         itemCount:
             messages.length + (showRun && lastAssistantIndex < 0 ? 1 : 0),
         itemBuilder: (context, index) {
@@ -939,6 +1021,7 @@ class _MessageList extends StatelessWidget {
                       message: messages[index],
                       palette: AppPalette.of(context),
                       copy: copy,
+                      showAssistantAvatar: false,
                       onSpeak:
                           messages[index].role == ChatRole.assistant &&
                               controller.voiceReplyAvailable
@@ -1140,4 +1223,98 @@ class _SpeechWaveformPainter extends CustomPainter {
   @override
   bool shouldRepaint(_SpeechWaveformPainter oldDelegate) =>
       (oldDelegate.level - level).abs() > 0.01 || oldDelegate.color != color;
+}
+
+class _AssistantHeaderAnchor extends StatelessWidget {
+  const _AssistantHeaderAnchor({
+    required this.title,
+    required this.badge,
+    required this.compact,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final String title;
+  final String? badge;
+  final bool compact;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = AppPalette.of(context);
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final double textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final bool showBadge = badge != null && !compact && textScale <= 1.25;
+    final Color badgeBg = isDark
+        ? palette.surfaceVariant
+        : Color.lerp(palette.pageBackground, palette.surfaceVariant, 0.78)!;
+
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          key: const ValueKey('assistant-header-scope-anchor'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(999),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.15,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
+                if (showBadge) ...<Widget>[
+                  const SizedBox(width: 6),
+                  Flexible(
+                    flex: 0,
+                    child: Container(
+                      constraints: const BoxConstraints(maxWidth: 72),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: badgeBg,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        badge!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 3),
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 16,
+                  color: palette.textSecondary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
