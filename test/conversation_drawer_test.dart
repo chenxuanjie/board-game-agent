@@ -29,6 +29,7 @@ import 'package:board_game_agent/features/library/models/cached_asset.dart';
 import 'package:board_game_agent/features/library/models/remote_asset_file.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
+import 'package:board_game_agent/features/skins/models/skin_shop_models.dart';
 import 'package:board_game_agent/ui/desktop/business_panes.dart';
 import 'package:board_game_agent/ui/desktop/theme.dart';
 import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
@@ -204,6 +205,10 @@ void main() {
         final controller = _buildController(store);
         addTearDown(controller.dispose);
         await tester.runAsync(controller.initialize);
+        await controller.equipSkin(
+          SkinSlot.composer,
+          SkinShopCatalog.composerDefaultId,
+        );
         await _mount(
           tester,
           controller,

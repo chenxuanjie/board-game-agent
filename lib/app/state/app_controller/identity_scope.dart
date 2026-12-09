@@ -194,6 +194,7 @@ extension AppIdentityScopeController on AppController {
     _skinShopState = await _preferencesService.loadSkinShopState().timeout(
       const Duration(seconds: 8),
     );
+    await applySeasonalSkinAutoEquip(notify: false);
     _voiceReplyEnabled = await _preferencesService
         .loadVoiceReplyEnabled()
         .timeout(const Duration(seconds: 8));

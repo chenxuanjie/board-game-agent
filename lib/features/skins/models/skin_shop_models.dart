@@ -28,6 +28,48 @@ enum SkinSlot {
   }
 }
 
+/// Annual recurring date range (inclusive, in local calendar time) during which
+/// a cosmetic skin is temporarily free to use.
+class SkinSeasonalFreeWindow {
+  const SkinSeasonalFreeWindow({
+    required this.startMonth,
+    required this.startDay,
+    required this.endMonth,
+    required this.endDay,
+  });
+
+  final int startMonth;
+  final int startDay;
+  final int endMonth;
+  final int endDay;
+
+  bool isActiveOn(DateTime date) {
+    final DateTime local = date.toLocal();
+    final int current = local.month * 100 + local.day;
+    final int start = startMonth * 100 + startDay;
+    final int end = endMonth * 100 + endDay;
+    if (start <= end) {
+      return current >= start && current <= end;
+    }
+    return current >= start || current <= end;
+  }
+
+  /// Stable identifier for the seasonal campaign cycle containing [date],
+  /// e.g. `2026-11-25` for the 2026 Christmas window (Nov 25 – Dec 31).
+  String cycleKeyFor(DateTime date) {
+    final DateTime local = date.toLocal();
+    final int current = local.month * 100 + local.day;
+    final int start = startMonth * 100 + startDay;
+    final int end = endMonth * 100 + endDay;
+    final int cycleYear = (start > end && current <= end)
+        ? local.year - 1
+        : local.year;
+    final String m = startMonth.toString().padLeft(2, '0');
+    final String d = startDay.toString().padLeft(2, '0');
+    return '$cycleYear-$m-$d';
+  }
+}
+
 /// Declarative definition for one cosmetic skin inside [SkinShopCatalog].
 class SkinDefinition {
   const SkinDefinition({
@@ -42,6 +84,8 @@ class SkinDefinition {
     this.priceCoins = 0,
     this.recommendedTheme,
     this.isBuiltInDefault = false,
+    this.seasonalFreeWindow,
+    this.autoEquipOnFirstSeasonalVisit = false,
   });
 
   final String id;
@@ -58,6 +102,23 @@ class SkinDefinition {
   final ColorSchemeOption? recommendedTheme;
   final bool isBuiltInDefault;
 
+  /// Optional annual limited-time free trial window (e.g. Nov 25 – Dec 31).
+  final SkinSeasonalFreeWindow? seasonalFreeWindow;
+
+  /// When true, automatically equips this skin once per seasonal cycle when a
+  /// user first enters/signs in during [seasonalFreeWindow] while on the
+  /// default skin, without consuming coins or the first-free-pick reward.
+  final bool autoEquipOnFirstSeasonalVisit;
+
+  bool isSeasonalFreeOn(DateTime now) =>
+      seasonalFreeWindow?.isActiveOn(now) ?? false;
+
+  String? seasonalAutoKeyFor(DateTime now) {
+    final SkinSeasonalFreeWindow? window = seasonalFreeWindow;
+    if (window == null || !window.isActiveOn(now)) return null;
+    return '$id:${window.cycleKeyFor(now)}';
+  }
+
   String localizedName(bool isChinese) => isChinese ? nameZh : nameEn;
 
   String localizedTagline(bool isChinese) => isChinese ? taglineZh : taglineEn;
@@ -69,11 +130,19 @@ class SkinDefinition {
 abstract final class SkinShopCatalog {
   static const int dailyCheckInReward = 50;
 
+  /// Annual Christmas season free-trial window: one month before Christmas
+  /// (Nov 25) through New Year's Eve (Dec 31), inclusive.
+  static const SkinSeasonalFreeWindow christmasFreeWindow =
+      SkinSeasonalFreeWindow(
+        startMonth: 11,
+        startDay: 25,
+        endMonth: 12,
+        endDay: 31,
+      );
+
   static const String composerDefaultId = 'composer_default';
   static const String composerFiresideId = 'composer_fireside_christmas';
   static const String composerFrostSnowId = 'composer_frost_snow';
-  static const String composerCinemaStarlightId = 'composer_cinema_starlight';
-  static const String composerParchmentId = 'composer_parchment_guild';
 
   static const List<SkinDefinition> all = <SkinDefinition>[
     SkinDefinition(
@@ -110,32 +179,10 @@ abstract final class SkinShopCatalog {
           'Gentle snowfall curtain, brushable snow ridge, and frosted obsidian glass',
       badgeZh: '限定动效',
       badgeEn: 'Animated',
-      priceCoins: 200,
+      priceCoins: 300,
       recommendedTheme: ColorSchemeOption.spatialCinema,
-    ),
-    SkinDefinition(
-      id: composerCinemaStarlightId,
-      slot: SkinSlot.composer,
-      nameZh: '影院星轨',
-      nameEn: 'Cinema Starlight',
-      taglineZh: '深邃银幕底光与低饱和星红呼吸边框',
-      taglineEn: 'Deep theatre underglow with subtle crimson breathing rim',
-      badgeZh: '深色光效',
-      badgeEn: 'Dark Glow',
-      priceCoins: 200,
-      recommendedTheme: ColorSchemeOption.spatialCinema,
-    ),
-    SkinDefinition(
-      id: composerParchmentId,
-      slot: SkinSlot.composer,
-      nameZh: '羊皮纸桌游局',
-      nameEn: 'Parchment Table',
-      taglineZh: '温润手绘羊皮纸质感与复古烫金骰子角标',
-      taglineEn: 'Tactile tabletop parchment surface with brass corner trim',
-      badgeZh: '质感材质',
-      badgeEn: 'Textured',
-      priceCoins: 150,
-      recommendedTheme: ColorSchemeOption.warmwoodStudy,
+      seasonalFreeWindow: christmasFreeWindow,
+      autoEquipOnFirstSeasonalVisit: true,
     ),
   ];
 
@@ -195,8 +242,8 @@ class SkinCheckInResult {
   final int streak;
 }
 
-/// Serializable user inventory, coin wallet, daily check-in progress, and
-/// per-slot equipped skins.
+/// Serializable user inventory, coin wallet, daily check-in progress, seasonal
+/// auto-equip markers, and per-slot equipped skins.
 class SkinShopState {
   SkinShopState({
     this.coins = 0,
@@ -205,6 +252,7 @@ class SkinShopState {
     this.checkInStreak = 0,
     Set<String>? ownedSkinIds,
     Map<SkinSlot, String>? equippedBySlot,
+    Set<String>? autoAppliedSeasonalKeys,
   }) : ownedSkinIds = Set<String>.unmodifiable(<String>{
          ...SkinShopCatalog.builtInDefaultIds,
          ...?ownedSkinIds,
@@ -212,6 +260,9 @@ class SkinShopState {
        equippedBySlot = Map<SkinSlot, String>.unmodifiable(<SkinSlot, String>{
          for (final SkinSlot slot in SkinSlot.values) slot: slot.defaultSkinId,
          ...?equippedBySlot,
+       }),
+       autoAppliedSeasonalKeys = Set<String>.unmodifiable(<String>{
+         ...?autoAppliedSeasonalKeys,
        });
 
   factory SkinShopState.initial() => SkinShopState();
@@ -244,11 +295,21 @@ class SkinShopState {
         if (entry.key is! String || entry.value is! String) continue;
         final SkinSlot? slot = SkinSlot.fromCode(entry.key as String);
         final String skinId = entry.value as String;
-        if (slot != null && owned.contains(skinId)) {
+        final SkinDefinition? skin = SkinShopCatalog.byId(skinId);
+        final bool validSlotSkin =
+            slot != null &&
+            skin != null &&
+            skin.slot == slot &&
+            (owned.contains(skinId) || skin.seasonalFreeWindow != null);
+        if (validSlotSkin) {
           equipped[slot] = skinId;
         }
       }
     }
+    final Set<String> autoApplied = <String>{
+      if (map['autoAppliedSeasonalKeys'] is List)
+        ...(map['autoAppliedSeasonalKeys'] as List).whereType<String>(),
+    };
     return SkinShopState(
       coins: rawCoins < 0 ? 0 : rawCoins,
       freeClaimUsed: freeClaimUsed,
@@ -256,6 +317,7 @@ class SkinShopState {
       checkInStreak: streak < 0 ? 0 : streak,
       ownedSkinIds: owned,
       equippedBySlot: equipped,
+      autoAppliedSeasonalKeys: autoApplied,
     );
   }
 
@@ -265,24 +327,38 @@ class SkinShopState {
   final int checkInStreak;
   final Set<String> ownedSkinIds;
   final Map<SkinSlot, String> equippedBySlot;
+  final Set<String> autoAppliedSeasonalKeys;
 
   bool get canClaimFree => !freeClaimUsed;
 
+  /// Whether the user permanently owns [skinId] (independent of temporary
+  /// seasonal free-trial windows).
   bool isOwned(String skinId) =>
       SkinShopCatalog.builtInDefaultIds.contains(skinId) ||
       ownedSkinIds.contains(skinId);
 
-  String equippedIdFor(SkinSlot slot) {
+  /// Whether [skinId] is currently in an active limited-time free window.
+  bool isSeasonalFree(String skinId, {DateTime? now}) =>
+      SkinShopCatalog.byId(skinId)?.isSeasonalFreeOn(now ?? DateTime.now()) ??
+      false;
+
+  /// Whether [skinId] can currently be equipped (permanently owned OR active
+  /// limited-time seasonal free trial).
+  bool isUsable(String skinId, {DateTime? now}) =>
+      isOwned(skinId) || isSeasonalFree(skinId, now: now);
+
+  String equippedIdFor(SkinSlot slot, {DateTime? now}) {
     final String id = equippedBySlot[slot] ?? slot.defaultSkinId;
-    return isOwned(id) ? id : slot.defaultSkinId;
+    if (SkinShopCatalog.byId(id) == null) return slot.defaultSkinId;
+    return isUsable(id, now: now) ? id : slot.defaultSkinId;
   }
 
-  SkinDefinition equippedSkinFor(SkinSlot slot) =>
-      SkinShopCatalog.byId(equippedIdFor(slot)) ??
+  SkinDefinition equippedSkinFor(SkinSlot slot, {DateTime? now}) =>
+      SkinShopCatalog.byId(equippedIdFor(slot, now: now)) ??
       SkinShopCatalog.defaultForSlot(slot);
 
-  int missingCoinsFor(SkinDefinition skin) {
-    if (isOwned(skin.id) || canClaimFree) return 0;
+  int missingCoinsFor(SkinDefinition skin, {bool allowFreeClaim = true}) {
+    if (isOwned(skin.id) || (allowFreeClaim && canClaimFree)) return 0;
     final int diff = skin.priceCoins - coins;
     return diff > 0 ? diff : 0;
   }
@@ -304,6 +380,7 @@ class SkinShopState {
     int? checkInStreak,
     Set<String>? ownedSkinIds,
     Map<SkinSlot, String>? equippedBySlot,
+    Set<String>? autoAppliedSeasonalKeys,
   }) => SkinShopState(
     coins: coins ?? this.coins,
     freeClaimUsed: freeClaimUsed ?? this.freeClaimUsed,
@@ -311,10 +388,12 @@ class SkinShopState {
     checkInStreak: checkInStreak ?? this.checkInStreak,
     ownedSkinIds: ownedSkinIds ?? this.ownedSkinIds,
     equippedBySlot: equippedBySlot ?? this.equippedBySlot,
+    autoAppliedSeasonalKeys:
+        autoAppliedSeasonalKeys ?? this.autoAppliedSeasonalKeys,
   );
 
   Map<String, dynamic> toMap() => <String, dynamic>{
-    'schemaVersion': 1,
+    'schemaVersion': 2,
     'coins': coins,
     'freeClaimUsed': freeClaimUsed,
     'lastCheckInDate': lastCheckInDate,
@@ -324,5 +403,6 @@ class SkinShopState {
       for (final MapEntry<SkinSlot, String> entry in equippedBySlot.entries)
         entry.key.code: entry.value,
     },
+    'autoAppliedSeasonalKeys': autoAppliedSeasonalKeys.toList(growable: false),
   };
 }

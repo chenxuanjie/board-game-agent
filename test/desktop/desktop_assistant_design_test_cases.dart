@@ -46,6 +46,10 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         final paneKey = GlobalKey<DesktopAssistantPaneState>();
         await tester.pumpWidget(
           MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: child!,
+            ),
             theme: AppTheme.buildTheme(controller.palette),
             home: mobile
                 ? AssistantChatScreen(

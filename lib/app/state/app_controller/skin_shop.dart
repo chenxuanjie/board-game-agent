@@ -12,12 +12,75 @@ extension AppSkinShopController on AppController {
 
   int get skinCheckInStreak => _skinShopState.checkInStreak;
 
-  String equippedSkinIdFor(SkinSlot slot) => _skinShopState.equippedIdFor(slot);
+  String equippedSkinIdFor(SkinSlot slot, {DateTime? now}) =>
+      _skinShopState.equippedIdFor(slot, now: now);
 
-  SkinDefinition equippedSkinFor(SkinSlot slot) =>
-      _skinShopState.equippedSkinFor(slot);
+  SkinDefinition equippedSkinFor(SkinSlot slot, {DateTime? now}) =>
+      _skinShopState.equippedSkinFor(slot, now: now);
 
   bool isSkinOwned(String skinId) => _skinShopState.isOwned(skinId);
+
+  bool isSkinSeasonalFree(String skinId, {DateTime? now}) =>
+      _skinShopState.isSeasonalFree(skinId, now: now);
+
+  bool isSkinUsable(String skinId, {DateTime? now}) =>
+      _skinShopState.isUsable(skinId, now: now);
+
+  bool hasActiveSeasonalFreeSkin({DateTime? now}) {
+    final DateTime clock = now ?? DateTime.now();
+    return SkinShopCatalog.all.any(
+      (SkinDefinition skin) =>
+          !_skinShopState.isOwned(skin.id) && skin.isSeasonalFreeOn(clock),
+    );
+  }
+
+  /// Automatically equips any active limited-time seasonal skin marked with
+  /// [SkinDefinition.autoEquipOnFirstSeasonalVisit] once per seasonal cycle
+  /// when the user first opens or signs in during the window while still on the
+  /// slot's default skin. Never consumes coins or the first-free-pick reward,
+  /// and never overrides a choice once recorded for that cycle.
+  Future<bool> applySeasonalSkinAutoEquip({
+    DateTime? now,
+    bool notify = true,
+  }) async {
+    final DateTime clock = now ?? DateTime.now();
+    bool changed = false;
+    final Map<SkinSlot, String> nextEquipped = <SkinSlot, String>{
+      ..._skinShopState.equippedBySlot,
+    };
+    final Set<String> nextAutoKeys = <String>{
+      ..._skinShopState.autoAppliedSeasonalKeys,
+    };
+
+    for (final SkinDefinition skin in SkinShopCatalog.all) {
+      if (!skin.autoEquipOnFirstSeasonalVisit) continue;
+      final String? autoKey = skin.seasonalAutoKeyFor(clock);
+      if (autoKey == null || nextAutoKeys.contains(autoKey)) continue;
+      nextAutoKeys.add(autoKey);
+      changed = true;
+      final String currentId = _skinShopState.equippedIdFor(
+        skin.slot,
+        now: clock,
+      );
+      if (currentId == skin.slot.defaultSkinId) {
+        nextEquipped[skin.slot] = skin.id;
+      }
+    }
+
+    if (!changed) return false;
+    final SkinShopState next = _skinShopState.copyWith(
+      equippedBySlot: nextEquipped,
+      autoAppliedSeasonalKeys: nextAutoKeys,
+    );
+    _skinShopState = next;
+    if (notify) _notifyListeners();
+    try {
+      await _preferencesService.saveSkinShopState(next);
+    } catch (_) {
+      // Keep the seasonal auto-equip in memory even if storage is momentarily unavailable.
+    }
+    return true;
+  }
 
   Future<SkinCheckInResult> checkInForSkinCoins({DateTime? now}) async {
     final DateTime clock = (now ?? DateTime.now()).toLocal();
@@ -53,9 +116,12 @@ extension AppSkinShopController on AppController {
     );
   }
 
-  /// Claims a skin using the user's one-time free pick when available, or
-  /// unlocks it with accumulated check-in/event coins.
-  Future<SkinUnlockOutcome> unlockSkin(String skinId) async {
+  /// Permanently unlocks a skin using the user's one-time free pick when
+  /// [allowFreeClaim] is true and available, or using accumulated coins.
+  Future<SkinUnlockOutcome> unlockSkin(
+    String skinId, {
+    bool allowFreeClaim = true,
+  }) async {
     final SkinDefinition? skin = SkinShopCatalog.byId(skinId);
     if (skin == null) return SkinUnlockOutcome.notFound;
     if (_skinShopState.isOwned(skinId)) {
@@ -64,7 +130,7 @@ extension AppSkinShopController on AppController {
 
     final SkinShopState next;
     final SkinUnlockOutcome outcome;
-    if (_skinShopState.canClaimFree) {
+    if (allowFreeClaim && _skinShopState.canClaimFree) {
       next = _skinShopState.copyWith(
         freeClaimUsed: true,
         ownedSkinIds: <String>{..._skinShopState.ownedSkinIds, skinId},
@@ -86,14 +152,16 @@ extension AppSkinShopController on AppController {
     return outcome;
   }
 
-  /// Equips an already-owned skin for [slot], optionally switching the global
-  /// theme at the same time when the user confirms a theme recommendation.
+  /// Equips an owned or currently seasonal-free skin for [slot], optionally
+  /// switching the global theme when the user confirms a theme recommendation.
   Future<void> equipSkin(
     SkinSlot slot,
     String skinId, {
     ColorSchemeOption? switchThemeTo,
+    DateTime? now,
   }) async {
-    if (!_skinShopState.isOwned(skinId)) return;
+    final DateTime clock = now ?? DateTime.now();
+    if (!_skinShopState.isUsable(skinId, now: clock)) return;
     final Map<SkinSlot, String> nextEquipped = <SkinSlot, String>{
       ..._skinShopState.equippedBySlot,
       slot: skinId,
@@ -101,7 +169,9 @@ extension AppSkinShopController on AppController {
     final SkinShopState next = _skinShopState.copyWith(
       equippedBySlot: nextEquipped,
     );
-    final bool skinChanged = _skinShopState.equippedIdFor(slot) != skinId;
+    final bool skinChanged =
+        _skinShopState.equippedIdFor(slot, now: clock) != skinId ||
+        _skinShopState.equippedBySlot[slot] != skinId;
     if (skinChanged) {
       _skinShopState = next;
       _notifyListeners();

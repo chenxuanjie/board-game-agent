@@ -952,6 +952,7 @@ class AppController extends ChangeNotifier {
     _language = await _preferencesService.loadLanguage();
     _colorScheme = await _preferencesService.loadColorScheme();
     _skinShopState = await _preferencesService.loadSkinShopState();
+    await applySeasonalSkinAutoEquip(notify: false);
     _voiceReplyEnabled = await _preferencesService.loadVoiceReplyEnabled();
     final AssistantMode savedAssistantMode = await _preferencesService
         .loadAssistantMode();

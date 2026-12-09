@@ -157,6 +157,7 @@ class _SkinShopCard extends StatelessWidget {
     final SkinDefinition equippedComposer = controller.equippedSkinFor(
       SkinSlot.composer,
     );
+    final bool hasSeasonalFree = controller.hasActiveSeasonalFreeSkin();
     final bool canClaimFree = controller.canClaimFreeSkin;
     return SettingsGroupCard(
       key: ValueKey<String>(
@@ -167,13 +168,15 @@ class _SkinShopCard extends StatelessWidget {
           key: const ValueKey<String>('desktop-settings-skin-shop'),
           title: copy.localized('皮肤商店', 'Skin Shop'),
           titleBadge: SettingsStatusBadge(
-            label: canClaimFree
+            label: hasSeasonalFree
+                ? copy.localized('限时免费', 'Limited free')
+                : canClaimFree
                 ? copy.localized('首款免费', '1 Free Pick')
                 : copy.localized(
                     '${controller.skinCoins} 金币',
                     '${controller.skinCoins} coins',
                   ),
-            tone: canClaimFree
+            tone: hasSeasonalFree || canClaimFree
                 ? SettingsStatusTone.success
                 : SettingsStatusTone.warning,
             compact: true,

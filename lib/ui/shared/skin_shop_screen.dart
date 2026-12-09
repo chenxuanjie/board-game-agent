@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:app_core/settings_ui.dart';
 import 'package:flutter/material.dart';
 
@@ -24,11 +22,13 @@ class SkinShopScreen extends StatefulWidget {
     required this.controller,
     this.initialSlot = SkinSlot.composer,
     this.desktop = false,
+    this.now,
   });
 
   final AppController controller;
   final SkinSlot initialSlot;
   final bool desktop;
+  final DateTime? now;
 
   @override
   State<SkinShopScreen> createState() => _SkinShopScreenState();
@@ -40,12 +40,17 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
   late bool _previewDark;
   bool _previewDarkTouched = false;
 
+  DateTime get _clock => widget.now ?? DateTime.now();
+
   @override
   void initState() {
     super.initState();
     _activeSlot = widget.initialSlot;
     for (final SkinSlot slot in SkinSlot.values) {
-      _selectedBySlot[slot] = widget.controller.equippedSkinIdFor(slot);
+      _selectedBySlot[slot] = widget.controller.equippedSkinIdFor(
+        slot,
+        now: _clock,
+      );
     }
     final SkinDefinition initialSkin = _selectedSkinFor(_activeSlot);
     _previewDark = _preferredDarkFor(initialSkin);
@@ -66,7 +71,10 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
     for (final SkinDefinition item in items) {
       if (item.id == selectedId) return item;
     }
-    final String equippedId = widget.controller.equippedSkinIdFor(slot);
+    final String equippedId = widget.controller.equippedSkinIdFor(
+      slot,
+      now: _clock,
+    );
     for (final SkinDefinition item in items) {
       if (item.id == equippedId) return item;
     }
@@ -103,7 +111,7 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
   Future<void> _handleCheckIn(BuildContext context) async {
     final AppCopy copy = widget.controller.copy;
     final SkinCheckInResult result = await widget.controller
-        .checkInForSkinCoins();
+        .checkInForSkinCoins(now: _clock);
     if (!context.mounted) return;
     if (result.succeeded) {
       _showToast(
@@ -126,11 +134,13 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
 
   Future<void> _claimOrUnlockAndEquip(
     BuildContext kitContext,
-    SkinDefinition skin,
-  ) async {
+    SkinDefinition skin, {
+    bool allowFreeClaim = true,
+  }) async {
     final AppCopy copy = widget.controller.copy;
     final SkinUnlockOutcome outcome = await widget.controller.unlockSkin(
       skin.id,
+      allowFreeClaim: allowFreeClaim,
     );
     if (!kitContext.mounted) return;
     switch (outcome) {
@@ -140,15 +150,20 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
       case SkinUnlockOutcome.alreadyOwned:
         await _equipWithThemeGuidance(kitContext, skin);
       case SkinUnlockOutcome.insufficientCoins:
-        if (!widget.controller.hasCheckedInSkinShopToday()) {
+        if (!widget.controller.hasCheckedInSkinShopToday(now: _clock)) {
           await _handleCheckIn(kitContext);
         } else {
           _showToast(
             kitContext,
-            copy.localized(
-              '金币不足，继续每日签到或参与活动即可攒够兑换',
-              'Not enough coins yet. Keep checking in daily to earn more.',
-            ),
+            !allowFreeClaim
+                ? copy.localized(
+                    '当前正在限时免费体验（至 12 月 31 日），攒够 ${skin.priceCoins} 金币可永久保留',
+                    'Active free trial through Dec 31. Collect ${skin.priceCoins} coins to keep forever.',
+                  )
+                : copy.localized(
+                    '金币不足，继续每日签到或参与活动即可攒够兑换',
+                    'Not enough coins yet. Keep checking in daily to earn more.',
+                  ),
           );
         }
       case SkinUnlockOutcome.notFound:
@@ -209,6 +224,7 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
         skin.slot,
         skin.id,
         switchThemeTo: switchTheme ? recommended : null,
+        now: _clock,
       );
       if (!kitContext.mounted) return;
       _showToast(
@@ -223,7 +239,7 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
       return;
     }
 
-    await controller.equipSkin(skin.slot, skin.id);
+    await controller.equipSkin(skin.slot, skin.id, now: _clock);
     if (!kitContext.mounted) return;
     final String message = switch (unlockOutcome) {
       SkinUnlockOutcome.claimedFree => copy.localized(
@@ -307,7 +323,13 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
   SkinShopItemViewData _toViewData(SkinDefinition skin, AppCopy copy) {
     final AppController controller = widget.controller;
     final bool owned = controller.isSkinOwned(skin.id);
-    final bool equipped = controller.equippedSkinIdFor(skin.slot) == skin.id;
+    final bool seasonalFree =
+        !owned && controller.isSkinSeasonalFree(skin.id, now: _clock);
+    final bool equipped =
+        controller.equippedSkinIdFor(skin.slot, now: _clock) == skin.id;
+    final String? promoLabel = seasonalFree
+        ? copy.localized('限时免费 · 12/31 止', 'Free until Dec 31')
+        : null;
     return SkinShopItemViewData(
       id: skin.id,
       slotId: skin.slot.code,
@@ -316,7 +338,10 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
       priceCoins: skin.priceCoins,
       owned: owned,
       equipped: equipped,
-      freeClaimAvailable: !owned && controller.canClaimFreeSkin,
+      freeClaimAvailable:
+          !owned && !seasonalFree && controller.canClaimFreeSkin,
+      seasonalFree: seasonalFree,
+      promoBadgeLabel: promoLabel,
       badgeLabel: skin.localizedBadge(copy.isChinese),
       recommendedThemeLabel: _recommendedLabel(skin, copy),
       preferDarkStage: skin.recommendedTheme == ColorSchemeOption.spatialCinema,
@@ -341,7 +366,9 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
         final AppCopy copy = controller.copy;
         final AppPalette palette = AppPalette.of(context);
         final SettingsKitStyle kitStyle = _skinShopKitStyle(context);
-        final bool checkedInToday = controller.hasCheckedInSkinShopToday();
+        final bool checkedInToday = controller.hasCheckedInSkinShopToday(
+          now: _clock,
+        );
         final List<SkinShopSlotSpec> slots = _slotSpecs(copy);
         final SkinShopSlotSpec activeSlotSpec = slots.firstWhere(
           (SkinShopSlotSpec spec) => spec.id == _activeSlot.code,
@@ -451,6 +478,11 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
                       equippedLabel: copy.localized('使用中', 'Active'),
                       ownedLabel: copy.localized('已拥有', 'Owned'),
                       freeLabel: copy.localized('首款免费', 'Free pick'),
+                      seasonalFreeLabel: copy.localized('限时免费', 'Limited free'),
+                      seasonalEquippedLabel: copy.localized(
+                        '限免使用中',
+                        'Free trial',
+                      ),
                       priceLabelBuilder: (int coins) =>
                           copy.localized('$coins 金币', '$coins coins'),
                     ),
@@ -487,19 +519,54 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
   }) {
     final bool owned = item.owned;
     final bool equipped = item.equipped;
+    final bool seasonalFree = item.seasonalFree;
     final bool canClaimFree = controller.canClaimFreeSkin;
     final int missingCoins = controller.skinShopState.missingCoinsFor(skin);
+    final int missingBuyoutCoins = controller.skinShopState.missingCoinsFor(
+      skin,
+      allowFreeClaim: false,
+    );
 
     final String actionLabel;
     final bool actionPrimary;
     final IconData actionIcon;
     final VoidCallback? onAction;
 
-    if (equipped) {
+    if (owned && equipped) {
       actionLabel = copy.localized('当前使用中', 'Currently equipped');
       actionPrimary = false;
       actionIcon = Icons.check_circle_rounded;
       onAction = null;
+    } else if (seasonalFree && equipped) {
+      if (missingBuyoutCoins == 0) {
+        actionLabel = copy.localized(
+          '${skin.priceCoins} 金币永久保留',
+          'Keep forever · ${skin.priceCoins} coins',
+        );
+        actionPrimary = true;
+        actionIcon = Icons.monetization_on_rounded;
+        onAction = () =>
+            _claimOrUnlockAndEquip(kitContext, skin, allowFreeClaim: false);
+      } else {
+        actionLabel = checkedInToday
+            ? copy.localized(
+                '限免中 · 还差 $missingBuyoutCoins 金币永久保留',
+                'Free trial · need $missingBuyoutCoins to keep',
+              )
+            : copy.localized(
+                '限免使用中 · 签到攒买断金币',
+                'Free trial · check in to keep',
+              );
+        actionPrimary = false;
+        actionIcon = Icons.event_available_rounded;
+        onAction = () =>
+            _claimOrUnlockAndEquip(kitContext, skin, allowFreeClaim: false);
+      }
+    } else if (seasonalFree) {
+      actionLabel = copy.localized('限时免费使用', 'Use free now');
+      actionPrimary = true;
+      actionIcon = Icons.ac_unit_rounded;
+      onAction = () => _equipWithThemeGuidance(kitContext, skin);
     } else if (owned) {
       actionLabel = copy.localized('立即使用', 'Equip now');
       actionPrimary = true;
@@ -695,19 +762,6 @@ class _SkinComposerSandboxPreviewState
         ),
       ),
       SkinShopCatalog.composerFrostSnowId => _buildCompactFrostSnowComposer(
-        context,
-        duration: duration,
-        energy: energy,
-        hintText: hintText,
-      ),
-      SkinShopCatalog.composerCinemaStarlightId =>
-        _buildCinemaStarlightComposer(
-          context,
-          duration: duration,
-          energy: energy,
-          hintText: hintText,
-        ),
-      SkinShopCatalog.composerParchmentId => _buildParchmentComposer(
         context,
         duration: duration,
         energy: energy,
@@ -950,141 +1004,6 @@ class _SkinComposerSandboxPreviewState
     );
   }
 
-  Widget _buildCinemaStarlightComposer(
-    BuildContext context, {
-    required Duration duration,
-    required double energy,
-    required String hintText,
-  }) {
-    final double glowAlpha = 0.24 + energy * 0.28;
-    return AnimatedContainer(
-      duration: duration,
-      curve: AppMotion.curve,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: <Color>[Color(0xFF202124), Color(0xFF141517)],
-        ),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: Color.lerp(
-            Colors.white.withValues(alpha: 0.16),
-            const Color(0xFFE55348),
-            0.25 + energy * 0.55,
-          )!,
-          width: 1.2,
-        ),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: const Color(0xFFE2463A).withValues(alpha: glowAlpha),
-            blurRadius: 24 + energy * 12,
-            spreadRadius: -3,
-            offset: Offset(0, 9 + energy * 3),
-          ),
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.42),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20.8),
-        child: Stack(
-          children: <Widget>[
-            Positioned.fill(
-              child: IgnorePointer(
-                child: CustomPaint(
-                  painter: _StarlightArcPainter(energy: energy),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
-              child: _composerInner(
-                textColor: const Color(0xFFF5F3F0),
-                hintColor: Colors.white.withValues(alpha: 0.44),
-                hintText: hintText,
-                chipColor: const Color(0xFF2B2223),
-                chipTextColor: const Color(0xFFF28B82),
-                sendBackground: const Color(0xFFE0483D),
-                sendForeground: Colors.white,
-                chipLabel: widget.isChinese ? '星轨微光' : 'Starlight',
-                chipIcon: Icons.auto_awesome_rounded,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildParchmentComposer(
-    BuildContext context, {
-    required Duration duration,
-    required double energy,
-    required String hintText,
-  }) {
-    return AnimatedContainer(
-      duration: duration,
-      curve: AppMotion.curve,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[Color(0xFFFDF6E7), Color(0xFFF3E4C6)],
-        ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: Color.lerp(
-            const Color(0xFFC8A165),
-            const Color(0xFF9C6626),
-            energy * 0.65,
-          )!,
-          width: 1.5,
-        ),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: const Color(
-              0xFF6B481F,
-            ).withValues(alpha: 0.12 + energy * 0.06),
-            blurRadius: 14,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16.5),
-        child: Stack(
-          children: <Widget>[
-            Positioned.fill(
-              child: IgnorePointer(
-                child: CustomPaint(
-                  painter: _ParchmentCornerPainter(energy: energy),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
-              child: _composerInner(
-                textColor: const Color(0xFF3A2816),
-                hintColor: const Color(0xFF8F7452),
-                hintText: hintText,
-                chipColor: const Color(0xFFEAD7B4),
-                chipTextColor: const Color(0xFF6E4618),
-                sendBackground: const Color(0xFF8C5828),
-                sendForeground: const Color(0xFFFFF8EC),
-                chipLabel: widget.isChinese ? '桌游羊皮纸' : 'Tabletop',
-                chipIcon: Icons.casino_outlined,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _composerInner({
     required Color textColor,
     required Color hintColor,
@@ -1208,8 +1127,6 @@ class _ComposerSkinThumbnail extends StatelessWidget {
     return switch (skinId) {
       SkinShopCatalog.composerFiresideId => _buildFiresideThumb(),
       SkinShopCatalog.composerFrostSnowId => _buildFrostSnowThumb(),
-      SkinShopCatalog.composerCinemaStarlightId => _buildCinemaThumb(),
-      SkinShopCatalog.composerParchmentId => _buildParchmentThumb(),
       _ => _buildDefaultThumb(context),
     };
   }
@@ -1442,116 +1359,6 @@ class _ComposerSkinThumbnail extends StatelessWidget {
       ),
     );
   }
-
-  Widget _buildCinemaThumb() {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[Color(0xFF141517), Color(0xFF0D0E10)],
-        ),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-      child: Center(
-        child: Container(
-          height: 38,
-          decoration: BoxDecoration(
-            color: const Color(0xFF1D1E21),
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(
-              color: const Color(0xFFE0483D).withValues(alpha: 0.55),
-              width: 1.1,
-            ),
-            boxShadow: const <BoxShadow>[
-              BoxShadow(
-                color: Color(0x50E2463A),
-                blurRadius: 12,
-                offset: Offset(0, 3),
-              ),
-            ],
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Row(
-            children: <Widget>[
-              const Icon(
-                Icons.auto_awesome_rounded,
-                size: 12,
-                color: Color(0xFFF28B82),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Container(
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                width: 18,
-                height: 18,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFE0483D),
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildParchmentThumb() {
-    return Container(
-      color: const Color(0xFFF5EBD8),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-      child: Center(
-        child: Container(
-          height: 38,
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: <Color>[Color(0xFFFDF6E7), Color(0xFFF1E0BD)],
-            ),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0xFFC39B5D), width: 1.3),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Row(
-            children: <Widget>[
-              const Icon(
-                Icons.casino_outlined,
-                size: 13,
-                color: Color(0xFF8C5828),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Container(
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFD5BC91),
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                width: 18,
-                height: 18,
-                decoration: const BoxDecoration(
-                  color: Color(0xFF8C5828),
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _FiresideFiligreePainter extends CustomPainter {
@@ -1618,60 +1425,6 @@ class _FiresideFiligreePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _FiresideFiligreePainter oldDelegate) =>
-      oldDelegate.energy != energy;
-}
-
-class _StarlightArcPainter extends CustomPainter {
-  const _StarlightArcPainter({required this.energy});
-
-  final double energy;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Paint arcPaint = Paint()
-      ..color = const Color(0xFFE55348).withValues(alpha: 0.16 + energy * 0.22)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-    final Rect oval = Rect.fromLTWH(
-      -size.width * 0.12,
-      size.height * 0.35,
-      size.width * 1.24,
-      size.height * 1.3,
-    );
-    canvas.drawArc(oval, -math.pi * 0.82, math.pi * 0.64, false, arcPaint);
-
-    final Paint dotPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.28 + energy * 0.26);
-    canvas.drawCircle(Offset(size.width * 0.78, 16), 1.4, dotPaint);
-    canvas.drawCircle(Offset(size.width * 0.86, 26), 1.1, dotPaint);
-    canvas.drawCircle(Offset(size.width * 0.68, 22), 0.9, dotPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _StarlightArcPainter oldDelegate) =>
-      oldDelegate.energy != energy;
-}
-
-class _ParchmentCornerPainter extends CustomPainter {
-  const _ParchmentCornerPainter({required this.energy});
-
-  final double energy;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Paint linePaint = Paint()
-      ..color = const Color(0xFFB98B48).withValues(alpha: 0.32 + energy * 0.24)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-    final RRect inner = RRect.fromRectAndRadius(
-      Rect.fromLTWH(5, 5, size.width - 10, size.height - 10),
-      const Radius.circular(12),
-    );
-    canvas.drawRRect(inner, linePaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _ParchmentCornerPainter oldDelegate) =>
       oldDelegate.energy != energy;
 }
 

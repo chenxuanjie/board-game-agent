@@ -40,6 +40,8 @@ class SkinShopItemViewData {
     required this.freeClaimAvailable,
     required this.thumbnailBuilder,
     required this.stagePreviewBuilder,
+    this.seasonalFree = false,
+    this.promoBadgeLabel,
     this.badgeLabel,
     this.recommendedThemeLabel,
     this.preferDarkStage = false,
@@ -53,6 +55,8 @@ class SkinShopItemViewData {
   final bool owned;
   final bool equipped;
   final bool freeClaimAvailable;
+  final bool seasonalFree;
+  final String? promoBadgeLabel;
   final WidgetBuilder thumbnailBuilder;
   final Widget Function(BuildContext context, bool previewDark)
   stagePreviewBuilder;
@@ -336,6 +340,13 @@ class SkinShopPreviewStage extends StatelessWidget {
                             ),
                           ),
                         ),
+                      if (item.promoBadgeLabel != null &&
+                          item.promoBadgeLabel!.isNotEmpty)
+                        SettingsStatusBadge(
+                          label: item.promoBadgeLabel!,
+                          tone: SettingsStatusTone.success,
+                          compact: true,
+                        ),
                       if (item.recommendedThemeLabel != null &&
                           item.recommendedThemeLabel!.isNotEmpty)
                         SettingsStatusBadge(
@@ -424,6 +435,8 @@ class SkinShopGrid extends StatelessWidget {
     required this.ownedLabel,
     required this.freeLabel,
     required this.priceLabelBuilder,
+    this.seasonalFreeLabel,
+    this.seasonalEquippedLabel,
   });
 
   final List<SkinShopItemViewData> items;
@@ -433,6 +446,8 @@ class SkinShopGrid extends StatelessWidget {
   final String ownedLabel;
   final String freeLabel;
   final String Function(int priceCoins) priceLabelBuilder;
+  final String? seasonalFreeLabel;
+  final String? seasonalEquippedLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -461,6 +476,8 @@ class SkinShopGrid extends StatelessWidget {
                   equippedLabel: equippedLabel,
                   ownedLabel: ownedLabel,
                   freeLabel: freeLabel,
+                  seasonalFreeLabel: seasonalFreeLabel ?? freeLabel,
+                  seasonalEquippedLabel: seasonalEquippedLabel ?? equippedLabel,
                   priceLabel: priceLabelBuilder(item.priceCoins),
                   onTap: () => onSelectItem(item.id),
                 ),
@@ -479,6 +496,8 @@ class _SkinShopItemCard extends StatefulWidget {
     required this.equippedLabel,
     required this.ownedLabel,
     required this.freeLabel,
+    required this.seasonalFreeLabel,
+    required this.seasonalEquippedLabel,
     required this.priceLabel,
     required this.onTap,
   });
@@ -488,6 +507,8 @@ class _SkinShopItemCard extends StatefulWidget {
   final String equippedLabel;
   final String ownedLabel;
   final String freeLabel;
+  final String seasonalFreeLabel;
+  final String seasonalEquippedLabel;
   final String priceLabel;
   final VoidCallback onTap;
 
@@ -503,10 +524,17 @@ class _SkinShopItemCardState extends State<_SkinShopItemCard> {
     final SettingsKitStyle style = SettingsKitScope.of(context);
     final Duration duration = style.duration(context);
     final SkinShopItemViewData item = widget.item;
-    final (String statusLabel, SettingsStatusTone statusTone) = item.equipped
+    final (
+      String statusLabel,
+      SettingsStatusTone statusTone,
+    ) = item.equipped && !item.owned && item.seasonalFree
+        ? (widget.seasonalEquippedLabel, SettingsStatusTone.success)
+        : item.equipped
         ? (widget.equippedLabel, SettingsStatusTone.success)
         : item.owned
         ? (widget.ownedLabel, SettingsStatusTone.neutral)
+        : item.seasonalFree
+        ? (widget.seasonalFreeLabel, SettingsStatusTone.success)
         : item.freeClaimAvailable
         ? (widget.freeLabel, SettingsStatusTone.success)
         : (widget.priceLabel, SettingsStatusTone.warning);

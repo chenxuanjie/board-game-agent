@@ -63,7 +63,152 @@ void main() {
 
   group('SkinShopState & AppSkinShopController', () {
     test(
-      'first free pick, daily check-in streak, coin unlock, and persistence',
+      'catalog keeps only implemented skins and stale removed IDs fall back safely',
+      () {
+        final List<SkinDefinition> composerSkins = SkinShopCatalog.forSlot(
+          SkinSlot.composer,
+        );
+        expect(composerSkins.map((SkinDefinition s) => s.id).toList(), <String>[
+          SkinShopCatalog.composerDefaultId,
+          SkinShopCatalog.composerFiresideId,
+          SkinShopCatalog.composerFrostSnowId,
+        ]);
+        expect(
+          SkinShopCatalog.byId(SkinShopCatalog.composerFrostSnowId)?.priceCoins,
+          300,
+        );
+        expect(SkinShopCatalog.byId('composer_cinema_starlight'), isNull);
+        expect(SkinShopCatalog.byId('composer_parchment_guild'), isNull);
+
+        final SkinShopState restoredStale = SkinShopState.fromMap(
+          <String, dynamic>{
+            'ownedSkinIds': <String>['composer_cinema_starlight'],
+            'equippedBySlot': <String, String>{
+              'composer': 'composer_cinema_starlight',
+            },
+          },
+        );
+        expect(
+          restoredStale.equippedIdFor(SkinSlot.composer),
+          SkinShopCatalog.composerDefaultId,
+        );
+      },
+    );
+
+    test(
+      'Frost & Snow annual free window (Nov 25 - Dec 31), first-visit auto-equip, expiration fallback, and 300-coin buyout',
+      () async {
+        final DateTime beforeWindow = DateTime(2026, 11, 24, 23, 59);
+        final DateTime firstDay = DateTime(2026, 11, 25, 0, 0);
+        final DateTime christmas = DateTime(2026, 12, 25, 12, 0);
+        final DateTime lastDay = DateTime(2026, 12, 31, 23, 59);
+        final DateTime afterWindow = DateTime(2027, 1, 1, 0, 0);
+        final DateTime nextYearStart = DateTime(2027, 11, 25, 9, 0);
+
+        final SkinDefinition frost = SkinShopCatalog.byId(
+          SkinShopCatalog.composerFrostSnowId,
+        )!;
+        expect(frost.isSeasonalFreeOn(beforeWindow), isFalse);
+        expect(frost.isSeasonalFreeOn(firstDay), isTrue);
+        expect(frost.isSeasonalFreeOn(christmas), isTrue);
+        expect(frost.isSeasonalFreeOn(lastDay), isTrue);
+        expect(frost.isSeasonalFreeOn(afterWindow), isFalse);
+        expect(frost.isSeasonalFreeOn(nextYearStart), isTrue);
+
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final AppController controller = _createController();
+        addTearDown(controller.dispose);
+
+        // Before Nov 25: does not auto-equip.
+        expect(
+          await controller.applySeasonalSkinAutoEquip(now: beforeWindow),
+          isFalse,
+        );
+        expect(
+          controller.equippedSkinIdFor(SkinSlot.composer, now: beforeWindow),
+          SkinShopCatalog.composerDefaultId,
+        );
+
+        // First visit during Nov 25 - Dec 31: auto-equips Frost & Snow even on
+        // default Warmwood theme, without consuming free-first-pick or granting
+        // permanent ownership.
+        expect(controller.colorScheme, ColorSchemeOption.warmwoodStudy);
+        expect(
+          await controller.applySeasonalSkinAutoEquip(now: firstDay),
+          isTrue,
+        );
+        expect(
+          controller.equippedSkinIdFor(SkinSlot.composer, now: firstDay),
+          SkinShopCatalog.composerFrostSnowId,
+        );
+        expect(controller.canClaimFreeSkin, isTrue);
+        expect(
+          controller.isSkinOwned(SkinShopCatalog.composerFrostSnowId),
+          isFalse,
+        );
+
+        // On Jan 1, an unbought seasonal trial automatically falls back to default.
+        expect(
+          controller.equippedSkinIdFor(SkinSlot.composer, now: afterWindow),
+          SkinShopCatalog.composerDefaultId,
+        );
+
+        // If the user switches manually back to default during the same season,
+        // re-entering does not override their manual choice.
+        await controller.equipSkin(
+          SkinSlot.composer,
+          SkinShopCatalog.composerDefaultId,
+          now: christmas,
+        );
+        expect(
+          await controller.applySeasonalSkinAutoEquip(now: lastDay),
+          isFalse,
+        );
+        expect(
+          controller.equippedSkinIdFor(SkinSlot.composer, now: lastDay),
+          SkinShopCatalog.composerDefaultId,
+        );
+
+        // User can re-equip the seasonal trial freely without spending free pick.
+        await controller.equipSkin(
+          SkinSlot.composer,
+          SkinShopCatalog.composerFrostSnowId,
+          now: lastDay,
+        );
+        expect(
+          controller.equippedSkinIdFor(SkinSlot.composer, now: lastDay),
+          SkinShopCatalog.composerFrostSnowId,
+        );
+        expect(controller.canClaimFreeSkin, isTrue);
+
+        // Earning 300 coins (6 days) lets user permanently buy out Frost & Snow
+        // while keeping their first-free-pick intact, surviving past Jan 1.
+        for (int day = 1; day <= 6; day++) {
+          await controller.checkInForSkinCoins(now: DateTime(2026, 12, day));
+        }
+        expect(controller.skinCoins, 300);
+        expect(
+          await controller.unlockSkin(
+            SkinShopCatalog.composerFrostSnowId,
+            allowFreeClaim: false,
+          ),
+          SkinUnlockOutcome.unlockedWithCoins,
+        );
+        expect(controller.skinCoins, 0);
+        expect(controller.canClaimFreeSkin, isTrue);
+        expect(
+          controller.isSkinOwned(SkinShopCatalog.composerFrostSnowId),
+          isTrue,
+        );
+        expect(
+          controller.equippedSkinIdFor(SkinSlot.composer, now: afterWindow),
+          SkinShopCatalog.composerFrostSnowId,
+        );
+      },
+    );
+
+    test(
+      'first free pick, daily check-in streak, 300-coin unlock, and persistence',
       () async {
         SharedPreferences.setMockInitialValues(<String, Object>{});
         final AppController controller = _createController();
@@ -72,12 +217,8 @@ void main() {
 
         expect(controller.canClaimFreeSkin, isTrue);
         expect(controller.skinCoins, 0);
-        expect(
-          controller.equippedSkinIdFor(SkinSlot.composer),
-          SkinShopCatalog.composerDefaultId,
-        );
 
-        // 1. Free first-pick claims paid skin without requiring coins.
+        // 1. Free first-pick claims Fireside Christmas without requiring coins.
         final SkinUnlockOutcome freeOutcome = await controller.unlockSkin(
           SkinShopCatalog.composerFiresideId,
         );
@@ -96,15 +237,15 @@ void main() {
           SkinShopCatalog.composerFiresideId,
         );
 
-        // 2. Second paid skin requires coins.
+        // 2. Second paid skin (Frost & Snow, 300 coins) requires enough coins.
         expect(
-          await controller.unlockSkin(SkinShopCatalog.composerParchmentId),
+          await controller.unlockSkin(SkinShopCatalog.composerFrostSnowId),
           SkinUnlockOutcome.insufficientCoins,
         );
 
         // 3. Daily check-in awards +50 coins, prevents same-day duplicates,
         // and tracks consecutive streak across days.
-        final DateTime day1 = DateTime(2026, 12, 1, 10, 0);
+        final DateTime day1 = DateTime(2026, 6, 1, 10, 0);
         final SkinCheckInResult r1 = await controller.checkInForSkinCoins(
           now: day1,
         );
@@ -114,33 +255,38 @@ void main() {
         expect(controller.skinCoins, 50);
 
         final SkinCheckInResult duplicate = await controller
-            .checkInForSkinCoins(now: DateTime(2026, 12, 1, 22, 0));
+            .checkInForSkinCoins(now: DateTime(2026, 6, 1, 22, 0));
         expect(duplicate.succeeded, isFalse);
         expect(controller.skinCoins, 50);
 
         final SkinCheckInResult r2 = await controller.checkInForSkinCoins(
-          now: DateTime(2026, 12, 2, 9, 0),
+          now: DateTime(2026, 6, 2, 9, 0),
         );
         expect(r2.succeeded, isTrue);
         expect(r2.streak, 2);
         expect(controller.skinCoins, 100);
 
-        // Skip one day -> streak resets to 1, coins reach 150.
+        // Skip one day -> streak resets to 1, accumulate to 300 coins total.
         final SkinCheckInResult r3 = await controller.checkInForSkinCoins(
-          now: DateTime(2026, 12, 4, 9, 0),
+          now: DateTime(2026, 6, 4, 9, 0),
         );
         expect(r3.succeeded, isTrue);
         expect(r3.streak, 1);
         expect(controller.skinCoins, 150);
 
-        // 4. Now 150 coins unlocks Parchment Table (150 coins).
+        await controller.checkInForSkinCoins(now: DateTime(2026, 6, 5, 9, 0));
+        await controller.checkInForSkinCoins(now: DateTime(2026, 6, 6, 9, 0));
+        await controller.checkInForSkinCoins(now: DateTime(2026, 6, 7, 9, 0));
+        expect(controller.skinCoins, 300);
+
+        // 4. Now 300 coins permanently unlocks Frost & Snow.
         final SkinUnlockOutcome coinOutcome = await controller.unlockSkin(
-          SkinShopCatalog.composerParchmentId,
+          SkinShopCatalog.composerFrostSnowId,
         );
         expect(coinOutcome, SkinUnlockOutcome.unlockedWithCoins);
         expect(controller.skinCoins, 0);
         expect(
-          controller.isSkinOwned(SkinShopCatalog.composerParchmentId),
+          controller.isSkinOwned(SkinShopCatalog.composerFrostSnowId),
           isTrue,
         );
 
@@ -154,7 +300,7 @@ void main() {
           SkinShopCatalog.composerFiresideId,
         );
         expect(
-          restored.isSkinOwned(SkinShopCatalog.composerParchmentId),
+          restored.isSkinOwned(SkinShopCatalog.composerFrostSnowId),
           isTrue,
         );
         expect(
@@ -341,11 +487,10 @@ void main() {
         expect(find.byType(FiresideComposerSurface), findsNothing);
         expect(find.byType(FrostSnowComposerSurface), findsNothing);
 
-        // Equip Frost & Snow Dust on wide viewport and verify draft & focus stay intact.
-        await controller.checkInForSkinCoins(now: DateTime(2026, 12, 1));
-        await controller.checkInForSkinCoins(now: DateTime(2026, 12, 2));
-        await controller.checkInForSkinCoins(now: DateTime(2026, 12, 3));
-        await controller.checkInForSkinCoins(now: DateTime(2026, 12, 4));
+        // Equip Frost & Snow Dust (300 coins) on wide viewport and verify draft & focus stay intact.
+        for (int day = 1; day <= 6; day++) {
+          await controller.checkInForSkinCoins(now: DateTime(2026, 6, day));
+        }
         expect(
           await controller.unlockSkin(SkinShopCatalog.composerFrostSnowId),
           SkinUnlockOutcome.unlockedWithCoins,
@@ -372,6 +517,88 @@ void main() {
           tester.state<EditableTextState>(find.byType(EditableText)),
           same(editable),
         );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'SkinShopScreen labels Frost & Snow as limited-time free in Christmas window and 300 coins outside window',
+      (WidgetTester tester) async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final AppController controller = _createController();
+        addTearDown(controller.dispose);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await controller.setColorScheme(ColorSchemeOption.spatialCinema);
+        await tester.binding.setSurfaceSize(const Size(1024, 860));
+
+        // 1. Inside Christmas free window (Dec 9): clearly labeled 限时免费.
+        final DateTime inSeason = DateTime(2026, 12, 9, 10, 0);
+        await tester.pumpWidget(
+          AnimatedBuilder(
+            animation: controller,
+            builder: (BuildContext context, Widget? _) {
+              return MaterialApp(
+                theme: AppTheme.buildTheme(controller.palette),
+                builder: _reduceMotion,
+                home: SkinShopScreen(
+                  controller: controller,
+                  desktop: true,
+                  now: inSeason,
+                ),
+              );
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('限时免费'), findsOneWidget);
+        await tester.tap(
+          find.byKey(
+            const ValueKey<String>(
+              'skin-shop-item-${SkinShopCatalog.composerFrostSnowId}',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('限时免费 · 12/31 止'), findsOneWidget);
+        expect(find.text('限时免费使用'), findsOneWidget);
+
+        // Equip via limited-time free button: free-first-pick remains intact.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('skin-shop-primary-action')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          controller.equippedSkinIdFor(SkinSlot.composer, now: inSeason),
+          SkinShopCatalog.composerFrostSnowId,
+        );
+        expect(controller.canClaimFreeSkin, isTrue);
+        expect(find.text('限免使用中'), findsOneWidget);
+
+        // 2. Outside Christmas window (Jan 2, after free pick used): shows 300 金币.
+        await controller.unlockSkin(SkinShopCatalog.composerFiresideId);
+        final DateTime outOfSeason = DateTime(2027, 1, 2, 10, 0);
+        await tester.pumpWidget(
+          AnimatedBuilder(
+            animation: controller,
+            builder: (BuildContext context, Widget? _) {
+              return MaterialApp(
+                key: const ValueKey<String>('out-of-season-shop'),
+                theme: AppTheme.buildTheme(controller.palette),
+                builder: _reduceMotion,
+                home: SkinShopScreen(
+                  controller: controller,
+                  desktop: true,
+                  now: outOfSeason,
+                ),
+              );
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('限时免费'), findsNothing);
+        expect(find.text('300 金币'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

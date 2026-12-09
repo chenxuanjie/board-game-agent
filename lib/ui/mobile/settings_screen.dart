@@ -374,13 +374,17 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                           'AI Composer · ${controller.equippedSkinFor(SkinSlot.composer).localizedName(false)}',
                         ),
                         trailingBadge: SettingsStatusBadge(
-                          label: controller.canClaimFreeSkin
+                          label: controller.hasActiveSeasonalFreeSkin()
+                              ? copy.localized('限时免费', 'Limited free')
+                              : controller.canClaimFreeSkin
                               ? copy.localized('首款免费', 'Free pick')
                               : copy.localized(
                                   '${controller.skinCoins} 金币',
                                   '${controller.skinCoins} coins',
                                 ),
-                          tone: controller.canClaimFreeSkin
+                          tone:
+                              controller.hasActiveSeasonalFreeSkin() ||
+                                  controller.canClaimFreeSkin
                               ? SettingsStatusTone.success
                               : SettingsStatusTone.warning,
                           compact: true,
