@@ -698,132 +698,143 @@ class _SkinComposerSandboxPreviewState
           context,
           desktop: widget.desktop,
         );
-    final bool frostSnow =
-        widget.skinId == SkinShopCatalog.composerFrostSnowId &&
-        FrostSnowComposerSurface.supportsViewport(
-          context,
-          desktop: widget.desktop,
-        );
-    final bool wideDecorated = fireside || frostSnow;
+    final bool frostSnow = widget.skinId == SkinShopCatalog.composerFrostSnowId;
 
-    final Widget composer = switch (widget.skinId) {
-      SkinShopCatalog.composerFiresideId when fireside => Padding(
-        padding: const EdgeInsets.fromLTRB(34, 44, 34, 16),
-        child: FiresideComposerSurface(
-          textController: _textController,
-          focused: _focusNode.hasFocus,
-          sendPulse: _sendPulse,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
-            child: _composerInner(
-              textColor: FiresideComposerSurface.textColor,
-              hintColor: FiresideComposerSurface.hintColor,
-              cursorColor: FiresideComposerSurface.actionColor,
-              hintText: hintText,
-              chipColor: const Color(0xFFF7E4CC),
-              chipTextColor: const Color(0xFF8F4221),
-              sendBackground: FiresideComposerSurface.actionColor,
-              sendForeground: Colors.white,
-              chipLabel: widget.isChinese ? '壁炉暖光' : 'Fireside',
-              chipIcon: Icons.local_fire_department_rounded,
-              fireside: true,
-            ),
-          ),
-        ),
-      ),
-      SkinShopCatalog.composerFiresideId => _buildCompactFiresideComposer(
-        context,
-        duration: duration,
-        energy: energy,
-        hintText: hintText,
-      ),
-      SkinShopCatalog.composerFrostSnowId when frostSnow => Padding(
-        padding: const EdgeInsets.fromLTRB(26, 86, 26, 12),
-        child: FrostSnowComposerSurface(
-          focused: _focusNode.hasFocus,
-          sendPulse: _sendPulse,
-          curtainHeight: 96,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
-            child: _composerInner(
-              textColor: FrostSnowComposerSurface.textColor,
-              hintColor: FrostSnowComposerSurface.hintColor,
-              cursorColor: const Color(0xFFBAE6FD),
-              hintText: hintText,
-              chipColor: Colors.white.withValues(alpha: 0.08),
-              chipTextColor: const Color(0xFFD7ECFF),
-              sendBackground: FrostSnowComposerSurface.actionBackground,
-              sendForeground: FrostSnowComposerSurface.actionForeground,
-              chipLabel: widget.isChinese ? '冰霜落雪' : 'Frost & Snow',
-              chipIcon: Icons.ac_unit_rounded,
-              frostSnow: true,
-            ),
-          ),
-        ),
-      ),
-      SkinShopCatalog.composerFrostSnowId => _buildCompactFrostSnowComposer(
-        context,
-        duration: duration,
-        energy: energy,
-        hintText: hintText,
-      ),
-      _ => _buildDefaultComposer(
-        context,
-        duration: duration,
-        energy: energy,
-        dark: dark,
-        hintText: hintText,
-      ),
-    };
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final bool compactFrost =
+            frostSnow &&
+            FrostSnowComposerSurface.isCompactViewport(
+              context,
+              availableWidth: constraints.maxWidth,
+            );
+        final bool wideDecorated = fireside || (frostSnow && !compactFrost);
 
-    return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: wideDecorated ? 820 : 560),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            composer,
-            SizedBox(height: fireside ? 22 : 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: <Widget>[
-                Icon(
-                  Icons.touch_app_rounded,
-                  size: 13,
-                  color: dark
-                      ? Colors.white.withValues(alpha: 0.48)
-                      : const Color(0xFF8C7765),
+        final Widget composer = switch (widget.skinId) {
+          SkinShopCatalog.composerFiresideId when fireside => Padding(
+            padding: const EdgeInsets.fromLTRB(34, 44, 34, 16),
+            child: FiresideComposerSurface(
+              textController: _textController,
+              focused: _focusNode.hasFocus,
+              sendPulse: _sendPulse,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
+                child: _composerInner(
+                  textColor: FiresideComposerSurface.textColor,
+                  hintColor: FiresideComposerSurface.hintColor,
+                  cursorColor: FiresideComposerSurface.actionColor,
+                  hintText: hintText,
+                  chipColor: const Color(0xFFF7E4CC),
+                  chipTextColor: const Color(0xFF8F4221),
+                  sendBackground: FiresideComposerSurface.actionColor,
+                  sendForeground: Colors.white,
+                  chipLabel: widget.isChinese ? '壁炉暖光' : 'Fireside',
+                  chipIcon: Icons.local_fire_department_rounded,
+                  fireside: true,
                 ),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text(
-                    _sentHintVisible
-                        ? (widget.isChinese
-                              ? '试玩预览 · 当前仅预览效果，不消耗 AI 额度'
-                              : 'Interactive preview · does not consume AI quota')
-                        : widget.skinId == SkinShopCatalog.composerFrostSnowId
-                        ? (widget.isChinese
-                              ? '实时交互试玩区 · 划过或点击顶边积雪脊可拂散雪尘'
-                              : 'Live sandbox · brush or click the top snow ridge')
-                        : (widget.isChinese
-                              ? '实时交互试玩区 · 点击输入可触发光效升温'
-                              : 'Live interactive sandbox · type to warm up the glow'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11.5,
+              ),
+            ),
+          ),
+          SkinShopCatalog.composerFiresideId => _buildCompactFiresideComposer(
+            context,
+            duration: duration,
+            energy: energy,
+            hintText: hintText,
+          ),
+          SkinShopCatalog.composerFrostSnowId => Padding(
+            padding: compactFrost
+                ? const EdgeInsets.fromLTRB(10, 56, 10, 8)
+                : const EdgeInsets.fromLTRB(26, 86, 26, 12),
+            child: FrostSnowComposerSurface(
+              focused: _focusNode.hasFocus,
+              sendPulse: _sendPulse,
+              compact: compactFrost,
+              curtainHeight: compactFrost ? 62 : 96,
+              child: Padding(
+                padding: compactFrost
+                    ? const EdgeInsets.fromLTRB(14, 12, 12, 10)
+                    : const EdgeInsets.fromLTRB(20, 16, 16, 12),
+                child: _composerInner(
+                  textColor: FrostSnowComposerSurface.textColor,
+                  hintColor: FrostSnowComposerSurface.hintColor,
+                  cursorColor: const Color(0xFFBAE6FD),
+                  hintText: hintText,
+                  chipColor: Colors.white.withValues(alpha: 0.08),
+                  chipTextColor: const Color(0xFFD7ECFF),
+                  sendBackground: FrostSnowComposerSurface.actionBackground,
+                  sendForeground: FrostSnowComposerSurface.actionForeground,
+                  chipLabel: widget.isChinese ? '冰霜落雪' : 'Frost & Snow',
+                  chipIcon: Icons.ac_unit_rounded,
+                  frostSnow: true,
+                  compact: compactFrost,
+                ),
+              ),
+            ),
+          ),
+          _ => _buildDefaultComposer(
+            context,
+            duration: duration,
+            energy: energy,
+            dark: dark,
+            hintText: hintText,
+          ),
+        };
+
+        return Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: wideDecorated ? 820 : 560),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                composer,
+                SizedBox(height: fireside ? 22 : 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    Icon(
+                      Icons.touch_app_rounded,
+                      size: 13,
                       color: dark
-                          ? Colors.white.withValues(alpha: 0.56)
+                          ? Colors.white.withValues(alpha: 0.48)
                           : const Color(0xFF8C7765),
                     ),
-                  ),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        _sentHintVisible
+                            ? (widget.isChinese
+                                  ? '试玩预览 · 当前仅预览效果，不消耗 AI 额度'
+                                  : 'Interactive preview · does not consume AI quota')
+                            : widget.skinId ==
+                                  SkinShopCatalog.composerFrostSnowId
+                            ? (widget.isChinese
+                                  ? (compactFrost
+                                        ? '实时试玩 · 划过顶边积雪脊可拂散雪尘'
+                                        : '实时交互试玩区 · 划过或点击顶边积雪脊可拂散雪尘')
+                                  : (compactFrost
+                                        ? 'Live sandbox · brush the top snow ridge'
+                                        : 'Live sandbox · brush or click the top snow ridge'))
+                            : (widget.isChinese
+                                  ? '实时交互试玩区 · 点击输入可触发光效升温'
+                                  : 'Live interactive sandbox · type to warm up the glow'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: dark
+                              ? Colors.white.withValues(alpha: 0.56)
+                              : const Color(0xFF8C7765),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -954,56 +965,6 @@ class _SkinComposerSandboxPreviewState
     );
   }
 
-  Widget _buildCompactFrostSnowComposer(
-    BuildContext context, {
-    required Duration duration,
-    required double energy,
-    required String hintText,
-  }) {
-    return AnimatedContainer(
-      duration: duration,
-      curve: AppMotion.curve,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: <Color>[Color(0xFF16171B), Color(0xFF111215)],
-        ),
-        borderRadius: BorderRadius.circular(21),
-        border: Border.all(
-          color: Color.lerp(
-            const Color(0x33D7E6F8),
-            const Color(0x66DCECFF),
-            energy,
-          )!,
-          width: 1.2,
-        ),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: Color(0x66000000),
-            blurRadius: 16,
-            offset: Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
-        child: _composerInner(
-          textColor: FrostSnowComposerSurface.textColor,
-          hintColor: FrostSnowComposerSurface.hintColor,
-          cursorColor: const Color(0xFFBAE6FD),
-          hintText: hintText,
-          chipColor: Colors.white.withValues(alpha: 0.08),
-          chipTextColor: const Color(0xFFD7ECFF),
-          sendBackground: FrostSnowComposerSurface.actionBackground,
-          sendForeground: FrostSnowComposerSurface.actionForeground,
-          chipLabel: widget.isChinese ? '冰霜落雪' : 'Frost & Snow',
-          chipIcon: Icons.ac_unit_rounded,
-        ),
-      ),
-    );
-  }
-
   Widget _composerInner({
     required Color textColor,
     required Color hintColor,
@@ -1017,8 +978,9 @@ class _SkinComposerSandboxPreviewState
     IconData chipIcon = Icons.auto_awesome_outlined,
     bool fireside = false,
     bool frostSnow = false,
+    bool compact = false,
   }) {
-    final bool large = fireside || frostSnow;
+    final bool large = (fireside || frostSnow) && !compact;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,

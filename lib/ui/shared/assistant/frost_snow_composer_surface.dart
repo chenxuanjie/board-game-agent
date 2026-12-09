@@ -12,7 +12,7 @@ import '../../desktop/desktop_responsive.dart';
 part 'frost_snow_composer_artwork.dart';
 
 /// Decorative Frost & Snow Dust composer surface shared by the Skin Shop
-/// sandbox and the real wide-viewport AI assistant composer.
+/// sandbox and both wide and narrow/mobile AI assistant composers.
 ///
 /// Renders:
 /// 1. Behind [child]: dark obsidian double-frame glass card, pre-baked
@@ -27,8 +27,15 @@ class FrostSnowComposerSurface extends StatefulWidget {
     required this.focused,
     required this.sendPulse,
     required this.child,
-    this.curtainHeight = _SnowOverlayPainter.defaultAbove,
-  });
+    this.compact = false,
+    this.capsule = false,
+    this.suppressCurtain = false,
+    double? curtainHeight,
+  }) : curtainHeight =
+           curtainHeight ??
+           (compact
+               ? _SnowOverlayPainter.compactAbove
+               : _SnowOverlayPainter.defaultAbove);
 
   static const textColor = Color(0xFFF2F4F8);
   static const hintColor = Color(0xFF8C9099);
@@ -42,16 +49,34 @@ class FrostSnowComposerSurface extends StatefulWidget {
     BoxShadow(color: Color(0x30D7EBFF), blurRadius: 12),
   ];
 
-  static bool supportsViewport(BuildContext context, {bool desktop = false}) {
-    return (desktop ||
-            kIsWeb ||
-            defaultTargetPlatform == TargetPlatform.windows) &&
-        !DesktopResponsive.isNarrow(MediaQuery.sizeOf(context).width);
+  /// Frost & Snow Dust is supported on both wide desktop/Web and narrow/mobile
+  /// viewports (switching automatically to compact proportions on narrow).
+  static bool supportsViewport(BuildContext context, {bool desktop = false}) =>
+      true;
+
+  static bool isCompactViewport(
+    BuildContext context, {
+    double? availableWidth,
+  }) {
+    return DesktopResponsive.isNarrow(MediaQuery.sizeOf(context).width) ||
+        (availableWidth != null && availableWidth < 560);
   }
 
   final bool focused;
   final int sendPulse;
   final Widget child;
+
+  /// Lightweight mobile/narrow proportions (slimmer ridge, fewer flakes,
+  /// narrower frost intrusion so center input text stays clear).
+  final bool compact;
+
+  /// Matches the single-line pill geometry on mobile when the composer is
+  /// unexpanded, keeping the snow ridge centered on the straight top rim.
+  final bool capsule;
+
+  /// Temporarily fades out the top snowfall curtain and snow ridge (e.g. while
+  /// the mobile voice-recording banner sits directly above the composer).
+  final bool suppressCurtain;
 
   /// Vertical headroom above the card used by the localized snowfall curtain.
   final double curtainHeight;
@@ -108,7 +133,7 @@ class FrostSnowComposerSurfaceState extends State<FrostSnowComposerSurface>
   void didUpdateWidget(FrostSnowComposerSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!_ticker.isActive) return;
-    if (widget.sendPulse > oldWidget.sendPulse) {
+    if (widget.sendPulse > oldWidget.sendPulse && !widget.suppressCurtain) {
       _scene.scatterOnSend();
     }
   }
@@ -164,10 +189,13 @@ class FrostSnowComposerSurfaceState extends State<FrostSnowComposerSurface>
     final renderBox = context.findRenderObject();
     if (renderBox is! RenderBox || !renderBox.hasSize) return;
     final point = renderBox.globalToLocal(event.position);
-    final interactionBounds = Rect.fromLTRB(
-      -_SnowOverlayPainter.side,
-      -18,
-      renderBox.size.width + _SnowOverlayPainter.side,
+    final double side = widget.compact
+        ? _SnowOverlayPainter.compactSide
+        : _SnowOverlayPainter.wideSide;
+    final Rect interactionBounds = Rect.fromLTRB(
+      -side,
+      widget.suppressCurtain ? 0 : -18,
+      renderBox.size.width + side,
       renderBox.size.height + 6,
     );
     if (!mouse) {
@@ -178,7 +206,11 @@ class FrostSnowComposerSurfaceState extends State<FrostSnowComposerSurface>
       }
       if (_touchPointer != event.pointer) return;
     }
-    _scene.handlePointer(point, isTap: event is PointerDownEvent);
+    _scene.handlePointer(
+      point,
+      isTap: event is PointerDownEvent,
+      allowRidge: !widget.suppressCurtain,
+    );
   }
 
   @override
@@ -195,15 +227,24 @@ class FrostSnowComposerSurfaceState extends State<FrostSnowComposerSurface>
   @override
   Widget build(BuildContext context) {
     final double above = widget.curtainHeight;
+    final double side = widget.compact
+        ? _SnowOverlayPainter.compactSide
+        : _SnowOverlayPainter.wideSide;
+    final double shadowMargin = widget.compact
+        ? _FrostCardPainter.compactShadowMargin
+        : _FrostCardPainter.wideShadowMargin;
+    final double shadowBottom = widget.compact
+        ? _FrostCardPainter.compactShadowBottom
+        : _FrostCardPainter.wideShadowBottom;
     final double pixelRatio = math.min(View.of(context).devicePixelRatio, 2.0);
     return Stack(
       clipBehavior: Clip.none,
       children: <Widget>[
         Positioned(
-          left: -_FrostCardPainter.shadowMargin,
-          right: -_FrostCardPainter.shadowMargin,
-          top: -_FrostCardPainter.shadowMargin,
-          bottom: -_FrostCardPainter.shadowBottom,
+          left: -shadowMargin,
+          right: -shadowMargin,
+          top: -shadowMargin,
+          bottom: -shadowBottom,
           child: IgnorePointer(
             child: RepaintBoundary(
               child: CustomPaint(
@@ -213,6 +254,8 @@ class FrostSnowComposerSurfaceState extends State<FrostSnowComposerSurface>
                   highContrast: _highContrast,
                   pixelRatio: pixelRatio,
                   animate: _visible,
+                  compact: widget.compact,
+                  capsule: widget.capsule,
                 ),
                 willChange: _visible,
               ),
@@ -222,19 +265,27 @@ class FrostSnowComposerSurfaceState extends State<FrostSnowComposerSurface>
         RepaintBoundary(child: widget.child),
         if (!_highContrast)
           Positioned(
-            left: -_SnowOverlayPainter.side,
-            right: -_SnowOverlayPainter.side,
+            left: -side,
+            right: -side,
             top: -above,
             bottom: -_SnowOverlayPainter.below,
             child: IgnorePointer(
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  painter: _SnowOverlayPainter(
-                    _scene,
-                    above: above,
-                    animate: _visible,
+              child: AnimatedOpacity(
+                opacity: widget.suppressCurtain ? 0.0 : 1.0,
+                duration: AppMotion.duration(context, AppMotion.feedback),
+                curve: AppMotion.curve,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _SnowOverlayPainter(
+                      _scene,
+                      above: above,
+                      side: side,
+                      compact: widget.compact,
+                      capsule: widget.capsule,
+                      animate: _visible && !widget.suppressCurtain,
+                    ),
+                    willChange: _visible && !widget.suppressCurtain,
                   ),
-                  willChange: _visible,
                 ),
               ),
             ),

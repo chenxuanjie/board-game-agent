@@ -344,7 +344,6 @@ class AssistantComposerState extends State<AssistantComposer>
             wideSurfaceSupported &&
             equippedSkin == SkinShopCatalog.composerFiresideId;
         final bool frostSnow =
-            wideSurfaceSupported &&
             equippedSkin == SkinShopCatalog.composerFrostSnowId;
         final bool decorated = fireside || frostSnow;
         final sending = widget.controller.isSendingForContext(
@@ -394,14 +393,35 @@ class AssistantComposerState extends State<AssistantComposer>
                 : mobileKeyboard);
         return LayoutBuilder(
           builder: (context, constraints) {
+            final bool compactFrost =
+                frostSnow &&
+                FrostSnowComposerSurface.isCompactViewport(
+                  context,
+                  availableWidth: constraints.maxWidth,
+                );
+            final bool wideDecorated = fireside || (frostSnow && !compactFrost);
+            final double horizontalPad = wideDecorated
+                ? 16
+                : compactFrost
+                ? 10
+                : 8;
+            final double verticalPad = wideDecorated
+                ? 12
+                : compactFrost
+                ? 8
+                : 5;
             final textWidth =
-                (constraints.maxWidth - 24 - 48 - 48 - (showModel ? 48 : 0))
+                (constraints.maxWidth -
+                        (horizontalPad * 2 + 8) -
+                        48 -
+                        48 -
+                        (showModel ? 48 : 0))
                     .clamp(32.0, double.infinity);
             final textStyle =
                 (Theme.of(context).textTheme.bodyLarge ?? const TextStyle())
                     .copyWith(
-                      fontSize: decorated ? 15 : 16,
-                      height: decorated ? 1.6 : 1.45,
+                      fontSize: wideDecorated ? 15 : 16,
+                      height: wideDecorated ? 1.6 : 1.45,
                       color: fireside
                           ? FiresideComposerSurface.textColor
                           : frostSnow
@@ -420,14 +440,19 @@ class AssistantComposerState extends State<AssistantComposer>
               maxLines: 1,
             )..layout(maxWidth: textWidth);
             final expanded =
-                decorated ||
+                wideDecorated ||
                 (mobileKeyboard && !_keyboardClosing) ||
                 (_pickerOpen && _pickerHeldExpanded) ||
                 widget.textController.text.contains('\n') ||
                 painter.didExceedMaxLines;
             painter.dispose();
             final fieldWidth = expanded
-                ? constraints.maxWidth - (decorated ? 48 : 34)
+                ? constraints.maxWidth -
+                      (wideDecorated
+                          ? 48
+                          : compactFrost
+                          ? 36
+                          : 34)
                 : textWidth;
             final lines = TextPainter(
               text: TextSpan(
@@ -653,10 +678,17 @@ class AssistantComposerState extends State<AssistantComposer>
                 ),
                 duration: motion,
                 curve: AppMotion.curve,
-                height: contentHeight + (decorated ? 24 : 12),
-                padding: decorated
-                    ? const EdgeInsets.fromLTRB(16, 12, 16, 12)
-                    : const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                height:
+                    contentHeight +
+                    (wideDecorated
+                        ? 24
+                        : compactFrost
+                        ? 16
+                        : 12),
+                padding: EdgeInsets.symmetric(
+                  horizontal: horizontalPad,
+                  vertical: verticalPad,
+                ),
                 decoration: decorated
                     ? null
                     : BoxDecoration(
@@ -699,8 +731,8 @@ class AssistantComposerState extends State<AssistantComposer>
                     AnimatedPositioned(
                       duration: motion,
                       curve: AppMotion.curve,
-                      left: decorated ? 48 : null,
-                      right: decorated ? null : 48,
+                      left: wideDecorated ? 48 : null,
+                      right: wideDecorated ? null : 48,
                       bottom: expanded ? 0 : (contentHeight - 48) / 2,
                       child: ExcludeFocus(
                         excluding: !showModel,
@@ -734,6 +766,8 @@ class AssistantComposerState extends State<AssistantComposer>
                 ),
               ),
             );
+            final bool keyboardOpen =
+                mobileKeyboard || (widget.keyboardVisible ?? keyboardInset > 0);
             // Keep the same editable child mounted even when a browser resize
             // changes whether the equipped skin is available at this width.
             return TextFieldTapRegion(
@@ -749,10 +783,16 @@ class AssistantComposerState extends State<AssistantComposer>
                     )
                   : frostSnow
                   ? Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
+                      padding: EdgeInsets.only(bottom: compactFrost ? 0 : 4),
                       child: FrostSnowComposerSurface(
                         focused: _focused,
                         sendPulse: _sendPulse,
+                        compact: compactFrost,
+                        capsule: compactFrost && !expanded,
+                        suppressCurtain: listening,
+                        curtainHeight: compactFrost
+                            ? (keyboardOpen ? 44.0 : 64.0)
+                            : null,
                         child: composer,
                       ),
                     )

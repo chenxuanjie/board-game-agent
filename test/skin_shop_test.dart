@@ -508,15 +508,114 @@ void main() {
         );
         expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
 
-        // Narrow viewport falls back gracefully without losing draft or focus.
+        // Narrow viewport switches Frost & Snow seamlessly into compact mode
+        // without losing draft or focus.
         tester.view.physicalSize = const Size(690, 900);
         await tester.pumpAndSettle();
-        expect(find.byType(FrostSnowComposerSurface), findsNothing);
+        final FrostSnowComposerSurface compactSurface = tester
+            .widget<FrostSnowComposerSurface>(
+              find.byType(FrostSnowComposerSurface),
+            );
+        expect(compactSurface.compact, isTrue);
         expect(draft.text, '未发送的桌游问题');
         expect(
           tester.state<EditableTextState>(find.byType(EditableText)),
           same(editable),
         );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Mobile Frost & Snow uses single-line capsule, expands on keyboard, and keeps draft/focus intact',
+      (WidgetTester tester) async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final AppController controller = _createController();
+        final TextEditingController draft = TextEditingController();
+        addTearDown(controller.dispose);
+        addTearDown(draft.dispose);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+
+        await controller.unlockSkin(SkinShopCatalog.composerFrostSnowId);
+        await controller.equipSkin(
+          SkinSlot.composer,
+          SkinShopCatalog.composerFrostSnowId,
+        );
+        expect(
+          controller.equippedSkinIdFor(SkinSlot.composer),
+          SkinShopCatalog.composerFrostSnowId,
+        );
+
+        bool keyboardVisible = false;
+        late StateSetter updateHost;
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: _reduceMotion,
+            theme: AppTheme.buildTheme(controller.palette),
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: StatefulBuilder(
+                    builder: (BuildContext context, StateSetter setState) {
+                      updateHost = setState;
+                      return AssistantComposer(
+                        controller: controller,
+                        textController: draft,
+                        useGlobalMode: true,
+                        onSend: () async {},
+                        onMicTap: () async {},
+                        keyboardVisible: keyboardVisible,
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final FrostSnowComposerSurface idleSurface = tester
+            .widget<FrostSnowComposerSurface>(
+              find.byType(FrostSnowComposerSurface),
+            );
+        expect(idleSurface.compact, isTrue);
+        expect(idleSurface.capsule, isTrue);
+        expect(idleSurface.curtainHeight, 64.0);
+        final double idleHeight = tester
+            .getSize(
+              find.byKey(const ValueKey<String>('assistant-composer-box')),
+            )
+            .height;
+        expect(idleHeight, closeTo(64.0, 1.0));
+
+        // Keyboard opens -> tightens snowfall curtain and expands smoothly.
+        final Finder field = find.byKey(
+          const ValueKey<String>('assistant-draft'),
+        );
+        await tester.enterText(field, '手机端冰霜皮肤测试');
+        final EditableTextState editable = tester.state<EditableTextState>(
+          find.byType(EditableText),
+        );
+        updateHost(() => keyboardVisible = true);
+        await tester.pumpAndSettle();
+
+        final FrostSnowComposerSurface expandedSurface = tester
+            .widget<FrostSnowComposerSurface>(
+              find.byType(FrostSnowComposerSurface),
+            );
+        expect(expandedSurface.compact, isTrue);
+        expect(expandedSurface.curtainHeight, 44.0);
+        expect(
+          tester.state<EditableTextState>(find.byType(EditableText)),
+          same(editable),
+        );
+        expect(draft.text, '手机端冰霜皮肤测试');
         expect(tester.takeException(), isNull);
       },
     );
@@ -709,6 +808,7 @@ void main() {
               animation: controller,
               builder: (BuildContext context, Widget? _) {
                 return MaterialApp(
+                  builder: _reduceMotion,
                   theme: AppTheme.buildTheme(controller.palette),
                   home: MobileSettingsScreen(
                     controller: controller,
@@ -749,6 +849,21 @@ void main() {
             find.byKey(const ValueKey<String>('skin-shop-preview-stage')),
             findsOneWidget,
           );
+
+          // Selecting Frost & Snow in mobile Skin Shop mounts the live compact surface.
+          final Finder frostCard = find.byKey(
+            const ValueKey<String>(
+              'skin-shop-item-${SkinShopCatalog.composerFrostSnowId}',
+            ),
+          );
+          await tester.ensureVisible(frostCard);
+          await tester.tap(frostCard);
+          await tester.pumpAndSettle();
+          final FrostSnowComposerSurface shopSurface = tester
+              .widget<FrostSnowComposerSurface>(
+                find.byType(FrostSnowComposerSurface),
+              );
+          expect(shopSurface.compact, isTrue);
           expect(tester.takeException(), isNull);
         },
       );

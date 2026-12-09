@@ -1,13 +1,9 @@
 part of 'frost_snow_composer_surface.dart';
 
 class _FrostSnowScene extends ChangeNotifier {
-  static const double _glassInset = 4.5;
   static const double _colStep = 2.0;
-  static const double _maxRidgeHeight = 8.0;
-  static const double _ridgeBaseY = 5.0;
-  static const double _cardInset = 15.0;
-  static const double _cornerSpan = 24.0;
-  static const int _targetFlakes = 58;
+  static const int _wideTargetFlakes = 58;
+  static const int _compactTargetFlakes = 28;
   static const int _maxPuffs = 90;
   static const int _maxSparkles = 24;
 
@@ -20,10 +16,20 @@ class _FrostSnowScene extends ChangeNotifier {
   Float32List _ridge = Float32List(0);
   Size _cardSize = Size.zero;
   double _above = _SnowOverlayPainter.defaultAbove;
+  double _side = _SnowOverlayPainter.wideSide;
+  bool _compact = false;
+  bool _capsule = false;
   double _time = 0;
   Offset? _pointer;
   double? _lastBrushX;
   _FrostTextures? _textures;
+
+  double get _glassInset => _compact ? 3.5 : 4.5;
+  double get _maxRidgeHeight => _compact ? (_capsule ? 5.2 : 5.8) : 8.0;
+  double get _ridgeBaseY => _compact ? 3.5 : 5.0;
+  double get _cardInset => _capsule ? 28.0 : 15.0;
+  double get _cornerSpan => _capsule ? 24.0 : (_compact ? 20.0 : 24.0);
+  int get _targetFlakes => _compact ? _compactTargetFlakes : _wideTargetFlakes;
 
   double get maxRidgeHeight {
     double best = 0;
@@ -35,23 +41,37 @@ class _FrostSnowScene extends ChangeNotifier {
 
   double ridgeHeightAt(double cardLocalX) {
     if (_ridge.isEmpty) return 0;
-    final int col = ((cardLocalX + _SnowOverlayPainter.side) / _colStep)
-        .round()
-        .clamp(0, _ridge.length - 1);
+    final int col = ((cardLocalX + _side) / _colStep).round().clamp(
+      0,
+      _ridge.length - 1,
+    );
     return _ridge[col];
   }
 
-  double get _overlayWidth => _cardSize.width + _SnowOverlayPainter.side * 2;
+  double get _overlayWidth => _cardSize.width + _side * 2;
 
-  void layout(Size cardSize, double above) {
+  void layout(
+    Size cardSize,
+    double above, {
+    required double side,
+    required bool compact,
+    required bool capsule,
+  }) {
     final bool sizeChanged = cardSize != _cardSize;
     final bool aboveChanged = (above - _above).abs() > 0.5;
-    if (!sizeChanged && !aboveChanged) return;
+    final bool modeChanged =
+        (side - _side).abs() > 0.1 ||
+        compact != _compact ||
+        capsule != _capsule;
+    if (!sizeChanged && !aboveChanged && !modeChanged) return;
 
     final Float32List previousRidge = _ridge;
     final bool firstLayout = _flakes.isEmpty;
     _cardSize = cardSize;
     _above = above;
+    _side = side;
+    _compact = compact;
+    _capsule = capsule;
 
     final int cols = (_overlayWidth / _colStep).ceil() + 1;
     final Float32List nextRidge = Float32List(cols);
@@ -70,14 +90,15 @@ class _FrostSnowScene extends ChangeNotifier {
     if (firstLayout) {
       _seedSnowRidge(0.88);
       _initFlakes();
+    } else {
+      _syncFlakeBudget();
     }
     _initRidgeGlints();
   }
 
   double _envelopeAtOverlayX(double ox) {
-    final double leftStart = _SnowOverlayPainter.side + _cardInset;
-    final double rightEnd =
-        _SnowOverlayPainter.side + _cardSize.width - _cardInset;
+    final double leftStart = _side + _cardInset;
+    final double rightEnd = _side + _cardSize.width - _cardInset;
     if (ox < leftStart || ox > rightEnd) return 0;
 
     double edgeFactor = 1.0;
@@ -104,14 +125,14 @@ class _FrostSnowScene extends ChangeNotifier {
 
   void _initRidgeGlints() {
     _ridgeGlints.clear();
-    final double usableWidth = math.max(20, _cardSize.width - 48);
+    final double usableWidth = math.max(
+      20,
+      _cardSize.width - (_cardInset * 2 + 18),
+    );
     final int count = (_overlayWidth / 26).floor().clamp(6, 40);
     for (int i = 0; i < count; i++) {
       final double ox =
-          _SnowOverlayPainter.side +
-          _cardInset +
-          18 +
-          _random.nextDouble() * usableWidth;
+          _side + _cardInset + 9 + _random.nextDouble() * usableWidth;
       _ridgeGlints.add(
         _RidgeGlint(
           overlayX: ox,
@@ -130,6 +151,25 @@ class _FrostSnowScene extends ChangeNotifier {
     }
   }
 
+  void _syncFlakeBudget() {
+    if (_flakes.length > _targetFlakes) {
+      _flakes.removeRange(_targetFlakes, _flakes.length);
+    }
+    while (_flakes.length < _targetFlakes) {
+      _flakes.add(_newFlake(scatterY: true));
+    }
+    for (final _SnowFlake f in _flakes) {
+      if (f.overlayX > _overlayWidth + 6) {
+        f.overlayX = _random.nextDouble() * _overlayWidth;
+      }
+      if (f.y < -_above - 20) {
+        f.y =
+            -_above +
+            _random.nextDouble() * math.max(16, _above + _ridgeBaseY - 8);
+      }
+    }
+  }
+
   _SnowFlake _newFlake({bool scatterY = false}) {
     final double depth = _random.nextDouble();
     final double y = scatterY
@@ -139,12 +179,12 @@ class _FrostSnowScene extends ChangeNotifier {
     return _SnowFlake(
       overlayX: _random.nextDouble() * _overlayWidth,
       y: y,
-      radius: 0.65 + depth * 1.45,
-      vy: 0.24 + depth * 0.52,
+      radius: (_compact ? 0.6 : 0.65) + depth * (_compact ? 1.25 : 1.45),
+      vy: (_compact ? 0.22 : 0.24) + depth * (_compact ? 0.44 : 0.52),
       swayAmp: 0.14 + (1 - depth) * 0.22,
       swayFreq: 0.008 + _random.nextDouble() * 0.012,
       phase: _random.nextDouble() * math.pi * 2,
-      alpha: 0.26 + depth * 0.66,
+      alpha: 0.26 + depth * (_compact ? 0.60 : 0.66),
       depth: depth,
       tint: _random.nextDouble() > 0.72
           ? const Color(0xFFD7ECFF)
@@ -152,25 +192,35 @@ class _FrostSnowScene extends ChangeNotifier {
     );
   }
 
-  void handlePointer(Offset cardLocalPoint, {required bool isTap}) {
+  void handlePointer(
+    Offset cardLocalPoint, {
+    required bool isTap,
+    bool allowRidge = true,
+  }) {
     if (_cardSize.isEmpty) return;
     final Rect glassRect = (Offset.zero & _cardSize).deflate(_glassInset);
     _pointer = glassRect.contains(cardLocalPoint) ? cardLocalPoint : null;
 
-    // Top snow ridge interactive strip (matches HTML's 20px ridge band).
+    if (!allowRidge) {
+      _lastBrushX = null;
+      return;
+    }
+
+    // Top snow ridge interactive strip (matches HTML's 20px ridge band,
+    // slightly taller upward tolerance for mobile thumb swipes).
     final bool onRidge =
         cardLocalPoint.dx >= _cardInset &&
         cardLocalPoint.dx <= _cardSize.width - _cardInset &&
-        cardLocalPoint.dy >= -14 &&
+        cardLocalPoint.dy >= -16 &&
         cardLocalPoint.dy <= 14;
     if (onRidge) {
-      final double ox = cardLocalPoint.dx + _SnowOverlayPainter.side;
+      final double ox = cardLocalPoint.dx + _side;
       final double vx = isTap || _lastBrushX == null ? 0.0 : ox - _lastBrushX!;
       _lastBrushX = ox;
       _brushRidge(
         ox,
         vx: vx,
-        radius: isTap ? 36.0 : 26.0,
+        radius: isTap ? (_compact ? 28.0 : 36.0) : (_compact ? 22.0 : 26.0),
         power: isTap ? 1.5 : 0.9,
       );
     } else {
@@ -185,14 +235,15 @@ class _FrostSnowScene extends ChangeNotifier {
 
   void scatterOnSend() {
     if (_cardSize.isEmpty || _ridge.isEmpty) return;
-    final double startX = _SnowOverlayPainter.side + _cardInset + 22;
-    final double endX =
-        _SnowOverlayPainter.side + _cardSize.width - _cardInset - 22;
-    for (double ox = startX; ox < endX; ox += 84) {
+    final double margin = _cardInset + (_compact ? 14 : 22);
+    final double startX = _side + margin;
+    final double endX = _side + _cardSize.width - margin;
+    final double step = _compact ? 56.0 : 84.0;
+    for (double ox = startX; ox < endX; ox += step) {
       _brushRidge(
         ox,
         vx: (_random.nextDouble() - 0.5) * 6,
-        radius: 20,
+        radius: _compact ? 16 : 20,
         power: 0.45,
       );
     }
@@ -331,15 +382,20 @@ class _FrostSnowScene extends ChangeNotifier {
     notifyListeners();
   }
 
-  _FrostTextures textures(Size glassSize, double ratio) {
+  _FrostTextures textures(
+    Size glassSize,
+    double ratio, {
+    required bool compact,
+  }) {
     final _FrostTextures? cached = _textures;
     if (cached != null &&
         cached.size == glassSize &&
-        cached.pixelRatio == ratio) {
+        cached.pixelRatio == ratio &&
+        cached.compact == compact) {
       return cached;
     }
     cached?.dispose();
-    return _textures = _FrostTextures(glassSize, ratio);
+    return _textures = _FrostTextures(glassSize, ratio, compact: compact);
   }
 
   @override
@@ -426,19 +482,31 @@ class _FrostCardPainter extends CustomPainter {
     required this.highContrast,
     required this.pixelRatio,
     required this.animate,
+    required this.compact,
+    required this.capsule,
   }) : super(repaint: scene);
 
-  static const double shadowMargin = 20.0;
-  static const double shadowBottom = 26.0;
+  static const double wideShadowMargin = 20.0;
+  static const double wideShadowBottom = 26.0;
+  static const double compactShadowMargin = 14.0;
+  static const double compactShadowBottom = 16.0;
 
   final _FrostSnowScene scene;
   final bool focused;
   final bool highContrast;
   final double pixelRatio;
   final bool animate;
+  final bool compact;
+  final bool capsule;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final double shadowMargin = compact
+        ? compactShadowMargin
+        : wideShadowMargin;
+    final double shadowBottom = compact
+        ? compactShadowBottom
+        : wideShadowBottom;
     final Rect card = Rect.fromLTWH(
       0,
       0,
@@ -450,23 +518,27 @@ class _FrostCardPainter extends CustomPainter {
     canvas.save();
     canvas.translate(shadowMargin, shadowMargin);
 
+    final double outerRadius = capsule ? 28.0 : (compact ? 24.0 : 26.0);
+    final double glassInset = compact ? 3.5 : 4.5;
+    final double innerRadius = capsule ? 24.5 : (compact ? 20.5 : 21.0);
+
     final RRect outer = RRect.fromRectAndRadius(
       card,
-      const Radius.circular(26),
+      Radius.circular(outerRadius),
     );
     if (!highContrast) {
       canvas.drawRRect(
-        outer.shift(const Offset(0, 10)).deflate(3),
+        outer.shift(Offset(0, compact ? 6 : 10)).deflate(3),
         Paint()
           ..color = const Color(0x9E000000)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18),
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, compact ? 12 : 18),
       );
       if (focused) {
         canvas.drawRRect(
           outer.inflate(1.5),
           Paint()
             ..color = const Color(0x14B9DAFF)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, compact ? 9 : 12),
         );
       }
     }
@@ -492,10 +564,10 @@ class _FrostCardPainter extends CustomPainter {
     );
 
     // Inner obsidian glass card.
-    final Rect glass = card.deflate(_FrostSnowScene._glassInset);
+    final Rect glass = card.deflate(glassInset);
     final RRect window = RRect.fromRectAndRadius(
       glass,
-      const Radius.circular(21),
+      Radius.circular(innerRadius),
     );
     canvas.drawRRect(
       window,
@@ -533,7 +605,11 @@ class _FrostCardPainter extends CustomPainter {
 
   void _drawFrostOverlay(Canvas canvas, RRect window) {
     final Rect glass = window.outerRect;
-    final _FrostTextures textures = scene.textures(glass.size, pixelRatio);
+    final _FrostTextures textures = scene.textures(
+      glass.size,
+      pixelRatio,
+      compact: compact,
+    );
     canvas.save();
     canvas.clipRRect(window);
     textures.draw(canvas, glass);
@@ -565,13 +641,14 @@ class _FrostCardPainter extends CustomPainter {
         }
       }
       if (pointer != null && glass.contains(pointer)) {
+        final double glowRadius = compact ? 160.0 : 260.0;
         canvas.drawCircle(
           pointer,
-          260,
+          glowRadius,
           Paint()
             ..shader = ui.Gradient.radial(
               pointer,
-              260,
+              glowRadius,
               const <Color>[Color(0x13DAECFF), Color(0x00DAECFF)],
               const <double>[0.0, 0.62],
             ),
@@ -611,21 +688,34 @@ class _FrostCardPainter extends CustomPainter {
       focused != oldDelegate.focused ||
       highContrast != oldDelegate.highContrast ||
       pixelRatio != oldDelegate.pixelRatio ||
-      animate != oldDelegate.animate;
+      animate != oldDelegate.animate ||
+      compact != oldDelegate.compact ||
+      capsule != oldDelegate.capsule;
 }
 
 /// Paints the localized snowfall curtain, top 1D height-field snow ridge,
 /// brushed snow-dust puffs, and landing sparkles above the composer frame.
 class _SnowOverlayPainter extends CustomPainter {
-  _SnowOverlayPainter(this.scene, {required this.above, required this.animate})
-    : super(repaint: scene);
+  _SnowOverlayPainter(
+    this.scene, {
+    required this.above,
+    required this.side,
+    required this.compact,
+    required this.capsule,
+    required this.animate,
+  }) : super(repaint: scene);
 
-  static const double side = 18.0;
+  static const double wideSide = 18.0;
+  static const double compactSide = 10.0;
   static const double defaultAbove = 116.0;
+  static const double compactAbove = 64.0;
   static const double below = 12.0;
 
   final _FrostSnowScene scene;
   final double above;
+  final double side;
+  final bool compact;
+  final bool capsule;
   final bool animate;
 
   @override
@@ -635,7 +725,13 @@ class _SnowOverlayPainter extends CustomPainter {
       size.height - above - below,
     );
     if (cardSize.width < 28 || cardSize.height < 28) return;
-    scene.layout(cardSize, above);
+    scene.layout(
+      cardSize,
+      above,
+      side: side,
+      compact: compact,
+      capsule: capsule,
+    );
 
     canvas.save();
     // Translate Y to card top (y = 0); keep X in overlay space [0..overlayWidth]
@@ -645,17 +741,19 @@ class _SnowOverlayPainter extends CustomPainter {
     final Paint paint = Paint();
     if (animate) {
       final double overlayWidth = size.width;
+      final double topFadeSpan = compact ? 28.0 : 46.0;
+      final double sideFadeSpan = compact ? 16.0 : 26.0;
       for (final _SnowFlake f in scene._flakes) {
         final double env = scene._envelopeAtOverlayX(f.overlayX);
-        final double topFade = ((f.y + above + 4) / 46).clamp(0.0, 1.0);
+        final double topFade = ((f.y + above + 4) / topFadeSpan).clamp(
+          0.0,
+          1.0,
+        );
         final double sideDist = math.min(f.overlayX, overlayWidth - f.overlayX);
-        final double sideFade = (sideDist / 26).clamp(0.0, 1.0);
+        final double sideFade = (sideDist / sideFadeSpan).clamp(0.0, 1.0);
         final double bottomFade = env > 0.3
             ? 1.0
-            : (1 - ((f.y - (_FrostSnowScene._ridgeBaseY - 12)) / 24)).clamp(
-                0.0,
-                1.0,
-              );
+            : (1 - ((f.y - (scene._ridgeBaseY - 12)) / 24)).clamp(0.0, 1.0);
         final double alpha = f.alpha * topFade * sideFade * bottomFade;
         if (alpha <= 0.01) continue;
 
@@ -695,14 +793,13 @@ class _SnowOverlayPainter extends CustomPainter {
   void _drawSnowRidge(Canvas canvas, double overlayWidth) {
     final Float32List ridge = scene._ridge;
     if (ridge.isEmpty) return;
-    final int leftCol = ((side + _FrostSnowScene._cardInset) / 2.0)
-        .floor()
+    final int leftCol = ((side + scene._cardInset) / 2.0).floor().clamp(
+      0,
+      ridge.length - 1,
+    );
+    final int rightCol = ((overlayWidth - side - scene._cardInset) / 2.0)
+        .ceil()
         .clamp(0, ridge.length - 1);
-    final int rightCol =
-        ((overlayWidth - side - _FrostSnowScene._cardInset) / 2.0).ceil().clamp(
-          0,
-          ridge.length - 1,
-        );
     if (rightCol <= leftCol) return;
 
     double maxH = 0;
@@ -711,7 +808,7 @@ class _SnowOverlayPainter extends CustomPainter {
     }
     if (maxH < 0.25) return;
 
-    const double baseY = _FrostSnowScene._ridgeBaseY + 1.5;
+    final double baseY = scene._ridgeBaseY + (compact ? 1.0 : 1.5);
     final Path fillPath = Path()..moveTo(leftCol * 2.0, baseY);
     final Path topLine = Path();
     for (int i = leftCol; i <= rightCol; i++) {
@@ -733,13 +830,13 @@ class _SnowOverlayPainter extends CustomPainter {
       fillPath.shift(const Offset(0, -1.5)),
       Paint()
         ..color = const Color(0x3DB9DCFF)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, compact ? 6 : 8),
     );
 
     // Plump snow ridge gradient: crisp pure snow top -> icy cool blue base.
     final Rect gradRect = Rect.fromLTRB(
       leftCol * 2.0,
-      baseY - math.max(6.0, maxH),
+      baseY - math.max(5.0, maxH),
       rightCol * 2.0,
       baseY + 1,
     );
@@ -790,7 +887,11 @@ class _SnowOverlayPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SnowOverlayPainter oldDelegate) =>
-      above != oldDelegate.above || animate != oldDelegate.animate;
+      above != oldDelegate.above ||
+      side != oldDelegate.side ||
+      compact != oldDelegate.compact ||
+      capsule != oldDelegate.capsule ||
+      animate != oldDelegate.animate;
 }
 
 class _FrostShimmer {
@@ -805,12 +906,13 @@ class _FrostShimmer {
 /// Offscreen-baked dendritic frost ferns + snow-dust stippling texture.
 /// Baked once per card size so live frames render 1 image + 42 tiny shimmers.
 class _FrostTextures {
-  _FrostTextures(this.size, this.pixelRatio) {
+  _FrostTextures(this.size, this.pixelRatio, {required this.compact}) {
     frost = _bake(_paintFrost);
   }
 
   final Size size;
   final double pixelRatio;
+  final bool compact;
   final List<_FrostShimmer> shimmers = <_FrostShimmer>[];
   late final ui.Image frost;
 
@@ -846,79 +948,128 @@ class _FrostTextures {
     final double w = size.width;
     final double h = size.height;
     final math.Random rand = math.Random(23802026);
+    final double hScale = compact ? (h / 88.0).clamp(0.62, 1.0) : 1.0;
 
     // 1. Soft frosty mist glows (strongest at top-right/right, softer at bottom-left).
     _drawMist(
       canvas,
       Offset(w * 0.94, h * 0.36),
-      math.min(250, w * 0.34),
+      compact ? math.min(126, w * 0.27) : math.min(250, w * 0.34),
       const <Color>[Color(0x38DAEAFB), Color(0x14BAD4EE), Color(0x00B4D2F0)],
       const <double>[0.0, 0.45, 1.0],
     );
     _drawMist(
       canvas,
       Offset(w * 0.94, h * 0.88),
-      math.min(180, w * 0.24),
+      compact ? math.min(92, w * 0.19) : math.min(180, w * 0.24),
       const <Color>[Color(0x29D7E8F8), Color(0x00B4D2F0)],
       const <double>[0.0, 1.0],
     );
     _drawMist(
       canvas,
       Offset(w * 0.05, h * 0.90),
-      math.min(155, w * 0.22),
+      compact ? math.min(82, w * 0.17) : math.min(155, w * 0.22),
       const <Color>[Color(0x2BD4E4F6), Color(0x0FB9D0EA), Color(0x00B4D2F0)],
       const <double>[0.0, 0.5, 1.0],
     );
 
     // 2. Recursive dendritic frost fern crystals along right, top-right, bottom-left.
-    const int topRightSeeds = 11;
+    final int topRightSeeds = compact ? 7 : 11;
+    final double topRightSpan = compact
+        ? math.min(78, w * 0.21)
+        : math.min(150, w * 0.21);
     for (int i = 0; i < topRightSeeds; i++) {
-      final double sx = w - 8 - rand.nextDouble() * math.min(150, w * 0.21);
+      final double sx =
+          w - (compact ? 6 : 8) - rand.nextDouble() * topRightSpan;
       final double sy = 1 + rand.nextDouble() * 5;
       final double angle = math.pi * 0.52 + (rand.nextDouble() - 0.35) * 0.72;
-      final double len = 14 + rand.nextDouble() * 24;
-      _drawFrostBranch(canvas, sx, sy, angle, len, 3, rand, 0.9);
+      final double len =
+          ((compact ? 9 : 14) + rand.nextDouble() * (compact ? 13 : 24)) *
+          hScale;
+      _drawFrostBranch(
+        canvas,
+        sx,
+        sy,
+        angle,
+        len,
+        3,
+        rand,
+        compact ? 0.82 : 0.9,
+      );
     }
 
-    const int rightEdgeSeeds = 12;
+    final int rightEdgeSeeds = compact ? 8 : 12;
     for (int i = 0; i < rightEdgeSeeds; i++) {
       final double sx = w - 1;
       final double sy =
           6 + (i / rightEdgeSeeds) * (h - 12) + (rand.nextDouble() - 0.5) * 6;
       final double angle = math.pi + (rand.nextDouble() - 0.5) * 0.78;
-      final double len = 15 + rand.nextDouble() * 26;
-      _drawFrostBranch(canvas, sx, sy, angle, len, 3, rand, 0.85);
+      final double len =
+          ((compact ? 10 : 15) + rand.nextDouble() * (compact ? 14 : 26)) *
+          hScale;
+      _drawFrostBranch(
+        canvas,
+        sx,
+        sy,
+        angle,
+        len,
+        3,
+        rand,
+        compact ? 0.78 : 0.85,
+      );
     }
 
-    const int bottomLeftSeeds = 8;
+    final int bottomLeftSeeds = compact ? 5 : 8;
+    final int fromLeftCutoff = compact ? 2 : 4;
+    final double bottomLeftSpan = compact
+        ? math.min(48, w * 0.13)
+        : math.min(95, w * 0.13);
     for (int i = 0; i < bottomLeftSeeds; i++) {
-      final bool fromLeft = i < 4;
+      final bool fromLeft = i < fromLeftCutoff;
       final double sx = fromLeft
           ? 1.0
-          : 6 + rand.nextDouble() * math.min(95, w * 0.13);
+          : (compact ? 5 : 6) + rand.nextDouble() * bottomLeftSpan;
       final double sy = fromLeft
-          ? h - 8 - rand.nextDouble() * (h * 0.62)
+          ? h - 6 - rand.nextDouble() * (h * 0.62)
           : h - 1;
       final double angle = fromLeft
           ? (rand.nextDouble() - 0.5) * 0.65
           : -math.pi * 0.45 + (rand.nextDouble() - 0.5) * 0.65;
-      final double len = 10 + rand.nextDouble() * 17;
-      _drawFrostBranch(canvas, sx, sy, angle, len, 2, rand, 0.78);
+      final double len =
+          ((compact ? 7 : 10) + rand.nextDouble() * (compact ? 10 : 17)) *
+          hScale;
+      _drawFrostBranch(
+        canvas,
+        sx,
+        sy,
+        angle,
+        len,
+        2,
+        rand,
+        compact ? 0.72 : 0.78,
+      );
     }
 
     // 3. Snow dust stippling (exponential fade inward from right & bottom-left).
     final Paint dustPaint = Paint();
-    final int rightDustCount = math.min(1350, (w * 1.65).floor());
+    final double dustAlphaScale = compact ? 0.86 : 1.0;
+    final int rightDustCount = compact
+        ? math.min(560, (w * 1.15).floor())
+        : math.min(1350, (w * 1.65).floor());
+    final double rightDustSpan = compact
+        ? math.min(96, w * 0.25)
+        : math.min(230, w * 0.3);
     for (int i = 0; i < rightDustCount; i++) {
       final double edgeBias = math.pow(rand.nextDouble(), 2.35).toDouble();
-      final double x = w - edgeBias * math.min(230, w * 0.3);
+      final double x = w - edgeBias * rightDustSpan;
       final double y = rand.nextDouble() * h;
       final double verticalWeight = 0.72 + 0.28 * (1 - y / h);
       final double r = 0.32 + rand.nextDouble() * 0.82;
       final double alpha =
           (0.1 + rand.nextDouble() * 0.52) *
           (1 - edgeBias * 0.75) *
-          verticalWeight;
+          verticalWeight *
+          dustAlphaScale;
       dustPaint.color =
           (rand.nextDouble() > 0.35
                   ? const Color(0xFFF0F7FF)
@@ -927,17 +1078,23 @@ class _FrostTextures {
       canvas.drawRect(Rect.fromLTWH(x, y, r * 1.35, r * 1.35), dustPaint);
     }
 
-    final int leftDustCount = math.min(520, (w * 0.68).floor());
+    final int leftDustCount = compact
+        ? math.min(210, (w * 0.45).floor())
+        : math.min(520, (w * 0.68).floor());
+    final double leftDustSpan = compact
+        ? math.min(58, w * 0.16)
+        : math.min(145, w * 0.19);
     for (int i = 0; i < leftDustCount; i++) {
       final double biasX = math.pow(rand.nextDouble(), 2.35).toDouble();
       final double biasY = math.pow(rand.nextDouble(), 1.65).toDouble();
-      final double x = biasX * math.min(145, w * 0.19);
+      final double x = biasX * leftDustSpan;
       final double y = h - biasY * (h * 0.92);
       final double r = 0.32 + rand.nextDouble() * 0.76;
       final double alpha =
           (0.09 + rand.nextDouble() * 0.46) *
           (1 - biasX * 0.7) *
-          (1 - biasY * 0.4);
+          (1 - biasY * 0.4) *
+          dustAlphaScale;
       dustPaint.color = const Color(
         0xFFE8F3FF,
       ).withValues(alpha: alpha.clamp(0.0, 1.0));
@@ -945,14 +1102,19 @@ class _FrostTextures {
     }
 
     // 4. Shimmer anchor coordinates concentrated in frosted zones.
-    for (int i = 0; i < 42; i++) {
-      final bool isRight = i < 31;
+    final int shimmerCount = compact ? 24 : 42;
+    final int rightShimmerCutoff = compact ? 17 : 31;
+    final double rightShimmerSpan = compact
+        ? math.min(88, w * 0.22)
+        : math.min(180, w * 0.24);
+    final double leftShimmerSpan = compact
+        ? math.min(52, w * 0.14)
+        : math.min(105, w * 0.14);
+    for (int i = 0; i < shimmerCount; i++) {
+      final bool isRight = i < rightShimmerCutoff;
       final double x = isRight
-          ? w -
-                math.pow(rand.nextDouble(), 1.9).toDouble() *
-                    math.min(180, w * 0.24)
-          : math.pow(rand.nextDouble(), 2.0).toDouble() *
-                math.min(105, w * 0.14);
+          ? w - math.pow(rand.nextDouble(), 1.9).toDouble() * rightShimmerSpan
+          : math.pow(rand.nextDouble(), 2.0).toDouble() * leftShimmerSpan;
       final double y = isRight
           ? rand.nextDouble() * h
           : h - math.pow(rand.nextDouble(), 1.5).toDouble() * (h * 0.78);
