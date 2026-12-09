@@ -16,6 +16,7 @@ import 'package:board_game_agent/ui/desktop/settings_pane.dart';
 import 'package:board_game_agent/ui/mobile/settings_screen.dart';
 import 'package:board_game_agent/ui/shared/assistant/assistant_presentation.dart';
 import 'package:board_game_agent/ui/shared/assistant/fireside_composer_surface.dart';
+import 'package:board_game_agent/ui/shared/assistant/frost_snow_composer_surface.dart';
 import 'package:board_game_agent/ui/shared/skin_shop_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -338,6 +339,39 @@ void main() {
         tester.view.physicalSize = const Size(1280, 900);
         await tester.pumpAndSettle();
         expect(find.byType(FiresideComposerSurface), findsNothing);
+        expect(find.byType(FrostSnowComposerSurface), findsNothing);
+
+        // Equip Frost & Snow Dust on wide viewport and verify draft & focus stay intact.
+        await controller.checkInForSkinCoins(now: DateTime(2026, 12, 1));
+        await controller.checkInForSkinCoins(now: DateTime(2026, 12, 2));
+        await controller.checkInForSkinCoins(now: DateTime(2026, 12, 3));
+        await controller.checkInForSkinCoins(now: DateTime(2026, 12, 4));
+        expect(
+          await controller.unlockSkin(SkinShopCatalog.composerFrostSnowId),
+          SkinUnlockOutcome.unlockedWithCoins,
+        );
+        await controller.equipSkin(
+          SkinSlot.composer,
+          SkinShopCatalog.composerFrostSnowId,
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(FrostSnowComposerSurface), findsOneWidget);
+        expect(draft.text, '未发送的桌游问题');
+        expect(
+          tester.state<EditableTextState>(find.byType(EditableText)),
+          same(editable),
+        );
+        expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+
+        // Narrow viewport falls back gracefully without losing draft or focus.
+        tester.view.physicalSize = const Size(690, 900);
+        await tester.pumpAndSettle();
+        expect(find.byType(FrostSnowComposerSurface), findsNothing);
+        expect(draft.text, '未发送的桌游问题');
+        expect(
+          tester.state<EditableTextState>(find.byType(EditableText)),
+          same(editable),
+        );
         expect(tester.takeException(), isNull);
       },
     );

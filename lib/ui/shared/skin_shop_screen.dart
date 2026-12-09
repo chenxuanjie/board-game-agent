@@ -10,6 +10,7 @@ import '../../core/theme/app_palette.dart';
 import '../../core/theme/color_scheme_option.dart';
 import '../../features/skins/models/skin_shop_models.dart';
 import 'assistant/fireside_composer_surface.dart';
+import 'assistant/frost_snow_composer_surface.dart';
 import 'skin_shop_kit/skin_shop_kit.dart';
 
 /// Multi-slot Skin Shop screen shared by both desktop and mobile settings.
@@ -630,6 +631,13 @@ class _SkinComposerSandboxPreviewState
           context,
           desktop: widget.desktop,
         );
+    final bool frostSnow =
+        widget.skinId == SkinShopCatalog.composerFrostSnowId &&
+        FrostSnowComposerSurface.supportsViewport(
+          context,
+          desktop: widget.desktop,
+        );
+    final bool wideDecorated = fireside || frostSnow;
 
     final Widget composer = switch (widget.skinId) {
       SkinShopCatalog.composerFiresideId when fireside => Padding(
@@ -643,6 +651,7 @@ class _SkinComposerSandboxPreviewState
             child: _composerInner(
               textColor: FiresideComposerSurface.textColor,
               hintColor: FiresideComposerSurface.hintColor,
+              cursorColor: FiresideComposerSurface.actionColor,
               hintText: hintText,
               chipColor: const Color(0xFFF7E4CC),
               chipTextColor: const Color(0xFF8F4221),
@@ -656,6 +665,36 @@ class _SkinComposerSandboxPreviewState
         ),
       ),
       SkinShopCatalog.composerFiresideId => _buildCompactFiresideComposer(
+        context,
+        duration: duration,
+        energy: energy,
+        hintText: hintText,
+      ),
+      SkinShopCatalog.composerFrostSnowId when frostSnow => Padding(
+        padding: const EdgeInsets.fromLTRB(26, 86, 26, 12),
+        child: FrostSnowComposerSurface(
+          focused: _focusNode.hasFocus,
+          sendPulse: _sendPulse,
+          curtainHeight: 96,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
+            child: _composerInner(
+              textColor: FrostSnowComposerSurface.textColor,
+              hintColor: FrostSnowComposerSurface.hintColor,
+              cursorColor: const Color(0xFFBAE6FD),
+              hintText: hintText,
+              chipColor: Colors.white.withValues(alpha: 0.08),
+              chipTextColor: const Color(0xFFD7ECFF),
+              sendBackground: FrostSnowComposerSurface.actionBackground,
+              sendForeground: FrostSnowComposerSurface.actionForeground,
+              chipLabel: widget.isChinese ? '冰霜落雪' : 'Frost & Snow',
+              chipIcon: Icons.ac_unit_rounded,
+              frostSnow: true,
+            ),
+          ),
+        ),
+      ),
+      SkinShopCatalog.composerFrostSnowId => _buildCompactFrostSnowComposer(
         context,
         duration: duration,
         energy: energy,
@@ -685,7 +724,7 @@ class _SkinComposerSandboxPreviewState
 
     return Center(
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: fireside ? 820 : 560),
+        constraints: BoxConstraints(maxWidth: wideDecorated ? 820 : 560),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -709,6 +748,10 @@ class _SkinComposerSandboxPreviewState
                         ? (widget.isChinese
                               ? '试玩预览 · 当前仅预览效果，不消耗 AI 额度'
                               : 'Interactive preview · does not consume AI quota')
+                        : widget.skinId == SkinShopCatalog.composerFrostSnowId
+                        ? (widget.isChinese
+                              ? '实时交互试玩区 · 划过或点击顶边积雪脊可拂散雪尘'
+                              : 'Live sandbox · brush or click the top snow ridge')
                         : (widget.isChinese
                               ? '实时交互试玩区 · 点击输入可触发光效升温'
                               : 'Live interactive sandbox · type to warm up the glow'),
@@ -857,6 +900,56 @@ class _SkinComposerSandboxPreviewState
     );
   }
 
+  Widget _buildCompactFrostSnowComposer(
+    BuildContext context, {
+    required Duration duration,
+    required double energy,
+    required String hintText,
+  }) {
+    return AnimatedContainer(
+      duration: duration,
+      curve: AppMotion.curve,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[Color(0xFF16171B), Color(0xFF111215)],
+        ),
+        borderRadius: BorderRadius.circular(21),
+        border: Border.all(
+          color: Color.lerp(
+            const Color(0x33D7E6F8),
+            const Color(0x66DCECFF),
+            energy,
+          )!,
+          width: 1.2,
+        ),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x66000000),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
+        child: _composerInner(
+          textColor: FrostSnowComposerSurface.textColor,
+          hintColor: FrostSnowComposerSurface.hintColor,
+          cursorColor: const Color(0xFFBAE6FD),
+          hintText: hintText,
+          chipColor: Colors.white.withValues(alpha: 0.08),
+          chipTextColor: const Color(0xFFD7ECFF),
+          sendBackground: FrostSnowComposerSurface.actionBackground,
+          sendForeground: FrostSnowComposerSurface.actionForeground,
+          chipLabel: widget.isChinese ? '冰霜落雪' : 'Frost & Snow',
+          chipIcon: Icons.ac_unit_rounded,
+        ),
+      ),
+    );
+  }
+
   Widget _buildCinemaStarlightComposer(
     BuildContext context, {
     required Duration duration,
@@ -995,6 +1088,7 @@ class _SkinComposerSandboxPreviewState
   Widget _composerInner({
     required Color textColor,
     required Color hintColor,
+    Color? cursorColor,
     required String hintText,
     required Color chipColor,
     required Color chipTextColor,
@@ -1003,7 +1097,9 @@ class _SkinComposerSandboxPreviewState
     required String chipLabel,
     IconData chipIcon = Icons.auto_awesome_outlined,
     bool fireside = false,
+    bool frostSnow = false,
   }) {
+    final bool large = fireside || frostSnow;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1012,13 +1108,14 @@ class _SkinComposerSandboxPreviewState
           key: const ValueKey<String>('skin-shop-sandbox-input'),
           controller: _textController,
           focusNode: _focusNode,
+          cursorColor: cursorColor,
           minLines: 1,
           maxLines: 2,
           textInputAction: TextInputAction.send,
           onSubmitted: (_) => _handleSandboxSend(),
           style: TextStyle(
-            fontSize: fireside ? 15 : 13.5,
-            height: fireside ? 1.6 : 1.35,
+            fontSize: large ? 15 : 13.5,
+            height: large ? 1.6 : 1.35,
             color: textColor,
           ),
           decoration: InputDecoration(
@@ -1031,10 +1128,7 @@ class _SkinComposerSandboxPreviewState
             focusedBorder: InputBorder.none,
             contentPadding: const EdgeInsets.symmetric(vertical: 4),
             hintText: hintText,
-            hintStyle: TextStyle(
-              fontSize: fireside ? 15 : 13.5,
-              color: hintColor,
-            ),
+            hintStyle: TextStyle(fontSize: large ? 15 : 13.5, color: hintColor),
           ),
         ),
         const SizedBox(height: 8),
@@ -1063,26 +1157,34 @@ class _SkinComposerSandboxPreviewState
               ),
             ),
             const Spacer(),
-            Material(
-              color: sendBackground,
-              borderRadius: BorderRadius.circular(999),
-              child: Ink(
-                decoration: fireside && !MediaQuery.highContrastOf(context)
-                    ? const BoxDecoration(
-                        gradient: FiresideComposerSurface.actionGradient,
-                        shape: BoxShape.circle,
-                      )
+            Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: frostSnow && !MediaQuery.highContrastOf(context)
+                    ? FrostSnowComposerSurface.actionShadows
                     : null,
-                child: InkWell(
-                  onTap: _handleSandboxSend,
-                  borderRadius: BorderRadius.circular(999),
-                  child: SizedBox(
-                    width: fireside ? 40 : 30,
-                    height: fireside ? 40 : 30,
-                    child: Icon(
-                      Icons.arrow_upward_rounded,
-                      size: fireside ? 20 : 16,
-                      color: sendForeground,
+              ),
+              child: Material(
+                color: sendBackground,
+                borderRadius: BorderRadius.circular(999),
+                child: Ink(
+                  decoration: fireside && !MediaQuery.highContrastOf(context)
+                      ? const BoxDecoration(
+                          gradient: FiresideComposerSurface.actionGradient,
+                          shape: BoxShape.circle,
+                        )
+                      : null,
+                  child: InkWell(
+                    onTap: _handleSandboxSend,
+                    borderRadius: BorderRadius.circular(999),
+                    child: SizedBox(
+                      width: large ? 40 : 30,
+                      height: large ? 40 : 30,
+                      child: Icon(
+                        Icons.arrow_upward_rounded,
+                        size: large ? 20 : 16,
+                        color: sendForeground,
+                      ),
                     ),
                   ),
                 ),
@@ -1105,6 +1207,7 @@ class _ComposerSkinThumbnail extends StatelessWidget {
   Widget build(BuildContext context) {
     return switch (skinId) {
       SkinShopCatalog.composerFiresideId => _buildFiresideThumb(),
+      SkinShopCatalog.composerFrostSnowId => _buildFrostSnowThumb(),
       SkinShopCatalog.composerCinemaStarlightId => _buildCinemaThumb(),
       SkinShopCatalog.composerParchmentId => _buildParchmentThumb(),
       _ => _buildDefaultThumb(context),
@@ -1217,6 +1320,125 @@ class _ComposerSkinThumbnail extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildFrostSnowThumb() {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[Color(0xFF07080B), Color(0xFF101217)],
+        ),
+      ),
+      child: Stack(
+        children: <Widget>[
+          const Positioned(
+            left: 26,
+            top: 9,
+            child: _SnowThumbDot(size: 2.2, opacity: 0.72),
+          ),
+          const Positioned(
+            left: 72,
+            top: 6,
+            child: _SnowThumbDot(size: 1.8, opacity: 0.56),
+          ),
+          const Positioned(
+            right: 54,
+            top: 10,
+            child: _SnowThumbDot(size: 2.4, opacity: 0.78),
+          ),
+          const Positioned(
+            right: 22,
+            top: 7,
+            child: _SnowThumbDot(size: 1.7, opacity: 0.62),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 22, 14, 14),
+            child: Center(
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: <Widget>[
+                  Container(
+                    height: 36,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: <Color>[Color(0xFF17191E), Color(0xFF111216)],
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: const Color(0x52D7E6F8),
+                        width: 1.0,
+                      ),
+                      boxShadow: const <BoxShadow>[
+                        BoxShadow(
+                          color: Color(0x2AB9DAFF),
+                          blurRadius: 10,
+                          offset: Offset(0, -1),
+                        ),
+                      ],
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Row(
+                      children: <Widget>[
+                        const Icon(
+                          Icons.ac_unit_rounded,
+                          size: 12,
+                          color: Color(0xFFD7ECFF),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Container(
+                            height: 5.5,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          width: 17,
+                          height: 17,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFF8FAFC),
+                            shape: BoxShape.circle,
+                            boxShadow: <BoxShadow>[
+                              BoxShadow(
+                                color: Color(0x45FFFFFF),
+                                blurRadius: 6,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Positioned(
+                    left: 11,
+                    right: 11,
+                    top: -2.0,
+                    height: 3.5,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: <Color>[Color(0xFFFAFDFF), Color(0xFFBAD4EC)],
+                        ),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1488,4 +1710,23 @@ SettingsKitStyle _skinShopKitStyle(BuildContext context) {
     contentAnimationDuration: AppMotion.content,
     animationCurve: AppMotion.curve,
   );
+}
+
+class _SnowThumbDot extends StatelessWidget {
+  const _SnowThumbDot({required this.size, required this.opacity});
+
+  final double size;
+  final double opacity;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: const Color(0xFFE8F4FF).withValues(alpha: opacity),
+        shape: BoxShape.circle,
+      ),
+    );
+  }
 }

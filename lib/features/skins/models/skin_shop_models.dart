@@ -71,6 +71,7 @@ abstract final class SkinShopCatalog {
 
   static const String composerDefaultId = 'composer_default';
   static const String composerFiresideId = 'composer_fireside_christmas';
+  static const String composerFrostSnowId = 'composer_frost_snow';
   static const String composerCinemaStarlightId = 'composer_cinema_starlight';
   static const String composerParchmentId = 'composer_parchment_guild';
 
@@ -98,6 +99,19 @@ abstract final class SkinShopCatalog {
       badgeEn: 'Animated',
       priceCoins: 200,
       recommendedTheme: ColorSchemeOption.warmwoodStudy,
+    ),
+    SkinDefinition(
+      id: composerFrostSnowId,
+      slot: SkinSlot.composer,
+      nameZh: '冰霜落雪',
+      nameEn: 'Frost & Snow Dust',
+      taglineZh: '局部冬日飘雪帘、可拂散顶边积雪脊与黑曜石窗花冰霜',
+      taglineEn:
+          'Gentle snowfall curtain, brushable snow ridge, and frosted obsidian glass',
+      badgeZh: '限定动效',
+      badgeEn: 'Animated',
+      priceCoins: 200,
+      recommendedTheme: ColorSchemeOption.spatialCinema,
     ),
     SkinDefinition(
       id: composerCinemaStarlightId,

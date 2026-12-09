@@ -10,6 +10,7 @@ import '../../../core/theme/app_palette.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../features/skins/models/skin_shop_models.dart';
 import 'fireside_composer_surface.dart';
+import 'frost_snow_composer_surface.dart';
 import 'model_selector.dart';
 import 'assistant_context_menu.dart';
 
@@ -331,13 +332,21 @@ class AssistantComposerState extends State<AssistantComposer>
     return ListenableBuilder(
       listenable: Listenable.merge([widget.textController, widget.controller]),
       builder: (context, _) {
-        final fireside =
-            widget.controller.equippedSkinIdFor(SkinSlot.composer) ==
-                SkinShopCatalog.composerFiresideId &&
+        final String equippedSkin = widget.controller.equippedSkinIdFor(
+          SkinSlot.composer,
+        );
+        final bool wideSurfaceSupported =
             FiresideComposerSurface.supportsViewport(
               context,
               desktop: widget.desktop,
             );
+        final bool fireside =
+            wideSurfaceSupported &&
+            equippedSkin == SkinShopCatalog.composerFiresideId;
+        final bool frostSnow =
+            wideSurfaceSupported &&
+            equippedSkin == SkinShopCatalog.composerFrostSnowId;
+        final bool decorated = fireside || frostSnow;
         final sending = widget.controller.isSendingForContext(
           useGlobalMode: widget.useGlobalMode,
         );
@@ -391,10 +400,12 @@ class AssistantComposerState extends State<AssistantComposer>
             final textStyle =
                 (Theme.of(context).textTheme.bodyLarge ?? const TextStyle())
                     .copyWith(
-                      fontSize: fireside ? 15 : 16,
-                      height: fireside ? 1.6 : 1.45,
+                      fontSize: decorated ? 15 : 16,
+                      height: decorated ? 1.6 : 1.45,
                       color: fireside
                           ? FiresideComposerSurface.textColor
+                          : frostSnow
+                          ? FrostSnowComposerSurface.textColor
                           : null,
                     );
             final painter = TextPainter(
@@ -409,14 +420,14 @@ class AssistantComposerState extends State<AssistantComposer>
               maxLines: 1,
             )..layout(maxWidth: textWidth);
             final expanded =
-                fireside ||
+                decorated ||
                 (mobileKeyboard && !_keyboardClosing) ||
                 (_pickerOpen && _pickerHeldExpanded) ||
                 widget.textController.text.contains('\n') ||
                 painter.didExceedMaxLines;
             painter.dispose();
             final fieldWidth = expanded
-                ? constraints.maxWidth - (fireside ? 48 : 34)
+                ? constraints.maxWidth - (decorated ? 48 : 34)
                 : textWidth;
             final lines = TextPainter(
               text: TextSpan(
@@ -441,6 +452,11 @@ class AssistantComposerState extends State<AssistantComposer>
                 focusNode: _focus,
                 controller: widget.textController,
                 style: textStyle,
+                cursorColor: frostSnow
+                    ? const Color(0xFFBAE6FD)
+                    : fireside
+                    ? FiresideComposerSurface.actionColor
+                    : null,
                 minLines: 1,
                 maxLines: 5,
                 keyboardType: TextInputType.multiline,
@@ -451,9 +467,11 @@ class AssistantComposerState extends State<AssistantComposer>
                     '询问桌游助手',
                     'Ask the board game assistant',
                   ),
-                  hintStyle: fireside
+                  hintStyle: decorated
                       ? textStyle.copyWith(
-                          color: FiresideComposerSurface.hintColor,
+                          color: fireside
+                              ? FiresideComposerSurface.hintColor
+                              : FrostSnowComposerSurface.hintColor,
                         )
                       : null,
                   border: InputBorder.none,
@@ -472,7 +490,11 @@ class AssistantComposerState extends State<AssistantComposer>
             final contextButton = Builder(
               builder: (buttonContext) => IconButton(
                 key: const ValueKey('assistant-context-button'),
-                color: fireside ? FiresideComposerSurface.toolColor : null,
+                color: fireside
+                    ? FiresideComposerSurface.toolColor
+                    : frostSnow
+                    ? FrostSnowComposerSurface.toolColor
+                    : null,
                 tooltip: copy.assistantContextTitle,
                 onPressed: () => showAssistantContextMenu(
                   buttonContext,
@@ -493,7 +515,9 @@ class AssistantComposerState extends State<AssistantComposer>
                           width: 6,
                           height: 6,
                           decoration: BoxDecoration(
-                            color: palette.primary,
+                            color: frostSnow
+                                ? const Color(0xFFBAE6FD)
+                                : palette.primary,
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -507,7 +531,11 @@ class AssistantComposerState extends State<AssistantComposer>
               enabled: true,
               compact: true,
               iconOnly: true,
-              iconColor: fireside ? FiresideComposerSurface.toolColor : null,
+              iconColor: fireside
+                  ? FiresideComposerSurface.toolColor
+                  : frostSnow
+                  ? FrostSnowComposerSurface.toolColor
+                  : null,
               useGlobalMode: widget.useGlobalMode,
               onOpenChanged: (open) {
                 if (mounted) {
@@ -537,6 +565,11 @@ class AssistantComposerState extends State<AssistantComposer>
                         ? (enabled
                               ? FiresideComposerSurface.actionColor
                               : const Color(0xFFEFDBCB))
+                        : frostSnow
+                        ? (enabled
+                              ? FrostSnowComposerSurface.actionBackground
+                              : FrostSnowComposerSurface
+                                    .disabledActionBackground)
                         : (enabled
                               ? palette.primary
                               : palette.disabledBackground),
@@ -547,16 +580,18 @@ class AssistantComposerState extends State<AssistantComposer>
                         ? FiresideComposerSurface.actionGradient
                         : null,
                     boxShadow:
-                        fireside &&
+                        decorated &&
                             enabled &&
                             !MediaQuery.highContrastOf(context)
-                        ? const [
-                            BoxShadow(
-                              color: Color(0x55F05136),
-                              blurRadius: 12,
-                              offset: Offset(0, 4),
-                            ),
-                          ]
+                        ? (fireside
+                              ? const [
+                                  BoxShadow(
+                                    color: Color(0x55F05136),
+                                    blurRadius: 12,
+                                    offset: Offset(0, 4),
+                                  ),
+                                ]
+                              : FrostSnowComposerSurface.actionShadows)
                         : null,
                     borderRadius: BorderRadius.circular(24),
                   ),
@@ -581,9 +616,13 @@ class AssistantComposerState extends State<AssistantComposer>
                     style: IconButton.styleFrom(
                       foregroundColor: fireside
                           ? Colors.white
+                          : frostSnow
+                          ? FrostSnowComposerSurface.actionForeground
                           : palette.onPrimary,
                       disabledForegroundColor: fireside
                           ? FiresideComposerSurface.toolColor
+                          : frostSnow
+                          ? FrostSnowComposerSurface.disabledActionForeground
                           : palette.disabledForeground,
                       minimumSize: const Size.square(48),
                       maximumSize: const Size.square(48),
@@ -614,11 +653,11 @@ class AssistantComposerState extends State<AssistantComposer>
                 ),
                 duration: motion,
                 curve: AppMotion.curve,
-                height: contentHeight + (fireside ? 24 : 12),
-                padding: fireside
+                height: contentHeight + (decorated ? 24 : 12),
+                padding: decorated
                     ? const EdgeInsets.fromLTRB(16, 12, 16, 12)
                     : const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                decoration: fireside
+                decoration: decorated
                     ? null
                     : BoxDecoration(
                         color: palette.surface,
@@ -639,7 +678,7 @@ class AssistantComposerState extends State<AssistantComposer>
                         ],
                       ),
                 child: Stack(
-                  clipBehavior: fireside ? Clip.none : Clip.hardEdge,
+                  clipBehavior: decorated ? Clip.none : Clip.hardEdge,
                   children: [
                     AnimatedPositioned(
                       duration: motion,
@@ -660,8 +699,8 @@ class AssistantComposerState extends State<AssistantComposer>
                     AnimatedPositioned(
                       duration: motion,
                       curve: AppMotion.curve,
-                      left: fireside ? 48 : null,
-                      right: fireside ? null : 48,
+                      left: decorated ? 48 : null,
+                      right: decorated ? null : 48,
                       bottom: expanded ? 0 : (contentHeight - 48) / 2,
                       child: ExcludeFocus(
                         excluding: !showModel,
@@ -703,6 +742,15 @@ class AssistantComposerState extends State<AssistantComposer>
                       padding: const EdgeInsets.only(bottom: 12),
                       child: FiresideComposerSurface(
                         textController: widget.textController,
+                        focused: _focused,
+                        sendPulse: _sendPulse,
+                        child: composer,
+                      ),
+                    )
+                  : frostSnow
+                  ? Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: FrostSnowComposerSurface(
                         focused: _focused,
                         sendPulse: _sendPulse,
                         child: composer,
