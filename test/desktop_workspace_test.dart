@@ -17,7 +17,7 @@ import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/ui/mobile/home_screen.dart';
 import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
 import 'package:board_game_agent/ui/shared/assistant/message_bubble.dart';
-import 'package:board_game_agent/ui/shared/settings_kit/settings_kit.dart';
+import 'package:app_core/settings_ui.dart';
 import 'package:board_game_agent/ui/mobile/library_content.dart';
 import 'package:board_game_agent/ui/mobile/settings_screen.dart';
 import 'package:board_game_agent/ui/mobile/game_detail_screen.dart';
@@ -192,6 +192,20 @@ void main() {
     tester,
   ) async {
     await _mount(tester, controller, const Size(1280, 800));
+    const navAssets = [
+      'sidebar_home.png',
+      'sidebar_library.png',
+      'sidebar_ai.png',
+      'sidebar_likes.png',
+      'sidebar_ranking.png',
+      'sidebar_settings.png',
+    ];
+    final beforeCenters = {
+      for (final asset in navAssets)
+        asset: tester.getCenter(
+          find.byKey(ValueKey<String>('desktop-sidebar-icon-$asset')),
+        ),
+    };
     await _navigate(tester, 'AI助手');
     expect(find.byType(DesktopAssistantPane), findsOneWidget);
     expect(
@@ -202,6 +216,36 @@ void main() {
       find.byKey(const ValueKey<String>('desktop-composer-box')),
     );
     expect(AppPalette.of(context).scheme, ColorSchemeOption.warmwoodStudy);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('desktop-sidebar-rail'))).width,
+      76,
+    );
+    for (final asset in navAssets) {
+      final afterCenter = tester.getCenter(
+        find.byKey(ValueKey<String>('desktop-sidebar-icon-$asset')),
+      );
+      expect(
+        afterCenter.dx,
+        moreOrLessEquals(beforeCenters[asset]!.dx, epsilon: 0.5),
+        reason: '$asset horizontal position must stay anchored',
+      );
+      expect(
+        afterCenter.dy,
+        moreOrLessEquals(beforeCenters[asset]!.dy, epsilon: 0.5),
+        reason: '$asset vertical position must stay anchored',
+      );
+    }
+    expect(find.byKey(const ValueKey('desktop-sidebar-art')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('desktop-conversation-sidebar')),
+      findsOneWidget,
+    );
+    await _navigate(tester, '首页');
+    expect(
+      tester.getSize(find.byKey(const ValueKey('desktop-sidebar-full'))).width,
+      205,
+    );
+    expect(find.byKey(const ValueKey('desktop-sidebar-art')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

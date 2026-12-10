@@ -327,6 +327,34 @@ void _registerContentDesignTests() {
               tester.getTopLeft(publicLibraryCard).dy -
               tester.getBottomLeft(themeCard).dy;
           expect(gap, greaterThanOrEqualTo(UiTokens.sectionGap));
+
+          final skinShopRow = find.byKey(
+            const ValueKey('mobile-settings-skin-shop'),
+          );
+          expect(tester.widget<SettingsNavRow>(skinShopRow).subtitle, isNull);
+
+          final voiceRow = find.byKey(
+            const ValueKey('mobile-settings-realtime-voice'),
+          );
+          await tester.ensureVisible(voiceRow);
+          await tester.pumpAndSettle();
+          final hint = find.text(controller.copy.assistantRealtimeModeHint);
+          expect(hint, findsNothing);
+          final voiceSwitch = find.descendant(
+            of: voiceRow,
+            matching: find.byType(Switch),
+          );
+          expect(tester.widget<Switch>(voiceSwitch).onChanged, isNull);
+          await tester.tap(
+            find.descendant(
+              of: voiceRow,
+              matching: find.byIcon(Icons.info_outline_rounded),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(hint, findsOneWidget);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
         }
       }

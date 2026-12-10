@@ -25,6 +25,7 @@ import 'package:board_game_agent/features/library/models/asset_source_config.dar
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
+import 'package:board_game_agent/features/skins/models/skin_shop_models.dart';
 import 'package:board_game_agent/main.dart';
 import 'package:board_game_agent/ui/shared/library_catalog_status.dart';
 import 'package:board_game_agent/ui/shared/catalog_empty_state.dart';
@@ -434,6 +435,7 @@ void main() {
         final c = _controller(manifests, ai: ai);
         addTearDown(c.dispose);
         await tester.runAsync(c.initialize);
+        await c.equipSkin(SkinSlot.composer, SkinShopCatalog.composerDefaultId);
         await c.saveAiApiConfig(
           c.aiApiConfig.copyWith(
             apiKey: 'test-only',

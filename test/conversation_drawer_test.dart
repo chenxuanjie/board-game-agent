@@ -2,7 +2,8 @@ import 'support/catalog_fixture.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show ImageByteFormat;
+import 'dart:math' as math;
+import 'dart:ui' show ImageByteFormat, PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -12,10 +13,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
+import 'package:board_game_agent/core/theme/app_palette.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
+import 'package:board_game_agent/core/theme/color_scheme_option.dart';
+import 'package:board_game_agent/ui/shared/assistant/desktop_assistant_colors.dart';
 import 'package:board_game_agent/features/assistant/models/ai_answer_mode.dart';
 import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
+import 'package:board_game_agent/features/assistant/models/rule_citation.dart';
 import 'package:board_game_agent/features/assistant/models/ai_conversation.dart';
 import 'package:board_game_agent/features/assistant/models/answer_source.dart';
 import 'package:board_game_agent/features/assistant/models/board_game_ai_answer.dart';
@@ -29,6 +34,7 @@ import 'package:board_game_agent/features/library/models/cached_asset.dart';
 import 'package:board_game_agent/features/library/models/remote_asset_file.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
+import 'package:board_game_agent/features/skins/models/skin_shop_models.dart';
 import 'package:board_game_agent/ui/desktop/business_panes.dart';
 import 'package:board_game_agent/ui/desktop/theme.dart';
 import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
@@ -204,6 +210,10 @@ void main() {
         final controller = _buildController(store);
         addTearDown(controller.dispose);
         await tester.runAsync(controller.initialize);
+        await controller.equipSkin(
+          SkinSlot.composer,
+          SkinShopCatalog.composerDefaultId,
+        );
         await _mount(
           tester,
           controller,
@@ -646,8 +656,15 @@ void main() {
         final drawer = find.byKey(
           const ValueKey('assistant-conversations-trigger'),
         );
-        await tester.tap(drawer);
-        await tester.pumpAndSettle();
+        if (!desktop) {
+          await tester.tap(drawer);
+          await tester.pumpAndSettle();
+        } else {
+          expect(
+            find.byKey(const ValueKey('desktop-conversation-sidebar')),
+            findsOneWidget,
+          );
+        }
         final remove = find.byKey(
           ValueKey('assistant-delete-conversation-$deleted'),
         );
@@ -732,7 +749,7 @@ void main() {
       await response;
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.volume_up_rounded), findsNothing);
-      await tester.tap(find.text(controller.copy.copyAnswer));
+      await tester.tap(find.byTooltip(controller.copy.copyAnswer));
       await tester.pumpAndSettle();
       expect(clipboard, '保留的答案内容');
       expect(find.text(controller.copy.answerCopied), findsOneWidget);
@@ -931,39 +948,547 @@ void main() {
     },
   );
 
-  for (final size in [const Size(720, 700), const Size(1280, 800)]) {
-    _uiTest('desktop drawer fits scaled English text at $size', (tester) async {
+  for (final size in [
+    const Size(720, 700),
+    const Size(900, 800),
+    const Size(1280, 800),
+  ]) {
+    _uiTest('desktop history fits scaled English text at $size', (
+      tester,
+    ) async {
       final controller = await _controller(_MemoryStore());
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
       controller.openGameAssistant('puerto-rico');
       await controller.setLanguage(AppLanguage.en);
-      await _mount(tester, controller, size, desktop: true);
-      expect(
-        find.byKey(const ValueKey('assistant-header-share')),
-        findsNothing,
+      await _mount(tester, controller, size, desktop: true, textScale: 1.5);
+      final trigger = find.byKey(
+        const ValueKey('assistant-conversations-trigger'),
       );
-      if (size.width == 1280) await _capture(tester, 'assistant-desktop');
+      final sidebar = find.byKey(
+        const ValueKey('desktop-conversation-sidebar'),
+      );
+      final drawer = find.byKey(
+        const ValueKey('assistant-conversation-drawer'),
+      );
+      if (size.width < 980) {
+        expect(sidebar, findsNothing);
+        await tester.tap(trigger);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(drawer).right, lessThan(size.width));
+        expect(tester.getRect(drawer).bottom, lessThan(size.height));
+        expect(find.text('New chat'), findsOneWidget);
+        for (final paragraph in tester.renderObjectList<RenderParagraph>(
+          find.descendant(of: drawer, matching: find.byType(RichText)),
+        )) {
+          expect(paragraph.didExceedMaxLines, isFalse);
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(drawer, findsNothing);
+      } else {
+        expect(tester.getSize(sidebar).width, 260);
+        expect(tester.getTopLeft(sidebar).dx, 0);
+        expect(find.text('New chat'), findsOneWidget);
+        await tester.tap(trigger);
+        await tester.pumpAndSettle();
+        expect(sidebar, findsNothing);
+        await tester.tap(trigger);
+        await tester.pumpAndSettle();
+        expect(sidebar, findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  _uiTest(
+    'workbench keeps the editor through panels, filters and window breakpoints',
+    (tester) async {
+      final controller = await _controller(_MemoryStore());
+      addTearDown(controller.dispose);
+      controller.openGameAssistant('puerto-rico');
+      await _submitQuestion(controller);
+      final gameChat = controller.selectedConversationId!;
+      controller.openGlobalAssistant();
+      await _submitQuestion(controller, useGlobalMode: true);
+      final globalChat = controller.selectedConversationId!;
+      await controller.setLanguage(AppLanguage.en);
+      await _mount(tester, controller, const Size(1440, 900), desktop: true);
+      final sidebar = find.byKey(
+        const ValueKey('desktop-conversation-sidebar'),
+      );
+      final inspector = find.byKey(
+        const ValueKey('desktop-assistant-inspector'),
+      );
+      final inspectorToggle = find.byKey(
+        const ValueKey('desktop-assistant-inspector-toggle'),
+      );
+      final draft = find.byKey(const ValueKey('assistant-draft'));
+      final editable = find.descendant(
+        of: draft,
+        matching: find.byType(EditableText),
+      );
+      final editor = tester.state<EditableTextState>(editable);
+      await tester.showKeyboard(draft);
+      const composing = TextEditingValue(
+        text: '草稿输入',
+        selection: TextSelection.collapsed(offset: 4),
+        composing: TextRange(start: 2, end: 4),
+      );
+      tester.testTextInput.updateEditingValue(composing);
+      await tester.pumpAndSettle();
+      await tester.tap(inspectorToggle);
+      await tester.pumpAndSettle();
+      expect(inspector, findsOneWidget);
+      expect(tester.widget<TextField>(draft).controller!.value, composing);
       await tester.tap(
         find.byKey(const ValueKey('assistant-conversations-trigger')),
       );
       await tester.pumpAndSettle();
-      final panel = find.byKey(const ValueKey('assistant-conversation-drawer'));
-      expect(tester.getRect(panel).right, lessThan(size.width));
-      expect(tester.getRect(panel).bottom, lessThan(size.height));
-      expect(find.text('New chat'), findsOneWidget);
-      for (final paragraph in tester.renderObjectList<RenderParagraph>(
-        find.descendant(of: panel, matching: find.byType(RichText)),
-      )) {
-        expect(paragraph.didExceedMaxLines, isFalse);
-      }
-      if (size.width == 1280) await _capture(tester, 'desktop-drawer');
-      await tester.tapAt(Offset(size.width - 18, 100));
+      expect(sidebar, findsNothing);
+      expect(tester.state<EditableTextState>(editable), same(editor));
+      expect(tester.widget<TextField>(draft).controller!.value, composing);
+      await tester.tap(
+        find.byKey(const ValueKey('assistant-conversations-trigger')),
+      );
       await tester.pumpAndSettle();
-      expect(panel, findsNothing);
+
+      final group = find.byKey(
+        const ValueKey('desktop-conversation-group-game:puerto-rico'),
+      );
+      final gameRow = find.byKey(ValueKey('assistant-conversation-$gameChat'));
+      await tester.tap(group);
+      await tester.pumpAndSettle();
+      expect(gameRow, findsNothing);
+      final searchToggle = find.byKey(
+        const ValueKey('desktop-conversation-search-toggle'),
+      );
+      await tester.tap(searchToggle);
+      await tester.pumpAndSettle();
+      final search = find.byKey(const ValueKey('desktop-conversation-search'));
+      await tester.enterText(
+        search,
+        controller.games.firstWhere((g) => g.id == 'puerto-rico').title,
+      );
+      await tester.pumpAndSettle();
+      expect(gameRow, findsOneWidget);
+      expect(
+        find.byKey(ValueKey('assistant-conversation-$globalChat')),
+        findsNothing,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(search, findsNothing);
+      await tester.tap(group);
+      await tester.pumpAndSettle();
+      await tester.tap(gameRow);
+      await tester.pumpAndSettle();
+      expect(controller.selectedConversationId, gameChat);
+      expect(inspector, findsOneWidget);
+      expect(tester.getSize(inspector).width, 300);
+      expect(tester.state<EditableTextState>(editable), same(editor));
+      await tester.tap(
+        find.byKey(ValueKey('assistant-conversation-$globalChat')),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(draft).controller!.text, composing.text);
+
+      for (final width in [
+        1280.0,
+        1279.0,
+        980.0,
+        979.0,
+        760.0,
+        759.0,
+        1280.0,
+      ]) {
+        await tester.binding.setSurfaceSize(Size(width, 800));
+        await tester.pumpAndSettle();
+        if (width >= 980) {
+          expect(tester.getSize(sidebar).width, width >= 1280 ? 260 : 232);
+        } else {
+          expect(sidebar, findsNothing);
+        }
+        expect(inspectorToggle, width >= 760 ? findsOneWidget : findsNothing);
+        expect(tester.state<EditableTextState>(editable), same(editor));
+        expect(
+          tester.widget<TextField>(draft).controller!.text,
+          composing.text,
+        );
+        expect(tester.takeException(), isNull);
+      }
+
+      final historyCount = controller.conversations.length;
+      await tester.tap(draft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(controller.selectedConversationId, isNot(globalChat));
+      expect(controller.selectedConversation?.isDraft, isTrue);
+      expect(controller.conversations.length, historyCount);
       expect(tester.takeException(), isNull);
-    });
-  }
+    },
+  );
+
+  _uiTest(
+    'historical answer reveals actions and opens its cited source in the overlay',
+    (tester) async {
+      final now = DateTime.utc(2026);
+      final chat = AiConversation(
+        id: 'global',
+        title: 'Source history',
+        scope: AiConversationScope.global,
+        createdAt: now,
+        updatedAt: now,
+        messages: [
+          ChatMessage(
+            id: 'question',
+            role: ChatRole.user,
+            text: 'Question',
+            timestamp: now,
+          ),
+          ChatMessage(
+            id: 'cited',
+            role: ChatRole.assistant,
+            text: 'First answer',
+            timestamp: now,
+            source: AnswerSource.rulebook,
+            citations: const [
+              RuleCitation(
+                sourceType: 'file',
+                sourceId: 'first',
+                title: 'Setup',
+                page: 3,
+              ),
+              RuleCitation(
+                sourceType: 'file',
+                sourceId: 'second',
+                title: 'Turn order',
+                page: 7,
+                lineStart: 14,
+                lineEnd: 19,
+                section: 'Actions',
+                quote: 'Resolve the action before drawing.',
+              ),
+            ],
+          ),
+          ChatMessage(
+            id: 'latest',
+            role: ChatRole.assistant,
+            text: 'Latest answer',
+            timestamp: now,
+          ),
+        ],
+      );
+      final store = _MemoryStore()
+        ..value = jsonEncode({
+          'version': 4,
+          'selectedConversationId': chat.id,
+          'conversations': {chat.id: chat.toMap()},
+        });
+      final controller = (await tester.runAsync(() async {
+        final controller = await _controller(store);
+        await controller.initialize();
+        await controller.equipSkin(
+          SkinSlot.composer,
+          SkinShopCatalog.composerDefaultId,
+        );
+        await controller.setLanguage(AppLanguage.en);
+        return controller;
+      }))!;
+      addTearDown(controller.dispose);
+      await _mount(
+        tester,
+        controller,
+        const Size(900, 800),
+        desktop: true,
+        textScale: 1.5,
+      );
+      final composer = find.byKey(const ValueKey('desktop-composer-box'));
+      final initialComposer = tester.getRect(composer);
+      final historicalActions = find.byKey(
+        const ValueKey('desktop-message-actions-cited'),
+      );
+      final latestActions = find.byKey(
+        const ValueKey('desktop-message-actions-latest'),
+      );
+      final inspector = find.byKey(
+        const ValueKey('desktop-assistant-inspector'),
+      );
+      expect(tester.widget<AnimatedOpacity>(historicalActions).opacity, 0);
+      expect(tester.widget<AnimatedOpacity>(latestActions).opacity, 1);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(
+        location: tester.getCenter(find.text('First answer')),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<AnimatedOpacity>(historicalActions).opacity, 1);
+      await mouse.moveTo(const Offset(2, 2));
+      await tester.pumpAndSettle();
+      expect(tester.widget<AnimatedOpacity>(historicalActions).opacity, 0);
+      await tester.tap(
+        find.byKey(const ValueKey('desktop-message-source-cited')),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getRect(composer), initialComposer);
+      expect(tester.getRect(inspector).right, 900);
+      expect(
+        find.descendant(of: inspector, matching: find.text('Page 3')),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      final close = tester.widget<IconButton>(
+        find.descendant(of: inspector, matching: find.byType(IconButton)).first,
+      );
+      expect(close.focusNode!.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(inspector, findsNothing);
+      await tester.tap(find.text('Turn order'));
+      await tester.pumpAndSettle();
+      final source = find.byKey(const ValueKey('desktop-rule-source-1'));
+      expect(
+        find.descendant(
+          of: source,
+          matching: find.text('Page 7 · Lines 14–19 · Actions'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: source,
+          matching: find.text('Resolve the action before drawing.'),
+        ),
+        findsOneWidget,
+      );
+      final cardSemantics = tester.widget<Semantics>(
+        find.ancestor(of: source, matching: find.byType(Semantics)).first,
+      );
+      expect(cardSemantics.properties.selected, isTrue);
+      await _capture(tester, 'desktop-rule-source-overlay');
+      await tester.tapAt(const Offset(100, 100));
+      await tester.pumpAndSettle();
+      expect(inspector, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  _uiTest(
+    'workbench avoids duplicate triggers, keeps 3-column headers aligned under 2x text, satisfies contrast, and resets inspected message on send',
+    (tester) async {
+      double contrastRatio(Color a, Color b) {
+        final l1 = a.computeLuminance();
+        final l2 = b.computeLuminance();
+        return (math.max(l1, l2) + 0.05) / (math.min(l1, l2) + 0.05);
+      }
+
+      final now = DateTime.utc(2026);
+      final chat = AiConversation(
+        id: 'game-chat',
+        title: 'Puerto Rico',
+        scope: AiConversationScope.game,
+        gameId: 'puerto-rico',
+        createdAt: now,
+        updatedAt: now,
+        messages: [
+          ChatMessage(
+            id: 'q1',
+            role: ChatRole.user,
+            text: 'First question',
+            timestamp: now,
+          ),
+          ChatMessage(
+            id: 'cited-old',
+            role: ChatRole.assistant,
+            text: 'Old cited answer',
+            timestamp: now,
+            source: AnswerSource.rulebook,
+            citations: const [
+              RuleCitation(
+                sourceType: 'file',
+                sourceId: 'old-rule',
+                title: 'Old citation title',
+                page: 2,
+              ),
+            ],
+          ),
+          ChatMessage(
+            id: 'latest-plain',
+            role: ChatRole.assistant,
+            text: 'Latest answer',
+            timestamp: now,
+          ),
+        ],
+      );
+      final store = _MemoryStore()
+        ..value = jsonEncode({
+          'version': 4,
+          'selectedConversationId': chat.id,
+          'conversations': {chat.id: chat.toMap()},
+        });
+      final controller = (await tester.runAsync(() async {
+        final controller = await _controller(store);
+        await controller.initialize();
+        await controller.saveAiApiConfig(
+          controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+        );
+        await controller.equipSkin(
+          SkinSlot.composer,
+          SkinShopCatalog.composerDefaultId,
+        );
+        return controller;
+      }))!;
+      addTearDown(controller.dispose);
+
+      // Verify single trigger, aligned 3-column headers at 2.0x text scale, and
+      // contrast/hover theme tokens in light mode.
+      await _mount(
+        tester,
+        controller,
+        const Size(1440, 900),
+        desktop: true,
+        textScale: 2.0,
+      );
+      final sidebar = find.byKey(
+        const ValueKey('desktop-conversation-sidebar'),
+      );
+      final inspector = find.byKey(
+        const ValueKey('desktop-assistant-inspector'),
+      );
+      final trigger = find.byKey(
+        const ValueKey('assistant-conversations-trigger'),
+      );
+      expect(sidebar, findsOneWidget);
+      expect(inspector, findsOneWidget);
+      expect(trigger, findsOneWidget);
+      expect(find.descendant(of: sidebar, matching: trigger), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('desktop-conversation-sidebar-close')),
+        findsNothing,
+      );
+      final composerElement = tester.element(
+        find.byKey(const ValueKey('desktop-composer-box')),
+      );
+      final lightPalette = AppPalette.of(composerElement);
+      final lightTheme = Theme.of(composerElement);
+      expect(
+        contrastRatio(lightPalette.primary, lightPalette.onPrimary),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(lightTheme.hoverColor.a, greaterThan(0));
+      expect(lightTheme.colorScheme.primary, lightPalette.primary);
+
+      // Verify 3-column header seam alignment under 2.0x text scaling.
+      final expectedHeader = DesktopAssistantColors.headerHeight(
+        composerElement,
+      );
+      expect(expectedHeader, greaterThan(52));
+      final sidebarHeader = tester
+          .widgetList<Container>(
+            find.descendant(of: sidebar, matching: find.byType(Container)),
+          )
+          .first;
+      final inspectorHeader = tester
+          .widgetList<Container>(
+            find.descendant(of: inspector, matching: find.byType(Container)),
+          )
+          .first;
+      expect(sidebarHeader.constraints?.maxHeight, expectedHeader);
+      expect(inspectorHeader.constraints?.maxHeight, expectedHeader);
+
+      // Inspect old message, then send a new prompt and verify inspector resets
+      // away from the old citation instead of staying stuck.
+      await tester.tap(
+        find.byKey(const ValueKey('desktop-message-source-cited-old')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: inspector,
+          matching: find.text('Old citation title'),
+        ),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('assistant-draft')),
+        '新的规则问题',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('desktop-composer-send')));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: inspector,
+          matching: find.text('Old citation title'),
+        ),
+        findsNothing,
+      );
+
+      // Verify dark Spatial Cinema palette contrast & high-contrast model pill.
+      await tester.runAsync(
+        () => controller.setColorScheme(ColorSchemeOption.spatialCinema),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(highContrast: true, disableAnimations: true),
+            child: child!,
+          ),
+          home: Scaffold(body: DesktopAssistantPane(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final darkElement = tester.element(
+        find.byKey(const ValueKey('desktop-composer-box')),
+      );
+      final darkPalette = AppPalette.of(darkElement);
+      expect(
+        contrastRatio(darkPalette.primary, darkPalette.onPrimary),
+        greaterThanOrEqualTo(4.5),
+      );
+      final modelBox = tester.widget<AnimatedContainer>(
+        find.descendant(
+          of: find.byKey(const ValueKey('desktop-model-selector')),
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      final modelDeco = modelBox.decoration! as BoxDecoration;
+      expect(modelDeco.color, Colors.transparent);
+      expect(modelDeco.border, isNotNull);
+
+      // Verify decorated skins (Fireside & FrostSnow) keep safe inner padding.
+      await tester.runAsync(
+        () => controller.unlockSkin(SkinShopCatalog.composerFiresideId),
+      );
+      for (final skinId in [
+        SkinShopCatalog.composerFiresideId,
+        SkinShopCatalog.composerFrostSnowId,
+      ]) {
+        await tester.runAsync(
+          () => controller.equipSkin(SkinSlot.composer, skinId),
+        );
+        await tester.pumpAndSettle();
+        expect(controller.equippedSkinIdFor(SkinSlot.composer), skinId);
+        final box = tester.getRect(
+          find.byKey(const ValueKey('desktop-composer-box')),
+        );
+        final send = tester.getRect(
+          find.byKey(const ValueKey('desktop-composer-send')),
+        );
+        expect(box.right - send.right, greaterThanOrEqualTo(16));
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
 
   for (final language in [AppLanguage.zhHans, AppLanguage.en]) {
     _uiTest('compact assistant draft and picker adapt in $language', (
@@ -1076,6 +1601,62 @@ void main() {
       await ai.events.close();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  _uiTest(
+    'compact header anchor opens context menu and renders cleanly across widths and high contrast',
+    (tester) async {
+      final controller = await _controller(_MemoryStore());
+      addTearDown(controller.dispose);
+      controller.openGlobalAssistant();
+      await _submitQuestion(controller, useGlobalMode: true);
+      for (final (size, highContrast) in const [
+        (Size(320, 640), false),
+        (Size(390, 844), false),
+        (Size(430, 932), true),
+      ]) {
+        await tester.binding.setSurfaceSize(size);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          MaterialApp(
+            key: UniqueKey(),
+            theme: AppTheme.buildTheme(controller.palette),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                highContrast: highContrast,
+                disableAnimations: highContrast,
+              ),
+              child: child!,
+            ),
+            home: AssistantChatScreen(
+              controller: controller,
+              useGlobalMode: true,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final anchor = find.byKey(
+          const ValueKey('assistant-header-scope-anchor'),
+        );
+        expect(anchor, findsOneWidget);
+        final fade = find.byKey(const ValueKey('assistant-header-fade'));
+        expect(fade, findsOneWidget);
+        expect(tester.getSize(fade).height, greaterThanOrEqualTo(90));
+        final anchorRect = tester.getRect(anchor);
+        expect(anchorRect.left, greaterThanOrEqualTo(0));
+        expect(anchorRect.right, lessThanOrEqualTo(size.width));
+        await tester.tap(anchor);
+        await tester.pumpAndSettle();
+        final menu = find.byKey(const ValueKey('assistant-context-menu'));
+        expect(menu, findsOneWidget);
+        expect(tester.getRect(menu).top, greaterThanOrEqualTo(0));
+        expect(tester.getRect(menu).right, lessThanOrEqualTo(size.width));
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(menu, findsNothing);
+        expect(tester.takeException(), isNull);
+      }
     },
   );
 }

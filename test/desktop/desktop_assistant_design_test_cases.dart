@@ -46,6 +46,10 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         final paneKey = GlobalKey<DesktopAssistantPaneState>();
         await tester.pumpWidget(
           MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: child!,
+            ),
             theme: AppTheme.buildTheme(controller.palette),
             home: mobile
                 ? AssistantChatScreen(
@@ -70,7 +74,9 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
           isTrue,
         );
         final scrollable = find.descendant(
-          of: find.byType(ListView).first,
+          of: mobile
+              ? find.byType(ListView).first
+              : find.byKey(const ValueKey('assistant-message-list')),
           matching: find.byType(Scrollable),
         );
         tester.state<ScrollableState>(scrollable.first).position.jumpTo(0);
@@ -605,13 +611,32 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       );
       expect(
         find.byKey(const ValueKey('desktop-model-selector')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('desktop-composer-scope')),
         findsNothing,
       );
+      expect(
+        find.byKey(const ValueKey('desktop-answer-mode-selector')),
+        findsNothing,
+      );
+      final composer = tester.getRect(
+        find.byKey(const ValueKey('desktop-composer-box')),
+      );
+      final send = tester.getRect(
+        find.byKey(const ValueKey('desktop-composer-send')),
+      );
+      expect(composer.right - send.right, lessThanOrEqualTo(14));
+      final inspectorToggle = tester.getRect(
+        find.byKey(const ValueKey('desktop-assistant-inspector-toggle')),
+      );
+      expect(1280 - inspectorToggle.right, lessThanOrEqualTo(16));
       await tester.tap(find.byKey(const ValueKey('assistant-draft')));
       await tester.pumpAndSettle();
       final model = find.descendant(
         of: find.byKey(const ValueKey('desktop-model-selector')),
-        matching: find.byIcon(Icons.tune_rounded),
+        matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
       );
       expect(model, findsOneWidget);
       expect(find.text('最高'), findsNothing);
@@ -934,7 +959,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         final composer = tester.getRect(
           find.byKey(const ValueKey('desktop-composer-box')),
         );
-        expect(composer.width, lessThanOrEqualTo(900));
+        expect(composer.width, lessThanOrEqualTo(760));
         expect(composer.left, greaterThanOrEqualTo(0));
         expect(composer.right, lessThanOrEqualTo(size.width));
         expect(composer.bottom, lessThanOrEqualTo(size.height));
@@ -1013,11 +1038,11 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
           .text,
       isEmpty,
     );
-    await tester.tap(
-      find.byKey(const ValueKey('assistant-conversations-trigger')),
+    expect(
+      find.byKey(const ValueKey('desktop-conversation-sidebar')),
+      findsOneWidget,
     );
-    await tester.pumpAndSettle();
-    await _captureDesktopTypography(tester, 'assistant-drawer');
+    await _captureDesktopTypography(tester, 'assistant-sidebar');
     await tester.tap(find.byKey(ValueKey('assistant-conversation-$original')));
     await tester.pumpAndSettle();
     expect(

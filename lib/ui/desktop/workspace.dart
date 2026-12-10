@@ -559,8 +559,10 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final narrow = constraints.maxWidth < 760;
+        final width = constraints.maxWidth;
+        final narrow = DesktopResponsive.isNarrow(width);
         final compact = !narrow && constraints.maxWidth < 1200;
+        final assistantRail = !narrow && _page == 'assistant';
         final metrics = DesktopResponsive.metricsFor(
           Size(constraints.maxWidth, constraints.maxHeight),
         );
@@ -576,12 +578,18 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
               if (!narrow)
                 DesktopSidebar(
                   copy: widget.controller.copy,
-                  compact: compact,
+                  compact: compact || assistantRail,
+                  assistantRail: assistantRail,
+                  matchFullHeader: !compact && assistantRail,
                   selectedIndex: _selectedRouteIndex,
                   onSelect: _selectRoute,
                 ),
               Expanded(
-                child: _workspaceBody(compact: compact, narrow: narrow),
+                child: _workspaceBody(
+                  compact: compact,
+                  narrow: narrow,
+                  width: width,
+                ),
               ),
             ],
           ),
@@ -619,7 +627,11 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     );
   }
 
-  Widget _workspaceBody({required bool compact, required bool narrow}) => Focus(
+  Widget _workspaceBody({
+    required bool compact,
+    required bool narrow,
+    required double width,
+  }) => Focus(
     onKeyEvent: (node, event) {
       if (event is KeyDownEvent &&
           event.logicalKey == LogicalKeyboardKey.escape &&
@@ -665,6 +677,9 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                       'assistant' => DesktopAssistantPane(
                         key: _assistantPane,
                         controller: widget.controller,
+                        viewportWidth: width,
+                        onOpenGame: _game,
+                        onOpenRules: _openRules,
                         onConfigureAi: () =>
                             _navigate('settings', focusAiSettings: true),
                       ),

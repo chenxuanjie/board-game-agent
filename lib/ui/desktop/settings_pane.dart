@@ -24,7 +24,8 @@ import '../shared/settings_section_focus.dart';
 import '../shared/settings_transfer_screen.dart';
 import '../shared/library_check_actions.dart';
 import '../shared/loading_action_button.dart';
-import '../shared/settings_kit/settings_kit.dart';
+import 'package:app_core/settings_ui.dart';
+import '../shared/skin_shop_screen.dart';
 import '../shared/theme_preview_miniature.dart';
 import '../../features/settings/models/configuration_transfer.dart';
 import '../../features/settings/services/settings_transfer_service.dart';
@@ -110,6 +111,15 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
       ),
     );
     if (mounted) _importApplied();
+  }
+
+  Future<void> _openSkinShop() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            SkinShopScreen(controller: widget.controller, desktop: true),
+      ),
+    );
   }
 
   late _DesktopSettingsTab _activeTab;
@@ -434,6 +444,11 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
                 onSelectTheme: (ColorSchemeOption scheme) => unawaited(
                   _save(() => widget.controller.setColorScheme(scheme)),
                 ),
+              ),
+              SizedBox(height: kitStyle.px(20)),
+              _SkinShopCard(
+                controller: widget.controller,
+                onOpenShop: _openSkinShop,
               ),
             ],
           ),

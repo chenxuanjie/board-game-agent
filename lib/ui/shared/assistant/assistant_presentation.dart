@@ -8,8 +8,12 @@ import '../../../app/state/app_controller.dart';
 import '../../../core/localization/app_copy.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../core/theme/app_motion.dart';
+import '../../../features/skins/models/skin_shop_models.dart';
+import 'fireside_composer_surface.dart';
+import 'frost_snow_composer_surface.dart';
 import 'model_selector.dart';
 import 'assistant_context_menu.dart';
+import 'assistant_toolbar_icon.dart';
 
 export 'assistant_motion.dart';
 
@@ -75,6 +79,27 @@ class AssistantWelcome extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
+            if (!compact && gameTitle == null) ...[
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: palette.primary.withValues(
+                    alpha: Theme.of(context).brightness == Brightness.dark
+                        ? 0.16
+                        : 0.09,
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                alignment: Alignment.center,
+                child: AssistantVectorIcon(
+                  glyph: AssistantVectorGlyph.spark,
+                  size: 22,
+                  color: palette.primary,
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
             if (gameTitle != null) ...[
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -207,26 +232,30 @@ class _PromptCardState extends State<_PromptCard> {
         _highlighted && !reduceMotion ? -2 : 0,
         0,
       ),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(18)),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(999)),
       child: Material(
         color: palette.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(999),
           side: BorderSide(
             color: _highlighted
                 ? palette.primary.withValues(alpha: .35)
-                : palette.outline.withValues(alpha: .6),
+                : palette.textPrimary.withValues(
+                    alpha: Theme.of(context).brightness == Brightness.dark
+                        ? .14
+                        : .09,
+                  ),
           ),
         ),
         child: InkWell(
           onTap: widget.onPressed,
           onHover: (value) => setState(() => _highlighted = value),
           onFocusChange: (value) => setState(() => _highlighted = value),
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(999),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
+            constraints: const BoxConstraints(minHeight: 44),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               child: Row(mainAxisSize: MainAxisSize.min, children: contents),
             ),
           ),
@@ -247,6 +276,8 @@ class AssistantComposer extends StatefulWidget {
     required this.onSend,
     this.onMicTap,
     this.desktop = false,
+    this.workbench = false,
+    this.contextGameTitle,
     this.keyboardVisible,
     this.onConfigureAi,
   });
@@ -256,6 +287,8 @@ class AssistantComposer extends StatefulWidget {
   final Future<void> Function() onSend;
   final Future<void> Function()? onMicTap;
   final bool desktop;
+  final bool workbench;
+  final String? contextGameTitle;
   final bool? keyboardVisible;
   final VoidCallback? onConfigureAi;
 
@@ -266,12 +299,14 @@ class AssistantComposer extends StatefulWidget {
 class AssistantComposerState extends State<AssistantComposer>
     with WidgetsBindingObserver {
   late final FocusNode _focus;
+  final GlobalKey _composerBodyKey = GlobalKey();
   final GlobalKey _fieldKey = GlobalKey();
   bool _focused = false;
   bool _pickerOpen = false;
   bool _pickerHeldExpanded = false;
   double _lastKeyboardInset = 0;
   bool _keyboardClosing = false;
+  int _sendPulse = 0;
 
   @override
   void initState() {
@@ -307,6 +342,7 @@ class AssistantComposerState extends State<AssistantComposer>
         !widget.controller.isSendingForContext(
           useGlobalMode: widget.useGlobalMode,
         )) {
+      if (mounted) setState(() => _sendPulse++);
       unawaited(widget.onSend());
     }
   }
@@ -326,6 +362,14 @@ class AssistantComposerState extends State<AssistantComposer>
     return ListenableBuilder(
       listenable: Listenable.merge([widget.textController, widget.controller]),
       builder: (context, _) {
+        final String equippedSkin = widget.controller.equippedSkinIdFor(
+          SkinSlot.composer,
+        );
+        final bool fireside =
+            equippedSkin == SkinShopCatalog.composerFiresideId;
+        final bool frostSnow =
+            equippedSkin == SkinShopCatalog.composerFrostSnowId;
+        final bool decorated = fireside || frostSnow;
         final sending = widget.controller.isSendingForContext(
           useGlobalMode: widget.useGlobalMode,
         );
@@ -333,7 +377,8 @@ class AssistantComposerState extends State<AssistantComposer>
             widget.textController.text.trim().isNotEmpty && !sending;
         final listening =
             widget.controller.isListening && widget.onMicTap != null;
-        final voiceAction = widget.onMicTap != null && !canSend;
+        final voiceAction =
+            !widget.workbench && widget.onMicTap != null && !canSend;
         final actionIcon = sending || listening
             ? Icons.stop_rounded
             : voiceAction
@@ -364,6 +409,7 @@ class AssistantComposerState extends State<AssistantComposer>
           _lastKeyboardInset = keyboardInset;
         }
         final showModel =
+            widget.workbench ||
             _pickerOpen ||
             (widget.desktop ||
                     kIsWeb ||
@@ -373,12 +419,69 @@ class AssistantComposerState extends State<AssistantComposer>
                 : mobileKeyboard);
         return LayoutBuilder(
           builder: (context, constraints) {
+            final workbench = widget.workbench;
+            final highContrast = MediaQuery.highContrastOf(context);
+            final toolSize = workbench ? 36.0 : 48.0;
+            final toolColor = fireside
+                ? FiresideComposerSurface.toolColor
+                : frostSnow
+                ? FrostSnowComposerSurface.toolColor
+                : highContrast
+                ? palette.textPrimary
+                : palette.textSecondary;
+            final Color? workbenchPillFill = frostSnow
+                ? Colors.white.withValues(alpha: .09)
+                : fireside
+                ? FiresideComposerSurface.toolColor.withValues(alpha: .09)
+                : null;
+            final Color? workbenchPillHover = frostSnow
+                ? Colors.white.withValues(alpha: .16)
+                : fireside
+                ? FiresideComposerSurface.toolColor.withValues(alpha: .16)
+                : null;
+            final bool compactDecorated =
+                decorated &&
+                FiresideComposerSurface.isCompactViewport(
+                  context,
+                  availableWidth: constraints.maxWidth,
+                );
+            final bool wideDecorated = decorated && !compactDecorated;
+            final double horizontalPad = wideDecorated
+                ? 16
+                : compactDecorated
+                ? 10
+                : 8;
+            final double verticalPad = wideDecorated
+                ? 12
+                : compactDecorated
+                ? 8
+                : 5;
             final textWidth =
-                (constraints.maxWidth - 24 - 48 - 48 - (showModel ? 48 : 0))
+                (constraints.maxWidth -
+                        (horizontalPad * 2 + 8) -
+                        48 -
+                        48 -
+                        (showModel ? 48 : 0))
                     .clamp(32.0, double.infinity);
             final textStyle =
                 (Theme.of(context).textTheme.bodyLarge ?? const TextStyle())
-                    .copyWith(fontSize: 16, height: 1.45);
+                    .copyWith(
+                      fontSize: workbench
+                          ? 15.5
+                          : wideDecorated
+                          ? 15
+                          : 16,
+                      height: workbench
+                          ? 1.55
+                          : wideDecorated
+                          ? 1.6
+                          : 1.45,
+                      color: fireside
+                          ? FiresideComposerSurface.textColor
+                          : frostSnow
+                          ? FrostSnowComposerSurface.textColor
+                          : null,
+                    );
             final painter = TextPainter(
               text: TextSpan(
                 text: widget.textController.text.isEmpty
@@ -391,12 +494,20 @@ class AssistantComposerState extends State<AssistantComposer>
               maxLines: 1,
             )..layout(maxWidth: textWidth);
             final expanded =
+                wideDecorated ||
                 (mobileKeyboard && !_keyboardClosing) ||
                 (_pickerOpen && _pickerHeldExpanded) ||
                 widget.textController.text.contains('\n') ||
                 painter.didExceedMaxLines;
             painter.dispose();
-            final fieldWidth = expanded ? constraints.maxWidth - 34 : textWidth;
+            final fieldWidth = expanded
+                ? constraints.maxWidth -
+                      (wideDecorated
+                          ? 48
+                          : compactDecorated
+                          ? 36
+                          : 34)
+                : textWidth;
             final lines = TextPainter(
               text: TextSpan(
                 text: '${widget.textController.text} ',
@@ -420,7 +531,12 @@ class AssistantComposerState extends State<AssistantComposer>
                 focusNode: _focus,
                 controller: widget.textController,
                 style: textStyle,
-                minLines: 1,
+                cursorColor: frostSnow
+                    ? const Color(0xFFBAE6FD)
+                    : fireside
+                    ? FiresideComposerSurface.actionColor
+                    : null,
+                minLines: workbench ? 2 : 1,
                 maxLines: 5,
                 keyboardType: TextInputType.multiline,
                 textInputAction: TextInputAction.newline,
@@ -430,6 +546,13 @@ class AssistantComposerState extends State<AssistantComposer>
                     '询问桌游助手',
                     'Ask the board game assistant',
                   ),
+                  hintStyle: decorated
+                      ? textStyle.copyWith(
+                          color: fireside
+                              ? FiresideComposerSurface.hintColor
+                              : FrostSnowComposerSurface.hintColor,
+                        )
+                      : null,
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
@@ -446,6 +569,15 @@ class AssistantComposerState extends State<AssistantComposer>
             final contextButton = Builder(
               builder: (buttonContext) => IconButton(
                 key: const ValueKey('assistant-context-button'),
+                style: IconButton.styleFrom(
+                  minimumSize: Size.square(toolSize),
+                  maximumSize: Size.square(toolSize),
+                  tapTargetSize: workbench
+                      ? MaterialTapTargetSize.shrinkWrap
+                      : null,
+                  padding: EdgeInsets.zero,
+                ),
+                color: toolColor,
                 tooltip: copy.assistantContextTitle,
                 onPressed: () => showAssistantContextMenu(
                   buttonContext,
@@ -455,7 +587,7 @@ class AssistantComposerState extends State<AssistantComposer>
                 icon: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    const Icon(Icons.add_rounded),
+                    const Icon(Icons.add_rounded, size: 22),
                     if (widget.controller.assistantKnowledgeAvailable &&
                         (!widget.useGlobalMode ||
                             widget.controller.globalUseCurrentGameKnowledge))
@@ -466,7 +598,9 @@ class AssistantComposerState extends State<AssistantComposer>
                           width: 6,
                           height: 6,
                           decoration: BoxDecoration(
-                            color: palette.primary,
+                            color: frostSnow
+                                ? const Color(0xFFBAE6FD)
+                                : palette.primary,
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -479,7 +613,11 @@ class AssistantComposerState extends State<AssistantComposer>
               controller: widget.controller,
               enabled: true,
               compact: true,
-              iconOnly: true,
+              iconOnly: !workbench,
+              workbench: workbench,
+              workbenchFill: workbenchPillFill,
+              workbenchHover: workbenchPillHover,
+              iconColor: decorated || workbench ? toolColor : null,
               useGlobalMode: widget.useGlobalMode,
               onOpenChanged: (open) {
                 if (mounted) {
@@ -505,9 +643,40 @@ class AssistantComposerState extends State<AssistantComposer>
                 child: AnimatedContainer(
                   duration: AppMotion.duration(context),
                   decoration: BoxDecoration(
-                    color: enabled
-                        ? palette.primary
-                        : palette.disabledBackground,
+                    color: fireside
+                        ? (enabled
+                              ? FiresideComposerSurface.actionColor
+                              : const Color(0xFFEFDBCB))
+                        : frostSnow
+                        ? (enabled
+                              ? FrostSnowComposerSurface.actionBackground
+                              : FrostSnowComposerSurface
+                                    .disabledActionBackground)
+                        : (enabled
+                              ? palette.textPrimary
+                              : palette.disabledBackground),
+                    gradient:
+                        !workbench &&
+                            fireside &&
+                            enabled &&
+                            !MediaQuery.highContrastOf(context)
+                        ? FiresideComposerSurface.actionGradient
+                        : null,
+                    boxShadow:
+                        !workbench &&
+                            decorated &&
+                            enabled &&
+                            !MediaQuery.highContrastOf(context)
+                        ? (fireside
+                              ? const [
+                                  BoxShadow(
+                                    color: Color(0x55F05136),
+                                    blurRadius: 12,
+                                    offset: Offset(0, 4),
+                                  ),
+                                ]
+                              : FrostSnowComposerSurface.actionShadows)
+                        : null,
                     borderRadius: BorderRadius.circular(24),
                   ),
                   child: IconButton(
@@ -529,10 +698,21 @@ class AssistantComposerState extends State<AssistantComposer>
                         ? widget.onMicTap
                         : null,
                     style: IconButton.styleFrom(
-                      foregroundColor: palette.onPrimary,
-                      disabledForegroundColor: palette.disabledForeground,
-                      minimumSize: const Size.square(48),
-                      maximumSize: const Size.square(48),
+                      foregroundColor: fireside
+                          ? Colors.white
+                          : frostSnow
+                          ? FrostSnowComposerSurface.actionForeground
+                          : palette.surface,
+                      disabledForegroundColor: fireside
+                          ? FiresideComposerSurface.toolColor
+                          : frostSnow
+                          ? FrostSnowComposerSurface.disabledActionForeground
+                          : palette.disabledForeground,
+                      minimumSize: Size.square(toolSize),
+                      maximumSize: Size.square(toolSize),
+                      tapTargetSize: workbench
+                          ? MaterialTapTargetSize.shrinkWrap
+                          : null,
                       padding: EdgeInsets.zero,
                     ),
                     icon: AnimatedSwitcher(
@@ -547,10 +727,48 @@ class AssistantComposerState extends State<AssistantComposer>
                 ),
               ),
             );
+            final toolbar = Row(
+              children: [
+                contextButton,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Flexible(child: model),
+                      if (widget.onMicTap != null) ...[
+                        const SizedBox(width: 4),
+                        IconButton(
+                          tooltip: listening
+                              ? copy.tapToStop
+                              : copy.speechReady,
+                          onPressed: sending ? null : widget.onMicTap,
+                          color: toolColor,
+                          style: IconButton.styleFrom(
+                            minimumSize: Size.square(toolSize),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            padding: EdgeInsets.zero,
+                          ),
+                          icon: Icon(
+                            listening
+                                ? Icons.stop_rounded
+                                : Icons.mic_none_rounded,
+                            size: 19,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: 6),
+                      action,
+                    ],
+                  ),
+                ),
+              ],
+            );
             // Keep the input and picker in the same slots during keyboard and
             // line-count transitions. Reparenting the EditableText between a
             // Row and Column tears down focus/input state and moves the popup.
-            return TextFieldTapRegion(
+            final composer = KeyedSubtree(
+              key: _composerBodyKey,
               child: AnimatedContainer(
                 key: ValueKey(
                   widget.desktop
@@ -559,81 +777,176 @@ class AssistantComposerState extends State<AssistantComposer>
                 ),
                 duration: motion,
                 curve: AppMotion.curve,
-                height: contentHeight + 12,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                decoration: BoxDecoration(
-                  color: palette.surface,
-                  borderRadius: BorderRadius.circular(expanded ? 25 : 32),
-                  border: Border.all(
-                    color: _focused
-                        ? palette.primary.withValues(alpha: .28)
-                        : palette.outline.withValues(alpha: .5),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: palette.shadow.withValues(
-                        alpha: _focused ? .10 : .065,
+                height: workbench
+                    ? null
+                    : contentHeight +
+                          (wideDecorated
+                              ? 24
+                              : compactDecorated
+                              ? 16
+                              : 12),
+                padding: workbench
+                    ? (decorated
+                          ? const EdgeInsets.fromLTRB(16, 11, 16, 11)
+                          : const EdgeInsets.fromLTRB(12, 8, 12, 9))
+                    : EdgeInsets.symmetric(
+                        horizontal: horizontalPad,
+                        vertical: verticalPad,
                       ),
-                      blurRadius: _focused ? 24 : 18,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Stack(
-                  clipBehavior: Clip.hardEdge,
-                  children: [
-                    AnimatedPositioned(
-                      duration: motion,
-                      curve: AppMotion.curve,
-                      left: expanded ? 8 : 48,
-                      right: expanded ? 8 : (showModel ? 96 : 48),
-                      top: expanded ? 0 : (contentHeight - fieldHeight) / 2,
-                      height: fieldHeight,
-                      child: field,
-                    ),
-                    AnimatedPositioned(
-                      duration: motion,
-                      curve: AppMotion.curve,
-                      left: 0,
-                      bottom: expanded ? 0 : (contentHeight - 48) / 2,
-                      child: contextButton,
-                    ),
-                    AnimatedPositioned(
-                      duration: motion,
-                      curve: AppMotion.curve,
-                      right: 48,
-                      bottom: expanded ? 0 : (contentHeight - 48) / 2,
-                      child: ExcludeFocus(
-                        excluding: !showModel,
-                        child: ExcludeSemantics(
-                          excluding: !showModel,
-                          child: IgnorePointer(
-                            ignoring: !showModel,
-                            child: AnimatedOpacity(
-                              opacity: showModel ? 1 : 0,
-                              duration: AppMotion.duration(
-                                context,
-                                AppMotion.feedback,
-                              ),
-                              child: Offstage(
-                                offstage: !showModel,
-                                child: model,
+                decoration: decorated
+                    ? null
+                    : BoxDecoration(
+                        color: palette.surface,
+                        borderRadius: BorderRadius.circular(
+                          workbench
+                              ? 18
+                              : expanded
+                              ? 24
+                              : 28,
+                        ),
+                        border: Border.all(
+                          color: workbench
+                              ? (_focused ? palette.focusRing : palette.outline)
+                              : Theme.of(context).brightness == Brightness.dark
+                              ? Colors.white.withValues(
+                                  alpha: _focused ? .2 : .1,
+                                )
+                              : palette.textPrimary.withValues(
+                                  alpha: _focused ? .16 : .085,
+                                ),
+                        ),
+                        boxShadow: [
+                          if (workbench && _focused)
+                            BoxShadow(
+                              color: palette.focusRing.withValues(alpha: .08),
+                              spreadRadius: 2,
+                            ),
+                          BoxShadow(
+                            color: palette.shadow.withValues(
+                              alpha:
+                                  Theme.of(context).brightness ==
+                                      Brightness.dark
+                                  ? (_focused ? .4 : .3)
+                                  : (_focused ? .09 : .06),
+                            ),
+                            blurRadius: workbench
+                                ? 10
+                                : _focused
+                                ? 24
+                                : 20,
+                            offset: Offset(0, workbench ? 3 : 6),
+                          ),
+                        ],
+                      ),
+                child: workbench
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [field, toolbar],
+                      )
+                    : Stack(
+                        clipBehavior: decorated ? Clip.none : Clip.hardEdge,
+                        children: [
+                          AnimatedPositioned(
+                            duration: motion,
+                            curve: AppMotion.curve,
+                            left: expanded ? 8 : 48,
+                            right: expanded ? 8 : (showModel ? 96 : 48),
+                            top: 0,
+                            height: expanded ? fieldHeight : contentHeight,
+                            child: Align(
+                              alignment: expanded
+                                  ? Alignment.topLeft
+                                  : Alignment.centerLeft,
+                              child: field,
+                            ),
+                          ),
+                          AnimatedPositioned(
+                            duration: motion,
+                            curve: AppMotion.curve,
+                            left: 0,
+                            bottom: expanded ? 0 : (contentHeight - 48) / 2,
+                            child: contextButton,
+                          ),
+                          AnimatedPositioned(
+                            duration: motion,
+                            curve: AppMotion.curve,
+                            left: wideDecorated ? 48 : null,
+                            right: wideDecorated ? null : 48,
+                            bottom: expanded ? 0 : (contentHeight - 48) / 2,
+                            child: ExcludeFocus(
+                              excluding: !showModel,
+                              child: ExcludeSemantics(
+                                excluding: !showModel,
+                                child: IgnorePointer(
+                                  ignoring: !showModel,
+                                  child: AnimatedOpacity(
+                                    opacity: showModel ? 1 : 0,
+                                    duration: AppMotion.duration(
+                                      context,
+                                      AppMotion.feedback,
+                                    ),
+                                    child: Offstage(
+                                      offstage: !showModel,
+                                      child: model,
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                        ),
+                          AnimatedPositioned(
+                            duration: motion,
+                            curve: AppMotion.curve,
+                            right: 0,
+                            bottom: expanded ? 0 : (contentHeight - 48) / 2,
+                            child: action,
+                          ),
+                        ],
                       ),
-                    ),
-                    AnimatedPositioned(
-                      duration: motion,
-                      curve: AppMotion.curve,
-                      right: 0,
-                      bottom: expanded ? 0 : (contentHeight - 48) / 2,
-                      child: action,
-                    ),
-                  ],
-                ),
               ),
+            );
+            final bool keyboardOpen =
+                mobileKeyboard || (widget.keyboardVisible ?? keyboardInset > 0);
+            // Keep the same editable child mounted even when a browser resize
+            // changes whether the equipped skin is available at this width.
+            return TextFieldTapRegion(
+              child: fireside
+                  ? Padding(
+                      padding: EdgeInsets.only(
+                        bottom: compactDecorated ? 0 : 12,
+                      ),
+                      child: FiresideComposerSurface(
+                        textController: widget.textController,
+                        focused: _focused,
+                        sendPulse: _sendPulse,
+                        compact: compactDecorated,
+                        capsule: compactDecorated && !expanded,
+                        suppressAtmosphere: listening,
+                        emberHeight: compactDecorated
+                            ? (keyboardOpen ? 44.0 : 68.0)
+                            : null,
+                        child: composer,
+                      ),
+                    )
+                  : frostSnow
+                  ? Padding(
+                      padding: EdgeInsets.only(
+                        bottom: compactDecorated ? 0 : 4,
+                      ),
+                      child: FrostSnowComposerSurface(
+                        focused: _focused,
+                        sendPulse: _sendPulse,
+                        compact: compactDecorated,
+                        capsule: compactDecorated && !expanded,
+                        suppressCurtain: listening,
+                        curtainHeight: compactDecorated
+                            ? (keyboardOpen ? 44.0 : 64.0)
+                            : null,
+                        child: composer,
+                      ),
+                    )
+                  : composer,
             );
           },
         );

@@ -12,11 +12,15 @@ class AssistantAnswerModeSelector extends StatefulWidget {
     required this.useGlobalMode,
     required this.enabled,
     this.iconOnly = false,
+    this.workbenchColor,
+    this.workbenchHover,
   });
   final AppController controller;
   final bool useGlobalMode;
   final bool enabled;
   final bool iconOnly;
+  final Color? workbenchColor;
+  final Color? workbenchHover;
   @override
   State<AssistantAnswerModeSelector> createState() =>
       _AssistantAnswerModeSelectorState();
@@ -26,6 +30,7 @@ class _AssistantAnswerModeSelectorState
     extends State<AssistantAnswerModeSelector> {
   bool _saving = false;
   bool _open = false;
+  bool _hovered = false;
 
   Future<void> _select(bool value) async {
     if (!value && !widget.controller.assistantKnowledgeAvailable) return;
@@ -70,8 +75,11 @@ class _AssistantAnswerModeSelectorState
       useGlobalMode: widget.useGlobalMode,
     );
     final knowledgeAvailable = widget.controller.assistantKnowledgeAvailable;
+    final workbench = widget.workbenchColor != null;
     String label(bool value) => value
         ? copy.smartSupplementLabel
+        : workbench
+        ? copy.knowledgeOnlyLabel
         : copy.localized('知识库', 'Knowledge base');
     IconData icon(bool value) =>
         value ? Icons.auto_awesome_outlined : Icons.menu_book_outlined;
@@ -165,57 +173,79 @@ class _AssistantAnswerModeSelectorState
             ),
           ),
       ],
-      child: AnimatedContainer(
-        duration: AppMotion.duration(context),
-        constraints: widget.iconOnly
-            ? const BoxConstraints.tightFor(width: 48, height: 48)
-            : null,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-        decoration: BoxDecoration(
-          color: _open
-              ? palette.primaryContainer.withValues(alpha: .45)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (_saving)
-              SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: palette.primary,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: AnimatedContainer(
+          duration: AppMotion.duration(context),
+          constraints: widget.iconOnly
+              ? const BoxConstraints.tightFor(width: 48, height: 48)
+              : workbench
+              ? const BoxConstraints(minHeight: 30)
+              : null,
+          padding: workbench
+              ? const EdgeInsets.symmetric(horizontal: 8, vertical: 5)
+              : const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          decoration: BoxDecoration(
+            color: _open || (workbench && _hovered)
+                ? (widget.workbenchHover ??
+                      palette.primaryContainer.withValues(
+                        alpha: workbench ? .65 : .45,
+                      ))
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(workbench ? 16 : 12),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (_saving)
+                SizedBox(
+                  width: workbench ? 14 : 18,
+                  height: workbench ? 14 : 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: palette.primary,
+                  ),
+                )
+              else
+                Icon(
+                  icon(smart),
+                  color:
+                      widget.workbenchColor ??
+                      (widget.iconOnly ? palette.textPrimary : palette.primary),
+                  size: workbench
+                      ? 14
+                      : widget.iconOnly
+                      ? 22
+                      : 18,
                 ),
-              )
-            else
-              Icon(
-                icon(smart),
-                color: widget.iconOnly ? palette.textPrimary : palette.primary,
-                size: widget.iconOnly ? 22 : 18,
-              ),
-            if (!widget.iconOnly) ...[
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  label(smart),
-                  style: textStyle?.copyWith(color: palette.textPrimary),
+              if (!widget.iconOnly) ...[
+                SizedBox(width: workbench ? 4 : 8),
+                Flexible(
+                  child: Text(
+                    label(smart),
+                    maxLines: workbench ? 1 : null,
+                    overflow: workbench ? TextOverflow.ellipsis : null,
+                    style: textStyle?.copyWith(
+                      fontSize: workbench ? 12 : null,
+                      color: widget.workbenchColor ?? palette.textPrimary,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 5),
-              AnimatedRotation(
-                turns: _open ? .5 : 0,
-                duration: AppMotion.duration(context),
-                child: Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 16,
-                  color: palette.textSecondary,
+                SizedBox(width: workbench ? 3 : 5),
+                AnimatedRotation(
+                  turns: _open ? .5 : 0,
+                  duration: AppMotion.duration(context),
+                  child: Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: workbench ? 15 : 16,
+                    color: widget.workbenchColor ?? palette.textSecondary,
+                  ),
                 ),
-              ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

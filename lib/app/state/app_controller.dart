@@ -58,6 +58,7 @@ import '../../features/assistant/services/ai_error_presenter.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/palette_registry.dart';
 import '../../core/localization/app_copy.dart';
+import '../../features/skins/models/skin_shop_models.dart';
 
 part 'app_controller/collections.dart';
 part 'app_controller/gallery.dart';
@@ -72,6 +73,7 @@ part 'app_controller/catalog.dart';
 part 'app_controller/library_updates.dart';
 part 'app_controller/documents.dart';
 part 'app_controller/identity_scope.dart';
+part 'app_controller/skin_shop.dart';
 
 enum AiModelLoadState { idle, loading, success, empty, failure }
 
@@ -314,6 +316,7 @@ class AppController extends ChangeNotifier {
 
   AppLanguage _language = AppLanguage.zhHans;
   ColorSchemeOption _colorScheme;
+  SkinShopState _skinShopState = SkinShopState.initial();
   bool _voiceReplyEnabled = true;
   AssistantMode _assistantMode = AssistantMode.textAndDictation;
   bool _checkForUpdates = true;
@@ -948,6 +951,8 @@ class AppController extends ChangeNotifier {
   Future<void> _restoreStartupData() async {
     _language = await _preferencesService.loadLanguage();
     _colorScheme = await _preferencesService.loadColorScheme();
+    _skinShopState = await _preferencesService.loadSkinShopState();
+    await applySeasonalSkinAutoEquip(notify: false);
     _voiceReplyEnabled = await _preferencesService.loadVoiceReplyEnabled();
     final AssistantMode savedAssistantMode = await _preferencesService
         .loadAssistantMode();

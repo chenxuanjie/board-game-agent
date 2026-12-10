@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/localization/app_copy.dart';
 import '../../core/theme/app_motion.dart';
+import '../shared/assistant/desktop_assistant_colors.dart';
 import 'desktop_responsive.dart';
 import 'theme.dart';
 
@@ -9,6 +10,8 @@ class DesktopSidebar extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelect;
   final bool compact;
+  final bool assistantRail;
+  final bool matchFullHeader;
   final double? width;
   final AppCopy copy;
 
@@ -18,6 +21,8 @@ class DesktopSidebar extends StatelessWidget {
     required this.onSelect,
     required this.copy,
     this.compact = false,
+    this.assistantRail = false,
+    this.matchFullHeader = false,
     this.width,
   });
 
@@ -35,6 +40,26 @@ class DesktopSidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final metrics = DesktopMetricsScope.of(context);
+    final workbench = assistantRail
+        ? DesktopAssistantColors.palette(context)
+        : null;
+    // Keep the exact same header offset, row height, stride, and icon size
+    // as the non-assistant sidebar at the current viewport tier so switching
+    // into AI Assistant keeps every nav icon anchored under the pointer.
+    final double tileHeight = metrics.px(44);
+    final double tileGap = metrics.px(3);
+    final double tileRadius = metrics.radius(11);
+    final double headerMinHeight = metrics.px(
+      compact && !matchFullHeader
+          ? _compactHeaderHeight
+          : (copy.isChinese ? _headerHeight : 216),
+    );
+    final Color compactIndicatorFill = assistantRail
+        ? workbench!.primaryContainer
+        : desktopColors(context).brown.withValues(alpha: .12);
+    final Color compactIndicatorBar = assistantRail
+        ? workbench!.focusRing
+        : desktopColors(context).orange;
     final body = Container(
       key: ValueKey<String>(
         compact ? 'desktop-sidebar-rail' : 'desktop-sidebar-full',
@@ -46,8 +71,16 @@ class DesktopSidebar extends StatelessWidget {
               : metrics.px(DesktopResponsive.fullSidebarWidth)),
       height: double.infinity,
       decoration: BoxDecoration(
-        color: desktopColors(context).sidebar,
-        border: Border(right: BorderSide(color: desktopColors(context).line)),
+        color: assistantRail
+            ? DesktopAssistantColors.rail(context)
+            : desktopColors(context).sidebar,
+        border: Border(
+          right: BorderSide(
+            color: assistantRail
+                ? workbench!.outline
+                : desktopColors(context).line,
+          ),
+        ),
       ),
       child: Stack(
         children: [
@@ -88,19 +121,13 @@ class DesktopSidebar extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minHeight: metrics.px(
-                      compact
-                          ? _compactHeaderHeight
-                          : (copy.isChinese ? _headerHeight : 216),
-                    ),
-                  ),
+                  constraints: BoxConstraints(minHeight: headerMinHeight),
                   child: compact
                       ? Align(
                           alignment: Alignment.topCenter,
                           child: Image.asset(
                             'assets/desktop/home/logo.png',
-                            key: ValueKey<String>('desktop-sidebar-logo'),
+                            key: const ValueKey<String>('desktop-sidebar-logo'),
                             width: metrics.px(48),
                             height: metrics.px(48),
                             fit: BoxFit.contain,
@@ -113,7 +140,9 @@ class DesktopSidebar extends StatelessWidget {
                               padding: EdgeInsets.only(left: metrics.px(21)),
                               child: Image.asset(
                                 'assets/desktop/home/logo.png',
-                                key: ValueKey<String>('desktop-sidebar-logo'),
+                                key: const ValueKey<String>(
+                                  'desktop-sidebar-logo',
+                                ),
                                 width: metrics.px(77),
                                 height: metrics.px(72),
                                 fit: BoxFit.contain,
@@ -145,20 +174,36 @@ class DesktopSidebar extends StatelessWidget {
                       key: ValueKey('desktop-navigation-indicator'),
                       duration: AppMotion.duration(context, AppMotion.content),
                       curve: AppMotion.curve,
-                      top: metrics.px(47.0 * selectedIndex),
+                      top: (tileHeight + tileGap) * selectedIndex,
                       left: 0,
                       right: 0,
-                      height: metrics.px(44),
+                      height: tileHeight,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(
-                            metrics.radius(11),
-                          ),
-                          color: null,
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFFFF5D45), Color(0xFFFF9D58)],
-                          ),
+                          borderRadius: BorderRadius.circular(tileRadius),
+                          color: compact ? compactIndicatorFill : null,
+                          gradient: compact
+                              ? null
+                              : const LinearGradient(
+                                  colors: [
+                                    Color(0xFFFF5D45),
+                                    Color(0xFFFF9D58),
+                                  ],
+                                ),
                         ),
+                        child: !compact
+                            ? null
+                            : Align(
+                                alignment: Alignment.centerLeft,
+                                child: Container(
+                                  width: 3,
+                                  height: 18,
+                                  decoration: BoxDecoration(
+                                    color: compactIndicatorBar,
+                                    borderRadius: BorderRadius.circular(3),
+                                  ),
+                                ),
+                              ),
                       ),
                     ),
                     Column(
@@ -172,6 +217,24 @@ class DesktopSidebar extends StatelessWidget {
                             label: copy.localized(_items[i].zh, _items[i].en),
                             selected: i == selectedIndex,
                             compact: compact,
+                            tileHeight: tileHeight,
+                            tileGap: tileGap,
+                            tileRadius: tileRadius,
+                            iconTint: assistantRail
+                                ? (i == selectedIndex
+                                      ? workbench!.textPrimary
+                                      : workbench!.textSecondary)
+                                : compact && i == selectedIndex
+                                ? desktopColors(context).brown
+                                : null,
+                            hoverFill: assistantRail
+                                ? workbench!.primaryContainer.withValues(
+                                    alpha: .55,
+                                  )
+                                : null,
+                            focusBorderColor: assistantRail
+                                ? workbench!.focusRing
+                                : null,
                             onTap: () {
                               // Reselecting the game library refreshes it too.
                               if (i != selectedIndex || i == 1) onSelect(i);
@@ -197,6 +260,12 @@ class _NavTile extends StatefulWidget {
   final bool selected;
   final VoidCallback? onTap;
   final bool compact;
+  final double tileHeight;
+  final double tileGap;
+  final double tileRadius;
+  final Color? iconTint;
+  final Color? hoverFill;
+  final Color? focusBorderColor;
 
   const _NavTile({
     super.key,
@@ -204,6 +273,12 @@ class _NavTile extends StatefulWidget {
     required this.label,
     required this.selected,
     this.compact = false,
+    required this.tileHeight,
+    required this.tileGap,
+    required this.tileRadius,
+    this.iconTint,
+    this.hoverFill,
+    this.focusBorderColor,
     this.onTap,
   });
 
@@ -219,31 +294,34 @@ class _NavTileState extends State<_NavTile> {
   Widget build(BuildContext context) {
     final metrics = DesktopMetricsScope.of(context);
     final active = widget.selected;
+    final double iconSize = metrics.px(28);
     final tile = MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => hovering = true),
       onExit: (_) => setState(() => hovering = false),
       child: InkWell(
         onTap: widget.onTap,
-        borderRadius: BorderRadius.circular(metrics.radius(11)),
+        borderRadius: BorderRadius.circular(widget.tileRadius),
         onFocusChange: (value) => setState(() => focused = value),
         child: AnimatedContainer(
           duration: AppMotion.duration(context),
           curve: AppMotion.curve,
-          height: metrics.px(44),
-          margin: EdgeInsets.only(bottom: metrics.px(3)),
+          height: widget.tileHeight,
+          margin: EdgeInsets.only(bottom: widget.tileGap),
           padding: EdgeInsets.symmetric(
-            horizontal: metrics.px(widget.compact ? 0 : 14),
+            horizontal: widget.compact ? 0 : metrics.px(14),
           ),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(metrics.radius(11)),
-            color: !active && hovering ? Color(0x0B9A5B38) : null,
+            borderRadius: BorderRadius.circular(widget.tileRadius),
+            color: !active && hovering
+                ? (widget.hoverFill ?? const Color(0x0B9A5B38))
+                : null,
           ),
           foregroundDecoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(metrics.radius(11)),
+            borderRadius: BorderRadius.circular(widget.tileRadius),
             border: Border.all(
               color: focused
-                  ? (desktopColors(context).brown)
+                  ? (widget.focusBorderColor ?? desktopColors(context).brown)
                   : Colors.transparent,
               width: 2,
             ),
@@ -254,14 +332,16 @@ class _NavTileState extends State<_NavTile> {
                 : MainAxisAlignment.start,
             children: [
               ColorFiltered(
-                colorFilter: active
+                colorFilter: widget.iconTint != null
+                    ? ColorFilter.mode(widget.iconTint!, BlendMode.srcIn)
+                    : active
                     ? ColorFilter.mode(Colors.white, BlendMode.srcIn)
                     : ColorFilter.mode(Colors.transparent, BlendMode.dst),
                 child: Image.asset(
                   'assets/desktop/home/sidebar_icons/${widget.asset}',
                   key: ValueKey<String>('desktop-sidebar-icon-${widget.asset}'),
-                  width: metrics.px(28),
-                  height: metrics.px(28),
+                  width: iconSize,
+                  height: iconSize,
                   fit: BoxFit.contain,
                   filterQuality: FilterQuality.high,
                 ),

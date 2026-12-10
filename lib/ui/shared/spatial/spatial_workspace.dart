@@ -23,6 +23,7 @@ import '../game_ranking_screen.dart';
 import '../ranking_navigation.dart';
 import '../library_update_review.dart';
 import '../app_modals.dart';
+import '../assistant/desktop_assistant_colors.dart';
 import '../app_failure_notice.dart';
 import '../../desktop/business_panes.dart';
 import '../../desktop/games_pane.dart';
@@ -272,11 +273,13 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
           _compactLayout = mobile;
           if (_page == 'games') _restoreLibrarySearch();
         }
+        final assistantRail =
+            !mobile && _page == 'assistant' && _detail == null;
         final width = mobile
             ? box.maxWidth * .95
             : tablet
             ? box.maxWidth * .94
-            : math.min(1160.0, box.maxWidth - 32);
+            : math.min(assistantRail ? 1480.0 : 1160.0, box.maxWidth - 32);
         final height = mobile
             ? box.maxHeight * .94
             : math.min(tablet ? 720.0 : 710.0, box.maxHeight - 64);
@@ -287,7 +290,10 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
           embedded: nativeDesktop,
           child: Row(
             children: [
-              if (!mobile) _sidebar(tablet),
+              if (assistantRail)
+                _assistantRail()
+              else if (!mobile)
+                _sidebar(tablet),
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, contentBox) => DesktopMetricsScope(
@@ -330,7 +336,10 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
                           if (_page != null)
                             MaterialPage<void>(
                               key: ValueKey('spatial-$_page-route'),
-                              child: _businessPage(wide: !mobile),
+                              child: _businessPage(
+                                wide: !mobile,
+                                viewportWidth: box.maxWidth,
+                              ),
                             ),
                           if (_detail != null)
                             MaterialPage<void>(
@@ -390,6 +399,129 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
     ),
   );
 
+  static const _mainItems = [
+    ('home', '首页', Icons.home_rounded),
+    ('games', '桌游库', Icons.grid_view_rounded),
+    ('rankings', '排行榜', Icons.local_fire_department_rounded),
+    ('favorites', '我的喜欢', Icons.add_rounded),
+    ('assistant', 'AI 助手', Icons.auto_awesome_rounded),
+  ];
+  static const _collectionItems = [
+    ('recent', '最近浏览', Icons.history_rounded),
+    ('downloads', '资料下载', Icons.download_rounded),
+    ('account', '账户', Icons.person_outline_rounded),
+    ('settings', '设置', Icons.tune_rounded),
+  ];
+
+  Widget _assistantRail() {
+    final palette = DesktopAssistantColors.palette(context);
+    final items = [..._mainItems, ..._collectionItems];
+    final copy = c.copy;
+    final english = <String, String>{
+      'home': 'Home',
+      'games': 'Game Library',
+      'rankings': 'Rankings',
+      'favorites': 'My Likes',
+      'assistant': 'AI Assistant',
+      'recent': 'Recently viewed',
+      'downloads': 'Downloads',
+      'account': 'Account',
+      'settings': 'Settings',
+    };
+    return Material(
+      key: const ValueKey('spatial-assistant-rail'),
+      color: DesktopAssistantColors.rail(context),
+      child: Container(
+        width: 76,
+        decoration: BoxDecoration(
+          border: Border(right: BorderSide(color: palette.outline)),
+        ),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(10, 26, 10, 24),
+          children: [
+            // Match the full Spatial sidebar's header + search + section offset
+            // so switching into AI Assistant keeps every nav icon anchored in
+            // place under the user's pointer.
+            SizedBox(
+              height: 120,
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: Image.asset(
+                  'assets/desktop/home/logo.png',
+                  width: 34,
+                  height: 34,
+                  excludeFromSemantics: true,
+                ),
+              ),
+            ),
+            for (final (index, item) in items.indexed) ...[
+              if (index == _mainItems.length)
+                SizedBox(
+                  height: 48,
+                  child: Center(
+                    child: Divider(color: palette.outline, height: 1),
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: SizedBox(
+                  height: 34,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Semantics(
+                        selected: item.$1 == _menu,
+                        child: IconButton(
+                          key: ValueKey('spatial-menu-${item.$1}'),
+                          tooltip: copy.localized(item.$2, english[item.$1]!),
+                          onPressed: () => _select(item.$1),
+                          isSelected: item.$1 == _menu,
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size(52, 34),
+                            maximumSize: const Size(52, 34),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            padding: EdgeInsets.zero,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            backgroundColor: item.$1 == _menu
+                                ? palette.primaryContainer
+                                : null,
+                            hoverColor: palette.primaryContainer.withValues(
+                              alpha: .55,
+                            ),
+                            foregroundColor: item.$1 == _menu
+                                ? palette.textPrimary
+                                : palette.textSecondary,
+                          ),
+                          icon: Icon(item.$3, size: 17),
+                        ),
+                      ),
+                      if (item.$1 == _menu)
+                        Positioned(
+                          left: 2,
+                          child: IgnorePointer(
+                            child: Container(
+                              width: 3,
+                              height: 16,
+                              decoration: BoxDecoration(
+                                color: palette.focusRing,
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _sidebar(bool tablet, {VoidCallback? dismiss}) => Container(
     key: const ValueKey('spatial-sidebar'),
     width: tablet ? 180 : 220,
@@ -408,17 +540,23 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
     ),
     child: ListView(
       children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 6),
-          child: Text(
-            c.copy.appTitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: const Color(0xFFE50914),
-              fontSize: c.copy.isChinese ? 24 : 18,
-              fontWeight: FontWeight.w900,
-              letterSpacing: c.copy.isChinese ? -1.2 : -0.4,
+        SizedBox(
+          height: 36,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: Text(
+                c.copy.appTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: const Color(0xFFE50914),
+                  fontSize: c.copy.isChinese ? 24 : 18,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: c.copy.isChinese ? -1.2 : -0.4,
+                ),
+              ),
             ),
           ),
         ),
@@ -472,44 +610,43 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
           ),
         ),
         const SizedBox(height: 18),
-        const Padding(
-          padding: EdgeInsets.only(left: 10, bottom: 4),
-          child: Text(
-            'HOME',
-            style: TextStyle(
-              fontSize: 8.5,
-              letterSpacing: 1.2,
-              color: Colors.white38,
+        const SizedBox(
+          height: 16,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Padding(
+              padding: EdgeInsets.only(left: 10),
+              child: Text(
+                'HOME',
+                style: TextStyle(
+                  fontSize: 8.5,
+                  letterSpacing: 1.2,
+                  color: Colors.white38,
+                ),
+              ),
             ),
           ),
         ),
-        for (final item in const [
-          ('home', '首页', Icons.home_rounded),
-          ('games', '桌游库', Icons.grid_view_rounded),
-          ('rankings', '排行榜', Icons.local_fire_department_rounded),
-          ('favorites', '我的喜欢', Icons.add_rounded),
-          ('assistant', 'AI 助手', Icons.auto_awesome_rounded),
-        ])
-          _menuItem(item, dismiss: dismiss),
+        for (final item in _mainItems) _menuItem(item, dismiss: dismiss),
         const SizedBox(height: 24),
-        const Padding(
-          padding: EdgeInsets.only(left: 10, bottom: 12),
-          child: Text(
-            'MY COLLECTION',
-            style: TextStyle(
-              fontSize: 8.5,
-              letterSpacing: 1.2,
-              color: Colors.white38,
+        const SizedBox(
+          height: 24,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Padding(
+              padding: EdgeInsets.only(left: 10),
+              child: Text(
+                'MY COLLECTION',
+                style: TextStyle(
+                  fontSize: 8.5,
+                  letterSpacing: 1.2,
+                  color: Colors.white38,
+                ),
+              ),
             ),
           ),
         ),
-        for (final item in const [
-          ('recent', '最近浏览', Icons.history_rounded),
-          ('downloads', '资料下载', Icons.download_rounded),
-          ('account', '账户', Icons.person_outline_rounded),
-          ('settings', '设置', Icons.tune_rounded),
-        ])
-          _menuItem(item, dismiss: dismiss),
+        for (final item in _collectionItems) _menuItem(item, dismiss: dismiss),
       ],
     ),
   );

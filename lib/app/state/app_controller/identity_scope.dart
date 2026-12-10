@@ -162,6 +162,7 @@ extension AppIdentityScopeController on AppController {
     _globalUseCurrentGameKnowledge = false;
     _selectedGameId = _games.firstOrNull?.id ?? 'puerto-rico';
     _gameGallerySelections = {};
+    _skinShopState = SkinShopState.initial();
     browseSession.reset();
     _favoriteStatistics = null;
     _nationalDayList = null;
@@ -190,6 +191,10 @@ extension AppIdentityScopeController on AppController {
     bool reloadConversations = true,
   }) async {
     await _restoreGameGallerySelections();
+    _skinShopState = await _preferencesService.loadSkinShopState().timeout(
+      const Duration(seconds: 8),
+    );
+    await applySeasonalSkinAutoEquip(notify: false);
     _voiceReplyEnabled = await _preferencesService
         .loadVoiceReplyEnabled()
         .timeout(const Duration(seconds: 8));

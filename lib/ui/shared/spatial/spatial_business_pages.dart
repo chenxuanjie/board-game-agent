@@ -3,7 +3,7 @@ part of 'spatial_workspace.dart';
 /// Desktop panes share business state with compact pages, without embedding a
 /// phone Scaffold, its brand header or its fixed content width on wide screens.
 extension _SpatialBusinessPages on _SpatialWorkspaceState {
-  Widget _businessPage({required bool wide}) {
+  Widget _businessPage({required bool wide, required double viewportWidth}) {
     final body = switch (_page) {
       'recommendations' => SpatialRecommendationsPage(
         controller: c,
@@ -24,6 +24,9 @@ extension _SpatialBusinessPages on _SpatialWorkspaceState {
             ? DesktopAssistantPane(
                 key: _assistantPane,
                 controller: c,
+                viewportWidth: viewportWidth,
+                onOpenGame: _openGame,
+                onOpenRules: _openDesktopRules,
                 onConfigureAi: () =>
                     _navigator.currentState?.pushNamed('/settings/ai'),
               )

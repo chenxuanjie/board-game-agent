@@ -23,9 +23,10 @@ import '../shared/library_check_actions.dart';
 import '../shared/loading_action_button.dart';
 import '../shared/resource_access_summary.dart';
 import '../shared/resource_connection_screen.dart';
-import '../shared/settings_kit/settings_kit.dart';
+import 'package:app_core/settings_ui.dart';
 import '../shared/settings_section_focus.dart';
 import '../shared/settings_transfer_screen.dart';
+import '../shared/skin_shop_screen.dart';
 import '../shared/theme_preview_miniature.dart';
 import 'android_public_reminders_tile.dart';
 
@@ -48,6 +49,7 @@ class MobileSettingsScreen extends StatefulWidget {
 }
 
 class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
+  final _realtimeVoiceInfoKey = GlobalKey<TooltipState>();
   late final SettingsTransferService _transfer =
       widget.transferService ??
       SettingsTransferService(controller: widget.controller);
@@ -89,6 +91,15 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
           transfer: _transfer,
           onImported: _importApplied,
         ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openSkinShop() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => SkinShopScreen(controller: widget.controller),
       ),
     );
     if (mounted) setState(() {});
@@ -275,30 +286,24 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                       for (int index = 0; index < 2; index++) ...<Widget>[
                         if (index > 0) const SizedBox(width: 10),
                         Expanded(
-                          child: _MobileThemeOptionCard(
-                            scheme: const <ColorSchemeOption>[
-                              ColorSchemeOption.warmwoodStudy,
-                              ColorSchemeOption.spatialCinema,
-                            ][index],
-                            selected:
-                                controller.colorScheme ==
-                                const <ColorSchemeOption>[
-                                  ColorSchemeOption.warmwoodStudy,
-                                  ColorSchemeOption.spatialCinema,
-                                ][index],
-                            title: copy.colorSchemeName(
-                              const <ColorSchemeOption>[
-                                ColorSchemeOption.warmwoodStudy,
-                                ColorSchemeOption.spatialCinema,
-                              ][index],
-                            ),
-                            activeLabel: copy.localized('使用中', 'Active'),
-                            onTap: () => controller.setColorScheme(
-                              const <ColorSchemeOption>[
-                                ColorSchemeOption.warmwoodStudy,
-                                ColorSchemeOption.spatialCinema,
-                              ][index],
-                            ),
+                          child: Builder(
+                            builder: (BuildContext _) {
+                              final ColorSchemeOption scheme =
+                                  const <ColorSchemeOption>[
+                                    ColorSchemeOption.warmwoodStudy,
+                                    ColorSchemeOption.spatialCinema,
+                                  ][index];
+                              return SettingsThemeOptionCard(
+                                key: ValueKey<String>(
+                                  'mobile-settings-theme-${scheme.code}',
+                                ),
+                                preview: ThemePreviewMiniature(scheme: scheme),
+                                selected: controller.colorScheme == scheme,
+                                title: copy.colorSchemeName(scheme),
+                                activeLabel: copy.localized('使用中', 'Active'),
+                                onTap: () => controller.setColorScheme(scheme),
+                              );
+                            },
                           ),
                         ),
                       ],
@@ -360,6 +365,29 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                   SettingsGroupCard(
                     children: <Widget>[
                       SettingsNavRow(
+                        key: const ValueKey<String>(
+                          'mobile-settings-skin-shop',
+                        ),
+                        title: copy.localized('皮肤商店', 'Skin Shop'),
+                        trailingBadge: SettingsStatusBadge(
+                          label: controller.hasActiveSeasonalFreeSkin()
+                              ? copy.localized('限时免费', 'Limited free')
+                              : controller.canClaimFreeSkin
+                              ? copy.localized('首款免费', 'Free pick')
+                              : copy.localized(
+                                  '${controller.skinCoins} 金币',
+                                  '${controller.skinCoins} coins',
+                                ),
+                          tone:
+                              controller.hasActiveSeasonalFreeSkin() ||
+                                  controller.canClaimFreeSkin
+                              ? SettingsStatusTone.success
+                              : SettingsStatusTone.warning,
+                          compact: true,
+                        ),
+                        onTap: _openSkinShop,
+                      ),
+                      SettingsNavRow(
                         key: const ValueKey<String>('mobile-settings-language'),
                         title: copy.languageTitle,
                         valueText: controller.language.label,
@@ -381,21 +409,7 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                             ? _toggleVoiceReply
                             : null,
                       ),
-                      SettingsCompactSwitchRow(
-                        key: const ValueKey<String>(
-                          'mobile-settings-realtime-voice',
-                        ),
-                        title: copy.assistantRealtimeModeLabel,
-                        subtitle: controller.realtimeVoiceAvailable
-                            ? null
-                            : copy.assistantRealtimeModeHint,
-                        value:
-                            controller.assistantMode ==
-                            AssistantMode.realtimeVoice,
-                        onChanged: controller.realtimeVoiceAvailable
-                            ? _toggleRealtimeVoice
-                            : null,
-                      ),
+                      _buildRealtimeVoiceRow(controller, copy, kitStyle),
                       if (!kIsWeb)
                         SettingsCompactSwitchRow(
                           key: const ValueKey<String>(
@@ -437,6 +451,51 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildRealtimeVoiceRow(
+    AppController controller,
+    AppCopy copy,
+    SettingsKitStyle style,
+  ) {
+    const rowKey = ValueKey<String>('mobile-settings-realtime-voice');
+    final selected = controller.assistantMode == AssistantMode.realtimeVoice;
+    if (controller.realtimeVoiceAvailable) {
+      return SettingsCompactSwitchRow(
+        key: rowKey,
+        title: copy.assistantRealtimeModeLabel,
+        value: selected,
+        onChanged: _toggleRealtimeVoice,
+      );
+    }
+
+    return SettingsNavRow(
+      key: rowKey,
+      title: copy.assistantRealtimeModeLabel,
+      showChevron: false,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Tooltip(
+            key: _realtimeVoiceInfoKey,
+            message: copy.assistantRealtimeModeHint,
+            triggerMode: TooltipTriggerMode.manual,
+            child: IconButton(
+              onPressed: () =>
+                  _realtimeVoiceInfoKey.currentState?.ensureTooltipVisible(),
+              icon: const Icon(Icons.info_outline_rounded, size: 20),
+              color: style.secondaryTextColor,
+              style: IconButton.styleFrom(minimumSize: const Size.square(48)),
+            ),
+          ),
+          Transform.scale(
+            scale: 0.84,
+            alignment: Alignment.centerRight,
+            child: Switch(value: selected, onChanged: null),
+          ),
+        ],
+      ),
     );
   }
 
@@ -491,9 +550,7 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
               ? copy.localized('登录账户', 'Sign in')
               : copy.localized('访客', 'Guest'));
     final String? subtitle = signedIn
-        ? (account.serviceAddress.trim().isNotEmpty
-              ? account.serviceAddress.trim()
-              : null)
+        ? null
         : (account.supportsSignIn
               ? copy.localized('同步偏好与托管服务', 'Sync preferences & services')
               : copy.localized('网页版暂不支持登录', 'Web sign-in unavailable'));
@@ -520,113 +577,6 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
       actionLabel: actionLabel,
       onTap: () => Navigator.of(context).push<void>(
         MaterialPageRoute<void>(builder: (_) => const AccountScreen()),
-      ),
-    );
-  }
-}
-
-class _MobileThemeOptionCard extends StatelessWidget {
-  const _MobileThemeOptionCard({
-    required this.scheme,
-    required this.selected,
-    required this.title,
-    required this.activeLabel,
-    required this.onTap,
-  });
-
-  final ColorSchemeOption scheme;
-  final bool selected;
-  final String title;
-  final String activeLabel;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final SettingsKitStyle style = SettingsKitScope.of(context);
-    final Duration duration = style.duration(context);
-    final TextStyle baseTitle =
-        Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: title,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: ValueKey<String>('mobile-settings-theme-${scheme.code}'),
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(13),
-          child: AnimatedContainer(
-            duration: duration,
-            curve: style.animationCurve,
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: selected ? style.selectedSurfaceColor : style.cardColor,
-              borderRadius: BorderRadius.circular(13),
-              border: Border.all(
-                color: selected ? style.accentColor : style.strongBorderColor,
-                width: selected ? 1.8 : 1,
-              ),
-              boxShadow: <BoxShadow>[
-                BoxShadow(
-                  color: style.shadowColor,
-                  blurRadius: 10,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                SizedBox(
-                  height: 66,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(7),
-                    child: ThemePreviewMiniature(scheme: scheme),
-                  ),
-                ),
-                const SizedBox(height: 9),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: AnimatedDefaultTextStyle(
-                        duration: duration,
-                        curve: style.animationCurve,
-                        style: baseTitle.copyWith(
-                          fontSize: 13,
-                          height: 1.2,
-                          fontWeight: selected
-                              ? FontWeight.w700
-                              : FontWeight.w600,
-                          color: style.textColor,
-                        ),
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                    AnimatedOpacity(
-                      duration: duration,
-                      opacity: selected ? 1.0 : 0.0,
-                      child: Text(
-                        activeLabel,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: style.isDark
-                              ? Colors.white
-                              : style.accentColor,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }
