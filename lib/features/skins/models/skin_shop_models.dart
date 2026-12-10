@@ -147,7 +147,7 @@ abstract final class SkinShopCatalog {
       slot: SkinSlot.composer,
       nameZh: '壁炉圣诞夜',
       nameEn: 'Fireside Christmas',
-      priceCoins: 200,
+      priceCoins: 50,
       recommendedTheme: ColorSchemeOption.warmwoodStudy,
     ),
     SkinDefinition(
@@ -155,7 +155,7 @@ abstract final class SkinShopCatalog {
       slot: SkinSlot.composer,
       nameZh: '冰霜落雪',
       nameEn: 'Frost & Snow Dust',
-      priceCoins: 300,
+      priceCoins: 100,
       recommendedTheme: ColorSchemeOption.spatialCinema,
       seasonalFreeWindow: christmasFreeWindow,
       autoEquipOnFirstSeasonalVisit: true,
