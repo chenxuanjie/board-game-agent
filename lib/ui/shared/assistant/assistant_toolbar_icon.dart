@@ -12,6 +12,7 @@ enum AssistantVectorGlyph {
   delete,
   share,
   drawerClose,
+  inspector,
   copy,
   speak,
   retry,
@@ -251,6 +252,16 @@ class _AssistantGlyphPainter extends CustomPainter {
           ..lineTo(12.7 * s, 12.0 * s)
           ..lineTo(15.2 * s, 14.5 * s);
         canvas.drawPath(chev, stroke);
+
+      case AssistantVectorGlyph.inspector:
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(3.5 * s, 4.5 * s, 17.0 * s, 15.0 * s),
+            Radius.circular(3.0 * s),
+          ),
+          stroke,
+        );
+        canvas.drawLine(p(14.5, 4.5), p(14.5, 19.5), stroke);
 
       case AssistantVectorGlyph.copy:
         canvas.drawRRect(

@@ -16,6 +16,7 @@ class AssistantConversationActions extends StatelessWidget {
     required this.onFind,
     required this.onDelete,
     this.creating = false,
+    this.desktop = false,
   });
 
   final AppCopy copy;
@@ -24,6 +25,7 @@ class AssistantConversationActions extends StatelessWidget {
   final VoidCallback? onFind;
   final VoidCallback? onDelete;
   final bool creating;
+  final bool desktop;
 
   @override
   Widget build(BuildContext context) {
@@ -36,8 +38,9 @@ class AssistantConversationActions extends StatelessWidget {
       alpha: isDark ? 0.12 : 0.08,
     );
     final ButtonStyle buttonStyle = IconButton.styleFrom(
-      minimumSize: const Size(44, 48),
-      maximumSize: const Size(44, 48),
+      minimumSize: desktop ? const Size.square(36) : const Size(44, 48),
+      maximumSize: desktop ? const Size.square(36) : const Size(44, 48),
+      tapTargetSize: desktop ? MaterialTapTargetSize.shrinkWrap : null,
       padding: EdgeInsets.zero,
       hoverColor: hoverFill,
       highlightColor: pressFill,
@@ -61,8 +64,10 @@ class AssistantConversationActions extends StatelessWidget {
                     )
                   : AssistantToolbarIcon(
                       asset: 'assets/mobile/assistant/edit.png',
-                      size: 20.5,
-                      color: palette.textPrimary,
+                      size: desktop ? 19.5 : 20.5,
+                      color: desktop
+                          ? palette.textSecondary
+                          : palette.textPrimary,
                     ),
             ),
           ),
@@ -75,8 +80,8 @@ class AssistantConversationActions extends StatelessWidget {
               style: buttonStyle,
               icon: AssistantToolbarIcon(
                 asset: 'assets/mobile/assistant/more.png',
-                size: 21,
-                color: palette.textPrimary,
+                size: desktop ? 19.5 : 21,
+                color: desktop ? palette.textSecondary : palette.textPrimary,
               ),
               color: palette.surface,
               surfaceTintColor: Colors.transparent,

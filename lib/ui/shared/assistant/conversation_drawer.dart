@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../core/theme/app_motion.dart';
 import '../app_modals.dart';
 
@@ -11,6 +12,9 @@ import '../../../core/theme/app_palette.dart';
 import '../../../features/assistant/models/ai_conversation.dart';
 import 'assistant_toolbar_icon.dart';
 import 'assistant_motion.dart';
+import 'desktop_assistant_colors.dart';
+
+part 'desktop_conversation_sidebar.dart';
 
 /// A shared, floating history surface. The controller owns session data;
 /// this route owns only animation, focus and the pending create operation.
@@ -220,10 +224,18 @@ class ConversationHistoryPanel extends StatefulWidget {
     required this.controller,
     required this.onClose,
     this.onOpenConversation,
+    this.persistent = false,
+    this.onNewConversation,
+    this.closeTriggerKey,
+    this.closeFocusNode,
   });
   final AppController controller;
   final VoidCallback onClose;
   final ValueChanged<AiConversation>? onOpenConversation;
+  final bool persistent;
+  final VoidCallback? onNewConversation;
+  final Key? closeTriggerKey;
+  final FocusNode? closeFocusNode;
 
   @override
   State<ConversationHistoryPanel> createState() =>
@@ -235,12 +247,19 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
   String? _deletingId;
   String? _error;
   final _scroll = ScrollController();
+  final _searchController = TextEditingController();
   final _removed = <String, (AiConversation, int)>{};
   Object? _removalIdentity;
+  final _collapsedGames = <String>{};
+  bool _searchOpen = false;
+  String _query = '';
+
+  void _updateDesktopHistory(VoidCallback update) => setState(update);
 
   @override
   void dispose() {
     _scroll.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -295,6 +314,7 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
           identity == widget.controller.identityUserId &&
           !widget.controller.isSwitchingIdentityScope &&
           !AppMotion.reduced(context) &&
+          !widget.persistent &&
           index >= 0) {
         setState(() => _removed[conversation.id] = (conversation, index));
       }
@@ -353,9 +373,15 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
       );
       if (_removalIdentity != identity) {
         _removed.clear();
+        _collapsedGames.clear();
+        _searchOpen = false;
+        _query = '';
+        _searchController.clear();
+        _error = null;
         _removalIdentity = identity;
       }
       final conversations = [...controller.conversations];
+      if (widget.persistent) return _desktopSidebar(context, conversations);
       final removed = _removed.values.toList()
         ..sort((a, b) => a.$2.compareTo(b.$2));
       for (final item in removed) {

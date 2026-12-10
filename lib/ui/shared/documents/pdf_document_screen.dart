@@ -15,11 +15,13 @@ class PdfDocumentScreen extends StatefulWidget {
     required this.controller,
     required this.remotePath,
     required this.title,
+    this.initialPage = 1,
   });
 
   final AppController controller;
   final String remotePath;
   final String title;
+  final int initialPage;
 
   @override
   State<PdfDocumentScreen> createState() => _PdfDocumentScreenState();
@@ -51,10 +53,12 @@ class _PdfDocumentScreenState extends State<PdfDocumentScreen> {
     }
   }
 
+  int get _initialPage => widget.initialPage < 1 ? 1 : widget.initialPage;
+
   void _loadDocument() {
     _documentRef = null;
     _webUri = null;
-    _currentPage = 1;
+    _currentPage = _initialPage;
     _totalPages = 0;
     if (kIsWeb) {
       _webUri = widget.controller.documentUri(widget.remotePath);
@@ -155,6 +159,7 @@ class _PdfDocumentScreenState extends State<PdfDocumentScreen> {
         _documentRef!,
         key: ValueKey<int>(_viewerRevision),
         controller: _pdfController,
+        initialPageNumber: _initialPage,
         params: _viewerParams(palette, copy),
       ),
     );

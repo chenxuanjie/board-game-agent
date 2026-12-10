@@ -5,10 +5,16 @@ class DesktopAssistantPane extends StatefulWidget {
     super.key,
     required this.controller,
     this.onConfigureAi,
+    this.viewportWidth,
+    this.onOpenGame,
+    this.onOpenRules,
   });
 
   final AppController controller;
   final VoidCallback? onConfigureAi;
+  final double? viewportWidth;
+  final ValueChanged<GameInfo>? onOpenGame;
+  final ValueChanged<GameInfo>? onOpenRules;
 
   @override
   State<DesktopAssistantPane> createState() => DesktopAssistantPaneState();
@@ -34,6 +40,19 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
   final Set<String> _knownMessages = {};
   PageStorageBucket? _viewBucket;
   bool _restoredView = false;
+  bool _ownsDictation = false;
+  bool _historyCollapsed = false;
+  bool? _inspectorOverride;
+  String? _inspectedMessageId;
+  int? _inspectedSourceIndex;
+  int _sourceRequest = 0;
+  String? _lastIdentity;
+  final _inspectorScroll = ScrollController();
+  final _inspectorToggleFocus = FocusNode();
+  final _inspectorFocus = FocusScopeNode();
+  final _inspectorCloseFocus = FocusNode();
+  final _historyToggleFocus = FocusNode();
+  final _historyCloseFocus = FocusNode();
 
   AppController get controller => widget.controller;
 
@@ -43,6 +62,7 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
     _draftController = TextEditingController();
     _scrollController = ScrollController()..addListener(_handleScrollChanged);
     _lastConversationId = controller.selectedConversationId;
+    _lastIdentity = controller.identityUserId;
     _knownMessages.addAll(
       controller
           .messagesForContext(
@@ -61,7 +81,10 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
     _viewBucket = PageStorage.maybeOf(context);
     if (_restoredView) return;
     _restoredView = true;
-    final saved = _viewBucket?.readState(context, identifier: controller);
+    final saved = _viewBucket?.readState(
+      context,
+      identifier: (controller, _lastIdentity),
+    );
     if (saved is AssistantViewState) {
       _drafts.addAll(saved.drafts);
       _scrollOffsets.addAll(saved.offsets);
@@ -73,6 +96,7 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
   void dispose() {
     controller.removeListener(_handleControllerChanged);
     controller.assistantContentChanges.removeListener(_handleContentChanged);
+    if (_ownsDictation) unawaited(_stopListening());
     _scrollController.removeListener(_handleScrollChanged);
     _saveScrollPosition();
     if (_lastConversationId != null) {
@@ -81,8 +105,14 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
     _viewBucket?.writeState(
       context,
       AssistantViewState(drafts: _drafts, offsets: _scrollOffsets),
-      identifier: controller,
+      identifier: (controller, _lastIdentity),
     );
+    _inspectorScroll.dispose();
+    _inspectorToggleFocus.dispose();
+    _inspectorFocus.dispose();
+    _inspectorCloseFocus.dispose();
+    _historyToggleFocus.dispose();
+    _historyCloseFocus.dispose();
     _draftController.dispose();
     _scrollController.dispose();
     _messageTimesTimer?.cancel();
@@ -92,162 +122,507 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
 
   @override
   Widget build(BuildContext context) {
-    final AppPalette palette = AppPalette.of(context);
-    final AiConversation? selectedConversation =
-        controller.selectedConversation;
-    if (selectedConversation == null) {
-      return _DesktopAssistantEmptyPane(controller: controller);
-    }
-    final bool useGlobalMode = selectedConversation.isGlobal;
-    final List<ChatMessage> messages = controller.messagesForContext(
-      useGlobalMode: useGlobalMode,
-    );
-    final GameInfo game = selectedConversation.gameId == null
-        ? controller.featuredGame
-        : controller.games.firstWhere(
-            (GameInfo item) => item.id == selectedConversation.gameId,
-            orElse: () => controller.featuredGame,
+    final conversation = controller.selectedConversation;
+    if (conversation == null) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final width = widget.viewportWidth ?? constraints.maxWidth;
+          final workbench = !DesktopResponsive.isNarrow(width);
+          if (!workbench) {
+            return _DesktopAssistantEmptyPane(controller: controller);
+          }
+          final palette = DesktopAssistantColors.palette(context);
+          return Theme(
+            data: DesktopAssistantColors.theme(context),
+            child: ColoredBox(
+              color: palette.pageBackground,
+              child: _DesktopAssistantEmptyPane(controller: controller),
+            ),
           );
-    final String assistantTitle = selectedConversation.title;
+        },
+      );
+    }
+    final messages = controller.messagesForContext(
+      useGlobalMode: conversation.isGlobal,
+    );
+    final game = conversation.isGlobal
+        ? (controller.globalUseCurrentGameKnowledge && controller.hasGames
+              ? controller.selectedGame
+              : null)
+        : controller.games
+              .where((game) => game.id == conversation.gameId)
+              .firstOrNull;
+    final latest = messages.reversed
+        .where((message) => message.role == ChatRole.assistant)
+        .firstOrNull;
+    final inspected =
+        messages.where((m) => m.id == _inspectedMessageId).firstOrNull ??
+        latest;
     return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        final bool narrow = constraints.maxWidth < 760;
-        final double contentInset = math.max(
-          16,
-          (constraints.maxWidth - 900) / 2,
-        );
-        final double composerInset = contentInset;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Container(
-              constraints: const BoxConstraints(minHeight: 68),
-              padding: EdgeInsets.fromLTRB(
-                narrow ? 12 : 24,
-                8,
-                narrow ? 12 : 24,
-                8,
-              ),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: palette.outline)),
-              ),
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        ConversationTitleButton(
-                          title: assistantTitle,
-                          tooltip: controller.copy.openConversations,
-                          onPressed: () => showConversationDrawer(
-                            context,
-                            controller: controller,
+      builder: (context, constraints) {
+        final width = widget.viewportWidth ?? constraints.maxWidth;
+        final workbench = !DesktopResponsive.isNarrow(width);
+        final pinnedHistory = workbench && width >= 980;
+        final showHistory = pinnedHistory && !_historyCollapsed;
+        final pinnedInspector = workbench && width >= 1280;
+        final showInspector =
+            workbench &&
+            (_inspectorOverride ??
+                (pinnedInspector &&
+                    (game != null ||
+                        messages.any(
+                          (message) =>
+                              message.citations.isNotEmpty ||
+                              message.evidence.isNotEmpty,
+                        ))));
+        final overlay = showInspector && !pinnedInspector;
+        final inspectorWidth = math.min(300.0, constraints.maxWidth);
+        final palette = workbench
+            ? DesktopAssistantColors.palette(context)
+            : AppPalette.of(context);
+
+        return Theme(
+          data: workbench
+              ? DesktopAssistantColors.theme(context)
+              : Theme.of(context),
+          child: CallbackShortcuts(
+            bindings: {
+              if (workbench) ...{
+                const SingleActivator(LogicalKeyboardKey.keyN, control: true):
+                    _createConversation,
+                const SingleActivator(LogicalKeyboardKey.keyN, meta: true):
+                    _createConversation,
+              },
+              if (overlay)
+                const SingleActivator(LogicalKeyboardKey.escape): () =>
+                    _closeInspector(restoreFocus: true),
+            },
+            child: Focus(
+              autofocus: true,
+              onKeyEvent: (_, event) {
+                if (overlay &&
+                    !_inspectorFocus.hasFocus &&
+                    event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.tab) {
+                  _inspectorCloseFocus.requestFocus();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ColoredBox(
+                    color: workbench
+                        ? palette.pageBackground
+                        : Colors.transparent,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (pinnedHistory)
+                          ExcludeFocus(
+                            key: const ValueKey('assistant-history-slot'),
+                            excluding: !showHistory,
+                            child: Offstage(
+                              offstage: !showHistory,
+                              child: SizedBox(
+                                width: pinnedInspector ? 260 : 232,
+                                child: ConversationHistoryPanel(
+                                  controller: controller,
+                                  persistent: true,
+                                  closeTriggerKey: showHistory
+                                      ? const ValueKey(
+                                          'assistant-conversations-trigger',
+                                        )
+                                      : null,
+                                  closeFocusNode: _historyCloseFocus,
+                                  onNewConversation: _creating
+                                      ? null
+                                      : _createConversation,
+                                  onClose: () {
+                                    final restoreFocus =
+                                        _historyCloseFocus.hasFocus;
+                                    setState(() => _historyCollapsed = true);
+                                    if (restoreFocus) {
+                                      WidgetsBinding.instance
+                                          .addPostFrameCallback((_) {
+                                            if (mounted && _historyCollapsed) {
+                                              _historyToggleFocus
+                                                  .requestFocus();
+                                            }
+                                          });
+                                    }
+                                  },
+                                ),
+                              ),
+                            ),
                           ),
+                        Expanded(
+                          key: const ValueKey('assistant-chat-slot'),
+                          child: LayoutBuilder(
+                            builder: (context, chatBox) => _chat(
+                              context,
+                              conversation: conversation,
+                              game: game,
+                              hasMessages: messages.isNotEmpty,
+                              width: chatBox.maxWidth,
+                              workbench: workbench,
+                              pinnedHistory: pinnedHistory,
+                              showHistory: showHistory,
+                              showInspector: showInspector,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: showInspector && pinnedInspector
+                              ? inspectorWidth
+                              : 0,
                         ),
                       ],
                     ),
                   ),
-                  AssistantConversationActions(
-                    copy: controller.copy,
-                    title: assistantTitle,
-                    creating: _creating,
-                    onCreate: _createConversation,
-                    onFind: messages.isEmpty
-                        ? null
-                        : () => unawaited(_findInConversation()),
-                    onDelete:
-                        _changingConversation || selectedConversation.isDraft
-                        ? null
-                        : () => unawaited(_deleteConversation()),
-                  ),
-                ],
-              ),
-            ),
-            if (controller.usesIndexedRulesForContext(
-              useGlobalMode: useGlobalMode,
-            ))
-              Padding(
-                padding: EdgeInsets.fromLTRB(contentInset, 10, contentInset, 0),
-                child: AssistantRuleSearchNotice(copy: controller.copy),
-              ),
-            Expanded(
-              child: Stack(
-                children: <Widget>[
-                  AnimatedBuilder(
-                    animation: controller.assistantContentChanges,
-                    builder: (context, _) {
-                      final messages = controller.messagesForContext(
-                        useGlobalMode: useGlobalMode,
-                      );
-                      final runEvents = controller.aiRunEventsForContext(
-                        useGlobalMode: useGlobalMode,
-                      );
-                      final showRun =
-                          runEvents.isNotEmpty ||
-                          controller.isSendingForContext(
-                            useGlobalMode: useGlobalMode,
-                          );
-                      final lastAssistantIndex = messages.lastIndexWhere(
-                        (m) => m.role == ChatRole.assistant,
-                      );
-                      return AssistantConversationTransition(
-                        identity: selectedConversation.id,
-                        onMetricsChanged: () {
-                          if (_followNewMessages) _scheduleContentScroll();
-                        },
-                        compact: narrow,
-                        showWelcome: messages.isEmpty && !showRun,
-                        welcome: LayoutBuilder(
-                          builder: (context, box) => SingleChildScrollView(
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                minHeight: box.maxHeight,
+                  if (overlay)
+                    TextFieldTapRegion(
+                      child: BlockSemantics(
+                        child: ModalBarrier(
+                          color: Colors.black.withValues(alpha: .18),
+                          dismissible: true,
+                          semanticsLabel: controller.copy.localized(
+                            '关闭规则依据',
+                            'Close rule sources',
+                          ),
+                          onDismiss: _closeInspector,
+                        ),
+                      ),
+                    ),
+                  if (workbench)
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      right: 0,
+                      width: inspectorWidth,
+                      child: ClipRect(
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween(begin: 0, end: showInspector ? 1 : 0),
+                          duration: pinnedInspector
+                              ? Duration.zero
+                              : AppMotion.duration(context, AppMotion.panel),
+                          curve: AppMotion.curve,
+                          builder: (_, progress, child) => Offstage(
+                            offstage: progress == 0 && !showInspector,
+                            child: Transform.translate(
+                              offset: Offset(
+                                inspectorWidth * (1 - progress),
+                                0,
                               ),
-                              child: Padding(
-                                padding: EdgeInsets.fromLTRB(
-                                  contentInset,
-                                  28,
-                                  contentInset,
-                                  28,
-                                ),
-                                child: AssistantWelcome(
-                                  copy: controller.copy,
-                                  compact: box.maxHeight < 320,
-                                  gameTitle:
-                                      !useGlobalMode ||
-                                          controller
-                                              .globalUseCurrentGameKnowledge
-                                      ? game.title
-                                      : null,
-                                  onPrompt: _usePrompt,
+                              child: child,
+                            ),
+                          ),
+                          child: ExcludeSemantics(
+                            excluding: !showInspector,
+                            child: ExcludeFocus(
+                              excluding: !showInspector,
+                              child: IgnorePointer(
+                                ignoring: !showInspector,
+                                child: FocusScope.withExternalFocusNode(
+                                  focusScopeNode: _inspectorFocus,
+                                  child: TextFieldTapRegion(
+                                    child: _DesktopRuleSourcesPanel(
+                                      closeFocus: _inspectorCloseFocus,
+                                      controller: controller,
+                                      game: game,
+                                      message: inspected,
+                                      scroll: _inspectorScroll,
+                                      sourceIndex: _inspectedSourceIndex,
+                                      sourceRequest: _sourceRequest,
+                                      onClose: () =>
+                                          _closeInspector(restoreFocus: true),
+                                      onOpenRules: widget.onOpenRules,
+                                      onOpenGame: widget.onOpenGame,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                        messages: ListView.builder(
-                          key: const ValueKey('assistant-message-list'),
-                          controller: _scrollController,
-                          padding: EdgeInsets.fromLTRB(
-                            contentInset,
-                            30,
-                            contentInset,
-                            16,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _chat(
+    BuildContext context, {
+    required AiConversation conversation,
+    required GameInfo? game,
+    required bool hasMessages,
+    required double width,
+    required bool workbench,
+    required bool pinnedHistory,
+    required bool showHistory,
+    required bool showInspector,
+  }) {
+    final palette = AppPalette.of(context);
+    final useGlobalMode = conversation.isGlobal;
+    final contentInset = math.max(
+      workbench ? 22.0 : 16.0,
+      (width - (workbench ? 760 : 900)) / 2,
+    );
+    final actions = AssistantConversationActions(
+      copy: controller.copy,
+      title: conversation.title,
+      creating: _creating,
+      desktop: workbench,
+      onCreate: _createConversation,
+      onFind: hasMessages ? () => unawaited(_findInConversation()) : null,
+      onDelete: _changingConversation || conversation.isDraft
+          ? null
+          : () => unawaited(_deleteConversation()),
+    );
+    final headerHeight = DesktopAssistantColors.headerHeight(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        TextFieldTapRegion(
+          child: Container(
+            height: workbench ? headerHeight : null,
+            constraints: workbench ? null : const BoxConstraints(minHeight: 68),
+            padding: workbench
+                ? EdgeInsets.only(left: showHistory ? 16 : 10, right: 10)
+                : const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: palette.outline)),
+            ),
+            child: Row(
+              children: [
+                if (workbench) ...[
+                  if (!showHistory) ...[
+                    IconButton(
+                      key: const ValueKey('assistant-conversations-trigger'),
+                      focusNode: _historyToggleFocus,
+                      style: _workbenchButtonStyle(),
+                      tooltip: controller.copy.openConversations,
+                      onPressed: pinnedHistory
+                          ? () => setState(() => _historyCollapsed = false)
+                          : () => showConversationDrawer(
+                              context,
+                              controller: controller,
+                            ),
+                      icon: AssistantVectorIcon(
+                        glyph: AssistantVectorGlyph.menu,
+                        size: 19,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            conversation.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                          itemCount:
-                              messages.length +
-                              (showRun && lastAssistantIndex < 0 ? 1 : 0),
-                          itemBuilder: (context, index) {
-                            if (index == messages.length) {
-                              return AiRunActivity(
+                        ),
+                        if (width >= 420) ...[
+                          const SizedBox(width: 9),
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 3.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.primaryContainer,
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                              child: Text(
+                                game?.title ??
+                                    (useGlobalMode
+                                        ? controller.copy.localized(
+                                            '通用',
+                                            'General',
+                                          )
+                                        : controller.copy.localized(
+                                            '桌游',
+                                            'Game',
+                                          )),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: palette.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  actions,
+                  IconButton(
+                    key: const ValueKey('desktop-assistant-inspector-toggle'),
+                    focusNode: _inspectorToggleFocus,
+                    tooltip: showInspector
+                        ? controller.copy.localized(
+                            '关闭规则依据',
+                            'Close rule sources',
+                          )
+                        : controller.copy.localized(
+                            '打开规则依据',
+                            'Open rule sources',
+                          ),
+                    isSelected: showInspector,
+                    style: _workbenchButtonStyle(
+                      selectedBackground: showInspector
+                          ? palette.primaryContainer
+                          : null,
+                    ),
+                    onPressed: showInspector
+                        ? _closeInspector
+                        : () => setState(() => _inspectorOverride = true),
+                    icon: AssistantVectorIcon(
+                      glyph: AssistantVectorGlyph.inspector,
+                      size: 19,
+                      color: palette.textSecondary,
+                    ),
+                    selectedIcon: AssistantVectorIcon(
+                      glyph: AssistantVectorGlyph.inspector,
+                      size: 19,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ] else ...[
+                  Expanded(
+                    child: ConversationTitleButton(
+                      title: conversation.title,
+                      tooltip: controller.copy.openConversations,
+                      onPressed: () => showConversationDrawer(
+                        context,
+                        controller: controller,
+                      ),
+                    ),
+                  ),
+                  actions,
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (controller.usesIndexedRulesForContext(useGlobalMode: useGlobalMode))
+          Padding(
+            padding: EdgeInsets.fromLTRB(contentInset, 10, contentInset, 0),
+            child: AssistantRuleSearchNotice(copy: controller.copy),
+          ),
+        Expanded(
+          child: Stack(
+            children: <Widget>[
+              AnimatedBuilder(
+                animation: controller.assistantContentChanges,
+                builder: (context, _) {
+                  final messages = controller.messagesForContext(
+                    useGlobalMode: useGlobalMode,
+                  );
+                  final runEvents = controller.aiRunEventsForContext(
+                    useGlobalMode: useGlobalMode,
+                  );
+                  final showRun =
+                      runEvents.isNotEmpty ||
+                      controller.isSendingForContext(
+                        useGlobalMode: useGlobalMode,
+                      );
+                  final lastAssistantIndex = messages.lastIndexWhere(
+                    (m) => m.role == ChatRole.assistant,
+                  );
+                  return AssistantConversationTransition(
+                    identity: conversation.id,
+                    onMetricsChanged: () {
+                      if (_followNewMessages) _scheduleContentScroll();
+                    },
+                    compact: width < 760,
+                    showWelcome: messages.isEmpty && !showRun,
+                    welcome: LayoutBuilder(
+                      builder: (context, box) => SingleChildScrollView(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(minHeight: box.maxHeight),
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              contentInset,
+                              28,
+                              contentInset,
+                              28,
+                            ),
+                            child: AssistantWelcome(
+                              copy: controller.copy,
+                              compact: box.maxHeight < 320,
+                              gameTitle: game?.title,
+                              onPrompt: _usePrompt,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    messages: ListView.builder(
+                      key: const ValueKey('assistant-message-list'),
+                      controller: _scrollController,
+                      padding: EdgeInsets.fromLTRB(
+                        contentInset,
+                        30,
+                        contentInset,
+                        16,
+                      ),
+                      itemCount:
+                          messages.length +
+                          (showRun && lastAssistantIndex < 0 ? 1 : 0),
+                      itemBuilder: (context, index) {
+                        if (index == messages.length) {
+                          return AiRunActivity(
+                            events: runEvents,
+                            isRunning: controller.isSendingForContext(
+                              useGlobalMode: useGlobalMode,
+                            ),
+                            palette: palette,
+                            copy: controller.copy,
+                            contextKey: conversation.id,
+                            initialExpanded: controller.aiRunExpandedForContext(
+                              useGlobalMode: useGlobalMode,
+                            ),
+                            onExpandedChanged: (bool expanded) =>
+                                controller.setAiRunExpandedForContext(
+                                  useGlobalMode: useGlobalMode,
+                                  expanded: expanded,
+                                ),
+                          );
+                        }
+                        return Column(
+                          key: ValueKey(
+                            '${conversation.id}:${messages[index].id}',
+                          ),
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (showRun && index == lastAssistantIndex)
+                              AiRunActivity(
                                 events: runEvents,
                                 isRunning: controller.isSendingForContext(
                                   useGlobalMode: useGlobalMode,
                                 ),
                                 palette: palette,
                                 copy: controller.copy,
-                                contextKey: selectedConversation.id,
+                                contextKey: conversation.id,
                                 initialExpanded: controller
                                     .aiRunExpandedForContext(
                                       useGlobalMode: useGlobalMode,
@@ -257,134 +632,136 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
                                       useGlobalMode: useGlobalMode,
                                       expanded: expanded,
                                     ),
-                              );
-                            }
-                            return Column(
-                              key: ValueKey(
-                                '${selectedConversation.id}:${messages[index].id}',
                               ),
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (showRun && index == lastAssistantIndex)
-                                  AiRunActivity(
-                                    events: runEvents,
-                                    isRunning: controller.isSendingForContext(
-                                      useGlobalMode: useGlobalMode,
+                            if (!(messages[index].role == ChatRole.assistant &&
+                                messages[index].isStreaming &&
+                                messages[index].text.trim().isEmpty &&
+                                showRun))
+                              AssistantMessageEntrance(
+                                key: ValueKey(
+                                  '${conversation.id}:${messages[index].id}',
+                                ),
+                                animate: _knownMessages.add(messages[index].id),
+                                child: AnimatedContainer(
+                                  duration: AppMotion.duration(context),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        _searchHighlight == messages[index].id
+                                        ? palette.primaryContainer.withValues(
+                                            alpha: .35,
+                                          )
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  child: MessageBubble(
+                                    key: _messageKeys.putIfAbsent(
+                                      messages[index].id,
+                                      GlobalKey.new,
                                     ),
+                                    message: messages[index],
                                     palette: palette,
                                     copy: controller.copy,
-                                    contextKey: selectedConversation.id,
-                                    initialExpanded: controller
-                                        .aiRunExpandedForContext(
-                                          useGlobalMode: useGlobalMode,
-                                        ),
-                                    onExpandedChanged: (bool expanded) =>
-                                        controller.setAiRunExpandedForContext(
-                                          useGlobalMode: useGlobalMode,
-                                          expanded: expanded,
-                                        ),
+                                    showAssistantAvatar: false,
+                                    showAssistantActionLabels: !workbench,
+                                    hoverRevealActions: workbench,
+                                    isLatest: index == lastAssistantIndex,
+                                    onSourceTap: workbench
+                                        ? () => _openInspector(messages[index])
+                                        : null,
+                                    onReferenceTap: workbench
+                                        ? (source) => _openInspector(
+                                            messages[index],
+                                            source,
+                                          )
+                                        : null,
+                                    maxWidth: workbench ? 760 : 780,
+                                    desktopLayout: true,
+                                    onSpeak:
+                                        messages[index].role ==
+                                                ChatRole.assistant &&
+                                            controller.voiceReplyAvailable
+                                        ? () => controller.speakMessage(
+                                            messages[index].text,
+                                          )
+                                        : null,
+                                    speakTooltip: controller.copy.speakAgain,
+                                    onCopy: () =>
+                                        _copyAnswer(messages[index].text),
+                                    copyTooltip: controller.copy.copyAnswer,
+                                    onRetry: messages[index].canRetry
+                                        ? () => controller.retryMessage(
+                                            messages[index],
+                                            useGlobalMode: useGlobalMode,
+                                          )
+                                        : null,
+                                    retryTooltip: controller.copy.retry,
+                                    showTimestamp: _showMessageTimes,
+                                    onTap: _toggleMessageTimes,
                                   ),
-                                if (!(messages[index].role ==
-                                        ChatRole.assistant &&
-                                    messages[index].isStreaming &&
-                                    messages[index].text.trim().isEmpty &&
-                                    showRun))
-                                  AssistantMessageEntrance(
-                                    key: ValueKey(
-                                      '${selectedConversation.id}:${messages[index].id}',
-                                    ),
-                                    animate: _knownMessages.add(
-                                      messages[index].id,
-                                    ),
-                                    child: AnimatedContainer(
-                                      duration: AppMotion.duration(context),
-                                      decoration: BoxDecoration(
-                                        color:
-                                            _searchHighlight ==
-                                                messages[index].id
-                                            ? palette.primaryContainer
-                                                  .withValues(alpha: .35)
-                                            : Colors.transparent,
-                                        borderRadius: BorderRadius.circular(16),
-                                      ),
-                                      child: MessageBubble(
-                                        key: _messageKeys.putIfAbsent(
-                                          messages[index].id,
-                                          GlobalKey.new,
-                                        ),
-                                        message: messages[index],
-                                        palette: palette,
-                                        copy: controller.copy,
-                                        showAssistantAvatar: false,
-                                        showAssistantActionLabels: true,
-                                        maxWidth: 780,
-                                        desktopLayout: true,
-                                        onSpeak:
-                                            messages[index].role ==
-                                                    ChatRole.assistant &&
-                                                controller.voiceReplyAvailable
-                                            ? () => controller.speakMessage(
-                                                messages[index].text,
-                                              )
-                                            : null,
-                                        speakTooltip:
-                                            controller.copy.speakAgain,
-                                        onCopy: () =>
-                                            _copyAnswer(messages[index].text),
-                                        copyTooltip: controller.copy.copyAnswer,
-                                        onRetry: messages[index].canRetry
-                                            ? () => controller.retryMessage(
-                                                messages[index],
-                                                useGlobalMode: useGlobalMode,
-                                              )
-                                            : null,
-                                        retryTooltip: controller.copy.retry,
-                                        showTimestamp: _showMessageTimes,
-                                        onTap: _toggleMessageTimes,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            );
-                          },
-                        ),
-                      );
-                    },
-                  ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 14,
-                    child: Center(
-                      child: AssistantScrollToBottomButton(
-                        visible: _showJumpToBottom,
-                        tooltip: _hasNewContent
-                            ? '${controller.copy.desktopJumpToBottom} · ${controller.copy.aiNewMessages}'
-                            : controller.copy.desktopJumpToBottom,
-                        onPressed: _jumpToBottom,
-                      ),
+                                ),
+                              ),
+                          ],
+                        );
+                      },
                     ),
+                  );
+                },
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 14,
+                child: Center(
+                  child: AssistantScrollToBottomButton(
+                    visible: _showJumpToBottom,
+                    tooltip: _hasNewContent
+                        ? '${controller.copy.desktopJumpToBottom} · ${controller.copy.aiNewMessages}'
+                        : controller.copy.desktopJumpToBottom,
+                    onPressed: _jumpToBottom,
                   ),
-                ],
+                ),
               ),
-            ),
-            ConversationSaveNotice(controller: controller),
-            Padding(
-              padding: EdgeInsets.fromLTRB(composerInset, 9, composerInset, 18),
-              child: AssistantComposer(
-                key: _composerKey,
-                desktop: true,
-                controller: controller,
-                textController: _draftController,
-                useGlobalMode: useGlobalMode,
-                onSend: _send,
-                onConfigureAi: widget.onConfigureAi,
-              ),
-            ),
-          ],
-        );
-      },
+            ],
+          ),
+        ),
+        ConversationSaveNotice(controller: controller),
+        Padding(
+          padding: EdgeInsets.fromLTRB(contentInset, 9, contentInset, 18),
+          child: AssistantComposer(
+            key: _composerKey,
+            desktop: true,
+            workbench: workbench,
+            contextGameTitle: game?.title,
+            controller: controller,
+            textController: _draftController,
+            useGlobalMode: useGlobalMode,
+            onSend: _send,
+            onMicTap: workbench && controller.speechAvailable
+                ? _toggleListening
+                : null,
+            onConfigureAi: widget.onConfigureAi,
+          ),
+        ),
+      ],
     );
+  }
+
+  void _openInspector(ChatMessage message, [int? index]) {
+    final hasSources =
+        message.citations.isNotEmpty || message.evidence.isNotEmpty;
+    setState(() {
+      _inspectorOverride = true;
+      _inspectedMessageId = message.id;
+      _inspectedSourceIndex = hasSources ? (index ?? 0) : null;
+      _sourceRequest++;
+    });
+  }
+
+  void _closeInspector({bool restoreFocus = false}) {
+    setState(() => _inspectorOverride = false);
+    if (restoreFocus && _inspectorFocus.hasFocus) {
+      _inspectorToggleFocus.requestFocus();
+    }
   }
 
   /// Reveals a specific answer after navigation from the notification center.
@@ -440,11 +817,25 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
     _drafts.removeWhere((id, _) => !retainedIds.contains(id));
     _scrollOffsets.removeWhere((id, _) => !retainedIds.contains(id));
     final String? conversationId = controller.selectedConversationId;
-    final bool contextChanged = conversationId != _lastConversationId;
+    final identity = controller.identityUserId;
+    final identityChanged = identity != _lastIdentity;
+    final bool contextChanged =
+        identityChanged || conversationId != _lastConversationId;
+    if (identityChanged) {
+      _drafts.clear();
+      _scrollOffsets.clear();
+      _lastIdentity = identity;
+    }
     if (contextChanged) {
+      if (_ownsDictation) unawaited(_stopListening());
       _searchHighlightTimer?.cancel();
       _searchHighlight = null;
-      if (_lastConversationId != null &&
+      _inspectorOverride = null;
+      _inspectedMessageId = null;
+      _inspectedSourceIndex = null;
+      if (_inspectorScroll.hasClients) _inspectorScroll.jumpTo(0);
+      if (!identityChanged &&
+          _lastConversationId != null &&
           retainedIds.contains(_lastConversationId)) {
         _saveScrollPosition();
         _drafts[_lastConversationId!] = _draftController.text;
@@ -748,6 +1139,60 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
     _composerKey.currentState?.focusDraft();
   }
 
+  Future<void> _toggleListening() async {
+    if (controller.isListening) {
+      await _stopListening();
+      return;
+    }
+    if (controller.assistantMode == AssistantMode.realtimeVoice) {
+      showAppFailureNotice(
+        context,
+        controller.copy.assistantRealtimeUnavailable,
+      );
+      return;
+    }
+    final conversation = controller.selectedConversationId;
+    final identity = controller.identityUserId;
+    _ownsDictation = true;
+    bool current() =>
+        mounted &&
+        controller.selectedConversationId == conversation &&
+        controller.identityUserId == identity;
+    await controller.startListening(
+      onRecognizedText: (text) {
+        if (!_ownsDictation || !current()) return;
+        _draftController.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
+      },
+    );
+    if (mounted &&
+        current() &&
+        !controller.isListening &&
+        controller.speechError != null) {
+      showAppFailureNotice(context, controller.speechError!);
+    }
+  }
+
+  Future<void> _stopListening() async {
+    _ownsDictation = false;
+    if (!controller.isListening) return;
+    try {
+      await controller.stopListening();
+    } catch (_) {
+      if (mounted) {
+        showAppFailureNotice(
+          context,
+          controller.copy.localized(
+            '无法结束听写，请重试。',
+            'Could not stop dictation. Try again.',
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _createConversation() async {
     if (_creating) return;
     setState(() => _creating = true);
@@ -781,6 +1226,13 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
       return;
     }
     final conversationId = controller.selectedConversationId;
+    final identity = controller.identityUserId;
+    if (_inspectedMessageId != null || _inspectedSourceIndex != null) {
+      setState(() {
+        _inspectedMessageId = null;
+        _inspectedSourceIndex = null;
+      });
+    }
     _draftController.clear();
     final accepted = await controller.sendPrompt(
       text,
@@ -789,7 +1241,8 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
     if (!accepted &&
         mounted &&
         _draftController.text.isEmpty &&
-        controller.selectedConversationId == conversationId) {
+        controller.selectedConversationId == conversationId &&
+        controller.identityUserId == identity) {
       _draftController.text = text;
       final error = controller.lastPromptSaveError;
       if (error != null) {
@@ -800,6 +1253,15 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
     }
   }
 }
+
+ButtonStyle _workbenchButtonStyle({Color? selectedBackground}) =>
+    IconButton.styleFrom(
+      minimumSize: const Size.square(36),
+      padding: EdgeInsets.zero,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      backgroundColor: selectedBackground,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    );
 
 class _DesktopAssistantEmptyPane extends StatelessWidget {
   const _DesktopAssistantEmptyPane({required this.controller});

@@ -21,6 +21,9 @@ class AssistantModelSelector extends StatefulWidget {
     this.useGlobalMode = false,
     this.compact = false,
     this.iconOnly = false,
+    this.workbench = false,
+    this.workbenchFill,
+    this.workbenchHover,
     this.iconColor,
     this.onOpenChanged,
   });
@@ -31,6 +34,9 @@ class AssistantModelSelector extends StatefulWidget {
   final bool useGlobalMode;
   final bool compact;
   final bool iconOnly;
+  final bool workbench;
+  final Color? workbenchFill;
+  final Color? workbenchHover;
   final Color? iconColor;
   final ValueChanged<bool>? onOpenChanged;
 
@@ -189,71 +195,99 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
       label:
           '${copy.desktopModel}: $modelLabel, '
           '${copy.aiApiReasoningEffortLabel}: $effortLabel',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: const ValueKey<String>('desktop-model-selector'),
-          onTap: widget.enabled ? _showPicker : null,
-          onHover: (bool value) => setState(() => _hovered = value),
-          onFocusChange: (bool value) => setState(() => _focused = value),
-          borderRadius: BorderRadius.circular(10),
-          child: AnimatedContainer(
-            duration: AppMotion.duration(context),
-            curve: AppMotion.curve,
-            constraints: widget.iconOnly
-                ? const BoxConstraints.tightFor(width: 48, height: 48)
-                : BoxConstraints(
-                    maxWidth: 310,
-                    minHeight: widget.compact ? 48 : 36,
-                  ),
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-            decoration: BoxDecoration(
-              color: !widget.iconOnly && (_open || _hovered || _focused)
-                  ? palette.primaryContainer.withValues(alpha: 0.45)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(widget.iconOnly ? 24 : 10),
-              border: Border.all(
-                color: _focused || (!widget.iconOnly && _open)
-                    ? palette.primary.withValues(alpha: 0.5)
+      child: Tooltip(
+        message: widget.workbench ? modelLabel : '',
+        excludeFromSemantics: true,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: const ValueKey<String>('desktop-model-selector'),
+            onTap: widget.enabled ? _showPicker : null,
+            onHover: (bool value) => setState(() => _hovered = value),
+            onFocusChange: (bool value) => setState(() => _focused = value),
+            borderRadius: BorderRadius.circular(widget.workbench ? 16 : 10),
+            child: AnimatedContainer(
+              duration: AppMotion.duration(context),
+              curve: AppMotion.curve,
+              constraints: widget.iconOnly
+                  ? const BoxConstraints.tightFor(width: 48, height: 48)
+                  : BoxConstraints(
+                      maxWidth: 310,
+                      minHeight: widget.workbench
+                          ? 34
+                          : widget.compact
+                          ? 48
+                          : 36,
+                    ),
+              padding: widget.workbench
+                  ? const EdgeInsets.symmetric(horizontal: 11, vertical: 6)
+                  : const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+              decoration: BoxDecoration(
+                color: !widget.iconOnly && (_open || _hovered || _focused)
+                    ? (widget.workbenchHover ??
+                          palette.primaryContainer.withValues(
+                            alpha: widget.workbench ? 0.9 : 0.45,
+                          ))
+                    : widget.workbench
+                    ? (widget.workbenchFill ??
+                          (MediaQuery.highContrastOf(context)
+                              ? Colors.transparent
+                              : palette.surfaceContainer))
                     : Colors.transparent,
+                borderRadius: BorderRadius.circular(
+                  widget.iconOnly
+                      ? 24
+                      : widget.workbench
+                      ? 17
+                      : 10,
+                ),
+                border: Border.all(
+                  color: _focused || (!widget.iconOnly && _open)
+                      ? palette.primary.withValues(alpha: 0.5)
+                      : widget.workbench &&
+                            widget.workbenchFill == null &&
+                            MediaQuery.highContrastOf(context)
+                      ? palette.outline
+                      : Colors.transparent,
+                ),
               ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                if (widget.iconOnly)
-                  Icon(
-                    Icons.tune_rounded,
-                    size: 22,
-                    color: widget.iconColor ?? palette.textPrimary,
-                  )
-                else ...[
-                  Flexible(
-                    child: Text(
-                      modelLabel,
-                      maxLines: widget.compact ? 1 : 2,
-                      overflow: widget.compact
-                          ? TextOverflow.ellipsis
-                          : TextOverflow.clip,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        fontSize: 14,
-                        color: palette.textPrimary,
-                        fontWeight: FontWeight.w500,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (widget.iconOnly)
+                    Icon(
+                      Icons.tune_rounded,
+                      size: 22,
+                      color: widget.iconColor ?? palette.textPrimary,
+                    )
+                  else ...[
+                    Flexible(
+                      child: Text(
+                        modelLabel,
+                        maxLines: widget.compact ? 1 : 2,
+                        overflow: widget.compact
+                            ? TextOverflow.ellipsis
+                            : TextOverflow.clip,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          fontSize: widget.workbench ? 13.5 : 14,
+                          color: widget.iconColor ?? palette.textPrimary,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 5),
-                  AnimatedRotation(
-                    turns: _open ? 0.5 : 0,
-                    duration: AppMotion.duration(context),
-                    child: Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 16,
-                      color: palette.textSecondary,
+                    const SizedBox(width: 5),
+                    AnimatedRotation(
+                      turns: _open ? 0.5 : 0,
+                      duration: AppMotion.duration(context),
+                      child: Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: widget.workbench ? 17 : 16,
+                        color: widget.iconColor ?? palette.textSecondary,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),

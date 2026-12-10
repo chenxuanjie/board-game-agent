@@ -203,6 +203,40 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
         expect(find.byType(type), findsOneWidget, reason: page);
         expect(find.byType(MobileLibraryContent), findsNothing);
         expect(find.byType(MobileSettingsScreen), findsNothing);
+        if (page == 'assistant') {
+          final rail = find.byKey(const ValueKey('spatial-assistant-rail'));
+          expect(tester.getSize(rail).width, 76);
+          expect(
+            find.byKey(const ValueKey('desktop-conversation-sidebar')),
+            size.width >= 980 ? findsOneWidget : findsNothing,
+          );
+          final composer = find.byKey(const ValueKey('desktop-composer-box'));
+          expect(
+            AppPalette.of(tester.element(composer)).pageBackground,
+            const Color(0xFF101110),
+          );
+          final composerWidth = tester.getSize(composer).width;
+          await tester.tap(
+            find.byKey(const ValueKey('desktop-assistant-inspector-toggle')),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            tester
+                .getSize(
+                  find.byKey(const ValueKey('desktop-assistant-inspector')),
+                )
+                .width,
+            300,
+          );
+          if (size.width < 1280) {
+            expect(tester.getSize(composer).width, composerWidth);
+          }
+          await tester.tap(
+            find.byKey(const ValueKey('spatial-menu-downloads')),
+          );
+          await tester.pumpAndSettle();
+          expect(rail, findsNothing);
+        }
         expect(tester.takeException(), isNull, reason: page);
       }
     });
