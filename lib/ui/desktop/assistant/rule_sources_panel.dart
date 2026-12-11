@@ -270,11 +270,6 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
     );
   }
 
-  String _normalizePath(String value) {
-    final normalized = value.trim().replaceAll('\\', '/');
-    return normalized.startsWith('/') ? normalized.substring(1) : normalized;
-  }
-
   Widget _citationCard(
     BuildContext context,
     RuleCitation citation,
@@ -283,17 +278,11 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
   ) {
     final copy = widget.controller.copy;
     final rawPath = citation.path?.trim().replaceAll('\\', '/');
-    final path = rawPath == null || rawPath.isEmpty
-        ? null
-        : _normalizePath(rawPath);
-    final sourceId = _normalizePath(citation.sourceId);
-    final resource = (path == null && sourceId.isEmpty)
-        ? null
-        : resources.where((candidate) {
-            final remote = _normalizePath(candidate.remotePath);
-            return (path != null && remote == path) ||
-                (sourceId.isNotEmpty && remote == sourceId);
-          }).firstOrNull;
+    final resource = findAssistantReferenceResource(
+      resources,
+      path: rawPath,
+      sourceId: citation.sourceId,
+    );
     final page = citation.page;
     final title = citation.title?.trim();
     return _sourceCard(

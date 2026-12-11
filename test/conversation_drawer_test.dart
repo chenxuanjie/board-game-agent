@@ -113,6 +113,80 @@ void main() {
   });
 
   for (final desktop in [false, true]) {
+    _uiTest('sending from history resumes follow desktop=$desktop', (
+      tester,
+    ) async {
+      final store = _usedConversationStore();
+      final saved = jsonDecode(store.value!) as Map<String, dynamic>;
+      saved['conversations']['global']['messages'] = [
+        for (var i = 0; i < 60; i++)
+          ChatMessage(
+            id: 'history-$i',
+            role: i.isEven ? ChatRole.user : ChatRole.assistant,
+            text: '历史消息 $i\n用于验证发送新问题后恢复自动跟随。',
+            timestamp: DateTime.utc(2026).add(Duration(seconds: i)),
+          ).toMap(),
+      ];
+      store.value = jsonEncode(saved);
+      final controller = _buildController(store);
+      addTearDown(controller.dispose);
+      await tester.runAsync(controller.initialize);
+      await controller.equipSkin(
+        SkinSlot.composer,
+        SkinShopCatalog.composerDefaultId,
+      );
+      controller.openGlobalAssistant();
+      await controller.saveAiApiConfig(
+        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      );
+      await _mount(
+        tester,
+        controller,
+        desktop ? const Size(1280, 800) : const Size(390, 844),
+        desktop: desktop,
+        textScale: 1,
+      );
+      final list = desktop
+          ? find.byKey(const ValueKey('assistant-message-list'))
+          : find.byType(ListView).first;
+      ScrollPosition position() =>
+          tester.widget<ListView>(list).controller!.position;
+      expect(position().extentAfter, closeTo(0, 1));
+      await tester.drag(list, const Offset(0, 240));
+      await tester.pumpAndSettle();
+      expect(position().extentAfter, greaterThan(100));
+      await tester.enterText(
+        find.byKey(const ValueKey('assistant-draft')),
+        '新的问题',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(
+          ValueKey(
+            desktop ? 'desktop-composer-send' : 'assistant-composer-send',
+          ),
+        ),
+      );
+      // Initialization uses native async storage. Let those callbacks complete
+      // alongside widget frames without advancing the fake clock to a timeout.
+      for (
+        var frame = 0;
+        frame < 50 && controller.isSendingForContext(useGlobalMode: true);
+        frame++
+      ) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      await tester.pumpAndSettle();
+      expect(
+        controller.messagesForContext(useGlobalMode: true).last.text,
+        '已完成的回答',
+      );
+      expect(position().extentAfter, closeTo(0, 1));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     _uiTest(
       'new action reuses an unsent draft and first send preserves the input desktop=$desktop',
       (tester) async {
@@ -495,7 +569,9 @@ void main() {
       await restored.initialize();
       // Let the startup warm-up finish before disposing its controller.
       await Future<void>.delayed(const Duration(milliseconds: 100));
-      expect(restored.selectedConversationId, first);
+      // The selected workspace was unsent. Cancellation persists the retained
+      // answer without restoring that transient selection on the next launch.
+      expect(restored.selectedConversationId, isNull);
       expect(restored.conversations.map((c) => c.id), [first]);
       restored.selectConversation(first);
       expect(restored.selectedConversation!.messages.first.text, '建筑如何计分？');
@@ -542,6 +618,94 @@ void main() {
       await controller.disposeServices();
     },
   );
+
+  test(
+    'navigation before prompt commit closes the run without a model request',
+    () async {
+      final store = _GatedStore();
+      final ai = _DelayedAi();
+      final controller = await _controller(store, ai: ai);
+      addTearDown(controller.dispose);
+      // No provider request means this single-subscription stream is unlistened.
+      addTearDown(() {
+        unawaited(ai.events.close());
+      });
+      controller.openGlobalAssistant();
+      await controller.saveAiApiConfig(
+        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      );
+      final source = controller.selectedConversationId!;
+      final run = controller.sendPrompt('保存期间切换', useGlobalMode: true);
+      await store.started.future.timeout(const Duration(seconds: 5));
+      controller.openGameAssistant(controller.games.last.id);
+      store.release.complete();
+      await run.timeout(const Duration(seconds: 5));
+      controller.selectConversation(source);
+      expect(ai.started.isCompleted, isFalse);
+      expect(controller.messagesForContext(useGlobalMode: true), hasLength(1));
+      expect(
+        controller.selectedConversation!.lastRun!.status.name,
+        'cancelled',
+      );
+      expect(controller.isSendingForContext(useGlobalMode: true), isFalse);
+    },
+  );
+
+  for (final change in ['new', 'select', 'game']) {
+    test(
+      'navigation settles partial response and allows retry change=$change',
+      () async {
+        final ai = _DelayedAi();
+        final controller = await _controller(
+          change == 'select' ? _usedConversationStore() : _MemoryStore(),
+          ai: ai,
+        );
+        if (change == 'select') await controller.initialize();
+        addTearDown(controller.dispose);
+        addTearDown(ai.events.close);
+        controller.openGlobalAssistant();
+        await controller.saveAiApiConfig(
+          controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+        );
+        final source = controller.selectedConversationId!;
+        String? target;
+        if (change == 'select') {
+          target = await controller.createConversation(useGlobalMode: true);
+          controller.selectConversation(source);
+        }
+        final pending = controller.sendPrompt('测试切换会话', useGlobalMode: true);
+        await ai.started.future.timeout(const Duration(seconds: 5));
+        ai.events.add(const BoardGameAiStreamEvent(delta: '已经生成的部分回答'));
+        // Cancel before the 40ms text batch is painted, preserving buffered text.
+        await Future<void>.delayed(Duration.zero);
+        if (change == 'new') {
+          await controller.createConversation(useGlobalMode: true);
+        } else if (change == 'select') {
+          controller.selectConversation(target!);
+        } else {
+          controller.openGameAssistant(controller.games.last.id);
+        }
+        await pending.timeout(const Duration(seconds: 5));
+        controller.selectConversation(source);
+        final message = controller.messagesForContext(useGlobalMode: true).last;
+        expect(message.text, '已经生成的部分回答');
+        expect(message.isStreaming, isFalse);
+        expect(message.canRetry, isTrue);
+        expect(message.retryPrompt, '测试切换会话');
+        expect(controller.isSendingForContext(useGlobalMode: true), isFalse);
+        expect(
+          controller.selectedConversation!.lastRun!.status.name,
+          'cancelled',
+        );
+        ai.events.add(const BoardGameAiStreamEvent(delta: '迟到内容'));
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        expect(
+          controller.messagesForContext(useGlobalMode: true).last.text,
+          message.text,
+        );
+      },
+    );
+  }
 
   test(
     'deletion is durable, keeps failed writes retryable and isolates late deltas',
@@ -1783,6 +1947,17 @@ class _MemoryStore extends ConversationStore {
     ++writes;
     value = payload;
     jsonDecode(payload);
+  }
+}
+
+class _GatedStore extends _MemoryStore {
+  final started = Completer<void>();
+  final release = Completer<void>();
+  @override
+  Future<void> save(String payload) async {
+    if (!started.isCompleted) started.complete();
+    await release.future;
+    await super.save(payload);
   }
 }
 

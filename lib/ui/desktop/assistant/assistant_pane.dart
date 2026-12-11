@@ -24,10 +24,8 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
   late final TextEditingController _draftController;
   late final ScrollController _scrollController;
   bool _showMessageTimes = false;
-  bool _showJumpToBottom = false;
-  bool _hasNewContent = false;
+  late final AssistantScrollFollowController _scrollFollow;
   String? _lastConversationId;
-  bool _followNewMessages = true;
   final Map<String, double> _scrollOffsets = <String, double>{};
   final Map<String, String> _drafts = <String, String>{};
   final Map<String, GlobalKey> _messageKeys = <String, GlobalKey>{};
@@ -40,7 +38,7 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
   final Set<String> _knownMessages = {};
   PageStorageBucket? _viewBucket;
   bool _restoredView = false;
-  bool _ownsDictation = false;
+  late final AssistantDictationSession _dictation;
   bool _historyCollapsed = false;
   bool? _inspectorOverride;
   String? _inspectedMessageId;
@@ -60,7 +58,15 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
   void initState() {
     super.initState();
     _draftController = TextEditingController();
-    _scrollController = ScrollController()..addListener(_handleScrollChanged);
+    _dictation = AssistantDictationSession(
+      controller: controller,
+      draft: _draftController,
+    );
+    _scrollController = ScrollController();
+    _scrollFollow = AssistantScrollFollowController(
+      scrollController: _scrollController,
+      animationDuration: () => AppMotion.duration(context, AppMotion.content),
+    )..addListener(_onScrollFollowChanged);
     _lastConversationId = controller.selectedConversationId;
     _lastIdentity = controller.identityUserId;
     _knownMessages.addAll(
@@ -96,8 +102,9 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
   void dispose() {
     controller.removeListener(_handleControllerChanged);
     controller.assistantContentChanges.removeListener(_handleContentChanged);
-    if (_ownsDictation) unawaited(_stopListening());
-    _scrollController.removeListener(_handleScrollChanged);
+    _dictation.dispose();
+    _scrollFollow.removeListener(_onScrollFollowChanged);
+    _scrollFollow.dispose();
     _saveScrollPosition();
     if (_lastConversationId != null) {
       _drafts[_lastConversationId!] = _draftController.text;
@@ -550,9 +557,9 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
                   );
                   return AssistantConversationTransition(
                     identity: conversation.id,
-                    onMetricsChanged: () {
-                      if (_followNewMessages) _scheduleContentScroll();
-                    },
+                    onMetricsChanged: _scrollFollow.handleMetricsNotification,
+                    onScrollNotification:
+                        _scrollFollow.handleScrollNotification,
                     compact: width < 760,
                     showWelcome: messages.isEmpty && !showRun,
                     welcome: LayoutBuilder(
@@ -713,11 +720,11 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
                 bottom: 14,
                 child: Center(
                   child: AssistantScrollToBottomButton(
-                    visible: _showJumpToBottom,
-                    tooltip: _hasNewContent
+                    visible: _scrollFollow.showJumpToBottom,
+                    tooltip: _scrollFollow.hasNewContent
                         ? '${controller.copy.desktopJumpToBottom} · ${controller.copy.aiNewMessages}'
                         : controller.copy.desktopJumpToBottom,
-                    onPressed: _jumpToBottom,
+                    onPressed: _scrollFollow.followLatest,
                   ),
                 ),
               ),
@@ -788,27 +795,21 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  bool _contentScrollPending = false;
-  void _handleContentChanged() {
-    if (!mounted) return;
-    if (_followNewMessages) {
-      _scheduleContentScroll();
-    } else if (!_hasNewContent) {
-      setState(() {
-        _showJumpToBottom = true;
-        _hasNewContent = true;
-      });
-    }
+  void _onScrollFollowChanged() {
+    if (mounted) setState(() {});
   }
 
-  void _scheduleContentScroll() {
-    if (_contentScrollPending) return;
-    _contentScrollPending = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _contentScrollPending = false;
-      if (mounted && _followNewMessages) _scrollToBottom(animated: false);
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
+  void _handleContentChanged() {
+    if (mounted) _updateScrollContent();
+  }
+
+  void _updateScrollContent() {
+    final global = controller.selectedConversationIsGlobal;
+    _scrollFollow.updateContent(
+      messages: controller.messagesForContext(useGlobalMode: global),
+      events: controller.aiRunEventsForContext(useGlobalMode: global),
+      isRunning: controller.isSendingForContext(useGlobalMode: global),
+    );
   }
 
   void _handleControllerChanged() {
@@ -827,7 +828,7 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
       _lastIdentity = identity;
     }
     if (contextChanged) {
-      if (_ownsDictation) unawaited(_stopListening());
+      if (_dictation.ownsRecording) unawaited(_stopListening());
       _searchHighlightTimer?.cancel();
       _searchHighlight = null;
       _inspectorOverride = null;
@@ -849,66 +850,12 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
             )
             .map((m) => m.id),
       );
-      _showJumpToBottom = false;
-      _hasNewContent = false;
-      _followNewMessages = true;
-      _forceScrollToBottom = false;
-    } else if (!_followNewMessages) {
-      _showJumpToBottom = true;
-      _hasNewContent = true;
     }
     setState(() {});
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      if (contextChanged) {
-        final double? saved = conversationId == null
-            ? null
-            : _scrollOffsets[conversationId];
-        if (saved == null) {
-          _scrollToBottom(animated: false);
-        } else {
-          _scrollController.jumpTo(
-            saved.clamp(0.0, _scrollController.position.maxScrollExtent),
-          );
-        }
-      } else if (_forceScrollToBottom || _followNewMessages) {
-        _scrollToBottom(
-          animated: !controller.isSendingForContext(
-            useGlobalMode: controller.selectedConversation?.isGlobal ?? false,
-          ),
-        );
-      }
-      _forceScrollToBottom = false;
-    });
-  }
-
-  bool _forceScrollToBottom = true;
-
-  bool _isNearBottom() {
-    if (!_scrollController.hasClients) return true;
-    final ScrollPosition position = _scrollController.position;
-    return position.maxScrollExtent - position.pixels < 96;
-  }
-
-  void _handleScrollChanged() {
-    if (!mounted) return;
-    final bool nearBottom = _isNearBottom();
-    if (nearBottom) {
-      if (_followNewMessages || !_showJumpToBottom) return;
-      setState(() {
-        _followNewMessages = true;
-        _showJumpToBottom = false;
-        _hasNewContent = false;
-      });
-      return;
+    if (contextChanged) {
+      _scrollFollow.restore(offset: _scrollOffsets[conversationId]);
     }
-    _saveScrollPosition();
-    if (_followNewMessages || !_showJumpToBottom) {
-      setState(() {
-        _followNewMessages = false;
-        _showJumpToBottom = true;
-      });
-    }
+    _updateScrollContent();
   }
 
   void _saveScrollPosition() {
@@ -917,46 +864,11 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
     _scrollOffsets[conversationId] = _scrollController.position.pixels;
   }
 
-  void _scrollToBottom({bool animated = true}) {
-    if (!_scrollController.hasClients) return;
-    final double target = _scrollController.position.maxScrollExtent;
-    if ((target - _scrollController.position.pixels).abs() < .5) return;
-    final duration = AppMotion.duration(context, AppMotion.content);
-    if (!animated || duration == Duration.zero) {
-      _scrollController.jumpTo(target);
-      return;
-    }
-    _scrollController.animateTo(
-      target,
-      duration: duration,
-      curve: Curves.easeOut,
-    );
-  }
-
-  void _jumpToBottom() {
-    _followNewMessages = true;
-    _showJumpToBottom = false;
-    _hasNewContent = false;
-    _scrollToBottom();
-    if (mounted) setState(() {});
-  }
-
   void _scheduleInitialScrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) {
-        return;
-      }
-      final saved = _scrollOffsets[_lastConversationId];
-      if (saved == null) {
-        _scrollToBottom(animated: false);
-      } else {
-        _scrollController.jumpTo(
-          saved.clamp(0.0, _scrollController.position.maxScrollExtent),
-        );
-      }
-      _followNewMessages = _isNearBottom();
-      _showJumpToBottom = !_followNewMessages;
-      _hasNewContent = false;
+      if (!mounted) return;
+      _scrollFollow.restore(offset: _scrollOffsets[_lastConversationId]);
+      _updateScrollContent();
     });
   }
 
@@ -1004,9 +916,9 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
     if (!_scrollController.hasClients) return;
     _searchHighlightTimer?.cancel();
     setState(() {
-      _followNewMessages = false;
       _searchHighlight = messageId;
     });
+    _scrollFollow.pauseFollowing();
     _scrollController.jumpTo(0);
     await WidgetsBinding.instance.endOfFrame;
     for (var step = 0; step < 500; step++) {
@@ -1140,8 +1052,12 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
   }
 
   Future<void> _toggleListening() async {
-    if (controller.isListening) {
-      await _stopListening();
+    if (controller.isListening || _dictation.isStarting) {
+      if (_dictation.ownsRecording) {
+        await _stopListening();
+      } else {
+        await controller.stopListening();
+      }
       return;
     }
     if (controller.assistantMode == AssistantMode.realtimeVoice) {
@@ -1153,20 +1069,11 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
     }
     final conversation = controller.selectedConversationId;
     final identity = controller.identityUserId;
-    _ownsDictation = true;
     bool current() =>
         mounted &&
         controller.selectedConversationId == conversation &&
         controller.identityUserId == identity;
-    await controller.startListening(
-      onRecognizedText: (text) {
-        if (!_ownsDictation || !current()) return;
-        _draftController.value = TextEditingValue(
-          text: text,
-          selection: TextSelection.collapsed(offset: text.length),
-        );
-      },
-    );
+    await _dictation.start(isCurrent: current);
     if (mounted &&
         current() &&
         !controller.isListening &&
@@ -1176,10 +1083,8 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
   }
 
   Future<void> _stopListening() async {
-    _ownsDictation = false;
-    if (!controller.isListening) return;
     try {
-      await controller.stopListening();
+      await _dictation.stop();
     } catch (_) {
       if (mounted) {
         showAppFailureNotice(
@@ -1233,6 +1138,7 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
         _inspectedSourceIndex = null;
       });
     }
+    _scrollFollow.followLatest(animated: false);
     _draftController.clear();
     final accepted = await controller.sendPrompt(
       text,

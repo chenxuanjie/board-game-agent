@@ -32,45 +32,45 @@ class _ConversationSaveNoticeState extends State<ConversationSaveNotice> {
     builder: (context, _) {
       final error = widget.controller.conversationSaveError;
       final colors = Theme.of(context).colorScheme;
-      return AnimatedSize(
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 180),
-        alignment: Alignment.bottomCenter,
-        child: error == null
-            ? const SizedBox.shrink()
-            : Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: Semantics(
-                  liveRegion: true,
-                  child: Material(
-                    color: colors.errorContainer,
-                    borderRadius: BorderRadius.circular(16),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            error,
-                            style: TextStyle(color: colors.onErrorContainer),
-                          ),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: TextButton.icon(
-                              onPressed: _retrying ? null : _retry,
-                              icon: const Icon(Icons.save_outlined),
-                              label: Text(
-                                widget.controller.copy.retryConversationSave,
-                              ),
+      final child = error == null
+          ? const SizedBox.shrink()
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Semantics(
+                liveRegion: true,
+                child: Material(
+                  color: colors.errorContainer,
+                  borderRadius: BorderRadius.circular(16),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          error,
+                          style: TextStyle(color: colors.onErrorContainer),
+                        ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: _retrying ? null : _retry,
+                            icon: const Icon(Icons.save_outlined),
+                            label: Text(
+                              widget.controller.copy.retryConversationSave,
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
+            );
+      if (MediaQuery.disableAnimationsOf(context)) return child;
+      return AnimatedSize(
+        duration: const Duration(milliseconds: 180),
+        alignment: Alignment.bottomCenter,
+        child: child,
       );
     },
   );

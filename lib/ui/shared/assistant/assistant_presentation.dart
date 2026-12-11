@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
@@ -16,6 +17,59 @@ import 'assistant_context_menu.dart';
 import 'assistant_toolbar_icon.dart';
 
 export 'assistant_motion.dart';
+
+class _AssistantDraftEditor extends StatefulWidget {
+  const _AssistantDraftEditor({required this.initial, required this.copy});
+  final TextEditingValue initial;
+  final AppCopy copy;
+
+  @override
+  State<_AssistantDraftEditor> createState() => _AssistantDraftEditorState();
+}
+
+class _AssistantDraftEditorState extends State<_AssistantDraftEditor> {
+  late final _draft = TextEditingController.fromValue(widget.initial);
+
+  @override
+  void dispose() {
+    _draft.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Dialog.fullscreen(
+    child: Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          tooltip: widget.copy.localized('取消', 'Cancel'),
+          onPressed: () => Navigator.of(context).pop(),
+          icon: const Icon(Icons.close_rounded),
+        ),
+        title: Text(widget.copy.localized('编辑问题', 'Edit question')),
+        actions: [
+          TextButton(
+            key: const ValueKey('assistant-draft-editor-done'),
+            onPressed: () => Navigator.of(context).pop(_draft.value),
+            child: Text(widget.copy.localized('完成', 'Done')),
+          ),
+        ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: TextField(
+          key: const ValueKey('assistant-draft-editor'),
+          controller: _draft,
+          autofocus: true,
+          expands: true,
+          minLines: null,
+          maxLines: null,
+          textAlignVertical: TextAlignVertical.top,
+          decoration: const InputDecoration(border: InputBorder.none),
+        ),
+      ),
+    ),
+  );
+}
 
 class AssistantRuleSearchNotice extends StatelessWidget {
   const AssistantRuleSearchNotice({super.key, required this.copy});
@@ -337,6 +391,30 @@ class AssistantComposerState extends State<AssistantComposer>
 
   void focusDraft() => _focus.requestFocus();
 
+  Future<void> _expandDraft() async {
+    final conversation = widget.controller.selectedConversationId;
+    final identity = widget.controller.identityUserId;
+    if (widget.controller.isListening) await widget.controller.stopListening();
+    if (!mounted ||
+        widget.controller.selectedConversationId != conversation ||
+        widget.controller.identityUserId != identity) {
+      return;
+    }
+    final initial = widget.textController.value;
+    final edited = await showDialog<TextEditingValue>(
+      context: context,
+      builder: (_) =>
+          _AssistantDraftEditor(initial: initial, copy: widget.controller.copy),
+    );
+    if (mounted &&
+        edited != null &&
+        widget.controller.selectedConversationId == conversation &&
+        widget.controller.identityUserId == identity &&
+        widget.textController.text == initial.text) {
+      widget.textController.value = edited;
+    }
+  }
+
   void _send() {
     if (widget.textController.text.trim().isNotEmpty &&
         !widget.controller.isSendingForContext(
@@ -517,7 +595,28 @@ class AssistantComposerState extends State<AssistantComposer>
               textScaler: MediaQuery.textScalerOf(context),
               maxLines: 5,
             )..layout(maxWidth: fieldWidth.clamp(1.0, double.infinity));
-            final fieldHeight = lines.height + 16;
+            final measuredFieldHeight = lines.height + 16;
+            final availableHeight =
+                MediaQuery.sizeOf(context).height -
+                keyboardInset -
+                MediaQuery.viewPaddingOf(context).vertical;
+            final lineHeight = lines.preferredLineHeight;
+            final minFieldHeight = lineHeight + 16;
+            final maxFieldHeight = math.max(
+              minFieldHeight,
+              math.min(224.0, availableHeight * .4) - 48 - verticalPad * 2 - 2,
+            );
+            final visibleLines = math.max(
+              1,
+              ((maxFieldHeight - 16) / lineHeight).floor(),
+            );
+            final fieldHeight = workbench
+                ? measuredFieldHeight
+                : math.min(measuredFieldHeight, visibleLines * lineHeight + 16);
+            final canExpandDraft =
+                !workbench &&
+                (lines.didExceedMaxLines ||
+                    measuredFieldHeight > fieldHeight + 1);
             lines.dispose();
             final contentHeight = expanded
                 ? fieldHeight + 48
@@ -536,8 +635,9 @@ class AssistantComposerState extends State<AssistantComposer>
                     : fireside
                     ? FiresideComposerSurface.actionColor
                     : null,
-                minLines: workbench ? 2 : 1,
-                maxLines: 5,
+                minLines: workbench ? 2 : null,
+                maxLines: workbench ? 5 : null,
+                expands: !workbench,
                 keyboardType: TextInputType.multiline,
                 textInputAction: TextInputAction.newline,
                 textAlignVertical: TextAlignVertical.center,
@@ -868,6 +968,28 @@ class AssistantComposerState extends State<AssistantComposer>
                             bottom: expanded ? 0 : (contentHeight - 48) / 2,
                             child: contextButton,
                           ),
+                          if (canExpandDraft)
+                            Positioned(
+                              left: wideDecorated ? 104 : 48,
+                              bottom: 0,
+                              child: IconButton(
+                                key: const ValueKey('assistant-expand-draft'),
+                                tooltip: copy.localized(
+                                  '展开编辑',
+                                  'Expand editor',
+                                ),
+                                onPressed: _expandDraft,
+                                style: IconButton.styleFrom(
+                                  minimumSize: const Size.square(48),
+                                  padding: EdgeInsets.zero,
+                                ),
+                                color: toolColor,
+                                icon: const Icon(
+                                  Icons.open_in_full_rounded,
+                                  size: 19,
+                                ),
+                              ),
+                            ),
                           AnimatedPositioned(
                             duration: motion,
                             curve: AppMotion.curve,

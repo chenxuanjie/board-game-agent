@@ -124,7 +124,7 @@ extension AppAssistantController on AppController {
     if (_switchingIdentityScope) return;
     final bool gameChanged = _selectedGameId != gameId;
     final String previousConversationId = _selectedConversationId ?? '';
-    if (gameChanged) _invalidateGenerationForKey(previousConversationId);
+    if (gameChanged) _stopGenerationForKey(previousConversationId);
     _selectedGameId = gameId;
     _selectConversationInternal(_conversationKeyForGameId(gameId));
     if (gameChanged || previousConversationId != _selectedConversationId) {
@@ -148,7 +148,7 @@ extension AppAssistantController on AppController {
     final String previousConversationId = _selectedConversationId ?? '';
     final String nextConversationId = _conversationKeyForGameId(game.id);
     if (!preserveCurrentRun && previousConversationId != nextConversationId) {
-      _invalidateGenerationForKey(previousConversationId);
+      _stopGenerationForKey(previousConversationId);
     }
     _selectedGameId = game.id;
     final AiConversation conversation = _ensureConversationForContext(
@@ -169,7 +169,7 @@ extension AppAssistantController on AppController {
     if (!preserveCurrentRun &&
         previousConversationId !=
             AppConversationController._globalConversationKey) {
-      _invalidateGenerationForKey(previousConversationId);
+      _stopGenerationForKey(previousConversationId);
     }
     final AiConversation conversation = _ensureConversationForContext(
       useGlobalMode: true,
@@ -238,7 +238,7 @@ extension AppAssistantController on AppController {
     }
     final AiConversation conversation = _conversations[normalized]!;
     if (_selectedConversationId != normalized) {
-      _invalidateGenerationForKey(_selectedConversationId ?? '');
+      _stopGenerationForKey(_selectedConversationId ?? '');
     }
     if (conversation.scope == AiConversationScope.game &&
         conversation.gameId != null &&
@@ -372,17 +372,35 @@ extension AppAssistantController on AppController {
   Future<void> startListening({
     required ValueChanged<String> onRecognizedText,
   }) {
-    if (_switchingIdentityScope) return Future<void>.value();
-    return _trackVoiceOperation(
-      () => _startListeningNow(onRecognizedText: onRecognizedText),
-    );
+    if (_switchingIdentityScope || _startingListening || _isListening) {
+      return Future<void>.value();
+    }
+    final session = ++_listeningSession;
+    _startingListening = true;
+    return _trackVoiceOperation(() async {
+      try {
+        await _listeningStopFuture;
+        if (session != _listeningSession) return;
+        await _startListeningNow(
+          onRecognizedText: onRecognizedText,
+          session: session,
+        );
+      } finally {
+        _startingListening = false;
+      }
+    });
   }
 
   Future<void> _startListeningNow({
     required ValueChanged<String> onRecognizedText,
+    required int session,
   }) async {
     final epoch = _identityScopeEpoch;
-    bool current() => epoch == _identityScopeEpoch && !_switchingIdentityScope;
+    bool current() =>
+        epoch == _identityScopeEpoch &&
+        session == _listeningSession &&
+        !_switchingIdentityScope &&
+        !_controllerDisposed;
     void stopped() {
       if (current()) _handleListeningStopped();
     }
@@ -418,7 +436,10 @@ extension AppAssistantController on AppController {
       onListeningStopped: stopped,
       onSoundLevel: level,
     );
-    if (!current()) return;
+    if (!current()) {
+      await _speechService.cancelListening();
+      return;
+    }
     if (!started) {
       _isListening = false;
       _speechLevel = 0;
@@ -426,9 +447,18 @@ extension AppAssistantController on AppController {
     }
   }
 
-  Future<void> stopListening() async {
-    await _speechService.stopListening();
-    _handleListeningStopped();
+  Future<void> stopListening() {
+    _listeningSession++;
+    return _listeningStopFuture ??= _stopListeningNow();
+  }
+
+  Future<void> _stopListeningNow() async {
+    try {
+      await _speechService.stopListening();
+    } finally {
+      _handleListeningStopped();
+      _listeningStopFuture = null;
+    }
   }
 
   Future<void> stopGenerating({bool useGlobalMode = false}) async {
@@ -620,6 +650,11 @@ extension AppAssistantController on AppController {
           generation.operationToken != operationToken ||
           generation.contextEpoch != contextEpoch ||
           _switchingIdentityScope) {
+        if (generation.wasStopped &&
+            generation.operationToken == operationToken &&
+            generation.contextEpoch == contextEpoch) {
+          _finishRunPresentation(generation, AiRunStatus.cancelled);
+        }
         messages.removeWhere(
           (message) => message.id == draftId && message.text.isEmpty,
         );
@@ -700,6 +735,8 @@ extension AppAssistantController on AppController {
               source: finalAnswer?.source ?? AnswerSource.generalAdvice,
               evidence: finalAnswer?.evidence ?? const <EvidenceChunk>[],
               citations: finalAnswer?.citations ?? const <RuleCitation>[],
+              canRetry: true,
+              retryPrompt: trimmed,
             ),
           );
         } else {
@@ -806,6 +843,8 @@ extension AppAssistantController on AppController {
             currentDraft.copyWith(
               state: ChatMessageState.complete,
               source: AnswerSource.generalAdvice,
+              canRetry: true,
+              retryPrompt: trimmed,
             ),
           );
         } else {

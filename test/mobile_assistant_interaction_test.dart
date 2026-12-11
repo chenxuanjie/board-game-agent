@@ -1,0 +1,447 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:io';
+import 'dart:ui' show ImageByteFormat;
+
+import 'package:board_game_agent/app/state/app_controller.dart';
+import 'package:board_game_agent/core/localization/app_language.dart';
+import 'package:board_game_agent/core/theme/app_theme.dart';
+import 'package:board_game_agent/features/assistant/models/chat_message.dart';
+import 'package:board_game_agent/features/assistant/models/evidence_chunk.dart';
+import 'package:board_game_agent/features/assistant/models/rule_citation.dart';
+import 'package:board_game_agent/features/assistant/services/ai_service.dart';
+import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
+import 'package:board_game_agent/features/assistant/services/speech_service.dart';
+import 'package:board_game_agent/features/assistant/services/tts_service.dart';
+import 'package:board_game_agent/features/library/models/asset_source_config.dart';
+import 'package:board_game_agent/features/library/models/cached_asset.dart';
+import 'package:board_game_agent/features/library/models/desktop_library_resource.dart';
+import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
+import 'package:board_game_agent/features/settings/services/preferences_service.dart';
+import 'package:board_game_agent/ui/desktop/business_panes.dart';
+import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
+import 'package:board_game_agent/ui/shared/documents/markdown_document_screen.dart';
+import 'package:board_game_agent/ui/shared/documents/pdf_document_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/catalog_fixture.dart';
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUpAll(() async {
+    for (final font in {
+      'Noto Sans SC': 'assets/fonts/NotoSansSC-Variable.ttf',
+      'MaterialIcons': 'fonts/MaterialIcons-Regular.otf',
+    }.entries) {
+      await (FontLoader(font.key)..addFont(rootBundle.load(font.value))).load();
+    }
+  });
+
+  for (final desktop in [false, true]) {
+    testWidgets(
+      'dictation preserves selection and rejects stale results desktop=$desktop',
+      (tester) async {
+        final speech = _Speech();
+        final controller = _Controller(speech);
+        await _mount(tester, controller, desktop: desktop);
+        final field = find.byKey(const ValueKey('assistant-draft'));
+        await tester.enterText(field, '甲乙丙丁');
+        final draft = tester.widget<TextField>(field).controller!;
+        draft.selection = const TextSelection(baseOffset: 1, extentOffset: 3);
+        await tester.pumpAndSettle();
+        final send = find.byKey(
+          ValueKey(
+            desktop ? 'desktop-composer-send' : 'assistant-composer-send',
+          ),
+        );
+        await tester.longPress(send);
+        await tester.pumpAndSettle();
+        expect(controller.isListening, isTrue);
+        final firstResult = speech.results.last;
+        firstResult('');
+        expect(draft.text, '甲乙丙丁');
+        firstResult('语音');
+        await tester.pumpAndSettle();
+        expect(draft.text, '甲语音丁');
+        firstResult('语音补全');
+        await tester.pumpAndSettle();
+        expect(draft.text, '甲语音补全丁');
+
+        speech.stopped!();
+        await tester.pumpAndSettle();
+        expect(controller.isListening, isFalse);
+        firstResult('最终识别结果');
+        await tester.pumpAndSettle();
+        expect(draft.text, '甲最终识别结果丁');
+        await tester.longPress(send);
+        await tester.pumpAndSettle();
+        expect(controller.isListening, isTrue);
+        expect(speech.results, hasLength(2));
+
+        await tester.enterText(field, '手动编辑的草稿');
+        await tester.pumpAndSettle();
+        firstResult('迟到结果');
+        expect(draft.text, '手动编辑的草稿');
+        expect(controller.isListening, isFalse);
+
+        await tester.longPress(send);
+        await tester.pumpAndSettle();
+        final oldResult = speech.results.last;
+        controller.openGameAssistant(controller.games.last.id);
+        await tester.pumpAndSettle();
+        oldResult('上一会话的结果');
+        expect(draft.text, isEmpty);
+        expect(controller.isListening, isFalse);
+        expect(speech.stops, greaterThanOrEqualTo(2));
+
+        await tester.enterText(field, '新草稿');
+        await tester.pumpAndSettle();
+        await tester.longPress(send);
+        await tester.pumpAndSettle();
+        final disposedResult = speech.results.last;
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+        expect(() => disposedResult('页面退出后的结果'), returnsNormally);
+        expect(controller.isListening, isFalse);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  test(
+    'stopping during native speech startup invalidates its callbacks',
+    () async {
+      final speech = _Speech()..startGate = Completer<bool>();
+      final controller = _Controller(speech);
+      addTearDown(controller.dispose);
+      var received = '';
+      final start = controller.startListening(
+        onRecognizedText: (text) => received = text,
+      );
+      await speech.started.future;
+      await controller.stopListening();
+      speech.startGate!.complete(true);
+      await start;
+      speech.results.last('迟到结果');
+      expect(received, isEmpty);
+      expect(controller.isListening, isFalse);
+      expect(speech.cancels, 1);
+    },
+  );
+
+  for (final scale in [1.0, 1.5]) {
+    testWidgets(
+      'small phone keeps chat and model picker usable scale=$scale',
+      (tester) async {
+        tester.view.viewInsets = FakeViewPadding(
+          bottom: 300 * tester.view.devicePixelRatio,
+        );
+        addTearDown(tester.view.resetViewInsets);
+        final controller = _Controller(_Speech());
+        controller.history = [
+          ChatMessage(
+            id: 'answer',
+            role: ChatRole.assistant,
+            text: '已有的回答仍应可以阅读。\n规则说明第一段。\n规则说明第二段。',
+            timestamp: DateTime(2026),
+          ),
+        ];
+        await controller.saveAiApiConfig(
+          controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+        );
+        await _mount(
+          tester,
+          controller,
+          size: const Size(320, 640),
+          scale: scale,
+        );
+        final field = find.byKey(const ValueKey('assistant-draft'));
+        final question = List.filled(12, '这是一段较长的规则问题').join('\n');
+        await tester.enterText(field, question);
+        await tester.pumpAndSettle();
+        final editableFinder = find.descendant(
+          of: field,
+          matching: find.byType(EditableText),
+        );
+        final editable = tester.state<EditableTextState>(editableFinder);
+        final inputRect = tester.getRect(
+          find.byKey(const ValueKey('assistant-composer-box')),
+        );
+        expect(inputRect.height, lessThanOrEqualTo(140));
+        expect(inputRect.top, greaterThan(180));
+        expect(editable.widget.controller.text, question);
+        final fieldScroll = editable.widget.scrollController;
+        // TextField owns its scroll controller; inspect the editable's Scrollable.
+        final scrolling = tester.state<ScrollableState>(
+          find.descendant(of: field, matching: find.byType(Scrollable)).first,
+        );
+        expect(scrolling.position.maxScrollExtent, greaterThan(0));
+        expect(fieldScroll?.hasClients ?? true, isTrue);
+        await _capture(tester, 'phone-keyboard-text-$scale');
+        await tester.tap(find.byKey(const ValueKey('desktop-model-selector')));
+        await tester.pumpAndSettle();
+        final panel = tester.getRect(
+          find.byKey(const ValueKey('desktop-model-picker-panel')),
+        );
+        expect(panel.height, greaterThan(200));
+        expect(panel.bottom, lessThanOrEqualTo(340));
+        await _capture(tester, 'phone-model-picker-$scale');
+        expect(tester.state<EditableTextState>(editableFinder), same(editable));
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('assistant-expand-draft')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('assistant-draft-editor')),
+          '展开后编辑的问题',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('assistant-draft-editor-done')),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(field).controller!.text, '展开后编辑的问题');
+        expect(tester.state<EditableTextState>(editableFinder), same(editable));
+        await tester.enterText(field, question);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('assistant-expand-draft')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('assistant-draft-editor')),
+          '放弃的修改',
+        );
+        await tester.tap(find.byTooltip('取消'));
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(field).controller!.text, question);
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
+
+  testWidgets('phone citations open PDF page and evidence opens Markdown', (
+    tester,
+  ) async {
+    final controller = _Controller(_Speech());
+    controller.references = [
+      _resource('rules', 'docs/rules.pdf', DesktopLibraryResourceFormat.pdf),
+      _resource(
+        'notes',
+        'docs/notes.md',
+        DesktopLibraryResourceFormat.markdown,
+      ),
+    ];
+    controller.history = [
+      ChatMessage(
+        id: 'cited',
+        role: ChatRole.assistant,
+        text: '回答及规则依据',
+        timestamp: DateTime(2026),
+        citations: const [
+          RuleCitation(
+            sourceType: 'file',
+            sourceId: 'rules',
+            title: '规则原文',
+            page: 7,
+          ),
+          RuleCitation(sourceType: 'file', sourceId: 'missing', title: '不可用资料'),
+        ],
+        evidence: const [
+          EvidenceChunk(sourcePath: r'\docs\notes.md', content: '说明'),
+        ],
+      ),
+    ];
+    await _mount(tester, controller);
+    await tester.tap(find.text('规则原文'));
+    await tester.pumpAndSettle();
+    final pdf = tester.widget<PdfDocumentScreen>(
+      find.byType(PdfDocumentScreen),
+    );
+    expect(pdf.remotePath, 'docs/rules.pdf');
+    expect(pdf.initialPage, 7);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ActionChip, 'notes.md'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<MarkdownDocumentScreen>(find.byType(MarkdownDocumentScreen))
+          .remotePath,
+      'docs/notes.md',
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不可用资料'));
+    await tester.pumpAndSettle();
+    expect(find.text('无法打开规则资料，请重试。'), findsOneWidget);
+    expect(find.byType(PdfDocumentScreen), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+Future<void> _mount(
+  WidgetTester tester,
+  _Controller controller, {
+  bool desktop = false,
+  Size? size,
+  double scale = 1,
+}) async {
+  addTearDown(controller.dispose);
+  await tester.runAsync(controller.reloadGames);
+  controller.openGlobalAssistant();
+  await tester.binding.setSurfaceSize(
+    size ?? (desktop ? const Size(1280, 800) : const Size(390, 844)),
+  );
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: AppTheme.buildTheme(controller.palette),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          textScaler: TextScaler.linear(scale),
+          disableAnimations: true,
+        ),
+        child: RepaintBoundary(
+          key: const ValueKey('assistant-interaction-capture'),
+          child: child!,
+        ),
+      ),
+      home: desktop
+          ? Scaffold(body: DesktopAssistantPane(controller: controller))
+          : AssistantChatScreen(controller: controller, useGlobalMode: true),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _capture(WidgetTester tester, String name) async {
+  final path = Platform.environment['ASSISTANT_INTERACTION_CAPTURE_DIR'];
+  if (path == null) return;
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(const ValueKey('assistant-interaction-capture')),
+  );
+  await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: 1);
+    try {
+      final data = await image.toByteData(format: ImageByteFormat.png);
+      await Directory(path).create(recursive: true);
+      await File('$path/$name.png').writeAsBytes(data!.buffer.asUint8List());
+    } finally {
+      image.dispose();
+    }
+  });
+}
+
+DesktopLibraryResource _resource(
+  String id,
+  String path,
+  DesktopLibraryResourceFormat format,
+) => DesktopLibraryResource(
+  id: id,
+  gameSlug: 'reference',
+  gameTitle: '规则',
+  remotePath: path,
+  title: id,
+  language: 'zh',
+  type: DesktopLibraryResourceType.reference,
+  format: format,
+  isRemote: false,
+);
+
+class _Controller extends AppController {
+  _Controller(_Speech speech)
+    : super(
+        preferencesService: PreferencesService(),
+        aiService: _Ai(),
+        gameManifestService: FixtureGameManifestService(),
+        remoteAssetService: _Assets(),
+        speechService: speech,
+        ttsService: _Tts(),
+        conversationStore: _Store(),
+      );
+  List<ChatMessage>? history;
+  List<DesktopLibraryResource>? references;
+  @override
+  bool get speechAvailable => true;
+  @override
+  UnmodifiableListView<ChatMessage> messagesForContext({
+    required bool useGlobalMode,
+  }) => history == null
+      ? super.messagesForContext(useGlobalMode: useGlobalMode)
+      : UnmodifiableListView(history!);
+  @override
+  List<DesktopLibraryResource> get libraryResources =>
+      references ?? super.libraryResources;
+}
+
+class _Speech extends SpeechService {
+  final results = <ValueChanged<String>>[];
+  final started = Completer<void>();
+  Completer<bool>? startGate;
+  int stops = 0;
+  int cancels = 0;
+  VoidCallback? stopped;
+  @override
+  Future<bool> reinitialize({VoidCallback? onListeningStopped}) async => true;
+  @override
+  Future<bool> startListening({
+    required AppLanguage language,
+    required ValueChanged<String> onResult,
+    required VoidCallback onListeningStopped,
+    ValueChanged<double>? onSoundLevel,
+  }) async {
+    results.add(onResult);
+    stopped = onListeningStopped;
+    if (!started.isCompleted) started.complete();
+    return startGate == null ? true : await startGate!.future;
+  }
+
+  @override
+  Future<void> stopListening() async {
+    stops++;
+  }
+
+  @override
+  Future<void> cancelListening() async {
+    cancels++;
+  }
+}
+
+class _Store extends ConversationStore {
+  @override
+  Future<String?> load() async => null;
+  @override
+  Future<void> save(String payload) async {}
+}
+
+class _Ai extends Fake implements AiService {
+  @override
+  void dispose() {}
+}
+
+class _Tts extends TtsService {
+  @override
+  Future<void> stop() async {}
+}
+
+class _Assets extends RemoteAssetService {
+  @override
+  bool get accessAllowed => true;
+  @override
+  Future<CachedAsset?> ensureCached({
+    required List<AssetSourceConfig> sources,
+    required String remotePath,
+    bool forceRefresh = false,
+    bool allowCachedFallback = true,
+  }) async => null;
+  @override
+  Future<String?> loadText({
+    required List<AssetSourceConfig> sources,
+    required String remotePath,
+    bool forceRefresh = false,
+  }) async => '# 原文\n规则说明';
+}

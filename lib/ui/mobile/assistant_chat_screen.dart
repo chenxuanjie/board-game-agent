@@ -20,6 +20,10 @@ import '../shared/assistant/conversation_search_dialog.dart';
 import '../shared/assistant/assistant_toolbar_icon.dart';
 import '../shared/assistant/conversation_actions.dart';
 import '../shared/assistant/scroll_to_bottom_button.dart';
+import '../shared/assistant/assistant_scroll_follow_controller.dart';
+import '../shared/assistant/assistant_dictation_session.dart';
+import '../shared/assistant/assistant_reference.dart';
+import '../shared/documents/document_viewer_launcher.dart';
 import '../shared/assistant/conversation_save_notice.dart';
 
 class AssistantChatScreen extends StatefulWidget {
@@ -45,16 +49,16 @@ class AssistantChatScreen extends StatefulWidget {
 class _AssistantChatScreenState extends State<AssistantChatScreen> {
   late final TextEditingController _textController;
   late final ScrollController _scrollController;
+  late final AssistantDictationSession _dictation;
   bool _showMessageTimes = false;
-  bool _followNewMessages = true;
-  bool _showJumpToBottom = false;
-  bool _hasNewContent = false;
+  late final AssistantScrollFollowController _scrollFollow;
   String? _lastScrollContextKey;
   final Map<String, double> _scrollOffsets = <String, double>{};
   final Map<String, String> _drafts = <String, String>{};
   Timer? _messageTimeVisibilityTimer;
   final _composerKey = GlobalKey<AssistantComposerState>();
   bool _creating = false;
+  bool _openingReference = false;
   final Set<String> _knownMessages = {};
   final Map<String, GlobalKey> _messageKeys = {};
   Timer? _searchHighlightTimer;
@@ -68,6 +72,14 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     super.initState();
     _textController = TextEditingController(text: widget.initialDraft ?? '');
     _scrollController = ScrollController();
+    _dictation = AssistantDictationSession(
+      controller: widget.controller,
+      draft: _textController,
+    );
+    _scrollFollow = AssistantScrollFollowController(
+      scrollController: _scrollController,
+      animationDuration: () => AppMotion.duration(context, AppMotion.content),
+    );
     _textController.addListener(_onDraftChanged);
     final selectedConversation = widget.controller.selectedConversation;
     if (widget.useGlobalMode) {
@@ -86,7 +98,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
       _handleContentChanged,
     );
     _lastScrollContextKey = _conversationContextKey;
-    _scrollController.addListener(_handleScrollChanged);
+    _scrollFollow.addListener(_onScrollFollowChanged);
     _scheduleInitialScrollToBottom();
   }
 
@@ -115,7 +127,9 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     widget.controller.assistantContentChanges.removeListener(
       _handleContentChanged,
     );
-    _scrollController.removeListener(_handleScrollChanged);
+    _scrollFollow.removeListener(_onScrollFollowChanged);
+    _dictation.dispose();
+    _scrollFollow.dispose();
     _saveScrollPosition();
     _drafts[_lastScrollContextKey ?? _conversationContextKey] =
         _textController.text;
@@ -301,11 +315,8 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                             headerInset: showRuleSearchNotice
                                 ? 12
                                 : headerInset + 6,
-                            onMetricsChanged: () {
-                              if (_followNewMessages) {
-                                _scheduleContentScroll();
-                              }
-                            },
+                            scrollFollow: _scrollFollow,
+                            onReferenceTap: _openReference,
                           );
                         },
                       ),
@@ -367,14 +378,24 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                         bottom: 8,
                         child: Center(
                           child: AssistantScrollToBottomButton(
-                            visible: _showJumpToBottom,
-                            tooltip: _hasNewContent
+                            visible: _scrollFollow.showJumpToBottom,
+                            tooltip: _scrollFollow.hasNewContent
                                 ? '${copy.desktopJumpToBottom} · ${copy.aiNewMessages}'
                                 : copy.desktopJumpToBottom,
-                            onPressed: _jumpToBottom,
+                            onPressed: _scrollFollow.followLatest,
                           ),
                         ),
                       ),
+                      if (_openingReference)
+                        Positioned(
+                          left: 18,
+                          right: 18,
+                          top: showRuleSearchNotice ? 0 : headerInset + 4,
+                          child: Semantics(
+                            label: copy.localized('正在打开规则资料', 'Opening source'),
+                            child: const LinearProgressIndicator(minHeight: 2),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -406,27 +427,26 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     );
   }
 
-  bool _contentScrollPending = false;
-  void _handleContentChanged() {
-    if (!mounted) return;
-    if (_followNewMessages) {
-      _scheduleContentScroll();
-    } else if (!_hasNewContent) {
-      setState(() {
-        _showJumpToBottom = true;
-        _hasNewContent = true;
-      });
-    }
+  void _onScrollFollowChanged() {
+    if (mounted) setState(() {});
   }
 
-  void _scheduleContentScroll() {
-    if (_contentScrollPending) return;
-    _contentScrollPending = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _contentScrollPending = false;
-      if (mounted && _followNewMessages) _scrollToBottom(animated: false);
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
+  void _handleContentChanged() {
+    if (mounted) _updateScrollContent();
+  }
+
+  void _updateScrollContent() {
+    _scrollFollow.updateContent(
+      messages: widget.controller.messagesForContext(
+        useGlobalMode: _useGlobalMode,
+      ),
+      events: widget.controller.aiRunEventsForContext(
+        useGlobalMode: _useGlobalMode,
+      ),
+      isRunning: widget.controller.isSendingForContext(
+        useGlobalMode: _useGlobalMode,
+      ),
+    );
   }
 
   void _onControllerChanged() {
@@ -440,6 +460,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     final bool contextChanged =
         _lastScrollContextKey != null && _lastScrollContextKey != contextKey;
     if (contextChanged) {
+      if (_dictation.ownsRecording) unawaited(_stopListening());
       _searchHighlightTimer?.cancel();
       _searchHighlight = null;
       _messageKeys.clear();
@@ -450,37 +471,12 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
       }
       _textController.text = _drafts[contextKey] ?? '';
       _lastScrollContextKey = contextKey;
-      _followNewMessages = true;
-      _showJumpToBottom = false;
-      _hasNewContent = false;
-    } else if (!_followNewMessages) {
-      _showJumpToBottom = true;
-      _hasNewContent = true;
     }
     setState(() {});
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) {
-        return;
-      }
-      if (contextChanged) {
-        final double? saved = _scrollOffsets[contextKey];
-        if (saved == null) {
-          _scrollToBottom(animated: false);
-        } else {
-          _scrollController.jumpTo(
-            saved.clamp(0.0, _scrollController.position.maxScrollExtent),
-          );
-        }
-      } else if (_followNewMessages) {
-        // During streaming, keeping the viewport pinned is more important
-        // than animating every 16 ms batch; animation can lag behind deltas.
-        _scrollToBottom(
-          animated: !widget.controller.isSendingForContext(
-            useGlobalMode: _useGlobalMode,
-          ),
-        );
-      }
-    });
+    if (contextChanged) {
+      _scrollFollow.restore(offset: _scrollOffsets[contextKey]);
+    }
+    _updateScrollContent();
   }
 
   void _rememberCurrentMessages() => _knownMessages.addAll(
@@ -496,77 +492,16 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
       widget.controller.selectedConversationId ??
       (_useGlobalMode ? 'global' : 'game:${widget.controller.selectedGame.id}');
 
-  bool _isNearBottom() {
-    if (!_scrollController.hasClients) return true;
-    final ScrollPosition position = _scrollController.position;
-    return position.maxScrollExtent - position.pixels < 96;
-  }
-
-  void _handleScrollChanged() {
-    if (!mounted || !_scrollController.hasClients) return;
-    final bool nearBottom = _isNearBottom();
-    if (nearBottom) {
-      if (_followNewMessages || !_showJumpToBottom) return;
-      setState(() {
-        _followNewMessages = true;
-        _showJumpToBottom = false;
-        _hasNewContent = false;
-      });
-      return;
-    }
-    _saveScrollPosition();
-    if (_followNewMessages || !_showJumpToBottom) {
-      setState(() {
-        _followNewMessages = false;
-        _showJumpToBottom = true;
-      });
-    }
-  }
-
   void _saveScrollPosition() {
     if (_lastScrollContextKey == null || !_scrollController.hasClients) return;
     _scrollOffsets[_lastScrollContextKey!] = _scrollController.position.pixels;
   }
 
-  void _scrollToBottom({bool animated = true}) {
-    if (!_scrollController.hasClients) return;
-    final double target = _scrollController.position.maxScrollExtent;
-    if ((target - _scrollController.position.pixels).abs() < .5) return;
-    final duration = AppMotion.duration(context, AppMotion.content);
-    if (!animated || duration == Duration.zero) {
-      _scrollController.jumpTo(target);
-      return;
-    }
-    _scrollController.animateTo(
-      target,
-      duration: duration,
-      curve: Curves.easeOut,
-    );
-  }
-
-  void _jumpToBottom() {
-    _followNewMessages = true;
-    _showJumpToBottom = false;
-    _hasNewContent = false;
-    _scrollToBottom();
-    if (mounted) setState(() {});
-  }
-
   void _scheduleInitialScrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) {
-        return;
-      }
-      final saved = _scrollOffsets[_conversationContextKey];
-      if (saved == null) {
-        _scrollToBottom(animated: false);
-      } else {
-        _scrollController.jumpTo(
-          saved.clamp(0.0, _scrollController.position.maxScrollExtent),
-        );
-      }
-      _followNewMessages = _isNearBottom();
-      _showJumpToBottom = !_followNewMessages;
+      if (!mounted) return;
+      _scrollFollow.restore(offset: _scrollOffsets[_conversationContextKey]);
+      _updateScrollContent();
     });
   }
 
@@ -608,9 +543,9 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     if (!_scrollController.hasClients) return;
     _searchHighlightTimer?.cancel();
     setState(() {
-      _followNewMessages = false;
       _searchHighlight = messageId;
     });
+    _scrollFollow.pauseFollowing();
     _scrollController.jumpTo(0);
     await WidgetsBinding.instance.endOfFrame;
     for (var step = 0; step < 500; step++) {
@@ -816,6 +751,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     }
 
     final conversationId = widget.controller.selectedConversationId;
+    _scrollFollow.followLatest(animated: false);
     _textController.clear();
     final accepted = await widget.controller.sendPrompt(
       text,
@@ -867,23 +803,107 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
       return;
     }
 
-    if (controller.isListening) {
-      await controller.stopListening();
+    if (controller.isListening || _dictation.isStarting) {
+      if (_dictation.ownsRecording) {
+        await _stopListening();
+      } else {
+        await controller.stopListening();
+      }
       return;
     }
 
-    await controller.startListening(
-      onRecognizedText: (String value) {
-        _textController.value = TextEditingValue(
-          text: value,
-          selection: TextSelection.collapsed(offset: value.length),
-        );
-      },
+    final conversation = controller.selectedConversationId;
+    final identity = controller.identityUserId;
+    await _dictation.start(
+      isCurrent: () =>
+          mounted &&
+          controller.selectedConversationId == conversation &&
+          controller.identityUserId == identity,
     );
     if (!controller.isListening && controller.speechError != null && mounted) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(controller.speechError!)));
+    }
+  }
+
+  Future<void> _stopListening() async {
+    try {
+      await _dictation.stop();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              widget.controller.copy.localized(
+                '无法结束听写，请重试。',
+                'Could not stop dictation. Try again.',
+              ),
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _openReference(ChatMessage message, int index) async {
+    if (_openingReference ||
+        index < 0 ||
+        index >= message.citations.length + message.evidence.length) {
+      return;
+    }
+    final controller = widget.controller;
+    final conversation = controller.selectedConversationId;
+    final identity = controller.identityUserId;
+    bool current() =>
+        mounted &&
+        controller.selectedConversationId == conversation &&
+        controller.identityUserId == identity &&
+        !controller.isSwitchingIdentityScope;
+    final citation = index < message.citations.length
+        ? message.citations[index]
+        : null;
+    final evidence = citation == null
+        ? message.evidence[index - message.citations.length]
+        : null;
+    setState(() => _openingReference = true);
+    try {
+      await _dictation.stop();
+      if (!mounted || !current()) return;
+      final resource = findAssistantReferenceResource(
+        controller.libraryResources,
+        path: citation?.path ?? evidence?.sourcePath,
+        sourceId: citation?.sourceId,
+      );
+      if (resource == null) throw StateError('Source unavailable');
+      final document = await controller.resolveLibraryResource(resource);
+      if (!mounted || !current()) return;
+      if (document == null) throw StateError('Source unavailable');
+      setState(() => _openingReference = false);
+      await DocumentViewerLauncher.open(
+        context,
+        controller: controller,
+        document: document,
+        title: resource.title,
+        page: (citation?.page ?? 1) > 0 ? citation?.page ?? 1 : 1,
+      );
+    } catch (_) {
+      if (mounted && current()) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              controller.copy.localized(
+                '无法打开规则资料，请重试。',
+                'Could not open the source. Try again.',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted && _openingReference) {
+        setState(() => _openingReference = false);
+      }
     }
   }
 }
@@ -905,7 +925,8 @@ class _MessageList extends StatelessWidget {
     required this.messageKeys,
     required this.highlightedId,
     required this.headerInset,
-    required this.onMetricsChanged,
+    required this.scrollFollow,
+    required this.onReferenceTap,
   });
 
   final AppController controller;
@@ -923,7 +944,8 @@ class _MessageList extends StatelessWidget {
   final Map<String, GlobalKey> messageKeys;
   final String? highlightedId;
   final double headerInset;
-  final VoidCallback onMetricsChanged;
+  final AssistantScrollFollowController scrollFollow;
+  final Future<void> Function(ChatMessage, int) onReferenceTap;
 
   @override
   Widget build(BuildContext context) {
@@ -939,7 +961,8 @@ class _MessageList extends StatelessWidget {
     );
     return AssistantConversationTransition(
       identity: runContextKey,
-      onMetricsChanged: onMetricsChanged,
+      onMetricsChanged: scrollFollow.handleMetricsNotification,
+      onScrollNotification: scrollFollow.handleScrollNotification,
       compact: MediaQuery.sizeOf(context).width < 760,
       showWelcome: messages.isEmpty && !showRun,
       welcome: LayoutBuilder(
@@ -1019,6 +1042,8 @@ class _MessageList extends StatelessWidget {
                     ),
                     child: MessageBubble(
                       message: messages[index],
+                      onReferenceTap: (reference) =>
+                          onReferenceTap(messages[index], reference),
                       palette: AppPalette.of(context),
                       copy: copy,
                       showAssistantAvatar: false,

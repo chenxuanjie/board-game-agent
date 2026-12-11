@@ -111,7 +111,7 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
                 : trigger;
             final safeTop = media.padding.top + 8;
             final safeBottom = math.max(
-              safeTop + 120,
+              safeTop,
               viewport.height -
                   math.max(media.viewInsets.bottom, media.padding.bottom) -
                   8,
@@ -120,14 +120,20 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
             const desiredHeight = 430.0;
             final above = math.max(0.0, anchor.top - safeTop - 8);
             final below = math.max(0.0, safeBottom - anchor.bottom - 8);
-            final available = openAbove ? above : below;
+            // A phone picker uses the keyboard-safe viewport rather than the
+            // composer's edge, which may move after focus/line-count changes.
+            final narrow = viewport.width < 600;
+            final available = narrow
+                ? safeBottom - safeTop
+                : (openAbove ? above : below);
             final height = math.min(
               desiredHeight,
               math.min(safeBottom - safeTop, math.max(1.0, available)),
             );
-            final left = (anchor.right - width)
-                .clamp(12.0, math.max(12.0, viewport.width - width - 12))
-                .toDouble();
+            final left =
+                (narrow ? (viewport.width - width) / 2 : anchor.right - width)
+                    .clamp(12.0, math.max(12.0, viewport.width - width - 12))
+                    .toDouble();
             final edge = (openAbove ? anchor.top - 8 : anchor.bottom + 8)
                 .clamp(
                   safeTop + (openAbove ? height : 0),
@@ -143,8 +149,10 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
               children: <Widget>[
                 Positioned(
                   left: left,
-                  top: openAbove ? null : edge,
-                  bottom: openAbove ? viewport.height - edge : null,
+                  top: narrow || openAbove ? null : edge,
+                  bottom: narrow
+                      ? viewport.height - safeBottom
+                      : (openAbove ? viewport.height - edge : null),
                   width: width,
                   child: ConstrainedBox(
                     constraints: BoxConstraints(maxHeight: height),

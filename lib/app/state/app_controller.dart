@@ -323,6 +323,9 @@ class AppController extends ChangeNotifier {
   int? _libraryRequestedRevision;
   bool _speechAvailable = false;
   bool _isListening = false;
+  int _listeningSession = 0;
+  bool _startingListening = false;
+  Future<void>? _listeningStopFuture;
   double _speechLevel = 0;
   String _selectedGameId = 'puerto-rico';
   Map<String, String> _gameGallerySelections = {};

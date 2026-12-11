@@ -12,13 +12,15 @@ class AssistantConversationTransition extends StatefulWidget {
     required this.welcome,
     required this.messages,
     this.onMetricsChanged,
+    this.onScrollNotification,
   });
   final Object identity;
   final bool compact;
   final bool showWelcome;
   final Widget welcome;
   final Widget messages;
-  final VoidCallback? onMetricsChanged;
+  final ValueChanged<ScrollMetricsNotification>? onMetricsChanged;
+  final NotificationListenerCallback<ScrollNotification>? onScrollNotification;
 
   @override
   State<AssistantConversationTransition> createState() =>
@@ -43,16 +45,8 @@ class _AssistantConversationTransitionState
     Tween(begin: 1.0, end: 0.0).chain(CurveTween(curve: AppMotion.curve)),
   );
   Widget? _departingWelcome;
-  bool _metricsPending = false;
-
   bool _metricsChanged(ScrollMetricsNotification notification) {
-    if (!_metricsPending && widget.onMetricsChanged != null) {
-      _metricsPending = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _metricsPending = false;
-        if (mounted) widget.onMetricsChanged?.call();
-      });
-    }
+    if (notification.depth == 0) widget.onMetricsChanged?.call(notification);
     return false;
   }
 
@@ -101,39 +95,42 @@ class _AssistantConversationTransitionState
 
   @override
   Widget build(BuildContext context) =>
-      NotificationListener<ScrollMetricsNotification>(
-        onNotification: _metricsChanged,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            FadeTransition(
-              key: const ValueKey('assistant-conversation-transition'),
-              opacity: _opacity,
-              child: AnimatedBuilder(
-                animation: _opacity,
-                builder: (context, child) => Transform.translate(
-                  offset: Offset(
-                    0,
-                    widget.compact ? 6 * (1 - _opacity.value) : 0,
+      NotificationListener<ScrollNotification>(
+        onNotification: widget.onScrollNotification,
+        child: NotificationListener<ScrollMetricsNotification>(
+          onNotification: _metricsChanged,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              FadeTransition(
+                key: const ValueKey('assistant-conversation-transition'),
+                opacity: _opacity,
+                child: AnimatedBuilder(
+                  animation: _opacity,
+                  builder: (context, child) => Transform.translate(
+                    offset: Offset(
+                      0,
+                      widget.compact ? 6 * (1 - _opacity.value) : 0,
+                    ),
+                    child: child,
                   ),
-                  child: child,
+                  child: widget.showWelcome ? widget.welcome : widget.messages,
                 ),
-                child: widget.showWelcome ? widget.welcome : widget.messages,
               ),
-            ),
-            if (_departingWelcome != null)
-              IgnorePointer(
-                child: ExcludeFocus(
-                  child: ExcludeSemantics(
-                    child: FadeTransition(
-                      key: const ValueKey('assistant-welcome-exit'),
-                      opacity: _welcomeOpacity,
-                      child: _departingWelcome,
+              if (_departingWelcome != null)
+                IgnorePointer(
+                  child: ExcludeFocus(
+                    child: ExcludeSemantics(
+                      child: FadeTransition(
+                        key: const ValueKey('assistant-welcome-exit'),
+                        opacity: _welcomeOpacity,
+                        child: _departingWelcome,
+                      ),
                     ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       );
 }
@@ -149,19 +146,24 @@ class AssistantResponseReveal extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => ClipRect(
-    child: AnimatedSize(
-      duration: AppMotion.duration(context, AppMotion.content),
-      curve: AppMotion.curve,
-      alignment: Alignment.topLeft,
-      child: AnimatedOpacity(
-        opacity: visible ? 1 : 0,
-        duration: AppMotion.duration(context),
+  Widget build(BuildContext context) {
+    if (AppMotion.reduced(context)) {
+      return visible ? child : const SizedBox.shrink();
+    }
+    return ClipRect(
+      child: AnimatedSize(
+        duration: AppMotion.duration(context, AppMotion.content),
         curve: AppMotion.curve,
-        child: visible ? child : const SizedBox.shrink(),
+        alignment: Alignment.topLeft,
+        child: AnimatedOpacity(
+          opacity: visible ? 1 : 0,
+          duration: AppMotion.duration(context),
+          curve: AppMotion.curve,
+          child: visible ? child : const SizedBox.shrink(),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class AssistantHistoryRemoval extends StatelessWidget {

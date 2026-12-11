@@ -1042,6 +1042,7 @@ class _AiRunActivityViewState extends State<_AiRunActivityView> {
             ],
           )
         : widget.timelineBuilder(false);
+    if (AppMotion.reduced(context)) return content;
     return AnimatedSize(
       duration: AppMotion.duration(context, AppMotion.content),
       curve: AppMotion.curve,

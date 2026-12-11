@@ -163,6 +163,14 @@ extension AppConversationController on AppController {
     final _ChatGenerationState? generation = _generationStates[key];
     if (generation == null) return;
     generation.contextEpoch += 1;
+    _stopGenerationForKey(key);
+  }
+
+  // Navigation cancels the provider while allowing the live response to finish
+  // its cancellation state. Deleted/reset contexts still invalidate the epoch.
+  void _stopGenerationForKey(String key) {
+    final generation = _generationStates[key];
+    if (generation == null) return;
     if (!generation.isSending) return;
     generation.wasStopped = true;
     final Completer<void>? abort = generation.abort;
