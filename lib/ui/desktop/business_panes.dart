@@ -1,11 +1,18 @@
-import '../shared/assistant/conversation_save_notice.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:app_ai_assistant/app_ai_assistant.dart'
+    show
+        AssistantConversationActions,
+        AssistantScrollToBottomButton,
+        AssistantVectorIcon,
+        AssistantVectorGlyph;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../shared/assistant/assistant_theme.dart';
+import '../shared/assistant/conversation_save_notice.dart';
 import '../../core/theme/app_motion.dart';
 
 import '../../core/models/app_activity.dart';
@@ -22,14 +29,11 @@ import '../shared/assistant/ai_run_activity.dart';
 import '../shared/assistant/assistant_presentation.dart';
 import '../shared/assistant/sky_scene.dart';
 import '../shared/assistant/assistant_workspace.dart';
-import '../shared/assistant/assistant_toolbar_icon.dart';
 import '../shared/assistant/desktop_assistant_colors.dart';
-import '../shared/assistant/conversation_actions.dart';
 import '../shared/app_failure_notice.dart';
 import '../shared/assistant/conversation_drawer.dart';
 import '../shared/assistant/message_bubble.dart';
 import '../shared/assistant/rule_source_location.dart';
-import '../shared/assistant/scroll_to_bottom_button.dart';
 import '../shared/assistant/assistant_reference.dart';
 import '../shared/documents/markdown_document_screen.dart';
 import '../shared/documents/pdf_document_screen.dart';

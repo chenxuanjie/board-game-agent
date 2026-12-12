@@ -977,7 +977,12 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       await _mount(tester, context.controller, const Size(1280, 800));
       await _navigate(tester, 'AI助手');
       await _captureDesktopTypography(tester, 'assistant-welcome');
-      await tester.tap(find.byKey(const ValueKey('assistant-prompt-0')));
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('assistant-prompt-0')),
+          matching: find.byType(InkWell),
+        ),
+      );
       await tester.pumpAndSettle();
       final draft = tester.widget<TextField>(
         find.byKey(const ValueKey('assistant-draft')),

@@ -1,9 +1,16 @@
 import 'dart:async';
 
+import 'package:app_ai_assistant/app_ai_assistant.dart'
+    show
+        AssistantConversationActions,
+        AssistantScrollToBottomButton,
+        AssistantVectorIcon,
+        AssistantVectorGlyph,
+        AssistantHeaderPressFeedback;
 import 'package:flutter/material.dart';
-import '../../core/theme/app_motion.dart';
 import 'package:flutter/services.dart';
 
+import '../shared/assistant/assistant_theme.dart';
 import '../../features/assistant/models/ai_run.dart';
 import '../../features/assistant/models/chat_message.dart';
 import '../../app/state/app_controller.dart';
@@ -15,9 +22,6 @@ import '../shared/assistant/sky_scene.dart';
 import '../shared/assistant/assistant_workspace.dart';
 import '../shared/assistant/conversation_drawer.dart';
 import '../shared/assistant/message_bubble.dart';
-import '../shared/assistant/assistant_toolbar_icon.dart';
-import '../shared/assistant/conversation_actions.dart';
-import '../shared/assistant/scroll_to_bottom_button.dart';
 import '../shared/assistant/assistant_scroll_follow_controller.dart';
 import '../shared/assistant/assistant_reference.dart';
 import '../shared/documents/document_viewer_launcher.dart';
@@ -113,8 +117,8 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
             alpha: isDark ? 0.12 : 0.08,
           ),
         ),
-        icon: AssistantToolbarIcon(
-          asset: 'assets/mobile/assistant/menu.png',
+        icon: AssistantVectorIcon(
+          glyph: AssistantVectorGlyph.menu,
           size: 22,
           color: palette.textPrimary,
         ),
@@ -165,7 +169,8 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
           Padding(
             padding: const EdgeInsets.only(right: 6),
             child: AssistantConversationActions(
-              copy: copy,
+              appearance: palette.assistantAppearance,
+              copy: copy.assistantCopy,
               title:
                   controller.selectedConversation?.title ??
                   widget.customTitle ??
@@ -194,8 +199,9 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
             constraints: BoxConstraints(
               maxWidth: screenWidth >= 980 ? 960 : double.infinity,
             ),
-            child: Column(
-              children: <Widget>[
+            child: AssistantChatBody(
+              alignment: CrossAxisAlignment.center,
+              header: [
                 if (showRuleSearchNotice)
                   Padding(
                     padding: EdgeInsets.fromLTRB(18, topSafeInset + 72, 18, 4),
@@ -204,132 +210,118 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
                       child: AssistantRuleSearchNotice(copy: copy),
                     ),
                   ),
-                Expanded(
-                  child: Stack(
-                    children: <Widget>[
-                      AnimatedBuilder(
-                        animation: Listenable.merge([
-                          controller,
-                          controller.assistantContentChanges,
-                        ]),
-                        builder: (context, _) {
-                          final messages = controller.messagesForContext(
+              ],
+              transcript: [
+                AnimatedBuilder(
+                  animation: Listenable.merge([
+                    controller,
+                    controller.assistantContentChanges,
+                  ]),
+                  builder: (context, _) {
+                    final messages = controller.messagesForContext(
+                      useGlobalMode: useGlobalMode,
+                    );
+                    return _MessageList(
+                      controller: controller,
+                      messages: messages,
+                      scrollController: scrollController,
+                      onRetry: retry,
+                      onQuickPrompt: usePrompt,
+                      onCopy: _copyAssistantAnswer,
+                      useGlobalMode: useGlobalMode,
+                      showMessageTimes: _showMessageTimes,
+                      onMessageTap: _showMessageTimesTemporarily,
+                      runContextKey: _conversationContextKey,
+                      runExpanded: controller.aiRunExpandedForContext(
+                        useGlobalMode: useGlobalMode,
+                      ),
+                      onRunExpandedChanged: (bool expanded) =>
+                          controller.setAiRunExpandedForContext(
                             useGlobalMode: useGlobalMode,
-                          );
-                          return _MessageList(
-                            controller: controller,
-                            messages: messages,
-                            scrollController: scrollController,
-                            onRetry: retry,
-                            onQuickPrompt: usePrompt,
-                            onCopy: _copyAssistantAnswer,
-                            useGlobalMode: useGlobalMode,
-                            showMessageTimes: _showMessageTimes,
-                            onMessageTap: _showMessageTimesTemporarily,
-                            runContextKey: _conversationContextKey,
-                            runExpanded: controller.aiRunExpandedForContext(
-                              useGlobalMode: useGlobalMode,
-                            ),
-                            onRunExpandedChanged: (bool expanded) =>
-                                controller.setAiRunExpandedForContext(
-                                  useGlobalMode: useGlobalMode,
-                                  expanded: expanded,
-                                ),
-                            animateMessage: knownMessages.add,
-                            messageKeys: messageKeys,
-                            highlightedId: searchHighlight,
-                            headerInset: showRuleSearchNotice
-                                ? 12
-                                : headerInset + 6,
-                            scrollFollow: scrollFollow,
-                            onReferenceTap: _openReference,
-                          );
-                        },
-                      ),
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        height: showRuleSearchNotice ? 22 : topSafeInset + 98,
-                        child: IgnorePointer(
-                          child: DecoratedBox(
-                            key: const ValueKey('assistant-header-fade'),
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: backdrop
-                                    ? [
-                                        palette.surface.withValues(alpha: .5),
-                                        palette.surface.withValues(alpha: 0),
-                                      ]
-                                    : showRuleSearchNotice
-                                    ? <Color>[
-                                        palette.pageBackground,
-                                        palette.pageBackground.withValues(
-                                          alpha: 0,
-                                        ),
-                                      ]
-                                    : <Color>[
-                                        palette.pageBackground,
-                                        palette.pageBackground.withValues(
-                                          alpha: 0.99,
-                                        ),
-                                        palette.pageBackground.withValues(
-                                          alpha: 0.94,
-                                        ),
-                                        palette.pageBackground.withValues(
-                                          alpha: 0.68,
-                                        ),
-                                        palette.pageBackground.withValues(
-                                          alpha: 0.24,
-                                        ),
-                                        palette.pageBackground.withValues(
-                                          alpha: 0,
-                                        ),
-                                      ],
-                                stops: backdrop || showRuleSearchNotice
-                                    ? const <double>[0, 1]
-                                    : const <double>[
-                                        0,
-                                        0.48,
-                                        0.62,
-                                        0.76,
-                                        0.89,
-                                        1,
-                                      ],
-                              ),
-                            ),
+                            expanded: expanded,
                           ),
+                      animateMessage: knownMessages.add,
+                      messageKeys: messageKeys,
+                      highlightedId: searchHighlight,
+                      headerInset: showRuleSearchNotice ? 12 : headerInset + 6,
+                      scrollFollow: scrollFollow,
+                      onReferenceTap: _openReference,
+                    );
+                  },
+                ),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: showRuleSearchNotice ? 22 : topSafeInset + 98,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      key: const ValueKey('assistant-header-fade'),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: backdrop
+                              ? [
+                                  palette.surface.withValues(alpha: .5),
+                                  palette.surface.withValues(alpha: 0),
+                                ]
+                              : showRuleSearchNotice
+                              ? <Color>[
+                                  palette.pageBackground,
+                                  palette.pageBackground.withValues(alpha: 0),
+                                ]
+                              : <Color>[
+                                  palette.pageBackground,
+                                  palette.pageBackground.withValues(
+                                    alpha: 0.99,
+                                  ),
+                                  palette.pageBackground.withValues(
+                                    alpha: 0.94,
+                                  ),
+                                  palette.pageBackground.withValues(
+                                    alpha: 0.68,
+                                  ),
+                                  palette.pageBackground.withValues(
+                                    alpha: 0.24,
+                                  ),
+                                  palette.pageBackground.withValues(alpha: 0),
+                                ],
+                          stops: backdrop || showRuleSearchNotice
+                              ? const <double>[0, 1]
+                              : const <double>[0, 0.48, 0.62, 0.76, 0.89, 1],
                         ),
                       ),
-                      Positioned(
-                        left: 16,
-                        right: 16,
-                        bottom: 8,
-                        child: Center(
-                          child: AssistantScrollToBottomButton(
-                            visible: scrollFollow.showJumpToBottom,
-                            tooltip: scrollFollow.hasNewContent
-                                ? '${copy.desktopJumpToBottom} · ${copy.aiNewMessages}'
-                                : copy.desktopJumpToBottom,
-                            onPressed: scrollFollow.followLatest,
-                          ),
-                        ),
-                      ),
-                      if (_openingReference)
-                        Positioned(
-                          left: 18,
-                          right: 18,
-                          top: showRuleSearchNotice ? 0 : headerInset + 4,
-                          child: Semantics(
-                            label: copy.localized('正在打开规则资料', 'Opening source'),
-                            child: const LinearProgressIndicator(minHeight: 2),
-                          ),
-                        ),
-                    ],
+                    ),
                   ),
                 ),
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: 8,
+                  child: Center(
+                    child: AssistantScrollToBottomButton(
+                      appearance: palette.assistantAppearance,
+                      visible: scrollFollow.showJumpToBottom,
+                      tooltip: scrollFollow.hasNewContent
+                          ? '${copy.desktopJumpToBottom} · ${copy.aiNewMessages}'
+                          : copy.desktopJumpToBottom,
+                      onPressed: scrollFollow.followLatest,
+                    ),
+                  ),
+                ),
+                if (_openingReference)
+                  Positioned(
+                    left: 18,
+                    right: 18,
+                    top: showRuleSearchNotice ? 0 : headerInset + 4,
+                    child: Semantics(
+                      label: copy.localized('正在打开规则资料', 'Opening source'),
+                      child: const LinearProgressIndicator(minHeight: 2),
+                    ),
+                  ),
+              ],
+              footer: [
                 ConversationSaveNotice(controller: controller),
                 Padding(
                   padding: EdgeInsets.fromLTRB(
@@ -537,7 +529,7 @@ class _MessageList extends StatelessWidget {
     );
     return AssistantConversationTransition(
       identity: runContextKey,
-      onMetricsChanged: scrollFollow.handleMetricsNotification,
+      onMetricsNotification: scrollFollow.handleMetricsNotification,
       onScrollNotification: scrollFollow.handleScrollNotification,
       compact: MediaQuery.sizeOf(context).width < 760,
       showWelcome: messages.isEmpty && !showRun,
@@ -603,42 +595,34 @@ class _MessageList extends StatelessWidget {
                 AssistantMessageEntrance(
                   key: ValueKey('$runContextKey:${message.id}'),
                   animate: animateMessage(message.id),
-                  child: AnimatedContainer(
-                    key: messageKeys.putIfAbsent(message.id, GlobalKey.new),
-                    duration: AppMotion.duration(context),
-                    decoration: BoxDecoration(
-                      color: highlightedId == message.id
-                          ? AppPalette.of(
-                              context,
-                            ).primary.withValues(alpha: .10)
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: MessageBubble(
-                      message: message,
-                      onReferenceTap: (reference) =>
-                          onReferenceTap(message, reference),
-                      palette: AppPalette.of(context),
-                      copy: copy,
-                      showAssistantAvatar: false,
-                      onSpeak:
-                          message.role == ChatRole.assistant &&
-                              controller.voiceReplyAvailable
-                          ? () => controller.speakMessage(message.text)
-                          : null,
-                      speakTooltip: copy.speakAgain,
-                      onCopy:
-                          message.role == ChatRole.assistant &&
-                              !message.isStreaming &&
-                              !message.isFailed
-                          ? () => onCopy(message.text)
-                          : null,
-                      copyTooltip: copy.copyAnswer,
-                      onRetry: message.canRetry ? () => onRetry(message) : null,
-                      retryTooltip: copy.retry,
-                      showTimestamp: showMessageTimes,
-                      onTap: onMessageTap,
-                    ),
+                  highlightColor: highlightedId == message.id
+                      ? AppPalette.of(context).primary.withValues(alpha: .10)
+                      : null,
+                  anchorKey: messageKeys.putIfAbsent(message.id, GlobalKey.new),
+                  child: MessageBubble(
+                    message: message,
+                    onReferenceTap: (reference) =>
+                        onReferenceTap(message, reference),
+                    palette: AppPalette.of(context),
+                    copy: copy,
+                    showAssistantAvatar: false,
+                    onSpeak:
+                        message.role == ChatRole.assistant &&
+                            controller.voiceReplyAvailable
+                        ? () => controller.speakMessage(message.text)
+                        : null,
+                    speakTooltip: copy.speakAgain,
+                    onCopy:
+                        message.role == ChatRole.assistant &&
+                            !message.isStreaming &&
+                            !message.isFailed
+                        ? () => onCopy(message.text)
+                        : null,
+                    copyTooltip: copy.copyAnswer,
+                    onRetry: message.canRetry ? () => onRetry(message) : null,
+                    retryTooltip: copy.retry,
+                    showTimestamp: showMessageTimes,
+                    onTap: onMessageTap,
                   ),
                 ),
             ],

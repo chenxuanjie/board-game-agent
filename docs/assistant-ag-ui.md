@@ -11,7 +11,7 @@
 SSE 解析通过公共助手的 `AgUiClient` 调用锁定的 `openai_dart`，中断和恢复使用当前 AG-UI Python 适配器的 `resume[]`、`RUN_FINISHED.outcome`。升级时复验 SSE 收尾、工具标识关联、取消和恢复。NAS 登录、代理 SSE 和容器重启属于现场验证。
 
 <a id="shared-agent"></a>
-## 公共助手里程碑二 · 阶段 0 至 2
+## 公共助手里程碑二 · 阶段 0 至 3
 
 [返回系统架构](system-architecture.md#system)
 
@@ -25,7 +25,7 @@ SSE 解析通过公共助手的 `AgUiClient` 调用锁定的 `openai_dart`，中
 | 自定义模型 | 桌游走 Responses 规则工作流，小车把 Chat Completions 转为 AG-UI 事件 | 公共包负责请求大小估算与事件转换。应用保留端点、预算上限、模型策略、提示词和资料选择 |
 | 工具 | 桌游提供规则证据、排行、收藏、投票与评论，小车未启用相同的客户端工具 | 公共包负责工具登记、关联、去重、超时和回执。授权、二次确认与具体操作仍在桌游 |
 | 会话与交互 | 桌游 `AssistantSessionController` 和页面混入，小车公共 `AssistantConversation` 与 `AssistantWorkspace` | 阶段 2 已共用独立草稿、反向选区、阅读位置、生成中切换、重试、听写和搜索。保留账号清理顺序 |
-| 聊天界面 | 桌游宽窄屏与空间影院共用 Markdown，小车使用公共 `AssistantPage` | 阶段 3 对齐气泡、输入栏、历史和布局。保留四套皮肤、规则依据侧栏、弹层、PDF 跳页、字体缩放和减少动画 |
+| 聊天界面 | 桌游宽窄屏与空间影院共用 Markdown，小车使用公共 `AssistantPage` | [阶段 3](#shared-ui) 共用气泡、输入框、历史列表和聊天布局。保留四套皮肤、规则依据侧栏、弹层、PDF 跳页、字体缩放和减少动画 |
 | 服务与数据 | 桌游本地会话库、个人库、模型设置和语音，小车使用公共服务及宿主适配 | 阶段 4 先适配后复用。保留游客与账号隔离、存储键、数据库、PowerSync 队列和账号排空屏障 |
 | 最终清理 | 各应用仍有自身的界面和服务 | 阶段 5 复查功能、依赖边界和两端回归，再删除被替代的实现 |
 
@@ -62,3 +62,19 @@ SSE 解析通过公共助手的 `AgUiClient` 调用锁定的 `openai_dart`，中
 桌游的[会话模块](../lib/app/state/app_controller/conversations.dart)负责选择同步、列表过滤排序、历史通知与消息匹配。[交互适配器](../lib/app/state/assistant_session_controller.dart)保留业务校验和语音服务接入。数据库、账号排空顺序及 PowerSync 写入队列未变。
 
 复验时在两个会话中分别输入草稿，反向选中一段文字，缩窄窗口后切回来。再检查发送后输入新草稿、重试、生成中停止、上滑阅读和切换账号。自动化覆盖见公共包 `test/assistant_session_state_test.dart`、`test/assistant_page_interaction_test.dart` 与桌游[跨布局测试](../test/assistant/assistant_session_flow_cases.dart)。
+
+<a id="shared-ui"></a>
+## 阶段 3 · 共用聊天界面
+
+小车继续使用公共包的 `AssistantPage`。桌游的宽屏、手机和空间影院分别从自己的页面接入同一批组件。宿主继续决定进入哪一个会话、如何执行操作和如何展示业务资料。
+
+| 界面 | 公共包 `app_ai_assistant` | 桌游保留的部分 |
+| --- | --- | --- |
+| 消息 | `AssistantMessageBubble` 渲染 Markdown、时间和操作区，支持停止后的部分回答同时显示复制、朗读和重试。消息入场、搜索高亮和减少动画共用一套逻辑 | [消息适配](../lib/ui/shared/assistant/message_bubble.dart)决定哪些操作可用，提供来源徽标、证据和 PDF 定位回调 |
+| 输入 | `AssistantInputState` 管理焦点、输入法组词、回车发送、换行、高度和长文编辑器。编辑器确认时核对会话和原文 | [输入栏](../lib/ui/shared/assistant/assistant_presentation.dart)提供模型选择、听写入口、四套皮肤和游戏快捷提问。草稿仍属于会话 |
+| 历史 | `AssistantHistoryList` 和 `AssistantHistoryRow` 按宿主提供的分组展示会话。搜索匹配标题或组名，临时展开匹配组，清空搜索后恢复折叠状态 | [桌面侧栏](../lib/ui/shared/assistant/desktop_conversation_sidebar.dart)按游戏和全局会话分组，[手机抽屉](../lib/ui/shared/assistant/conversation_drawer.dart)按日期分组。应用负责切换、确认删除和保存 |
+| 布局 | `AssistantChatBody` 将标题、滚动消息区和底部输入区分开。桌面布局达到 980 逻辑像素可停靠历史栏，达到 1280 可停靠资料栏。收起历史栏时保留搜索内容并移除键盘焦点 | 桌游决定何时进入宽屏模式，管理规则依据侧栏、浮层、空间影院背景和返回焦点。配色与语言由[宿主适配](../lib/ui/shared/assistant/assistant_theme.dart)提供 |
+
+复验时先在宽屏搜索游戏名，收起再打开历史栏，然后清空搜索。切换到窄屏，检查快捷提问、输入法换行、停止生成后的操作和来源跳页。公共组件的边界用例见 `app_ai_assistant/test/assistant_shared_ui_test.dart`。桌游回归覆盖[会话菜单](../test/conversation_drawer_test.dart)、[滚动跟随](../test/assistant_scroll_follow_test.dart)与[皮肤切换](../test/skin_shop_test.dart)。
+
+服务与数据复用留在阶段 4。当前保留应用自己的模型设置、语音服务、会话存储和账号切换流程。

@@ -1,9 +1,5 @@
-import 'dart:math' as math;
-
-import 'package:app_ai_assistant/app_ai_assistant.dart' show AssistantMarkdown;
+import 'package:app_ai_assistant/app_ai_assistant.dart' as shared;
 import 'package:flutter/material.dart';
-import 'package:flutter/gestures.dart' show kTouchSlop, PointerDeviceKind;
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
 import '../../../features/assistant/models/answer_source.dart';
 import '../../../features/assistant/models/chat_message.dart';
@@ -13,10 +9,10 @@ import '../../../core/theme/app_palette.dart';
 import '../../../core/localization/app_copy.dart';
 import 'assistant_motion.dart';
 import '../../../core/theme/app_motion.dart';
-import 'assistant_toolbar_icon.dart';
+import 'assistant_theme.dart';
 import 'rule_source_location.dart';
 
-class MessageBubble extends StatefulWidget {
+class MessageBubble extends StatelessWidget {
   const MessageBubble({
     super.key,
     required this.message,
@@ -63,34 +59,9 @@ class MessageBubble extends StatefulWidget {
   final ValueChanged<int>? onReferenceTap;
 
   @override
-  State<MessageBubble> createState() => _MessageBubbleState();
-
-  Widget _build(BuildContext context, {required bool revealActions}) {
-    final bool isUser = message.role == ChatRole.user;
-    final ThemeData theme = Theme.of(context);
-    final bool isDark = theme.brightness == Brightness.dark;
-    final Color userBubbleFill = hoverRevealActions
-        ? palette.surfaceVariant
-        : isDark
-        ? palette.surfaceVariant
-        : Color.lerp(palette.pageBackground, palette.surfaceVariant, 0.8)!;
-    final Color userForeground = palette.textPrimary;
-    final TextStyle bodyStyle = theme.textTheme.bodyLarge!.copyWith(
-      fontSize: 15.5,
-      color: isUser ? userForeground : palette.textPrimary,
-      height: desktopLayout ? 1.7 : 1.62,
-    );
-    final BorderRadius borderRadius = desktopLayout
-        ? BorderRadius.only(
-            topLeft: const Radius.circular(16),
-            topRight: const Radius.circular(16),
-            bottomLeft: const Radius.circular(16),
-            bottomRight: Radius.circular(isUser ? 5 : 16),
-          )
-        : BorderRadius.circular(20).copyWith(
-            bottomLeft: Radius.circular(isUser ? 20 : 6),
-            bottomRight: Radius.circular(isUser ? 6 : 20),
-          );
+  Widget build(BuildContext context) {
+    final isUser = message.role == ChatRole.user;
+    final appearance = palette.assistantAppearance;
     final bool hasAssistantAction = _hasAssistantAction;
     final referenceCount = message.citations.length + message.evidence.length;
     final bool inlineSourceInActions =
@@ -103,199 +74,62 @@ class MessageBubble extends StatefulWidget {
         ((!inlineSourceInActions && message.source != null) ||
             message.evidence.isNotEmpty ||
             message.citations.isNotEmpty);
-    // User messages use a compact shadowless neutral pill. Assistant output is
-    // an editorial response column aligned to the shared page rail.
-    final EdgeInsets messagePadding = isUser
-        ? desktopLayout
-              ? const EdgeInsets.fromLTRB(16, 11, 16, 11)
-              : const EdgeInsets.fromLTRB(15, 10, 15, 10)
-        : EdgeInsets.zero;
-
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        final double effectiveMaxWidth =
-            isUser && !desktopLayout && constraints.hasBoundedWidth
-            ? math.min(maxWidth, constraints.maxWidth * 0.82)
-            : maxWidth;
-        return Align(
-          alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: effectiveMaxWidth),
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: desktopLayout ? 10 : 9),
-              child: Row(
-                mainAxisSize: isUser ? MainAxisSize.min : MainAxisSize.max,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  if (!isUser && showAssistantAvatar) ...<Widget>[
-                    const Padding(
-                      padding: EdgeInsets.only(top: 6, right: 8),
-                      child: _MessageAssistantAvatar(),
-                    ),
-                  ],
-                  Flexible(
-                    fit: isUser ? FlexFit.loose : FlexFit.tight,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: isUser
-                          ? CrossAxisAlignment.end
-                          : CrossAxisAlignment.start,
-                      children: <Widget>[
-                        _TapToShowTimes(
-                          onTap: onTap,
-                          hint: copy.localized('显示消息时间', 'Show message times'),
-                          child: Material(
-                            color: Colors.transparent,
-                            borderRadius: borderRadius,
-                            child: Ink(
-                              decoration: isUser
-                                  ? BoxDecoration(
-                                      color: userBubbleFill,
-                                      borderRadius: borderRadius,
-                                    )
-                                  : null,
-                              child: InkWell(
-                                // _TapToShowTimes handles pointer taps so that
-                                // selectable message text also toggles the time
-                                // without firing the callback twice.
-                                onTap: null,
-                                borderRadius: borderRadius,
-                                child: Padding(
-                                  padding: messagePadding,
-                                  child: Column(
-                                    crossAxisAlignment: isUser
-                                        ? CrossAxisAlignment.end
-                                        : CrossAxisAlignment.start,
-                                    children: <Widget>[
-                                      if (isUser)
-                                        SelectableText(
-                                          message.text,
-                                          style: bodyStyle,
-                                        )
-                                      else if (message.text.trim().isEmpty &&
-                                          message.isStreaming)
-                                        _StreamingPlaceholder(
-                                          palette: palette,
-                                          label: copy.streaming,
-                                        )
-                                      else
-                                        AssistantMarkdown(
-                                          data: message.text,
-                                          streaming: message.isStreaming,
-                                          styleSheet:
-                                              MarkdownStyleSheet.fromTheme(
-                                                theme,
-                                              ).copyWith(
-                                                p: bodyStyle,
-                                                h1: theme.textTheme.titleLarge
-                                                    ?.copyWith(
-                                                      color:
-                                                          palette.textPrimary,
-                                                    ),
-                                                h2: theme.textTheme.titleMedium
-                                                    ?.copyWith(
-                                                      color:
-                                                          palette.textPrimary,
-                                                    ),
-                                                h3: theme.textTheme.titleMedium
-                                                    ?.copyWith(
-                                                      color:
-                                                          palette.textPrimary,
-                                                    ),
-                                                code: theme.textTheme.bodyMedium
-                                                    ?.copyWith(
-                                                      color:
-                                                          palette.textPrimary,
-                                                    ),
-                                                strong: TextStyle(
-                                                  fontWeight: FontWeight.w800,
-                                                  color: palette.textPrimary,
-                                                ),
-                                                blockquote: theme
-                                                    .textTheme
-                                                    .bodyMedium
-                                                    ?.copyWith(
-                                                      color: palette.textPrimary
-                                                          .withValues(
-                                                            alpha: 0.8,
-                                                          ),
-                                                    ),
-                                                listBullet: bodyStyle,
-                                              ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        AssistantResponseReveal(
-                          key: ValueKey('assistant-actions-${message.id}'),
-                          visible: hasAssistantAction || inlineSourceInActions,
-                          child: _AssistantActions(
-                            palette: palette,
-                            copy: copy,
-                            showLabels: showAssistantActionLabels,
-                            revealButtons: revealActions,
-                            iconOnlyRetry: hoverRevealActions,
-                            source: message.source,
-                            showSource: inlineSourceInActions,
-                            referenceCount: onSourceTap == null
-                                ? 0
-                                : referenceCount,
-                            onSourceTap: onSourceTap,
-                            messageId: message.id,
-                            onCopy: _canCopy ? onCopy : null,
-                            copyTooltip: copyTooltip,
-                            onSpeak: _canSpeak ? onSpeak : null,
-                            speakTooltip: speakTooltip,
-                            onRetry: _canRetry ? onRetry : null,
-                            retryTooltip: retryTooltip,
-                          ),
-                        ),
-                        AssistantResponseReveal(
-                          key: ValueKey('assistant-references-${message.id}'),
-                          visible:
-                              hasAssistantReferences && !message.isStreaming,
-                          child: _AssistantReferenceSection(
-                            source: inlineSourceInActions
-                                ? null
-                                : message.source,
-                            evidence: message.evidence,
-                            citations: message.citations,
-                            onReferenceTap: onReferenceTap,
-                            palette: palette,
-                            copy: copy,
-                          ),
-                        ),
-                        if (showTimestamp)
-                          Padding(
-                            padding: const EdgeInsets.only(
-                              top: 4,
-                              left: 4,
-                              right: 4,
-                            ),
-                            child: Text(
-                              _formatTime(message.timestamp),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: isUser
-                                    ? userForeground.withValues(alpha: 0.68)
-                                    : palette.textPrimary.withValues(
-                                        alpha: 0.56,
-                                      ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+    return shared.AssistantMessageBubble(
+      message: shared.AssistantMessage(
+        id: message.id,
+        role: isUser
+            ? shared.AssistantRole.user
+            : shared.AssistantRole.assistant,
+        text: message.text,
+        timestamp: message.timestamp,
+        streaming: message.isStreaming,
+      ),
+      palette: appearance,
+      userFillColor:
+          hoverRevealActions || Theme.of(context).brightness == Brightness.dark
+          ? palette.surfaceVariant
+          : Color.lerp(palette.pageBackground, palette.surfaceVariant, .8),
+      copy: copy.assistantCopy,
+      streamingLabel: copy.streaming,
+      timeHint: copy.localized('显示消息时间', 'Show message times'),
+      onCopy: _canCopy ? onCopy : null,
+      copyTooltip: copyTooltip,
+      onSpeak: _canSpeak ? onSpeak : null,
+      speakTooltip: speakTooltip,
+      onRetry: _canRetry ? onRetry : null,
+      retryTooltip: retryTooltip,
+      allowPartialActions: !message.isFailed,
+      avatar: const _MessageAssistantAvatar(),
+      showTimestamp: showTimestamp,
+      onTap: onTap,
+      showAssistantAvatar: showAssistantAvatar,
+      showAssistantActionLabels: showAssistantActionLabels,
+      maxWidth: maxWidth,
+      desktopLayout: desktopLayout,
+      revealActionsOnHover: hoverRevealActions,
+      alwaysShowActions: isLatest || AppMotion.reduced(context),
+      actionTrailing: inlineSourceInActions
+          ? _SourceLabel(
+              source: message.source,
+              referenceCount: onSourceTap == null ? 0 : referenceCount,
+              onTap: onSourceTap,
+              messageId: message.id,
+              palette: palette,
+              copy: copy,
+            )
+          : null,
+      details: AssistantResponseReveal(
+        key: ValueKey('assistant-references-${message.id}'),
+        visible: hasAssistantReferences && !message.isStreaming,
+        child: _AssistantReferenceSection(
+          source: inlineSourceInActions ? null : message.source,
+          evidence: message.evidence,
+          citations: message.citations,
+          onReferenceTap: onReferenceTap,
+          palette: palette,
+          copy: copy,
+        ),
+      ),
     );
   }
 
@@ -321,235 +155,6 @@ class MessageBubble extends StatefulWidget {
       message.canRetry &&
       message.retryPrompt?.trim().isNotEmpty == true &&
       onRetry != null;
-
-  String _formatTime(DateTime value) {
-    final String hour = value.hour.toString().padLeft(2, '0');
-    final String minute = value.minute.toString().padLeft(2, '0');
-    return '$hour:$minute';
-  }
-}
-
-class _MessageBubbleState extends State<MessageBubble> {
-  bool _hovered = false;
-  bool _focused = false;
-  bool _touched = false;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!widget.hoverRevealActions || !widget._hasAssistantAction) {
-      return widget._build(context, revealActions: true);
-    }
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: Listener(
-        onPointerDown: (event) {
-          if (event.kind == PointerDeviceKind.touch ||
-              event.kind == PointerDeviceKind.stylus) {
-            setState(() => _touched = true);
-          }
-        },
-        child: Focus(
-          canRequestFocus: false,
-          onFocusChange: (value) => setState(() => _focused = value),
-          child: widget._build(
-            context,
-            revealActions:
-                widget.isLatest ||
-                _hovered ||
-                _focused ||
-                _touched ||
-                AppMotion.reduced(context) ||
-                MediaQuery.accessibleNavigationOf(context),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AssistantActions extends StatelessWidget {
-  const _AssistantActions({
-    required this.palette,
-    required this.copy,
-    required this.showLabels,
-    required this.source,
-    required this.showSource,
-    required this.referenceCount,
-    required this.onSourceTap,
-    required this.messageId,
-    required this.revealButtons,
-    required this.iconOnlyRetry,
-    required this.onCopy,
-    required this.copyTooltip,
-    required this.onSpeak,
-    required this.speakTooltip,
-    required this.onRetry,
-    required this.retryTooltip,
-  });
-
-  final AppPalette palette;
-  final AppCopy copy;
-  final bool showLabels;
-  final AnswerSource? source;
-  final bool showSource;
-  final int referenceCount;
-  final VoidCallback? onSourceTap;
-  final String messageId;
-  final bool revealButtons;
-  final bool iconOnlyRetry;
-  final VoidCallback? onCopy;
-  final String copyTooltip;
-  final VoidCallback? onSpeak;
-  final String speakTooltip;
-  final VoidCallback? onRetry;
-  final String retryTooltip;
-
-  @override
-  Widget build(BuildContext context) {
-    final density = iconOnlyRetry
-        ? VisualDensity.compact
-        : VisualDensity.standard;
-    final iconBounds = BoxConstraints.tightFor(
-      width: iconOnlyRetry ? 36 : 48,
-      height: iconOnlyRetry ? 36 : 48,
-    );
-    final Widget buttons = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        if (onCopy != null)
-          if (showLabels)
-            TextButton.icon(
-              onPressed: onCopy,
-              icon: AssistantVectorIcon(
-                glyph: AssistantVectorGlyph.copy,
-                size: 15.5,
-                color: palette.textSecondary,
-              ),
-              label: Text(copyTooltip),
-              style: TextButton.styleFrom(
-                foregroundColor: palette.textSecondary,
-                visualDensity: density,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-              ),
-            )
-          else
-            IconButton(
-              tooltip: copyTooltip,
-              visualDensity: density,
-              padding: EdgeInsets.zero,
-              constraints: iconBounds,
-              onPressed: onCopy,
-              icon: AssistantVectorIcon(
-                glyph: AssistantVectorGlyph.copy,
-                size: iconOnlyRetry ? 18 : 17.5,
-                color: palette.textSecondary,
-              ),
-            ),
-        if (onSpeak != null)
-          if (showLabels)
-            TextButton.icon(
-              onPressed: onSpeak,
-              icon: AssistantVectorIcon(
-                glyph: AssistantVectorGlyph.speak,
-                size: 16,
-                color: palette.textSecondary,
-              ),
-              label: Text(speakTooltip),
-              style: TextButton.styleFrom(
-                foregroundColor: palette.textSecondary,
-                visualDensity: density,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-              ),
-            )
-          else
-            IconButton(
-              tooltip: speakTooltip,
-              visualDensity: density,
-              padding: EdgeInsets.zero,
-              constraints: iconBounds,
-              onPressed: onSpeak,
-              icon: AssistantVectorIcon(
-                glyph: AssistantVectorGlyph.speak,
-                size: iconOnlyRetry ? 18.5 : 18,
-                color: palette.textSecondary,
-              ),
-            ),
-        if (onRetry != null)
-          if (iconOnlyRetry ||
-              (!showLabels && (onCopy != null || onSpeak != null)))
-            IconButton(
-              tooltip: retryTooltip,
-              visualDensity: density,
-              padding: EdgeInsets.zero,
-              constraints: iconBounds,
-              onPressed: onRetry,
-              icon: AssistantVectorIcon(
-                glyph: AssistantVectorGlyph.retry,
-                size: 18,
-                color: palette.primary,
-              ),
-            )
-          else
-            TextButton.icon(
-              onPressed: onRetry,
-              icon: AssistantVectorIcon(
-                glyph: AssistantVectorGlyph.retry,
-                size: 15.5,
-                color: palette.primary,
-              ),
-              label: Text(retryTooltip),
-              style: TextButton.styleFrom(
-                foregroundColor: palette.primary,
-                visualDensity: density,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-              ),
-            ),
-      ],
-    );
-
-    final actions = Transform.translate(
-      offset: iconOnlyRetry ? const Offset(-8, 0) : Offset.zero,
-      child: iconOnlyRetry
-          ? AnimatedOpacity(
-              key: ValueKey('desktop-message-actions-$messageId'),
-              duration: AppMotion.duration(
-                context,
-                const Duration(milliseconds: 140),
-              ),
-              opacity: revealButtons ? 1 : 0,
-              alwaysIncludeSemantics: true,
-              child: IgnorePointer(ignoring: !revealButtons, child: buttons),
-            )
-          : buttons,
-    );
-    if (!showSource) {
-      return Padding(padding: const EdgeInsets.only(top: 6), child: actions);
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Row(
-        children: <Widget>[
-          actions,
-          const SizedBox(width: 8),
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: _SourceLabel(
-                source: source,
-                referenceCount: referenceCount,
-                onTap: onSourceTap,
-                messageId: messageId,
-                palette: palette,
-                copy: copy,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _AssistantReferenceSection extends StatelessWidget {
@@ -767,88 +372,6 @@ class _CitationItem extends StatelessWidget {
   }
 }
 
-class _StreamingPlaceholder extends StatelessWidget {
-  const _StreamingPlaceholder({required this.palette, required this.label});
-
-  final AppPalette palette;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        SizedBox(
-          width: 14,
-          height: 14,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            color: palette.primary,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Text(label),
-      ],
-    );
-  }
-}
-
-class _TapToShowTimes extends StatefulWidget {
-  const _TapToShowTimes({
-    required this.onTap,
-    required this.hint,
-    required this.child,
-  });
-
-  final String hint;
-
-  final VoidCallback? onTap;
-  final Widget child;
-
-  @override
-  State<_TapToShowTimes> createState() => _TapToShowTimesState();
-}
-
-class _TapToShowTimesState extends State<_TapToShowTimes> {
-  Offset? _pointerDownPosition;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      onTap: widget.onTap,
-      onTapHint: widget.onTap == null ? null : widget.hint,
-      child: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (event) {
-          _pointerDownPosition = event.position;
-        },
-        onPointerUp: (event) {
-          final Offset? downPosition = _pointerDownPosition;
-          _pointerDownPosition = null;
-          if (downPosition == null || widget.onTap == null) {
-            return;
-          }
-          if ((event.position - downPosition).distance <= kTouchSlop) {
-            widget.onTap!();
-          }
-        },
-        onPointerCancel: (_) {
-          _pointerDownPosition = null;
-        },
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          child: Align(
-            widthFactor: 1,
-            heightFactor: 1,
-            alignment: Alignment.centerLeft,
-            child: widget.child,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _SourceLabel extends StatelessWidget {
   const _SourceLabel({
     required this.source,
@@ -910,8 +433,8 @@ class _SourceLabel extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           if (useSpark)
-            AssistantVectorIcon(
-              glyph: AssistantVectorGlyph.spark,
+            shared.AssistantVectorIcon(
+              glyph: shared.AssistantVectorGlyph.spark,
               size: onTap != null ? 13 : 12.5,
               color: badgeInk,
             )

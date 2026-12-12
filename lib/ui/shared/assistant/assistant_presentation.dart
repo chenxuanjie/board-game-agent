@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
-import 'package:flutter/services.dart';
+import 'package:app_ai_assistant/app_ai_assistant.dart' as shared;
 
 import '../../../app/state/app_controller.dart';
 import '../../../core/localization/app_copy.dart';
@@ -16,62 +16,11 @@ import 'fireside_composer_surface.dart';
 import 'frost_snow_composer_surface.dart';
 import 'model_selector.dart';
 import 'assistant_context_menu.dart';
-import 'assistant_toolbar_icon.dart';
+import 'assistant_theme.dart';
 
 export 'assistant_motion.dart';
-
-class _AssistantDraftEditor extends StatefulWidget {
-  const _AssistantDraftEditor({required this.initial, required this.copy});
-  final TextEditingValue initial;
-  final AppCopy copy;
-
-  @override
-  State<_AssistantDraftEditor> createState() => _AssistantDraftEditorState();
-}
-
-class _AssistantDraftEditorState extends State<_AssistantDraftEditor> {
-  late final _draft = TextEditingController.fromValue(widget.initial);
-
-  @override
-  void dispose() {
-    _draft.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Dialog.fullscreen(
-    child: Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: widget.copy.localized('取消', 'Cancel'),
-          onPressed: () => Navigator.of(context).pop(),
-          icon: const Icon(Icons.close_rounded),
-        ),
-        title: Text(widget.copy.localized('编辑问题', 'Edit question')),
-        actions: [
-          TextButton(
-            key: const ValueKey('assistant-draft-editor-done'),
-            onPressed: () => Navigator.of(context).pop(_draft.value),
-            child: Text(widget.copy.localized('完成', 'Done')),
-          ),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: TextField(
-          key: const ValueKey('assistant-draft-editor'),
-          controller: _draft,
-          autofocus: true,
-          expands: true,
-          minLines: null,
-          maxLines: null,
-          textAlignVertical: TextAlignVertical.top,
-          decoration: const InputDecoration(border: InputBorder.none),
-        ),
-      ),
-    ),
-  );
-}
+export 'package:app_ai_assistant/app_ai_assistant.dart'
+    show AssistantChatLayout, AssistantChatFrame, AssistantChatBody;
 
 class AssistantRuleSearchNotice extends StatelessWidget {
   const AssistantRuleSearchNotice({super.key, required this.copy});
@@ -109,213 +58,38 @@ class AssistantWelcome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final prompts = [
-      (
-        Icons.format_list_numbered_rounded,
-        copy.localized('回合流程', 'Turn order'),
-        copy.localized('帮我梳理一遍回合流程', 'Walk me through the turn order'),
-      ),
-      (
-        Icons.menu_book_outlined,
-        copy.localized('术语解释', 'Terms'),
-        copy.quickPromptTerm,
-      ),
-      (
-        Icons.forum_outlined,
-        copy.localized('规则争议', 'Rulings'),
-        copy.localized('我有一个规则争议，帮我看看', 'Help me resolve a rules question'),
-      ),
-    ];
-    return Align(
-      alignment: const Alignment(0, -.2),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 580),
-        child: Column(
-          key: const ValueKey('assistant-welcome'),
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            if (!compact && gameTitle == null) ...[
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: palette.primary.withValues(
-                    alpha: Theme.of(context).brightness == Brightness.dark
-                        ? 0.16
-                        : 0.09,
-                  ),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                alignment: Alignment.center,
-                child: AssistantVectorIcon(
-                  glyph: AssistantVectorGlyph.spark,
-                  size: 22,
-                  color: palette.primary,
-                ),
-              ),
-              const SizedBox(height: 16),
-            ],
-            if (gameTitle != null) ...[
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.casino_outlined, color: palette.primary, size: 17),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      gameTitle!,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodySmall?.copyWith(color: palette.primary),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-            ],
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final style = Theme.of(context).textTheme.headlineSmall
-                    ?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: palette.textPrimary,
-                    );
-                var heading = copy.localized(
-                  '有什么规则疑问？',
-                  'What would you like to ask?',
-                );
-                if (copy.isChinese) {
-                  final measure = TextPainter(
-                    text: TextSpan(text: heading, style: style),
-                    textDirection: Directionality.of(context),
-                    textScaler: MediaQuery.textScalerOf(context),
-                  )..layout();
-                  if (measure.width > constraints.maxWidth) {
-                    heading = '有什么\n规则疑问？';
-                  }
-                  measure.dispose();
-                }
-                return Text(heading, textAlign: TextAlign.center, style: style);
-              },
-            ),
-            if (!compact) ...[
-              const SizedBox(height: 12),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 360),
-                child: Text(
-                  copy.localized(
-                    '可以从回合流程、术语或具体情境开始。',
-                    'Start with turn order, a term, or a situation at the table.',
-                  ),
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: palette.textSecondary,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  return Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (var index = 0; index < prompts.length; index++)
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: constraints.maxWidth,
-                          ),
-                          child: _PromptCard(
-                            key: ValueKey('assistant-prompt-$index'),
-                            icon: prompts[index].$1,
-                            label: prompts[index].$2,
-                            onPressed: () => onPrompt(prompts[index].$3),
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ],
-          ],
+    return shared.AssistantWelcome(
+      appearance: palette.assistantAppearance,
+      copy: copy.assistantCopy,
+      contextLabel: gameTitle,
+      contextIcon: Icons.casino_outlined,
+      narrowHeading: copy.isChinese ? '有什么\n规则疑问？' : null,
+      compact: compact,
+      onPrompt: onPrompt,
+      promptConstraints: const BoxConstraints(minHeight: 48),
+      options: shared.AssistantPageOptions(
+        heading: copy.localized('有什么规则疑问？', 'What would you like to ask?'),
+        subtitle: copy.localized(
+          '可以从回合流程、术语或具体情境开始。',
+          'Start with turn order, a term, or a situation at the table.',
         ),
-      ),
-    );
-  }
-}
-
-class _PromptCard extends StatefulWidget {
-  const _PromptCard({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-  });
-  final IconData icon;
-  final String label;
-  final VoidCallback onPressed;
-
-  @override
-  State<_PromptCard> createState() => _PromptCardState();
-}
-
-class _PromptCardState extends State<_PromptCard> {
-  bool _highlighted = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final contents = [
-      Icon(widget.icon, size: 19, color: palette.primary),
-      const SizedBox(width: 8),
-      Flexible(
-        child: Text(
-          widget.label,
-          style: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(color: palette.textSecondary),
-        ),
-      ),
-    ];
-    return AnimatedContainer(
-      duration: AppMotion.duration(context),
-      curve: AppMotion.curve,
-      transform: Matrix4.translationValues(
-        0,
-        _highlighted && !reduceMotion ? -2 : 0,
-        0,
-      ),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(999)),
-      child: Material(
-        color: palette.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(999),
-          side: BorderSide(
-            color: _highlighted
-                ? palette.primary.withValues(alpha: .35)
-                : palette.textPrimary.withValues(
-                    alpha: Theme.of(context).brightness == Brightness.dark
-                        ? .14
-                        : .09,
-                  ),
+        prompts: [
+          shared.AssistantPrompt(
+            Icons.format_list_numbered_rounded,
+            copy.localized('回合流程', 'Turn order'),
+            copy.localized('帮我梳理一遍回合流程', 'Walk me through the turn order'),
           ),
-        ),
-        child: InkWell(
-          onTap: widget.onPressed,
-          onHover: (value) => setState(() => _highlighted = value),
-          onFocusChange: (value) => setState(() => _highlighted = value),
-          borderRadius: BorderRadius.circular(999),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Row(mainAxisSize: MainAxisSize.min, children: contents),
-            ),
+          shared.AssistantPrompt(
+            Icons.menu_book_outlined,
+            copy.localized('术语解释', 'Terms'),
+            copy.quickPromptTerm,
           ),
-        ),
+          shared.AssistantPrompt(
+            Icons.forum_outlined,
+            copy.localized('规则争议', 'Rulings'),
+            copy.localized('我有一个规则争议，帮我看看', 'Help me resolve a rules question'),
+          ),
+        ],
       ),
     );
   }
@@ -352,48 +126,16 @@ class AssistantComposer extends StatefulWidget {
   State<AssistantComposer> createState() => AssistantComposerState();
 }
 
-class AssistantComposerState extends State<AssistantComposer>
-    with WidgetsBindingObserver {
-  late final FocusNode _focus;
+class AssistantComposerState
+    extends shared.AssistantInputState<AssistantComposer> {
+  @override
+  TextEditingController get draftController => widget.textController;
   final GlobalKey _launchKey = GlobalKey();
   final GlobalKey _composerBodyKey = GlobalKey();
-  final GlobalKey _fieldKey = GlobalKey();
-  bool _focused = false;
   bool _pickerOpen = false;
   bool _pickerHeldExpanded = false;
-  double _lastKeyboardInset = 0;
-  bool _keyboardClosing = false;
   int _sendPulse = 0;
   int _typingPulse = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _focus = FocusNode(
-      onKeyEvent: (_, event) {
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.enter &&
-            !HardwareKeyboard.instance.isShiftPressed &&
-            widget.textController.value.composing.isCollapsed) {
-          _send();
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-    )..addListener(_focusChanged);
-  }
-
-  void _focusChanged() {
-    if (mounted) setState(() => _focused = _focus.hasFocus);
-  }
-
-  @override
-  void didChangeMetrics() {
-    if (mounted) setState(() {});
-  }
-
-  void focusDraft() => _focus.requestFocus();
 
   Future<void> _expandDraft() async {
     final owner = widget.controller.assistantSession;
@@ -404,22 +146,19 @@ class AssistantComposerState extends State<AssistantComposer>
         !owner.isCurrent(version)) {
       return;
     }
-    final initial = widget.textController.value;
-    final edited = await showDialog<TextEditingValue>(
-      context: context,
-      builder: (_) =>
-          _AssistantDraftEditor(initial: initial, copy: widget.controller.copy),
+    final copy = widget.controller.copy;
+    await expandEditor(
+      stillCurrent: () =>
+          owner == widget.controller.assistantSession &&
+          owner.isCurrent(version),
+      cancel: copy.localized('取消', 'Cancel'),
+      title: copy.localized('编辑问题', 'Edit question'),
+      done: copy.localized('完成', 'Done'),
     );
-    if (mounted &&
-        edited != null &&
-        owner == widget.controller.assistantSession &&
-        owner.isCurrent(version) &&
-        widget.textController.text == initial.text) {
-      widget.textController.value = edited;
-    }
   }
 
-  void _send() {
+  @override
+  void submitDraft() {
     if (widget.textController.text.trim().isNotEmpty &&
         !widget.controller.isSendingForContext(
           useGlobalMode: widget.useGlobalMode,
@@ -430,14 +169,6 @@ class AssistantComposerState extends State<AssistantComposer>
       }
       unawaited(widget.onSend());
     }
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _focus.removeListener(_focusChanged);
-    _focus.dispose();
-    super.dispose();
   }
 
   @override
@@ -482,20 +213,13 @@ class AssistantComposerState extends State<AssistantComposer>
         final enabled = sending || listening || canSend || voiceAction;
         // Scaffold removes viewInsets from its body's MediaQuery. The view
         // still exposes the IME animation, including its closing frames.
-        final view = View.of(context);
-        final keyboardInset = (view.viewInsets.bottom / view.devicePixelRatio)
-            .clamp(MediaQuery.viewInsetsOf(context).bottom, double.infinity);
+        final keyboardInset = keyboardHeight(context);
         final mobileKeyboard =
             !widget.desktop &&
             !kIsWeb &&
             (defaultTargetPlatform == TargetPlatform.android ||
                 defaultTargetPlatform == TargetPlatform.iOS) &&
             (widget.keyboardVisible ?? keyboardInset > 0);
-        if (keyboardInset != _lastKeyboardInset) {
-          _keyboardClosing =
-              keyboardInset > 0 && keyboardInset < _lastKeyboardInset;
-          _lastKeyboardInset = keyboardInset;
-        }
         final showModel =
             glass ||
             widget.workbench ||
@@ -504,7 +228,7 @@ class AssistantComposerState extends State<AssistantComposer>
                     kIsWeb ||
                     (defaultTargetPlatform != TargetPlatform.android &&
                         defaultTargetPlatform != TargetPlatform.iOS)
-                ? _focused
+                ? focused
                 : mobileKeyboard);
         return LayoutBuilder(
           builder: (context, constraints) {
@@ -583,128 +307,64 @@ class AssistantComposerState extends State<AssistantComposer>
                                 : AmalfiComposerSurface.textColor)
                           : null,
                     );
-            final painter = TextPainter(
-              text: TextSpan(
-                text: widget.textController.text.isEmpty
-                    ? ' '
-                    : widget.textController.text,
-                style: textStyle,
-              ),
-              textDirection: Directionality.of(context),
-              textScaler: MediaQuery.textScalerOf(context),
-              maxLines: 1,
-            )..layout(maxWidth: textWidth);
-            final expanded =
-                glass ||
-                wideDecorated ||
-                (mobileKeyboard && !_keyboardClosing) ||
-                (_pickerOpen && _pickerHeldExpanded) ||
-                widget.textController.text.contains('\n') ||
-                painter.didExceedMaxLines;
-            painter.dispose();
-            final fieldWidth = expanded
-                ? constraints.maxWidth -
-                      (wideDecorated
-                          ? 48
-                          : compactDecorated
-                          ? 36
-                          : 34)
-                : textWidth;
-            final lines = TextPainter(
-              text: TextSpan(
-                text: '${widget.textController.text} ',
-                style: textStyle,
-              ),
-              textDirection: Directionality.of(context),
-              textScaler: MediaQuery.textScalerOf(context),
-              maxLines: 5,
-            )..layout(maxWidth: fieldWidth.clamp(1.0, double.infinity));
-            final measuredFieldHeight = lines.height + 16;
-            final availableHeight =
-                MediaQuery.sizeOf(context).height -
-                keyboardInset -
-                MediaQuery.viewPaddingOf(context).vertical;
-            final lineHeight = lines.preferredLineHeight;
-            final minFieldHeight = lineHeight + 16;
-            final maxFieldHeight = math.max(
-              minFieldHeight,
-              math.min(224.0, availableHeight * .4) - 48 - verticalPad * 2 - 2,
+            final layout = measureDraft(
+              textStyle: textStyle,
+              textWidth: textWidth,
+              keyboardInset: keyboardInset,
+              forceExpanded:
+                  glass ||
+                  wideDecorated ||
+                  (mobileKeyboard && !keyboardClosing) ||
+                  (_pickerOpen && _pickerHeldExpanded),
+              expandedWidth:
+                  constraints.maxWidth -
+                  (wideDecorated
+                      ? 48
+                      : compactDecorated
+                      ? 36
+                      : 34),
+              desktop: workbench,
+              verticalPadding: verticalPad,
             );
-            final visibleLines = math.max(
-              1,
-              ((maxFieldHeight - 16) / lineHeight).floor(),
-            );
-            final fieldHeight = workbench
-                ? measuredFieldHeight
-                : math.min(measuredFieldHeight, visibleLines * lineHeight + 16);
-            final canExpandDraft =
-                !workbench &&
-                (lines.didExceedMaxLines ||
-                    measuredFieldHeight > fieldHeight + 1);
-            lines.dispose();
-            final contentHeight = expanded
-                ? fieldHeight + 48
-                : (fieldHeight > 48 ? fieldHeight : 48.0);
+            final expanded = layout.expanded;
+            final fieldHeight = layout.fieldHeight;
+            final contentHeight = layout.contentHeight;
+            final canExpandDraft = layout.canExpandDraft;
             final motion = AppMotion.duration(context, AppMotion.content);
 
-            final field = KeyedSubtree(
-              key: _fieldKey,
-              child: TextField(
-                key: const ValueKey('assistant-draft'),
-                focusNode: _focus,
-                controller: widget.textController,
-                onChanged: (text) {
-                  if (text.isNotEmpty) _typingPulse++;
-                },
-                style: textStyle,
-                cursorColor: frostSnow
-                    ? const Color(0xFFBAE6FD)
-                    : fireside
-                    ? FiresideComposerSurface.actionColor
-                    : glass
-                    ? (sky
-                          ? SkyComposerSurface.cursor
-                          : AmalfiComposerSurface.cursorColor)
-                    : null,
-                minLines: workbench ? (glass ? 1 : 2) : null,
-                maxLines: workbench ? 5 : null,
-                expands: !workbench,
-                keyboardType: TextInputType.multiline,
-                textInputAction: TextInputAction.newline,
-                textAlignVertical: TextAlignVertical.center,
-                decoration: InputDecoration(
-                  hintText: sky
-                      ? copy.localized(
-                          '写下今天的好心情或灵感…',
-                          'Write down a thought or idea…',
-                        )
-                      : copy.localized(
-                          '询问桌游助手',
-                          'Ask the board game assistant',
-                        ),
-                  hintStyle: decorated
-                      ? textStyle.copyWith(
-                          color: fireside
-                              ? FiresideComposerSurface.hintColor
-                              : frostSnow
-                              ? FrostSnowComposerSurface.hintColor
-                              : (sky
-                                    ? SkyComposerSurface.hint
-                                    : AmalfiComposerSurface.hintColor),
-                        )
-                      : null,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  disabledBorder: InputBorder.none,
-                  filled: false,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 8,
-                  ),
-                ),
-              ),
+            final field = buildDraftField(
+              desktop: workbench,
+              minLines: glass ? 1 : 2,
+              onChanged: (text) {
+                if (text.isNotEmpty) _typingPulse++;
+              },
+              textStyle: textStyle,
+              cursorColor: frostSnow
+                  ? const Color(0xFFBAE6FD)
+                  : fireside
+                  ? FiresideComposerSurface.actionColor
+                  : glass
+                  ? (sky
+                        ? SkyComposerSurface.cursor
+                        : AmalfiComposerSurface.cursorColor)
+                  : null,
+              hintText: sky
+                  ? copy.localized(
+                      '写下今天的好心情或灵感…',
+                      'Write down a thought or idea…',
+                    )
+                  : copy.localized('询问桌游助手', 'Ask the board game assistant'),
+              hintStyle: decorated
+                  ? textStyle.copyWith(
+                      color: fireside
+                          ? FiresideComposerSurface.hintColor
+                          : frostSnow
+                          ? FrostSnowComposerSurface.hintColor
+                          : (sky
+                                ? SkyComposerSurface.hint
+                                : AmalfiComposerSurface.hintColor),
+                    )
+                  : null,
             );
             Widget glassTool(Widget icon) =>
                 glass && !highContrast ? AmalfiGlassTool(child: icon) : icon;
@@ -892,7 +552,7 @@ class AssistantComposerState extends State<AssistantComposer>
                         : listening
                         ? widget.onMicTap
                         : canSend
-                        ? _send
+                        ? submitDraft
                         : voiceAction
                         ? widget.onMicTap
                         : null,
@@ -1027,17 +687,17 @@ class AssistantComposerState extends State<AssistantComposer>
                         ),
                         border: Border.all(
                           color: workbench
-                              ? (_focused ? palette.focusRing : palette.outline)
+                              ? (focused ? palette.focusRing : palette.outline)
                               : Theme.of(context).brightness == Brightness.dark
                               ? Colors.white.withValues(
-                                  alpha: _focused ? .2 : .1,
+                                  alpha: focused ? .2 : .1,
                                 )
                               : palette.textPrimary.withValues(
-                                  alpha: _focused ? .16 : .085,
+                                  alpha: focused ? .16 : .085,
                                 ),
                         ),
                         boxShadow: [
-                          if (workbench && _focused)
+                          if (workbench && focused)
                             BoxShadow(
                               color: palette.focusRing.withValues(alpha: .08),
                               spreadRadius: 2,
@@ -1047,12 +707,12 @@ class AssistantComposerState extends State<AssistantComposer>
                               alpha:
                                   Theme.of(context).brightness ==
                                       Brightness.dark
-                                  ? (_focused ? .4 : .3)
-                                  : (_focused ? .09 : .06),
+                                  ? (focused ? .4 : .3)
+                                  : (focused ? .09 : .06),
                             ),
                             blurRadius: workbench
                                 ? 10
-                                : _focused
+                                : focused
                                 ? 24
                                 : 20,
                             offset: Offset(0, workbench ? 3 : 6),
@@ -1165,7 +825,7 @@ class AssistantComposerState extends State<AssistantComposer>
                       ),
                       child: FiresideComposerSurface(
                         typingPulse: _typingPulse,
-                        focused: _focused,
+                        focused: focused,
                         sendPulse: _sendPulse,
                         compact: compactDecorated,
                         capsule: compactDecorated && !expanded,
@@ -1182,7 +842,7 @@ class AssistantComposerState extends State<AssistantComposer>
                         bottom: compactDecorated ? 0 : 4,
                       ),
                       child: FrostSnowComposerSurface(
-                        focused: _focused,
+                        focused: focused,
                         sendPulse: _sendPulse,
                         compact: compactDecorated,
                         capsule: compactDecorated && !expanded,
@@ -1196,7 +856,7 @@ class AssistantComposerState extends State<AssistantComposer>
                   : sky
                   ? SkyComposerSurface(
                       typingPulse: _typingPulse,
-                      focused: _focused,
+                      focused: focused,
                       sendPulse: _sendPulse,
                       recording: listening,
                       child: composer,
@@ -1208,7 +868,7 @@ class AssistantComposerState extends State<AssistantComposer>
                       ),
                       child: AmalfiComposerSurface(
                         typingPulse: _typingPulse,
-                        focused: _focused,
+                        focused: focused,
                         sendPulse: _sendPulse,
                         compact: compactDecorated,
                         keyboardOpen: keyboardOpen || keyboardInset > 0,

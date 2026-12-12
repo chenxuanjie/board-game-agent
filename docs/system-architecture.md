@@ -36,7 +36,7 @@ flowchart TD
 <a id="assistant-current"></a>
 ## 2. 宽窄屏怎样共享当前会话？
 
-本节的 `AssistantWorkspace` 是桌游应用内的界面逻辑。小车使用的同名类来自公共包。两端共用协议层和会话交互状态。桌游控制器继承公共包的 `AssistantSessionState`，小车的公共工作区持有这个类的实例。各应用继续使用原有的消息存储和生成服务。详见[阶段 2 的边界和验收](assistant-ag-ui.md#session-state)。
+本节的 `AssistantWorkspace` 是桌游应用内的界面逻辑。小车使用的同名类来自公共包。两端共用协议层、会话交互状态和聊天界面组件。桌游控制器继承公共包的 `AssistantSessionState`，小车的公共工作区持有这个类的实例。各应用继续使用原有的消息存储和生成服务。详见[阶段 2 的边界和验收](assistant-ag-ui.md#session-state)。
 
 [AppController](../lib/app/state/app_controller.dart) 持有 [AssistantSessionController](../lib/app/state/assistant_session_controller.dart)，与 [BrowseSession](../lib/app/state/browse_session.dart) 同级。切换宽窄屏时，原会话和生成任务继续存在。主动切换会话时，助手停止原会话的生成，保留已收到的回答，并为可重试的回答显示重试按钮。
 
@@ -44,6 +44,10 @@ flowchart TD
 flowchart TD
     Wide["DesktopAssistantPane · 宽屏"] --> Binding["AssistantWorkspace · 共用页面逻辑"]
     Narrow["AssistantChatScreen · 窄屏"] --> Binding
+    Wide --> UI["app_ai_assistant · 聊天布局、气泡、输入框、历史列表"]
+    Narrow --> UI
+    CarPage["小车 · AssistantPage"] --> UI
+    CarPage --> Car
     Binding -->|输入与操作| Session["AssistantSessionController · 桌游适配"]
     Session -->|继承| Shared["app_ai_assistant · AssistantSessionState<br/>草稿、选区、阅读位置、听写与搜索"]
     Car["小车 · 公共 AssistantWorkspace"] -->|持有| Shared
@@ -59,10 +63,14 @@ flowchart TD
 - **阅读历史**。上滑后记录可见消息 ID 和消息内的相对位置。恢复时先按原像素偏移跳转，再按消息重新定位。找不到原消息时保留偏移作为回退。原本在底部的会话继续跟随新内容。
 - **数据边界**。草稿和阅读位置只保存在内存，刷新网页或重启应用后不会恢复。同账号同步保留尚未发送的会话，删除会话或切换账号时清理对应临时状态。账号排空屏障与 PowerSync 写入队列保持原有职责。
 
+### 聊天界面由谁维护
+
+桌游的桌面、手机和空间影院共用公共包的聊天主体。小车通过默认页面接入这些组件。修改消息操作、输入法处理、历史列表或停靠断点时，先查[公共组件与宿主的分工](assistant-ag-ui.md#shared-ui)。桌游专有的规则引用、PDF 跳页、游戏分组和皮肤仍在应用内维护。
+
 ### 一条问题如何变成回答
 
 1. [共用输入栏](../lib/ui/shared/assistant/assistant_presentation.dart) 经共用工作区调用 `AssistantSessionController.submit`。控制器检查当前会话是否正在提交，再由[业务层](../lib/app/state/app_controller/assistant.dart)校验模型和消息，等待[本机提交](../lib/app/state/app_controller/conversations.dart)成功后才启动回答。
-2. 模型返回的文字增量合批刷新。[MessageBubble](../lib/ui/shared/assistant/message_bubble.dart) 调用公共包的 `AssistantMarkdown`，复用已完成的段落，生成结束后统一渲染全文。
+2. 模型返回的文字增量合批刷新。[MessageBubble](../lib/ui/shared/assistant/message_bubble.dart) 将桌游消息交给公共 `AssistantMessageBubble`，由 `AssistantMarkdown` 渲染正文，复用已完成的段落，生成结束后统一渲染全文。
 3. 手动朗读或开启自动语音回复时，[TtsService](../lib/features/assistant/services/tts_service.dart) 从 [Markdown 语法树](../lib/features/assistant/services/markdown_sanitizer.dart)提取可读文本，保留消息原文。
 
 <a id="assistant-target"></a>

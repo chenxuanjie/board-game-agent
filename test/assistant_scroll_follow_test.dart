@@ -208,7 +208,7 @@ void main() {
               showWelcome: false,
               welcome: const SizedBox(),
               onScrollNotification: follow.handleScrollNotification,
-              onMetricsChanged: follow.handleMetricsNotification,
+              onMetricsNotification: follow.handleMetricsNotification,
               messages: ListView(
                 controller: scroll,
                 children: const [SizedBox(height: 2000)],
@@ -284,7 +284,7 @@ void main() {
                   showWelcome: false,
                   welcome: const SizedBox(),
                   onScrollNotification: follow.handleScrollNotification,
-                  onMetricsChanged: follow.handleMetricsNotification,
+                  onMetricsNotification: follow.handleMetricsNotification,
                   messages: ListView(
                     controller: scroll,
                     children: [

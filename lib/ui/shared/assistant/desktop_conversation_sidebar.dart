@@ -22,19 +22,11 @@ extension _DesktopConversationSidebar on _ConversationHistoryPanelState {
     final gameNames = {
       for (final game in controller.games) game.id: game.title,
     };
-    final groups = <String, List<AiConversation>>{};
     final query = _query.trim().toLowerCase();
     String groupName(String key) => key == 'global'
         ? copy.localized('通用对话', 'General chats')
         : gameNames[key.substring('game:'.length)] ??
               copy.localized('桌游对话', 'Game chats');
-    for (final chat in chats) {
-      final key = chat.isGlobal ? 'global' : 'game:${chat.gameId ?? ''}';
-      if (chat.title.toLowerCase().contains(query) ||
-          groupName(key).toLowerCase().contains(query)) {
-        (groups[key] ??= []).add(chat);
-      }
-    }
     final shortcut = Theme.of(context).platform == TargetPlatform.macOS
         ? '⌘ N'
         : 'Ctrl N';
@@ -270,71 +262,42 @@ extension _DesktopConversationSidebar on _ConversationHistoryPanelState {
                   ),
                 ),
               Expanded(
-                child: groups.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Text(
-                            query.isEmpty
-                                ? copy.conversationEmpty
-                                : copy.localized(
-                                    '没有匹配的会话',
-                                    'No matching chats',
-                                  ),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: palette.textSecondary,
-                            ),
-                          ),
+                child: AssistantHistoryList<AiConversation>(
+                  controller: _scroll,
+                  items: chats,
+                  query: query,
+                  docked: true,
+                  muted: palette.textSecondary,
+                  groupSpacing: 10,
+                  collapsed: _collapsedGames,
+                  toggle: (id) => _updateDesktopHistory(() {
+                    if (!_collapsedGames.remove(id)) _collapsedGames.add(id);
+                  }),
+                  headerKey: (id) => ValueKey('desktop-conversation-group-$id'),
+                  group: (chat) {
+                    final id = chat.isGlobal
+                        ? 'global'
+                        : 'game:${chat.gameId ?? ''}';
+                    return (id: id, label: groupName(id));
+                  },
+                  title: (chat) => chat.title,
+                  row: (chat) => _row(context, chat, docked: true),
+                  empty: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        query.isEmpty
+                            ? copy.conversationEmpty
+                            : copy.localized('没有匹配的会话', 'No matching chats'),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: palette.textSecondary,
                         ),
-                      )
-                    : ListView(
-                        controller: _scroll,
-                        padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
-                        children: [
-                          for (final group in groups.entries) ...[
-                            _desktopGroup(
-                              context,
-                              group.key,
-                              groupName(group.key),
-                              group.value.length,
-                              query.isNotEmpty,
-                            ),
-                            if (query.isNotEmpty ||
-                                !_collapsedGames.contains(group.key))
-                              for (final conversation in group.value)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 2),
-                                  child: _DesktopConversationRow(
-                                    key: ValueKey(
-                                      'desktop-chat-row-${conversation.id}',
-                                    ),
-                                    conversation: conversation,
-                                    selected:
-                                        conversation.id ==
-                                        controller.selectedConversationId,
-                                    deleting: conversation.id == _deletingId,
-                                    deleteLabel: copy.localized(
-                                      '删除会话',
-                                      'Delete conversation',
-                                    ),
-                                    justNow: copy.localized('刚刚', 'Now'),
-                                    onSelect: _deletingId != null
-                                        ? null
-                                        : () => controller.assistantSession
-                                              .selectConversation(
-                                                conversation.id,
-                                              ),
-                                    onDelete: _deletingId != null
-                                        ? null
-                                        : () => _delete(conversation),
-                                  ),
-                                ),
-                            const SizedBox(height: 10),
-                          ],
-                        ],
                       ),
+                    ),
+                  ),
+                ),
               ),
               Container(
                 constraints: const BoxConstraints(minHeight: 38),
@@ -378,63 +341,6 @@ extension _DesktopConversationSidebar on _ConversationHistoryPanelState {
       ),
     );
   }
-
-  Widget _desktopGroup(
-    BuildContext context,
-    String key,
-    String name,
-    int count,
-    bool filtering,
-  ) {
-    final palette = AppPalette.of(context);
-    final expanded = filtering || !_collapsedGames.contains(key);
-    return Semantics(
-      expanded: expanded,
-      child: TextButton(
-        key: ValueKey('desktop-conversation-group-$key'),
-        style: TextButton.styleFrom(
-          foregroundColor: palette.textSecondary,
-          minimumSize: const Size(0, 34),
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        ),
-        onPressed: filtering
-            ? null
-            : () => _updateDesktopHistory(() {
-                if (expanded) {
-                  _collapsedGames.add(key);
-                } else {
-                  _collapsedGames.remove(key);
-                }
-              }),
-        child: Row(
-          children: [
-            Icon(
-              expanded
-                  ? Icons.expand_more_rounded
-                  : Icons.chevron_right_rounded,
-              size: 16,
-            ),
-            const SizedBox(width: 5),
-            Expanded(
-              child: Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            const SizedBox(width: 4),
-            Text('$count', style: const TextStyle(fontSize: 12.5)),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 ButtonStyle _desktopHistoryIconStyle({Color? selectedBackground}) =>
@@ -445,153 +351,3 @@ ButtonStyle _desktopHistoryIconStyle({Color? selectedBackground}) =>
       backgroundColor: selectedBackground,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     );
-
-class _DesktopConversationRow extends StatefulWidget {
-  const _DesktopConversationRow({
-    super.key,
-    required this.conversation,
-    required this.selected,
-    required this.deleting,
-    required this.deleteLabel,
-    required this.justNow,
-    required this.onSelect,
-    required this.onDelete,
-  });
-
-  final AiConversation conversation;
-  final bool selected;
-  final bool deleting;
-  final String deleteLabel;
-  final String justNow;
-  final VoidCallback? onSelect;
-  final VoidCallback? onDelete;
-
-  @override
-  State<_DesktopConversationRow> createState() =>
-      _DesktopConversationRowState();
-}
-
-class _DesktopConversationRowState extends State<_DesktopConversationRow> {
-  bool _hover = false;
-  bool _focused = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    final elapsed = DateTime.now().difference(widget.conversation.updatedAt);
-    final time = elapsed.inDays >= 1
-        ? '${elapsed.inDays}d'
-        : elapsed.inHours >= 1
-        ? '${elapsed.inHours}h'
-        : elapsed.inMinutes >= 1
-        ? '${elapsed.inMinutes}m'
-        : widget.justNow;
-    final showDelete =
-        widget.selected ||
-        widget.deleting ||
-        _hover ||
-        _focused ||
-        MediaQuery.accessibleNavigationOf(context);
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: Focus(
-        canRequestFocus: false,
-        onFocusChange: (value) => setState(() => _focused = value),
-        child: Material(
-          color: widget.selected
-              ? palette.primaryContainer
-              : _hover
-              ? palette.primaryContainer.withValues(alpha: .58)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          child: Stack(
-            alignment: Alignment.centerRight,
-            children: [
-              Semantics(
-                selected: widget.selected,
-                child: InkWell(
-                  key: ValueKey(
-                    'assistant-conversation-${widget.conversation.id}',
-                  ),
-                  onTap: widget.onSelect,
-                  borderRadius: BorderRadius.circular(8),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 38),
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        10,
-                        6,
-                        showDelete ? 36 : 10,
-                        6,
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              widget.conversation.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: widget.selected
-                                    ? FontWeight.w500
-                                    : FontWeight.w400,
-                              ),
-                            ),
-                          ),
-                          if (!showDelete) ...[
-                            const SizedBox(width: 6),
-                            Text(
-                              time,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: palette.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              AnimatedOpacity(
-                opacity: showDelete ? 1 : 0,
-                duration: AppMotion.duration(
-                  context,
-                  const Duration(milliseconds: 140),
-                ),
-                alwaysIncludeSemantics: true,
-                child: IgnorePointer(
-                  ignoring: !showDelete,
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 1),
-                    child: IconButton(
-                      key: ValueKey(
-                        'assistant-delete-conversation-${widget.conversation.id}',
-                      ),
-                      tooltip: widget.deleteLabel,
-                      onPressed: widget.onDelete,
-                      style: _desktopHistoryIconStyle(),
-                      icon: widget.deleting
-                          ? const SizedBox.square(
-                              dimension: 15,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : AssistantVectorIcon(
-                              glyph: AssistantVectorGlyph.delete,
-                              size: 16,
-                              color: palette.textSecondary,
-                            ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
