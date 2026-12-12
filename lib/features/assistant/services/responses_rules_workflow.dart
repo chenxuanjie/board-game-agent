@@ -143,8 +143,8 @@ class ResponsesRulesWorkflow {
       serviceTier: config.responseSpeed.serviceTier,
     );
     final budget = config.accountService
-        ? ResponsesRequestBudget.accountBytes
-        : ResponsesRequestBudget.byokBytes;
+        ? BoardRequestLimits.accountBytes
+        : BoardRequestLimits.byokBytes;
     if (!ResponsesRequestBudget.fits(request, budget)) {
       throw const ResponsesRequestTooLarge();
     }
@@ -2466,8 +2466,8 @@ class ResponsesRulesWorkflow {
   }
 
   int _requestLimit(_WorkflowContext context) => context.config.accountService
-      ? ResponsesRequestBudget.accountBytes
-      : ResponsesRequestBudget.byokBytes;
+      ? BoardRequestLimits.accountBytes
+      : BoardRequestLimits.byokBytes;
 
   bool _requestFits(_WorkflowContext context, ResponsesRequest request) =>
       ResponsesRequestBudget.fits(request, _requestLimit(context));

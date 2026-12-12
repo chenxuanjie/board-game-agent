@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:app_ai_assistant/logic.dart'
+    show AgentTool, AgentToolDispatcher, AgentToolResult;
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/features/assistant/services/ag_ui_conversation.dart';
-import 'package:board_game_agent/features/assistant/services/ag_ui_transport.dart';
-import 'package:board_game_agent/features/assistant/services/agent_tool_dispatcher.dart';
 import 'package:board_game_agent/features/assistant/services/app_query_tools.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
 import 'package:board_game_agent/features/assistant/services/app_write_tools.dart';
@@ -51,6 +51,44 @@ const interrupted = {
 };
 
 void main() {
+  for (final scenario in ['foreign run', 'unknown call', 'replayed call']) {
+    test('rejects $scenario before another navigation can run', () async {
+      var actions = 0;
+      var posts = 0;
+      final client = MockClient((request) async {
+        if (request.url.path.endsWith('/cancel')) return http.Response('', 204);
+        final input = jsonDecode(request.body) as Map;
+        posts++;
+        if (scenario == 'foreign run') input['runId'] = 'wrong';
+        return sse(
+          input,
+          scenario == 'unknown call' ? [] : navigation,
+          outcome: interrupted,
+        );
+      });
+      addTearDown(client.close);
+      final agent = AgUiConversation(
+        client,
+        openRankings: (_) async {
+          actions++;
+          return RankingOpenResult.opened;
+        },
+      );
+      final events = await agent
+          .stream(
+            conversation: 'alice:chat',
+            messageId: 'user',
+            prompt: 'Open rankings',
+            language: AppLanguage.en,
+            abortTrigger: null,
+          )
+          .toList();
+      expect(events.last.isFailure, isTrue);
+      expect(actions, scenario == 'replayed call' ? 1 : 0);
+      expect(posts, actions + 1);
+    });
+  }
+
   test(
     'a rebuilt client resumes a saved receipt without executing navigation again',
     () async {
@@ -92,7 +130,7 @@ void main() {
         ]);
       });
       AgUiConversation create() => AgUiConversation(
-        AgUiTransport(client),
+        client,
         receiptStorage: storage,
         openRankings: (_) async {
           navigations++;
@@ -182,7 +220,7 @@ void main() {
       };
     });
     final agent = AgUiConversation(
-      AgUiTransport(client),
+      client,
       openRankings: (_) async {
         opens++;
         return RankingOpenResult.opened;
@@ -267,7 +305,7 @@ void main() {
       });
       addTearDown(client.close);
       final agent = AgUiConversation(
-        AgUiTransport(client),
+        client,
         openRankings: (_) async => RankingOpenResult.unavailable,
         bindTools: (_, _, _, _) => AgentToolDispatcher([
           AgentTool(
@@ -366,7 +404,7 @@ void main() {
         return sse(body, navigation, outcome: interrupted);
       });
       final agent = AgUiConversation(
-        AgUiTransport(client),
+        client,
         openRankings: (abort) async {
           stop.complete();
           await abort;

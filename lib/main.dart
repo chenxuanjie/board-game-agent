@@ -16,7 +16,6 @@ import 'features/assistant/services/board_game_ai_service.dart';
 import 'features/assistant/services/web_ai_http_client.dart';
 import 'features/assistant/services/account_ai_http_client.dart';
 import 'features/assistant/services/ag_ui_conversation.dart';
-import 'features/assistant/services/ag_ui_transport.dart';
 import 'core/network/app_http_client.dart';
 import 'features/games/services/game_manifest_service.dart';
 import 'features/games/services/game_vote_service.dart';
@@ -111,7 +110,7 @@ Future<void> main() async {
       ),
       onDispose: modelHttpClient.close,
       agentConversation: AgUiConversation(
-        AgUiTransport(modelHttpClient),
+        modelHttpClient,
         openRankings: rankingNavigation.open,
         receiptStorage: const FlutterSecureStorage(),
         bindTools: (conversation, prompt, language, history) =>

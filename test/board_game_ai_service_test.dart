@@ -12,7 +12,6 @@ import 'package:board_game_agent/features/games/models/game_info.dart';
 import 'package:board_game_agent/features/assistant/services/board_game_ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/ag_ui_conversation.dart';
-import 'package:board_game_agent/features/assistant/services/ag_ui_transport.dart';
 import 'package:board_game_agent/features/assistant/services/app_write_tools.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/assistant/services/responses_rules_workflow.dart';
@@ -29,26 +28,21 @@ void main() {
       final model = _FakeAiClient();
       final calls = <Map<String, dynamic>>[];
       final agent = AgUiConversation(
-        AgUiTransport(
-          MockClient((request) async {
-            final input = jsonDecode(request.body) as Map<String, dynamic>;
-            calls.add(input);
-            final ids = {
-              'threadId': input['threadId'],
-              'runId': input['runId'],
-            };
-            final events = [
-              {'type': 'RUN_STARTED', ...ids},
-              {'type': 'TEXT_MESSAGE_CONTENT', 'delta': 'Agent answer'},
-              {'type': 'RUN_FINISHED', ...ids},
-            ];
-            return http.Response(
-              events.map((event) => 'data: ${jsonEncode(event)}\n\n').join(),
-              200,
-              headers: {'content-type': 'text/event-stream'},
-            );
-          }),
-        ),
+        MockClient((request) async {
+          final input = jsonDecode(request.body) as Map<String, dynamic>;
+          calls.add(input);
+          final ids = {'threadId': input['threadId'], 'runId': input['runId']};
+          final events = [
+            {'type': 'RUN_STARTED', ...ids},
+            {'type': 'TEXT_MESSAGE_CONTENT', 'delta': 'Agent answer'},
+            {'type': 'RUN_FINISHED', ...ids},
+          ];
+          return http.Response(
+            events.map((event) => 'data: ${jsonEncode(event)}\n\n').join(),
+            200,
+            headers: {'content-type': 'text/event-stream'},
+          );
+        }),
         openRankings: (_) async => RankingOpenResult.opened,
       );
       final service = BoardGameAiService(

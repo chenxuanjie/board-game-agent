@@ -1,6 +1,6 @@
 # 桌游导师系统架构
 
-[返回 README](../README.md) · [系统全景](#system) · [助手现状](#assistant-current) · [交互与验收](#assistant-target)
+[返回 README](../README.md) · [系统全景](#system) · [跨应用分工](assistant-ag-ui.md#shared-agent) · [助手现状](#assistant-current) · [交互与验收](#assistant-target)
 
 更新于 2026-12-12。三张图分别展示系统全景、助手状态归属和发送与重试流程。Web 构建与部署流程另见 [Web 交付说明](web-ghcr.md)。
 
@@ -19,7 +19,10 @@ flowchart TD
     Personal --> Store["登录用户的 PowerSync 本机库"]
     Store --> Sync["应用 API 上传与 PowerSync 同步"]
     AI -->|需要规则依据| Library
-    AI -->|账号模型| Agent["Loomex · AG-UI"]
+    AI -->|账号模型| Domain["AgUiConversation · 桌游工具与规则证据"]
+    Domain --> Runner["app_ai_assistant · AgUiToolRunner"]
+    Runner --> Client["AgUiClient · HTTP 与 SSE"]
+    Client --> Agent["Loomex · AG-UI"]
     AI -->|自带密钥| Access["app_ai_assistant · model_access.dart"]
     Access -->|Chat Completions / Responses| Provider["用户配置的模型服务"]
 ```
@@ -32,6 +35,8 @@ flowchart TD
 
 <a id="assistant-current"></a>
 ## 2. 宽窄屏怎样共享当前会话？
+
+本节的 `AssistantWorkspace` 是桌游应用内的界面逻辑。小车使用的同名类来自公共包。两端已共用协议层，会话工作区和页面仍分别维护。
 
 [AppController](../lib/app/state/app_controller.dart) 持有 [AssistantSessionController](../lib/app/state/assistant_session_controller.dart)，与 [BrowseSession](../lib/app/state/browse_session.dart) 同级。切换宽窄屏时，原会话和生成任务继续存在。主动切换会话时，助手停止原会话的生成，保留已收到的回答，并为可重试的回答显示重试按钮。
 
