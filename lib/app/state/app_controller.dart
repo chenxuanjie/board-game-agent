@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
+import 'assistant_session_controller.dart';
 import 'browse_session.dart';
 
 import 'package:app_ai_client/app_ai_client.dart';
@@ -84,6 +85,7 @@ enum LibraryLoadState { idle, loading, success, empty, failure }
 /// Result of reading the remote library manifests.
 ///
 class AppController extends ChangeNotifier {
+  final assistantSession = AssistantSessionController();
   final browseSession = BrowseSession();
   AppController({
     required PreferencesService preferencesService,
@@ -115,6 +117,7 @@ class AppController extends ChangeNotifier {
        _ttsService = ttsService,
        _realtimeVoiceService =
            realtimeVoiceService ?? const UnconfiguredRealtimeVoiceService() {
+    addListener(_syncAssistantSession);
     _conversationStore = _conversationStore.forIdentityScope(identityUserId);
     if (identityUserId != null) {
       _gameVotes.dispose();
@@ -497,9 +500,15 @@ class AppController extends ChangeNotifier {
   bool get isRefreshingServiceStatuses => _serviceStatusRefreshFuture != null;
   String? get selectedConversationId => _selectedConversationId;
 
-  /// Includes unsent workspaces so route-local drafts survive history changes.
-  Set<String> get conversationContextIds =>
-      Set.unmodifiable(_conversations.keys);
+  void _syncAssistantSession() {
+    if (_personalReloadCommit) return;
+    assistantSession.synchronize(
+      epoch: _identityScopeEpoch,
+      selectedId: _switchingIdentityScope ? null : _selectedConversationId,
+      containsConversation: _conversations.containsKey,
+    );
+  }
+
   List<AppActivity> get activities =>
       List<AppActivity>.unmodifiable(_activities);
   int get unreadActivityCount =>
@@ -1047,6 +1056,7 @@ class AppController extends ChangeNotifier {
     _selectedConversationId = _resolveSelectedConversationId(
       _selectedConversationId,
     );
+    _syncAssistantSession();
     await _persistSelectedConversationId();
     debugPrint(
       '[updates] initialize loaded games: ${_games.map((g) => '${g.slug}:${g.title}').join(', ')}',
@@ -1183,6 +1193,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _controllerDisposed = true;
+    assistantSession.dispose();
     assistantContentChanges.dispose();
     _cancelGameCatalogRequest();
     _invalidateAssetAccessStatus();

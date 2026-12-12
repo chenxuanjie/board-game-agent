@@ -11,12 +11,16 @@ class AssistantScrollFollowController extends ChangeNotifier {
   AssistantScrollFollowController({
     required this.scrollController,
     required this.animationDuration,
+    this.onScrolled,
+    this.anchorOffset,
   }) {
     scrollController.addListener(_positionChanged);
   }
 
   final ScrollController scrollController;
   final Duration Function() animationDuration;
+  final VoidCallback? onScrolled;
+  final double? Function()? anchorOffset;
 
   bool get isFollowing => _following;
   bool get showJumpToBottom => _showJump || _hasNewContent;
@@ -33,6 +37,7 @@ class AssistantScrollFollowController extends ChangeNotifier {
   int _animation = 0;
   int? _scheduledEpoch;
   double? _viewportDimension;
+  double? _viewportWidth;
   Timer? _settling;
   ({int count, ChatMessage? tail, int events, AiRunEvent? event, bool running})?
   _content;
@@ -77,7 +82,7 @@ class AssistantScrollFollowController extends ChangeNotifier {
     });
   }
 
-  void restore({double? offset}) {
+  void restore({double? offset, bool hasNewContent = false}) {
     final epoch = ++_epoch;
     _animation++;
     _programmatic = false;
@@ -85,8 +90,9 @@ class AssistantScrollFollowController extends ChangeNotifier {
     _running = false;
     _userDragging = false;
     _viewportDimension = null;
+    _viewportWidth = null;
     _following = offset == null;
-    _hasNewContent = false;
+    _hasNewContent = hasNewContent;
     _showJump = false;
     _allowSettling();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -94,21 +100,44 @@ class AssistantScrollFollowController extends ChangeNotifier {
       if (offset == null) {
         _scrollToBottom(animated: false);
       } else {
-        _programmatic = true;
-        try {
-          final position = scrollController.position;
-          scrollController.jumpTo(
-            offset.clamp(position.minScrollExtent, position.maxScrollExtent),
-          );
-          _following = position.extentAfter <= 16;
-        } finally {
-          _programmatic = false;
-        }
-        _positionChanged();
+        _restoreOffset(epoch, offset, 8);
       }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
     notifyListeners();
+  }
+
+  void _restoreOffset(int epoch, double offset, int remaining) {
+    final position = scrollController.position;
+    final target = offset.clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    _programmatic = true;
+    try {
+      scrollController.jumpTo(target);
+    } finally {
+      _programmatic = false;
+    }
+    _positionChanged();
+    if (anchorOffset != null && remaining > 0) {
+      _scheduleAnchor(epoch, remaining);
+    }
+  }
+
+  void _scheduleAnchor(int epoch, int remaining) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_canScroll(epoch)) return;
+      final next = anchorOffset?.call();
+      if (next == null) return;
+      final p = scrollController.position;
+      if ((next.clamp(p.minScrollExtent, p.maxScrollExtent) - p.pixels).abs() <
+          .5) {
+        return;
+      }
+      _restoreOffset(epoch, next, remaining - 1);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void pauseFollowing() {
@@ -157,6 +186,8 @@ class AssistantScrollFollowController extends ChangeNotifier {
       }
     }
     if (notification is ScrollUpdateNotification && !_programmatic) {
+      _epoch++;
+      onScrolled?.call();
       final delta = notification.scrollDelta ?? 0;
       if (delta < 0 && insideBottom) {
         pauseFollowing();
@@ -181,6 +212,18 @@ class AssistantScrollFollowController extends ChangeNotifier {
             Axis.vertical) {
       return;
     }
+    // The message column can resize independently of the window, e.g. when
+    // toggling the history panel. Never interrupt a drag or an active jump.
+    final width = notification.context.size?.width;
+    if (_viewportWidth != null &&
+        width != _viewportWidth &&
+        !_following &&
+        !_userDragging &&
+        !_programmatic &&
+        anchorOffset != null) {
+      _scheduleAnchor(++_epoch, 8);
+    }
+    _viewportWidth = width;
     final dimension = notification.metrics.viewportDimension;
     final viewportChanged = _viewportDimension != dimension;
     _viewportDimension = dimension;

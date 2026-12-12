@@ -36,6 +36,10 @@ import 'package:board_game_agent/features/library/services/remote_asset_service.
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/skins/models/skin_shop_models.dart';
 import 'package:board_game_agent/ui/desktop/business_panes.dart';
+import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
+import 'package:board_game_agent/ui/desktop/workspace.dart';
+import 'package:board_game_agent/ui/mobile/home_screen.dart';
+import 'package:board_game_agent/ui/shared/spatial/spatial_workspace.dart';
 import 'package:board_game_agent/ui/desktop/theme.dart';
 import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
 import 'package:board_game_agent/ui/shared/assistant/assistant_motion.dart';
@@ -362,6 +366,101 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+  }
+
+  for (final spatial in [false, true]) {
+    _uiTest('resize preserves game run, draft and selection spatial=$spatial', (
+      tester,
+    ) async {
+      final ai = _DelayedAi(honorAbort: true);
+      final controller = await _controller(_MemoryStore(), ai: ai);
+      addTearDown(controller.dispose);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      if (spatial) {
+        await controller.setColorScheme(ColorSchemeOption.spatialCinema);
+      }
+      await controller.saveAiApiConfig(
+        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      );
+      controller.browseSession.destination = 'assistant';
+      controller.openGlobalAssistant();
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          home: spatial
+              ? SpatialWorkspace(controller: controller, onOpenAbout: () {})
+              : LayoutBuilder(
+                  builder: (_, box) =>
+                      DesktopResponsive.supportsDesktopViewport(box.biggest)
+                      ? DesktopWorkspace(
+                          controller: controller,
+                          onOpenAbout: () {},
+                        )
+                      : HomeScreen(controller: controller, onOpenAbout: () {}),
+                ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (spatial) {
+        await tester.tap(find.byKey(const ValueKey('spatial-menu-assistant')));
+        await tester.pumpAndSettle();
+      }
+      final field = find.byKey(const ValueKey('assistant-draft'));
+      TextEditingController editor() =>
+          tester.widget<TextField>(field).controller!;
+      await tester.enterText(field, '全局草稿');
+      expect(controller.openGameAssistant('puerto-rico'), isTrue);
+      await tester.pumpAndSettle();
+      expect(editor().text, isEmpty);
+      final id = controller.selectedConversationId;
+      final pending = controller.sendPrompt('先手是谁？');
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(ai.started.isCompleted, isTrue);
+      ai.events.add(const BoardGameAiStreamEvent(delta: '第一段'));
+      await tester.pump(const Duration(milliseconds: 100));
+      final sizes = spatial
+          ? [
+              const Size(980, 800),
+              const Size(759, 800),
+              const Size(390, 844),
+              const Size(760, 800),
+              const Size(1280, 800),
+            ]
+          : [
+              const Size(1099, 800),
+              const Size(1100, 800),
+              const Size(1280, 799),
+              const Size(1280, 800),
+              const Size(1100, 801),
+            ];
+      for (final size in sizes) {
+        final draft = TextEditingValue(
+          text: '继续提问 $size',
+          selection: const TextSelection(baseOffset: 4, extentOffset: 1),
+        );
+        editor().value = draft;
+        await tester.binding.setSurfaceSize(size);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.takeException(), isNull, reason: '$size');
+        expect(controller.selectedConversationId, id, reason: '$size');
+        expect(controller.isSendingForContext(useGlobalMode: false), isTrue);
+        expect(editor().value, draft, reason: '$size');
+      }
+      ai.events.add(const BoardGameAiStreamEvent(delta: '第二段'));
+      await tester.pump(const Duration(milliseconds: 100));
+      controller.openGlobalAssistant();
+      await tester.pumpAndSettle();
+      await pending;
+      expect(editor().text, '全局草稿');
+      controller.selectConversation(id!);
+      await tester.pumpAndSettle();
+      expect(controller.selectedConversation!.messages.last.text, '第一段第二段');
+      expect(editor().text, '继续提问 ${sizes.last}');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   }
 
   _uiTest('game assistant opened as a page has a working back button', (

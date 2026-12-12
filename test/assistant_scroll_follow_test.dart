@@ -13,6 +13,7 @@ import 'package:board_game_agent/ui/desktop/business_panes.dart';
 import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
 import 'package:board_game_agent/ui/shared/assistant/assistant_motion.dart';
 import 'package:board_game_agent/ui/shared/assistant/assistant_scroll_follow_controller.dart';
+import 'package:board_game_agent/ui/shared/assistant/message_bubble.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -31,6 +32,64 @@ void main() {
   });
 
   for (final desktop in [false, true]) {
+    testWidgets(
+      'reading anchor survives reflow and new content desktop=$desktop',
+      (tester) async {
+        final controller = _HistoryController()..openGlobalAssistant();
+        addTearDown(controller.dispose);
+        for (var i = 0; i < controller._history.length; i++) {
+          final message = controller._history[i];
+          controller._history[i] = message.copyWith(
+            text: message.text.replaceAll('\n', '') * 2,
+          );
+        }
+        await _mount(tester, desktop: desktop, existing: controller);
+        await _wheel(tester, desktop, -2800);
+        final reading = controller.assistantSession.current.reading!;
+        expect(reading.messageId, isNotNull);
+        controller.appendDelta();
+        await _frames(tester);
+        await _mount(tester, desktop: !desktop, existing: controller);
+        final bubble = find.byWidgetPredicate(
+          (widget) =>
+              widget is MessageBubble && widget.message.id == reading.messageId,
+        );
+        expect(bubble, findsOneWidget);
+        final viewport = tester.getRect(_messageList(!desktop));
+        void expectAnchor(Rect viewport) {
+          final box = tester.getRect(bubble);
+          expect(box.overlaps(viewport), isTrue);
+          expect(
+            box.top + box.height * reading.fraction,
+            closeTo(viewport.top + viewport.height / 3, 36),
+          );
+        }
+
+        expectAnchor(viewport);
+        expect(
+          controller.assistantSession.current.reading!.hasNewContent,
+          isTrue,
+        );
+        // Continue resizing after the breakpoint without replacing the layout.
+        await tester.binding.setSurfaceSize(
+          desktop ? const Size(650, 844) : const Size(1040, 800),
+        );
+        await tester.pumpAndSettle();
+        expect(bubble, findsOneWidget);
+        expectAnchor(tester.getRect(_messageList(!desktop)));
+        final position = _position(tester, !desktop);
+        final before = position.pixels;
+        expect(position.extentAfter, greaterThan(100));
+        controller.appendDelta();
+        await _frames(tester);
+        expect(position.pixels, closeTo(before, 1));
+        await _wheel(tester, !desktop, position.extentAfter + 100);
+        expect(controller.assistantSession.current.reading, isNull);
+        await _mount(tester, desktop: desktop, existing: controller);
+        expect(_position(tester, desktop).extentAfter, closeTo(0, 1));
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
     for (final streaming in [false, true]) {
       testWidgets(
         'slow drag keeps control through layout and deltas desktop=$desktop streaming=$streaming',
@@ -320,9 +379,10 @@ void main() {
 Future<_HistoryController> _mount(
   WidgetTester tester, {
   required bool desktop,
+  _HistoryController? existing,
 }) async {
-  final controller = _HistoryController()..openGlobalAssistant();
-  addTearDown(controller.dispose);
+  final controller = existing ?? (_HistoryController()..openGlobalAssistant());
+  if (existing == null) addTearDown(controller.dispose);
   await tester.binding.setSurfaceSize(
     desktop ? const Size(1280, 800) : const Size(390, 844),
   );
@@ -340,7 +400,9 @@ Future<_HistoryController> _mount(
     ),
   );
   await tester.pumpAndSettle();
-  expect(_position(tester, desktop).extentAfter, closeTo(0, 1));
+  if (existing == null) {
+    expect(_position(tester, desktop).extentAfter, closeTo(0, 1));
+  }
   return controller;
 }
 

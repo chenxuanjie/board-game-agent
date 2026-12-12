@@ -439,7 +439,11 @@ extension AppConversationController on AppController {
       final Map<String, dynamic> conversations =
           json['conversations'] as Map<String, dynamic>? ?? <String, dynamic>{};
 
-      _conversations.clear();
+      // Unsent conversations exist only in memory. A refresh of this account
+      // cannot reconstruct them from the stored snapshot.
+      _conversations.removeWhere(
+        (_, conversation) => !_personalReloadCommit || !conversation.isDraft,
+      );
       _serializedConversations.clear();
       bool removedLegacyGreetings = false;
       for (final MapEntry<String, dynamic> entry in conversations.entries) {
@@ -620,7 +624,13 @@ extension AppConversationController on AppController {
   }
 
   String? _resolveSelectedConversationId(String? preferredId) {
-    final String? preferred = preferredId?.trim();
+    // The saved selection excludes drafts. Keep the active one during a
+    // same-account refresh, but never resurrect a deleted conversation.
+    final active = assistantSession.current.id;
+    final preferred =
+        _personalReloadCommit && _conversations[active]?.isDraft == true
+        ? active
+        : preferredId?.trim();
     if (preferred != null && _conversations.containsKey(preferred)) {
       final AiConversation conversation = _conversations[preferred]!;
       if (conversation.isGlobal ||

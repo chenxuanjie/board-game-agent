@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:powersync/powersync.dart';
 
 import 'package:app_ai_client/app_ai_client.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -41,6 +40,44 @@ import 'package:board_game_agent/features/identity/services/board_personal_store
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  test(
+    'assistant draft survives refresh but cannot cross identity epochs',
+    () async {
+      final faults = _StoreFaults();
+      faults.snapshots['a'] = '{"conversations":{}}';
+      final app = await _app(store: _FaultStore(faults));
+      await app.switchIdentityScope('a');
+      app.openGlobalAssistant();
+      final session = app.assistantSession;
+      final view = session.current;
+      expect(view.id, 'global');
+      const draft = TextEditingValue(
+        text: '第一位用户',
+        selection: TextSelection.collapsed(offset: 2),
+      );
+      session.edit(view, draft);
+      view.reading = (
+        offset: 120,
+        fraction: .5,
+        messageId: 'x',
+        hasNewContent: true,
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(await app.reloadServicePersonalState(), isTrue);
+      expect(app.selectedConversationId, 'global');
+      expect(session.current.draft, draft);
+      expect(session.current.reading?.offset, 120);
+      for (final account in ['b', 'a']) {
+        await app.switchIdentityScope(account);
+        app.openGlobalAssistant();
+        expect(session.current.id, 'global');
+        session.edit(view, draft);
+        expect(session.current.draft, TextEditingValue.empty);
+        expect(session.current.reading, isNull);
+      }
+    },
+  );
+
   Future<AppController> failedActivityApp(FailingPreferencesStore store) async {
     store.install();
     final prefs = PreferencesService();

@@ -14,7 +14,7 @@ import '../shared/assistant/ai_run_activity.dart';
 import '../shared/assistant/assistant_context_menu.dart';
 import '../shared/assistant/assistant_presentation.dart';
 import '../shared/assistant/sky_scene.dart';
-import '../shared/assistant/assistant_view_state.dart';
+import '../shared/assistant/assistant_workspace.dart';
 import '../shared/assistant/conversation_drawer.dart';
 import '../shared/assistant/message_bubble.dart';
 import '../shared/assistant/conversation_search_dialog.dart';
@@ -22,7 +22,6 @@ import '../shared/assistant/assistant_toolbar_icon.dart';
 import '../shared/assistant/conversation_actions.dart';
 import '../shared/assistant/scroll_to_bottom_button.dart';
 import '../shared/assistant/assistant_scroll_follow_controller.dart';
-import '../shared/assistant/assistant_dictation_session.dart';
 import '../shared/assistant/assistant_reference.dart';
 import '../shared/documents/document_viewer_launcher.dart';
 import '../shared/assistant/conversation_save_notice.dart';
@@ -47,101 +46,30 @@ class AssistantChatScreen extends StatefulWidget {
   State<AssistantChatScreen> createState() => _AssistantChatScreenState();
 }
 
-class _AssistantChatScreenState extends State<AssistantChatScreen> {
-  late final TextEditingController _textController;
-  late final ScrollController _scrollController;
-  late final AssistantDictationSession _dictation;
+class _AssistantChatScreenState extends State<AssistantChatScreen>
+    with AssistantWorkspace<AssistantChatScreen> {
   bool _showMessageTimes = false;
-  late final AssistantScrollFollowController _scrollFollow;
-  String? _lastScrollContextKey;
-  final Map<String, double> _scrollOffsets = <String, double>{};
-  final Map<String, String> _drafts = <String, String>{};
   Timer? _messageTimeVisibilityTimer;
   final _composerKey = GlobalKey<AssistantComposerState>();
   bool _creating = false;
   bool _openingReference = false;
-  final Set<String> _knownMessages = {};
-  final Map<String, GlobalKey> _messageKeys = {};
   Timer? _searchHighlightTimer;
   String? _searchHighlight;
   bool _changingConversation = false;
-  PageStorageBucket? _viewBucket;
-  bool _restoredView = false;
 
   @override
-  void initState() {
-    super.initState();
-    _textController = TextEditingController(text: widget.initialDraft ?? '');
-    _scrollController = ScrollController();
-    _dictation = AssistantDictationSession(
-      controller: widget.controller,
-      draft: _textController,
-    );
-    _scrollFollow = AssistantScrollFollowController(
-      scrollController: _scrollController,
-      animationDuration: () => AppMotion.duration(context, AppMotion.content),
-    );
-    _textController.addListener(_onDraftChanged);
-    final selectedConversation = widget.controller.selectedConversation;
-    if (widget.useGlobalMode) {
-      if (selectedConversation?.isGlobal != true) {
-        widget.controller.openGlobalAssistant();
-      }
-    } else if (widget.controller.hasGames &&
-        (selectedConversation?.isGlobal == true ||
-            selectedConversation?.gameId !=
-                widget.controller.selectedGame.id)) {
-      widget.controller.openGameAssistant(widget.controller.selectedGame.id);
-    }
-    _rememberCurrentMessages();
-    widget.controller.addListener(_onControllerChanged);
-    widget.controller.assistantContentChanges.addListener(
-      _handleContentChanged,
-    );
-    _lastScrollContextKey = _conversationContextKey;
-    _scrollFollow.addListener(_onScrollFollowChanged);
-    _scheduleInitialScrollToBottom();
-  }
+  AppController get controller => widget.controller;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _viewBucket = PageStorage.maybeOf(context);
-    if (_restoredView) return;
-    _restoredView = true;
-    final saved = _viewBucket?.readState(
-      context,
-      identifier: widget.controller,
-    );
-    if (saved is AssistantViewState) {
-      _drafts.addAll(saved.drafts);
-      _scrollOffsets.addAll(saved.offsets);
-      _textController.text =
-          widget.initialDraft ?? _drafts[_conversationContextKey] ?? '';
-    }
-  }
+  bool get useGlobalMode =>
+      controller.selectedConversation?.isGlobal ?? widget.useGlobalMode;
+
+  @override
+  String? get initialDraft => widget.initialDraft;
 
   @override
   void dispose() {
     widget.controller.stopSpeaking();
-    widget.controller.removeListener(_onControllerChanged);
-    widget.controller.assistantContentChanges.removeListener(
-      _handleContentChanged,
-    );
-    _scrollFollow.removeListener(_onScrollFollowChanged);
-    _dictation.dispose();
-    _scrollFollow.dispose();
-    _saveScrollPosition();
-    _drafts[_lastScrollContextKey ?? _conversationContextKey] =
-        _textController.text;
-    _viewBucket?.writeState(
-      context,
-      AssistantViewState(drafts: _drafts, offsets: _scrollOffsets),
-      identifier: widget.controller,
-    );
-    _textController.removeListener(_onDraftChanged);
-    _textController.dispose();
-    _scrollController.dispose();
     _messageTimeVisibilityTimer?.cancel();
     _searchHighlightTimer?.cancel();
     super.dispose();
@@ -161,9 +89,9 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     final double topSafeInset = MediaQuery.paddingOf(context).top;
     final double headerInset = topSafeInset + 78;
     final showRuleSearchNotice = controller.usesIndexedRulesForContext(
-      useGlobalMode: _useGlobalMode,
+      useGlobalMode: useGlobalMode,
     );
-    final String? scopedGameTitle = !_useGlobalMode && controller.hasGames
+    final String? scopedGameTitle = !useGlobalMode && controller.hasGames
         ? controller.games
               .where((g) => g.id == controller.selectedConversation?.gameId)
               .firstOrNull
@@ -171,7 +99,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
         : null;
     final String headerTitle =
         scopedGameTitle ?? copy.localized('桌游助手', 'Assistant');
-    final String? headerBadge = _useGlobalMode
+    final String? headerBadge = useGlobalMode
         ? (controller.globalUseCurrentGameKnowledge && controller.hasGames
               ? controller.selectedGame.title
               : copy.conversationGeneral)
@@ -238,7 +166,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
             onTap: () => showAssistantContextMenu(
               anchorContext,
               controller,
-              useGlobalMode: _useGlobalMode,
+              useGlobalMode: useGlobalMode,
             ),
           ),
         ),
@@ -255,7 +183,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
               onCreate: _createConversation,
               onFind:
                   controller
-                      .messagesForContext(useGlobalMode: _useGlobalMode)
+                      .messagesForContext(useGlobalMode: useGlobalMode)
                       .isEmpty
                   ? null
                   : () => unawaited(_findInConversation()),
@@ -295,33 +223,33 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                         ]),
                         builder: (context, _) {
                           final messages = controller.messagesForContext(
-                            useGlobalMode: _useGlobalMode,
+                            useGlobalMode: useGlobalMode,
                           );
                           return _MessageList(
                             controller: controller,
                             messages: messages,
-                            scrollController: _scrollController,
+                            scrollController: scrollController,
                             onQuickPrompt: _sendQuickPrompt,
                             onCopy: _copyAssistantAnswer,
-                            useGlobalMode: _useGlobalMode,
+                            useGlobalMode: useGlobalMode,
                             showMessageTimes: _showMessageTimes,
                             onMessageTap: _showMessageTimesTemporarily,
                             runContextKey: _conversationContextKey,
                             runExpanded: controller.aiRunExpandedForContext(
-                              useGlobalMode: _useGlobalMode,
+                              useGlobalMode: useGlobalMode,
                             ),
                             onRunExpandedChanged: (bool expanded) =>
                                 controller.setAiRunExpandedForContext(
-                                  useGlobalMode: _useGlobalMode,
+                                  useGlobalMode: useGlobalMode,
                                   expanded: expanded,
                                 ),
-                            animateMessage: _knownMessages.add,
-                            messageKeys: _messageKeys,
+                            animateMessage: knownMessages.add,
+                            messageKeys: messageKeys,
                             highlightedId: _searchHighlight,
                             headerInset: showRuleSearchNotice
                                 ? 12
                                 : headerInset + 6,
-                            scrollFollow: _scrollFollow,
+                            scrollFollow: scrollFollow,
                             onReferenceTap: _openReference,
                           );
                         },
@@ -389,11 +317,11 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                         bottom: 8,
                         child: Center(
                           child: AssistantScrollToBottomButton(
-                            visible: _scrollFollow.showJumpToBottom,
-                            tooltip: _scrollFollow.hasNewContent
+                            visible: scrollFollow.showJumpToBottom,
+                            tooltip: scrollFollow.hasNewContent
                                 ? '${copy.desktopJumpToBottom} · ${copy.aiNewMessages}'
                                 : copy.desktopJumpToBottom,
-                            onPressed: _scrollFollow.followLatest,
+                            onPressed: scrollFollow.followLatest,
                           ),
                         ),
                       ),
@@ -420,9 +348,9 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                   ),
                   child: _Composer(
                     controller: controller,
-                    textController: _textController,
+                    textController: draftController,
                     composerKey: _composerKey,
-                    useGlobalMode: _useGlobalMode,
+                    useGlobalMode: useGlobalMode,
                     onSend: _sendCurrentText,
                     onMicTap: _toggleListening,
                     keyboardVisible:
@@ -438,96 +366,23 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     );
   }
 
-  void _onScrollFollowChanged() {
-    if (mounted) setState(() {});
+  @override
+  void onConversationChanged() {
+    if (dictation.ownsRecording) unawaited(_stopListening());
+    _searchHighlightTimer?.cancel();
+    _searchHighlight = null;
   }
-
-  void _handleContentChanged() {
-    if (mounted) _updateScrollContent();
-  }
-
-  void _updateScrollContent() {
-    _scrollFollow.updateContent(
-      messages: widget.controller.messagesForContext(
-        useGlobalMode: _useGlobalMode,
-      ),
-      events: widget.controller.aiRunEventsForContext(
-        useGlobalMode: _useGlobalMode,
-      ),
-      isRunning: widget.controller.isSendingForContext(
-        useGlobalMode: _useGlobalMode,
-      ),
-    );
-  }
-
-  void _onControllerChanged() {
-    if (!mounted) {
-      return;
-    }
-    final retainedIds = widget.controller.conversationContextIds;
-    _drafts.removeWhere((id, _) => !retainedIds.contains(id));
-    _scrollOffsets.removeWhere((id, _) => !retainedIds.contains(id));
-    final String contextKey = _conversationContextKey;
-    final bool contextChanged =
-        _lastScrollContextKey != null && _lastScrollContextKey != contextKey;
-    if (contextChanged) {
-      if (_dictation.ownsRecording) unawaited(_stopListening());
-      _searchHighlightTimer?.cancel();
-      _searchHighlight = null;
-      _messageKeys.clear();
-      _rememberCurrentMessages();
-      if (retainedIds.contains(_lastScrollContextKey)) {
-        _saveScrollPosition();
-        _drafts[_lastScrollContextKey!] = _textController.text;
-      }
-      _textController.text = _drafts[contextKey] ?? '';
-      _lastScrollContextKey = contextKey;
-    }
-    setState(() {});
-    if (contextChanged) {
-      _scrollFollow.restore(offset: _scrollOffsets[contextKey]);
-    }
-    _updateScrollContent();
-  }
-
-  void _rememberCurrentMessages() => _knownMessages.addAll(
-    widget.controller
-        .messagesForContext(useGlobalMode: _useGlobalMode)
-        .map((m) => m.id),
-  );
-
-  bool get _useGlobalMode =>
-      widget.controller.selectedConversation?.isGlobal ?? widget.useGlobalMode;
 
   String get _conversationContextKey =>
       widget.controller.selectedConversationId ??
-      (_useGlobalMode ? 'global' : 'game:${widget.controller.selectedGame.id}');
-
-  void _saveScrollPosition() {
-    if (_lastScrollContextKey == null || !_scrollController.hasClients) return;
-    _scrollOffsets[_lastScrollContextKey!] = _scrollController.position.pixels;
-  }
-
-  void _scheduleInitialScrollToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _scrollFollow.restore(offset: _scrollOffsets[_conversationContextKey]);
-      _updateScrollContent();
-    });
-  }
-
-  void _onDraftChanged() {
-    if (mounted) {
-      setState(() {});
-    }
-  }
+      (useGlobalMode ? 'global' : 'game:${widget.controller.selectedGame.id}');
 
   Future<void> _findInConversation() async {
     final controller = widget.controller;
     final id = controller.selectedConversationId;
     final identity = controller.identityUserId;
     final messages = controller.messagesForContext(
-      useGlobalMode: _useGlobalMode,
+      useGlobalMode: useGlobalMode,
     );
     if (id == null || messages.isEmpty) return;
     final target = await showAppDialog<String>(
@@ -551,22 +406,22 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     String conversationId,
     String? identity,
   ) async {
-    if (!_scrollController.hasClients) return;
+    if (!scrollController.hasClients) return;
     _searchHighlightTimer?.cancel();
     setState(() {
       _searchHighlight = messageId;
     });
-    _scrollFollow.pauseFollowing();
-    _scrollController.jumpTo(0);
+    scrollFollow.pauseFollowing();
+    scrollController.jumpTo(0);
     await WidgetsBinding.instance.endOfFrame;
     for (var step = 0; step < 500; step++) {
       if (!mounted ||
-          !_scrollController.hasClients ||
+          !scrollController.hasClients ||
           widget.controller.selectedConversationId != conversationId ||
           widget.controller.identityUserId != identity) {
         return;
       }
-      final targetContext = _messageKeys[messageId]?.currentContext;
+      final targetContext = messageKeys[messageId]?.currentContext;
       if (targetContext != null && targetContext.mounted && mounted) {
         await Scrollable.ensureVisible(
           targetContext,
@@ -580,13 +435,13 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
         });
         return;
       }
-      final position = _scrollController.position;
+      final position = scrollController.position;
       final next = (position.pixels + position.viewportDimension * .8).clamp(
         0.0,
         position.maxScrollExtent,
       );
       if (next <= position.pixels) break;
-      _scrollController.jumpTo(next);
+      scrollController.jumpTo(next);
       await WidgetsBinding.instance.endOfFrame;
     }
     if (mounted) {
@@ -726,7 +581,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     if (_creating) return;
     setState(() => _creating = true);
     try {
-      await widget.controller.createConversation(useGlobalMode: _useGlobalMode);
+      await widget.controller.createConversation(useGlobalMode: useGlobalMode);
       if (mounted) _composerKey.currentState?.focusDraft();
     } catch (_) {
       if (mounted) {
@@ -742,9 +597,9 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
   }
 
   Future<void> _sendCurrentText() async {
-    final text = _textController.text.trim();
+    final text = draftController.text.trim();
     if (text.isEmpty ||
-        widget.controller.isSendingForContext(useGlobalMode: _useGlobalMode)) {
+        widget.controller.isSendingForContext(useGlobalMode: useGlobalMode)) {
       return;
     }
 
@@ -762,17 +617,17 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     }
 
     final conversationId = widget.controller.selectedConversationId;
-    _scrollFollow.followLatest(animated: false);
-    _textController.clear();
+    scrollFollow.followLatest(animated: false);
+    draftController.clear();
     final accepted = await widget.controller.sendPrompt(
       text,
-      useGlobalMode: _useGlobalMode,
+      useGlobalMode: useGlobalMode,
     );
     if (!accepted &&
         mounted &&
-        _textController.text.isEmpty &&
+        draftController.text.isEmpty &&
         widget.controller.selectedConversationId == conversationId) {
-      _textController.text = text;
+      draftController.text = text;
       final error = widget.controller.lastPromptSaveError;
       if (error != null) {
         ScaffoldMessenger.of(
@@ -783,8 +638,8 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
   }
 
   Future<void> _sendQuickPrompt(String prompt) async {
-    _textController.text = prompt;
-    _textController.selection = TextSelection.collapsed(offset: prompt.length);
+    draftController.text = prompt;
+    draftController.selection = TextSelection.collapsed(offset: prompt.length);
     _composerKey.currentState?.focusDraft();
   }
 
@@ -814,8 +669,8 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
       return;
     }
 
-    if (controller.isListening || _dictation.isStarting) {
-      if (_dictation.ownsRecording) {
+    if (controller.isListening || dictation.isStarting) {
+      if (dictation.ownsRecording) {
         await _stopListening();
       } else {
         await controller.stopListening();
@@ -825,7 +680,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
 
     final conversation = controller.selectedConversationId;
     final identity = controller.identityUserId;
-    await _dictation.start(
+    await dictation.start(
       isCurrent: () =>
           mounted &&
           controller.selectedConversationId == conversation &&
@@ -840,7 +695,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
 
   Future<void> _stopListening() async {
     try {
-      await _dictation.stop();
+      await dictation.stop();
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -879,7 +734,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
         : null;
     setState(() => _openingReference = true);
     try {
-      await _dictation.stop();
+      await dictation.stop();
       if (!mounted || !current()) return;
       final resource = findAssistantReferenceResource(
         controller.libraryResources,
