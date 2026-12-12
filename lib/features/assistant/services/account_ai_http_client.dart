@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:app_ai_assistant_services/app_ai_assistant_services.dart';
 import 'package:http/http.dart' as http;
-import '../../../core/network/app_http_client.dart';
+import 'package:app_core/http_client.dart';
 import '../../identity/services/account_service.dart';
 import '../models/ai_api_config.dart';
 

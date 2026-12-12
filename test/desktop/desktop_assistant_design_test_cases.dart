@@ -721,30 +721,22 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       );
       addTearDown(controller.dispose);
       await tester.runAsync(controller.reloadGames);
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildDesktopTheme(),
-          home: Scaffold(
-            body: AnimatedBuilder(
-              animation: controller,
-              builder: (context, _) => AssistantAnswerModeSelector(
-                controller: controller,
-                useGlobalMode: true,
-                enabled: true,
-              ),
-            ),
-          ),
-        ),
-      );
-      final trigger = find.byKey(
-        const ValueKey('desktop-answer-mode-selector'),
-      );
-      await tester.tap(trigger);
+      controller.openGlobalAssistant();
+      await _mount(tester, controller, const Size(1280, 800));
+      await _navigate(tester, 'AI助手');
+      await tester.tap(find.byKey(const ValueKey('assistant-context-button')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('assistant-mode-knowledge')));
+      final knowledge = find.byKey(
+        const ValueKey('assistant-context-knowledge'),
+      );
+      final smart = find.byKey(const ValueKey('assistant-context-smart'));
+      await tester.tap(knowledge);
       await tester.pump(const Duration(milliseconds: 180));
       expect(preferences.calls, 1);
-      expect(tester.widget<PopupMenuButton<bool>>(trigger).enabled, isFalse);
+      expect(tester.widget<ListTile>(smart).enabled, isFalse);
+      await tester.tap(smart);
+      await tester.pump();
+      expect(preferences.calls, 1);
       preferences.completion.complete();
       await tester.pumpAndSettle();
       expect(preferences.saved, AiAnswerMode.knowledgeOnly);
@@ -752,21 +744,17 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       expect(controller.gameAnswerMode, AiAnswerMode.knowledgeOnly);
       preferences.completion = Completer<void>();
       preferences.fail = true;
-      await tester.tap(trigger);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('assistant-mode-smart')));
+      await tester.tap(smart);
       await tester.pump(const Duration(milliseconds: 180));
       preferences.completion.complete();
       await tester.pumpAndSettle();
       expect(controller.globalAnswerMode, AiAnswerMode.knowledgeOnly);
       expect(preferences.saved, AiAnswerMode.knowledgeOnly);
-      expect(find.text('模式未保存，请重试'), findsOneWidget);
-      expect(tester.widget<PopupMenuButton<bool>>(trigger).enabled, isTrue);
+      expect(find.text('设置未保存，请重试'), findsOneWidget);
+      expect(tester.widget<ListTile>(smart).enabled, isTrue);
       preferences.completion = Completer<void>();
       preferences.fail = false;
-      await tester.tap(trigger);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('assistant-mode-smart')));
+      await tester.tap(smart);
       await tester.pump(const Duration(milliseconds: 180));
       preferences.completion.complete();
       await tester.pumpAndSettle();

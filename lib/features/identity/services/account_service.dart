@@ -8,7 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 // Use the existing platform proxy policy instead of an ad-hoc HTTP client.
-import '../../../core/network/app_http_client.dart';
+import 'package:app_core/http_client.dart';
 import '../../../app/state/app_controller.dart';
 import '../models/service_configuration.dart';
 import '../../community/services/game_comments_service.dart';

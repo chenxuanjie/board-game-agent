@@ -18,9 +18,13 @@ import 'model_selector.dart';
 import 'assistant_context_menu.dart';
 import 'assistant_theme.dart';
 
-export 'assistant_motion.dart';
 export 'package:app_ai_assistant/app_ai_assistant.dart'
-    show AssistantChatLayout, AssistantChatFrame, AssistantChatBody;
+    show
+        AssistantChatLayout,
+        AssistantChatFrame,
+        AssistantChatBody,
+        AssistantConversationTransition,
+        AssistantMessageEntrance;
 
 class AssistantRuleSearchNotice extends StatelessWidget {
   const AssistantRuleSearchNotice({super.key, required this.copy});

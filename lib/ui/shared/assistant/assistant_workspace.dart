@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:app_ai_assistant/app_ai_assistant.dart'
-    show AssistantReadingAnchor;
+    show AssistantScrollFollowController;
 
 import '../../../app/state/app_controller.dart';
 import '../../../app/state/assistant_session_controller.dart';
@@ -12,7 +12,6 @@ import '../../../features/assistant/models/chat_message.dart';
 import '../app_modals.dart';
 import 'assistant_presentation.dart';
 import 'conversation_search_dialog.dart';
-import 'assistant_scroll_follow_controller.dart';
 
 /// Shared binding for desktop, mobile and both spatial layouts. Only handles
 /// that belong to a mounted widget live here. Never save state on disposal:
@@ -43,11 +42,10 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
     scrollFollow = AssistantScrollFollowController(
       scrollController: scrollController,
       animationDuration: () => AppMotion.duration(context, AppMotion.content),
-      onScrolled: _scheduleReadingUpdate,
-      anchorOffset: () {
-        final reading = _view.reading;
-        return reading?.messageId == null ? null : _anchorOffset(reading!);
-      },
+      messageKeys: messageKeys,
+      messageIds: () => controller
+          .messagesForContext(useGlobalMode: useGlobalMode)
+          .map((m) => m.id),
     );
     _bind();
     scrollFollow.addListener(_followChanged);
@@ -124,7 +122,6 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   }
 
   void _restore() {
-    _scheduled = null;
     draftController.value = _view.draft;
     messageKeys.clear();
     knownMessages
@@ -134,11 +131,7 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
             .messagesForContext(useGlobalMode: useGlobalMode)
             .map((m) => m.id),
       );
-    final reading = _view.reading;
-    scrollFollow.restore(
-      offset: reading?.offset,
-      hasNewContent: reading?.hasNewContent ?? false,
-    );
+    scrollFollow.restore(_view);
     _updateContent();
   }
 
@@ -149,61 +142,19 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
 
   void _updateContent() {
     final global = useGlobalMode;
+    final messages = controller.messagesForContext(useGlobalMode: global);
+    final events = controller.aiRunEventsForContext(useGlobalMode: global);
+    final last = messages.lastOrNull;
     scrollFollow.updateContent(
-      messages: controller.messagesForContext(useGlobalMode: global),
-      events: controller.aiRunEventsForContext(useGlobalMode: global),
+      count: messages.length,
+      lastId: last?.id,
+      lastText: last?.text,
+      activity: (events.length, events.lastOrNull),
       isRunning: controller.isSendingForContext(useGlobalMode: global),
     );
   }
 
-  void _followChanged() {
-    final reading = _view.reading;
-    if (scrollFollow.isFollowing) {
-      _view.reading = null;
-    } else if (reading != null &&
-        reading.hasNewContent != scrollFollow.hasNewContent) {
-      _view.reading = (
-        offset: reading.offset,
-        messageId: reading.messageId,
-        fraction: reading.fraction,
-        hasNewContent: scrollFollow.hasNewContent,
-      );
-    }
-    setState(() {});
-  }
-
-  // Read geometry after layout, at most once per frame. Keep a point inside
-  // the message near the upper third, clear of the floating mobile header.
-  AssistantConversationView? _scheduled;
-  void _scheduleReadingUpdate() {
-    final view = _view;
-    if (_scheduled == view) return;
-    _scheduled = view;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _scheduled != view || view != _view) return;
-      _scheduled = null;
-      if (!scrollController.hasClients) return;
-      if (scrollFollow.isFollowing) {
-        view.reading = null;
-        return;
-      }
-      view.reading = AssistantReadingAnchor.capture(
-        scrollController.position,
-        messageKeys,
-        scrollFollow.hasNewContent,
-      );
-    });
-  }
-
-  double? _anchorOffset(AssistantReadingPosition reading) =>
-      AssistantReadingAnchor.resolve(
-        reading,
-        messageKeys,
-        scrollController.position.viewportDimension,
-        controller
-            .messagesForContext(useGlobalMode: useGlobalMode)
-            .map((m) => m.id),
-      );
+  void _followChanged() => setState(() {});
 
   Future<void> usePrompt(String prompt) async {
     session.edit(
@@ -315,14 +266,6 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  Future<void> _jumpAndLayout(double offset) {
-    scrollController.jumpTo(offset);
-    // We may already be in a post-frame callback. endOfFrame alone does
-    // not request another frame if the scroll offset is unchanged.
-    WidgetsBinding.instance.ensureVisualUpdate();
-    return WidgetsBinding.instance.endOfFrame;
-  }
-
   Future<void> _locate(({String id, int serial}) request) async {
     final owner = session;
     final messageId = request.id;
@@ -332,35 +275,15 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
         owner.highlight == request &&
         scrollController.hasClients;
     if (!active()) return;
-    scrollFollow.pauseFollowing();
-    if (messageKeys[messageId]?.currentContext == null &&
-        scrollController.position.pixels != 0) {
-      await _jumpAndLayout(0);
-    }
-    // The list is lazy. Step by less than a viewport so no rows are skipped.
-    for (var step = 0; step < 500; step++) {
-      if (!active()) return;
-      final targetContext = messageKeys[messageId]?.currentContext;
-      if (targetContext != null && targetContext.mounted && mounted) {
-        await Scrollable.ensureVisible(
-          targetContext,
-          alignment: .2,
-          duration: AppMotion.duration(context, AppMotion.content),
-          curve: AppMotion.curve,
-        );
-        if (active()) owner.finishReveal(request.serial, found: true);
-        return;
-      }
-      final position = scrollController.position;
-      final next = (position.pixels + position.viewportDimension * .8).clamp(
-        0.0,
-        position.maxScrollExtent,
-      );
-      if (next <= position.pixels) break;
-      await _jumpAndLayout(next);
-    }
-    if (mounted && active()) {
-      owner.finishReveal(request.serial, found: false);
+    final found = await scrollFollow.reveal(
+      messageId,
+      current: active,
+      duration: AppMotion.duration(context, AppMotion.content),
+      curve: AppMotion.curve,
+    );
+    if (!mounted || !active()) return;
+    owner.finishReveal(request.serial, found: found);
+    if (!found) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(

@@ -75,6 +75,8 @@ flowchart TD
 
 [AssistantModelCatalog](../lib/app/state/assistant_model_catalog.dart) 负责桌游模型列表、过滤与错误状态。[BoardHistoryStorage](../lib/features/assistant/services/board_history_storage.dart) 将会话变更交给原有存储，切换账号后使用新的实例。桌游和小车从 `app_ai_assistant_services` 复用模型请求去重、语音、账号请求转发和历史增量接口。具体分工与复验方法见[阶段 4](assistant-ag-ui.md#shared-services)。
 
+两端的消息滚动、阅读锚点和搜索定位由公共 `AssistantScrollFollowController` 处理，回答菜单通过 `showAssistantContextPopover` 定位。桌游与公共模型客户端通过 `app_core/http_client.dart` 创建默认 HTTP 客户端。各应用保留的业务差异和本地包路径检查见[阶段 5](assistant-ag-ui.md#cleanup)。
+
 ### 一条问题如何变成回答
 
 1. [共用输入栏](../lib/ui/shared/assistant/assistant_presentation.dart) 经共用工作区调用 `AssistantSessionController.submit`。控制器检查当前会话是否正在提交，再由[业务层](../lib/app/state/app_controller/assistant.dart)校验模型和消息，等待[本机提交](../lib/app/state/app_controller/conversations.dart)成功后才启动回答。

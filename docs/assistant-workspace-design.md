@@ -23,7 +23,7 @@
 
 ## 代码边界
 
-`lib/ui/shared/assistant/assistant_presentation.dart` 提供欢迎区和输入框；`model_selector.dart` 从桌面目录迁入共享目录，桌面、窄屏 Web、Android 使用同一套选择逻辑。`assistant_motion.dart` 仅处理展示过渡，不创建新的请求状态或延迟网络调用。桌面和紧凑页面继续持有草稿、滚动位置及各自布局。
+`lib/ui/shared/assistant/assistant_presentation.dart` 提供欢迎区和输入框；`model_selector.dart` 从桌面目录迁入共享目录，桌面、窄屏 Web、Android 使用同一套选择逻辑。展示过渡使用 `app_ai_assistant` 的动画组件。草稿和阅读位置保存在会话状态中，桌面和紧凑页面各自负责布局。
 
 所有组件继承已有主题与打包字体，没有引入图片替代控件、新字体或动画依赖。首次进入历史消息及会话切换不重播消息入场；真实新增消息只做一次淡入/轻移，流式增量立即更新。减少动画设置将展示动画时长归零。
 
@@ -52,11 +52,11 @@ flutter test --no-pub
 
 ## 回答模式与输入工具区简化
 
-桌面页头删除含义不明确的更多菜单以及对应的旧上下文面板，标题仍打开历史，新建图标仍创建会话。回答模式由共享 `answer_mode_selector.dart` 提供，弹层只有“知识库”和“智能补充”：前者沿用仅知识库回答，后者沿用知识库优先、允许智能补充的已有业务模式。弹层没有资料、上下文或权限等无关条目。模式保存时显示进度并禁止重复选择；保存异常恢复原模式、提示重试，通用和桌游模式仍独立保存。
+桌面页头删除含义不明确的更多菜单以及对应的旧上下文面板，标题仍打开历史，新建图标仍创建会话。[回答设置菜单](../lib/ui/shared/assistant/assistant_context_menu.dart)提供“知识库”和“智能补充”两种模式，通用模式还可切换是否参考当前桌游资料。模式保存时显示进度并禁止重复选择；保存异常恢复原模式、提示重试，通用和桌游模式仍独立保存。
 
 输入区右侧只显示模型名，统一继承打包字体并使用 14 / 500；推理强度及标准/快速仍能在模型面板中设置，隐藏概要文字不改变请求配置。中文和 English 切换沿用本工程文案体系。
 
-本次直接复用 Flutter 3.41.9 [`PopupMenuButton`](https://api.flutter.dev/flutter/material/PopupMenuButton-class.html) 及 `packages/flutter/lib/src/material/popup_menu.dart` 的定位、键盘/焦点和点击外部收起行为；覆写选项容器仅用于裁剪圆角，不复制弹层管理器。动画采用已有 AppMotion 的 180 / 140 ms，遵循系统减少动画。SDK 属于现有 BSD-3-Clause 依赖，没有新增许可证或服务依赖。升级 Flutter 时回归菜单定位、键盘、125% 字体和保存异常。
+公共 `showAssistantContextPopover` 根据输入栏位置、键盘和安全区决定菜单朝向，保留输入框焦点，支持 Esc 和点击外部收起，并遵循系统减少动画设置。升级 Flutter 时回归菜单定位、键盘、125% 字体和保存异常。
 
 新增验收：桌面页头无更多菜单；概要模型字体与强度隐藏；320 / 736 / 1280 宽、125% 字体的菜单边界；Esc 和点击外部收起；实际偏好保存、重复选择禁止、失败回滚和重试；通用模式不会改写桌游模式。
 
@@ -104,7 +104,7 @@ Android 和紧凑 Web 使用一行工具栏：回答模式仅保留图标，名�
 
 应用和公共包 `app_ai_assistant` 同步锁定 [flutter_markdown_plus 1.1.0](https://pub.dev/packages/flutter_markdown_plus/versions/1.1.0)（BSD-3-Clause）。`message_bubble.dart`、公共包的 `lib/src/assistant_markdown.dart` 及 `markdown_document_screen.dart` 复用其 `MarkdownBody` 和 `MarkdownStyleSheet`。该版本要求 Flutter ≥3.35、Dart ^3.9，依赖 Flutter、markdown、meta 和 path。升级时两仓一起验证分块复用、最终正文选择和表格布局。Web 远端构建前需从公共包已提交的源码重新生成 `packaging/ci/shared-packages.*`。
 
-`lib/features/assistant/services/markdown_sanitizer.dart` 直接使用 [markdown 7.3.1](https://pub.dev/packages/markdown/versions/7.3.1)（BSD-3-Clause，依赖 args 和 meta）的 `Document` 解析语法树，仅转换朗读文本。裸网址按中英文标点处理，避免吞掉后续规则。升级时复查表格、脚注和自动链接解析。步骤提示跟随应用语言，Windows 仍沿用现有朗读禁用策略。
+公共服务 `app_ai_assistant_services` 的 `AssistantSpeechText` 使用 [markdown 7.3.1](https://pub.dev/packages/markdown/versions/7.3.1)（BSD-3-Clause，依赖 args 和 meta）的 `Document` 解析语法树，仅转换朗读文本。裸网址按中英文标点处理，避免吞掉后续规则。升级时复查表格、脚注和自动链接解析。步骤提示跟随应用语言，Windows 仍沿用现有朗读禁用策略。
 
 ## 回滚
 

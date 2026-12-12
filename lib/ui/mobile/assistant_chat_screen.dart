@@ -4,6 +4,7 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
     show
         AssistantConversationActions,
         AssistantScrollToBottomButton,
+        AssistantScrollFollowController,
         AssistantVectorIcon,
         AssistantVectorGlyph,
         AssistantHeaderPressFeedback;
@@ -22,7 +23,6 @@ import '../shared/assistant/sky_scene.dart';
 import '../shared/assistant/assistant_workspace.dart';
 import '../shared/assistant/conversation_drawer.dart';
 import '../shared/assistant/message_bubble.dart';
-import '../shared/assistant/assistant_scroll_follow_controller.dart';
 import '../shared/assistant/assistant_reference.dart';
 import '../shared/documents/document_viewer_launcher.dart';
 import '../shared/assistant/conversation_save_notice.dart';

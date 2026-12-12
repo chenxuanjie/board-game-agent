@@ -48,7 +48,6 @@ dependencies:
     path: ../apps/app-foundation/packages/webdav_settings
   webdav_sync:
     path: ../apps/app-foundation/packages/webdav_sync
-  win32_registry: ^2.1.0
   window_manager: ^0.5.2
 
 dependency_overrides:

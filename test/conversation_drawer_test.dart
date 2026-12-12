@@ -42,7 +42,8 @@ import 'package:board_game_agent/ui/mobile/home_screen.dart';
 import 'package:board_game_agent/ui/shared/spatial/spatial_workspace.dart';
 import 'package:board_game_agent/ui/desktop/theme.dart';
 import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
-import 'package:board_game_agent/ui/shared/assistant/assistant_motion.dart';
+import 'package:app_ai_assistant/app_ai_assistant.dart'
+    show AssistantMessageEntrance;
 import 'package:board_game_agent/ui/shared/assistant/conversation_search_dialog.dart';
 import 'package:board_game_agent/core/localization/app_copy.dart';
 

@@ -11,7 +11,7 @@
 SSE 解析通过公共助手的 `AgUiClient` 调用锁定的 `openai_dart`，中断和恢复使用当前 AG-UI Python 适配器的 `resume[]`、`RUN_FINISHED.outcome`。升级时复验 SSE 收尾、工具标识关联、取消和恢复。NAS 登录、代理 SSE 和容器重启属于现场验证。
 
 <a id="shared-agent"></a>
-## 公共助手里程碑二 · 阶段 0 至 4
+## 公共助手里程碑二 · 阶段 0 至 5
 
 [返回系统架构](system-architecture.md#system)
 
@@ -27,7 +27,7 @@ SSE 解析通过公共助手的 `AgUiClient` 调用锁定的 `openai_dart`，中
 | 会话与交互 | 桌游 `AssistantSessionController` 和页面混入，小车公共 `AssistantConversation` 与 `AssistantWorkspace` | 阶段 2 已共用独立草稿、反向选区、阅读位置、生成中切换、重试、听写和搜索。保留账号清理顺序 |
 | 聊天界面 | 桌游宽窄屏与空间影院共用 Markdown，小车使用公共 `AssistantPage` | [阶段 3](#shared-ui) 共用气泡、输入框、历史列表和聊天布局。保留四套皮肤、规则依据侧栏、弹层、PDF 跳页、字体缩放和减少动画 |
 | 服务与数据 | 桌游本地会话库、个人库、模型设置和语音，小车使用公共服务及宿主适配 | [阶段 4](#shared-services) 通过适配器接入公共语音、账号请求、模型刷新和历史增量接口。保留游客与账号隔离、存储键、数据库、PowerSync 队列和账号排空屏障 |
-| 最终清理 | 各应用仍有自身的界面和服务 | 阶段 5 复查功能、依赖边界和两端回归，再删除被替代的实现 |
+| 最终清理 | 各应用仍有自身的界面和服务 | [阶段 5](#cleanup) 移除重复的滚动控制、菜单定位、朗读转换包装和默认 HTTP 客户端，增加本地依赖检查 |
 
 ### 阶段 1 · 从请求到恢复
 
@@ -93,3 +93,21 @@ SSE 解析通过公共助手的 `AgUiClient` 调用锁定的 `openai_dart`，中
 账号切换仍按[原有流程](../lib/app/state/app_controller/identity_scope.dart)排空写入和语音操作，再切换存储实例。桌游的本机快照仅在写入成功后更新编码缓存。小车读取同步数据时会先叠加尚未提交的本地编辑和删除。两个应用均由 PowerSync 管理网络上传，未增加上传队列或迁移历史数据。
 
 本地复验覆盖[账号与模型切换、保存失败及草稿选择](../test/assistant_service_adapters_test.dart)、[账号排空](../test/identity_scope_storage_test.dart)和[朗读内容](../test/markdown_sanitizer_test.dart)。公共服务测试另覆盖播放中止、请求头过滤、账号变化后丢弃响应以及同步变更。真实麦克风、扬声器和跨设备同步仍需现场验证。
+
+<a id="cleanup"></a>
+## 阶段 5 · 删除重复实现并检查依赖
+
+[系统架构图](system-architecture.md#assistant-current)展示桌游的三处入口。小车使用公共默认页面，桌游通过[工作区](../lib/ui/shared/assistant/assistant_workspace.dart)接入相同的交互能力。
+
+| 功能 | 统一维护位置 | 宿主保留 |
+| --- | --- | --- |
+| 流式跟随、阅读锚点、未读标记和搜索跳转 | `app_ai_assistant` 的 `AssistantScrollFollowController` | 页面传入滚动控制器、消息键和当前会话。切换会话后，旧定位任务失效 |
+| 回答设置与过渡动画 | `app_ai_assistant` 的 `showAssistantContextPopover` 和动画组件 | [桌游菜单](../lib/ui/shared/assistant/assistant_context_menu.dart)处理知识库可用性、当前桌游资料开关、保存失败和重试 |
+| 朗读文本 | `app_ai_assistant_services` 的 `AssistantSpeechText` | 应用决定朗读时机、语言和平台限制 |
+| 默认 HTTP 客户端 | `package:app_core/http_client.dart` 的 `createAppHttpClient` | 桌游和公共模型客户端共用默认实现。小车保留设备网络的代理例外，账号认证仍由宿主注入 |
+
+桌游的规则证据、PDF 跳页、皮肤和工具授权仍在应用中维护。没有新增存储格式、双写或兼容开关。账号排空和 PowerSync 写入顺序保持不变。
+
+在 `app-foundation` 根目录运行 `python tool/check_ai_consumers.py --local`。两个应用已有 `.dart_tool/package_config.json` 时，脚本核对三个公共包的实际路径，并检查源码是否绕过公共入口。没有解析文件时会提示仅检查源码。此命令不读取 CI 归档。可用 `python -B -m unittest discover -s tool -p test_check_ai_consumers.py` 复验错误路径和违规引用。
+
+在桌游、小车、公共助手、可选服务、`app_core` 和示例目录分别运行 `flutter analyze --no-pub` 和 `flutter test --no-pub`。重点检查上滑后继续生成、切换会话再返回、搜索过程中切换会话，以及回答设置保存失败后重试。

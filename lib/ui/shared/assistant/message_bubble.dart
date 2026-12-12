@@ -7,7 +7,6 @@ import '../../../features/assistant/models/evidence_chunk.dart';
 import '../../../features/assistant/models/rule_citation.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../core/localization/app_copy.dart';
-import 'assistant_motion.dart';
 import '../../../core/theme/app_motion.dart';
 import 'assistant_theme.dart';
 import 'rule_source_location.dart';
@@ -118,7 +117,7 @@ class MessageBubble extends StatelessWidget {
               copy: copy,
             )
           : null,
-      details: AssistantResponseReveal(
+      details: shared.AssistantResponseReveal(
         key: ValueKey('assistant-references-${message.id}'),
         visible: hasAssistantReferences && !message.isStreaming,
         child: _AssistantReferenceSection(

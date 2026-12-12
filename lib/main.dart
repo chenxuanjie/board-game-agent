@@ -16,7 +16,7 @@ import 'features/assistant/services/board_game_ai_service.dart';
 import 'features/assistant/services/web_ai_http_client.dart';
 import 'features/assistant/services/account_ai_http_client.dart';
 import 'features/assistant/services/ag_ui_conversation.dart';
-import 'core/network/app_http_client.dart';
+import 'package:app_core/http_client.dart';
 import 'features/games/services/game_manifest_service.dart';
 import 'features/games/services/game_vote_service.dart';
 import 'features/settings/services/preferences_service.dart';

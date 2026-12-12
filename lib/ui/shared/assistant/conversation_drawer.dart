@@ -5,6 +5,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:app_ai_assistant/app_ai_assistant.dart'
     show
         AssistantHistoryList,
+        AssistantHistoryRemoval,
         AssistantHistoryRow,
         AssistantVectorIcon,
         AssistantVectorGlyph;
@@ -17,7 +18,6 @@ import '../../../app/state/app_controller.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../features/assistant/models/ai_conversation.dart';
 import 'assistant_theme.dart';
-import 'assistant_motion.dart';
 import 'sky_scene.dart';
 import 'desktop_assistant_colors.dart';
 
