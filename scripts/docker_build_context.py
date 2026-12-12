@@ -27,6 +27,8 @@ def stage_build_context(root, destination):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
     project = destination / "board-game-agent"
+    for shader in (root / "shaders").glob("*.frag"):
+        copy(shader, project / "shaders" / shader.name)
     for name in ("Dockerfile", "Dockerfile.dockerignore", "pubspec.yaml", "pubspec.lock", "lib", "web",
                  "scripts/prepare-web-assets.py", "services/web_account", "packaging/docker/nginx.conf", "packaging/docker/nginx-main.conf"):
         copy(root / name, project / name)
