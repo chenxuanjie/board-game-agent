@@ -853,7 +853,8 @@ class _AssistantHeaderAnchor extends StatelessWidget {
           key: const ValueKey('assistant-header-scope-anchor'),
           onTap: onTap,
           borderRadius: BorderRadius.circular(999),
-          child: Padding(
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             child: Row(
               mainAxisSize: MainAxisSize.min,

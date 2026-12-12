@@ -2,7 +2,7 @@
 
 [返回 README](../README.md) · [系统全景](#system) · [助手现状](#assistant-current) · [交互与验收](#assistant-target)
 
-更新于 2026-12-12。三张图分别展示系统全景、助手状态归属和第二阶段的发送与重试流程。Web 构建与部署流程另见 [Web 交付说明](web-ghcr.md)。
+更新于 2026-12-12。三张图分别展示系统全景、助手状态归属和发送与重试流程。Web 构建与部署流程另见 [Web 交付说明](web-ghcr.md)。
 
 <a id="system"></a>
 ## 1. 当前系统全景
@@ -32,7 +32,7 @@ flowchart TD
 <a id="assistant-current"></a>
 ## 2. 宽窄屏怎样共享当前会话？
 
-**第一、二阶段已实现。** [AppController](../lib/app/state/app_controller.dart) 持有 [AssistantSessionController](../lib/app/state/assistant_session_controller.dart)，与 [BrowseSession](../lib/app/state/browse_session.dart) 同级。页面重建时，原会话和生成任务继续存在。
+[AppController](../lib/app/state/app_controller.dart) 持有 [AssistantSessionController](../lib/app/state/assistant_session_controller.dart)，与 [BrowseSession](../lib/app/state/browse_session.dart) 同级。切换宽窄屏时，原会话和生成任务继续存在。主动切换会话时，助手停止原会话的生成，保留已收到的回答，并为可重试的回答显示重试按钮。
 
 ```mermaid
 flowchart TD
@@ -65,7 +65,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     Send["发送草稿"] --> Gate["检查会话、账号和进行中的请求"]
-    Retry["重试失败消息"] --> Gate
+    Retry["重试失败或中断的回答"] --> Gate
     Gate --> Validate["校验模型、重试目标与消息内容"]
     Validate -->|未通过| Keep["保留原消息与重试入口<br/>普通发送恢复未被改写的草稿"]
     Validate -->|通过| Commit["更新内存消息并提交本机存储"]
@@ -87,6 +87,10 @@ flowchart TD
 
 第二阶段新增[重试与并发操作测试](../test/identity_scope_storage_test.dart)、[跨布局听写测试](../test/mobile_assistant_interaction_test.dart)、[四套皮肤共用输入框测试](../test/skin_shop_test.dart)和[长列表定位测试](../test/desktop/desktop_assistant_design_test_cases.dart)。可在编辑草稿时切换皮肤，检查选区和焦点，也可在已有下一条草稿时重试失败的回答。
 
-**第三阶段待实施**。扩展流式生成、缩放和连续切换会话的组合回归，增加 `meetsGuideline` 无障碍检查。
+第三阶段增加两组 Flutter 组件测试。运行 `flutter test --no-pub test/conversation_drawer_test.dart` 可复查。
+
+- [流式回答与布局切换](../test/assistant/assistant_session_flow_cases.dart)在普通布局和空间影院中模拟模型逐段返回回答。先缩窄窗口，从抽屉切到全局会话，再放宽窗口，从侧栏返回桌游会话。测试检查两份草稿、光标和反向选区，确认切换前收到的最后一段得到保留、迟到的内容被忽略，再跨布局重试和取消。
+- [无障碍测试](../test/assistant/assistant_accessibility_cases.dart)覆盖空会话和历史消息、默认和 1.5 倍字号。用 `meetsGuideline` 检查操作标签和点击区域。手机按 Android 48、iOS 44 逻辑像素检查，桌面紧凑控件按 32 逻辑像素检查。另在 320 逻辑像素宽的窗口检查生成、取消与重试操作。
+- 两种字号都按关键文字和背景的实际配色检查至少 4.5:1 的对比度。小号中文的抗锯齿边缘可能干扰 Flutter 的取色判断，因此只在 1.5 倍字号下额外运行 `textContrastGuideline`。这些检查不替代真机读屏验收。
 
 手动体验时，先在桌游专属会话发起提问，生成中输入第二个问题并选中几个字。反复缩放窗口，检查会话、选区和回答是否延续。再上滑阅读旧消息并切换布局，确认新回答不会把阅读位置拉到底部。

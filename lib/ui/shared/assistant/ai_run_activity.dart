@@ -1087,13 +1087,13 @@ class _DurationToggle extends StatelessWidget {
     return Semantics(
       button: true,
       expanded: expanded,
-      label: label,
       child: Align(
         alignment: Alignment.centerLeft,
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(8),
-          child: Padding(
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
             padding: const EdgeInsets.fromLTRB(0, 6, 8, 4),
             child: Row(
               mainAxisSize: MainAxisSize.min,

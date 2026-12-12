@@ -309,7 +309,7 @@ class _PromptCardState extends State<_PromptCard> {
           onFocusChange: (value) => setState(() => _highlighted = value),
           borderRadius: BorderRadius.circular(999),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
+            constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               child: Row(mainAxisSize: MainAxisSize.min, children: contents),
@@ -864,15 +864,15 @@ class AssistantComposerState extends State<AssistantComposer>
                       size: glass ? 18 : 21,
                     ),
                   );
+            final canDictate = canSend && widget.onMicTap != null && !listening;
             final action = TooltipTheme(
               key: _launchKey,
               data: TooltipTheme.of(
                 context,
               ).copyWith(triggerMode: TooltipTriggerMode.manual),
-              child: GestureDetector(
-                onLongPress:
-                    canSend && widget.onMicTap != null && !sending && !listening
-                    ? widget.onMicTap
+              child: Semantics(
+                onLongPressHint: canDictate
+                    ? copy.localized('开始听写', 'Start dictation')
                     : null,
                 child: AnimatedContainer(
                   duration: AppMotion.duration(context),
@@ -884,6 +884,7 @@ class AssistantComposerState extends State<AssistantComposer>
                           : 'assistant-composer-send',
                     ),
                     tooltip: actionLabel,
+                    onLongPress: canDictate ? widget.onMicTap : null,
                     onPressed: sending
                         ? () => widget.controller.assistantSession.cancel(
                             useGlobalMode: widget.useGlobalMode,

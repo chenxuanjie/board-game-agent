@@ -143,6 +143,7 @@ class MessageBubble extends StatefulWidget {
                       children: <Widget>[
                         _TapToShowTimes(
                           onTap: onTap,
+                          hint: copy.localized('显示消息时间', 'Show message times'),
                           child: Material(
                             color: Colors.transparent,
                             borderRadius: borderRadius,
@@ -315,7 +316,11 @@ class MessageBubble extends StatefulWidget {
       message.text.trim().isNotEmpty;
 
   bool get _canRetry =>
-      message.role == ChatRole.assistant && message.isFailed && onRetry != null;
+      message.role == ChatRole.assistant &&
+      !message.isStreaming &&
+      message.canRetry &&
+      message.retryPrompt?.trim().isNotEmpty == true &&
+      onRetry != null;
 
   String _formatTime(DateTime value) {
     final String hour = value.hour.toString().padLeft(2, '0');
@@ -402,6 +407,13 @@ class _AssistantActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final density = iconOnlyRetry
+        ? VisualDensity.compact
+        : VisualDensity.standard;
+    final iconBounds = BoxConstraints.tightFor(
+      width: iconOnlyRetry ? 36 : 48,
+      height: iconOnlyRetry ? 36 : 48,
+    );
     final Widget buttons = Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
@@ -417,19 +429,16 @@ class _AssistantActions extends StatelessWidget {
               label: Text(copyTooltip),
               style: TextButton.styleFrom(
                 foregroundColor: palette.textSecondary,
-                visualDensity: VisualDensity.compact,
+                visualDensity: density,
                 padding: const EdgeInsets.symmetric(horizontal: 6),
               ),
             )
           else
             IconButton(
               tooltip: copyTooltip,
-              visualDensity: VisualDensity.compact,
+              visualDensity: density,
               padding: EdgeInsets.zero,
-              constraints: BoxConstraints(
-                minWidth: iconOnlyRetry ? 36 : 34,
-                minHeight: iconOnlyRetry ? 36 : 34,
-              ),
+              constraints: iconBounds,
               onPressed: onCopy,
               icon: AssistantVectorIcon(
                 glyph: AssistantVectorGlyph.copy,
@@ -449,19 +458,16 @@ class _AssistantActions extends StatelessWidget {
               label: Text(speakTooltip),
               style: TextButton.styleFrom(
                 foregroundColor: palette.textSecondary,
-                visualDensity: VisualDensity.compact,
+                visualDensity: density,
                 padding: const EdgeInsets.symmetric(horizontal: 6),
               ),
             )
           else
             IconButton(
               tooltip: speakTooltip,
-              visualDensity: VisualDensity.compact,
+              visualDensity: density,
               padding: EdgeInsets.zero,
-              constraints: BoxConstraints(
-                minWidth: iconOnlyRetry ? 36 : 34,
-                minHeight: iconOnlyRetry ? 36 : 34,
-              ),
+              constraints: iconBounds,
               onPressed: onSpeak,
               icon: AssistantVectorIcon(
                 glyph: AssistantVectorGlyph.speak,
@@ -470,12 +476,13 @@ class _AssistantActions extends StatelessWidget {
               ),
             ),
         if (onRetry != null)
-          if (iconOnlyRetry)
+          if (iconOnlyRetry ||
+              (!showLabels && (onCopy != null || onSpeak != null)))
             IconButton(
               tooltip: retryTooltip,
-              visualDensity: VisualDensity.compact,
+              visualDensity: density,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              constraints: iconBounds,
               onPressed: onRetry,
               icon: AssistantVectorIcon(
                 glyph: AssistantVectorGlyph.retry,
@@ -494,7 +501,7 @@ class _AssistantActions extends StatelessWidget {
               label: Text(retryTooltip),
               style: TextButton.styleFrom(
                 foregroundColor: palette.primary,
-                visualDensity: VisualDensity.compact,
+                visualDensity: density,
                 padding: const EdgeInsets.symmetric(horizontal: 6),
               ),
             ),
@@ -502,7 +509,7 @@ class _AssistantActions extends StatelessWidget {
     );
 
     final actions = Transform.translate(
-      offset: showLabels ? Offset.zero : const Offset(-8, 0),
+      offset: iconOnlyRetry ? const Offset(-8, 0) : Offset.zero,
       child: iconOnlyRetry
           ? AnimatedOpacity(
               key: ValueKey('desktop-message-actions-$messageId'),
@@ -787,7 +794,13 @@ class _StreamingPlaceholder extends StatelessWidget {
 }
 
 class _TapToShowTimes extends StatefulWidget {
-  const _TapToShowTimes({required this.onTap, required this.child});
+  const _TapToShowTimes({
+    required this.onTap,
+    required this.hint,
+    required this.child,
+  });
+
+  final String hint;
 
   final VoidCallback? onTap;
   final Widget child;
@@ -801,25 +814,37 @@ class _TapToShowTimesState extends State<_TapToShowTimes> {
 
   @override
   Widget build(BuildContext context) {
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (event) {
-        _pointerDownPosition = event.position;
-      },
-      onPointerUp: (event) {
-        final Offset? downPosition = _pointerDownPosition;
-        _pointerDownPosition = null;
-        if (downPosition == null || widget.onTap == null) {
-          return;
-        }
-        if ((event.position - downPosition).distance <= kTouchSlop) {
-          widget.onTap!();
-        }
-      },
-      onPointerCancel: (_) {
-        _pointerDownPosition = null;
-      },
-      child: widget.child,
+    return Semantics(
+      onTap: widget.onTap,
+      onTapHint: widget.onTap == null ? null : widget.hint,
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (event) {
+          _pointerDownPosition = event.position;
+        },
+        onPointerUp: (event) {
+          final Offset? downPosition = _pointerDownPosition;
+          _pointerDownPosition = null;
+          if (downPosition == null || widget.onTap == null) {
+            return;
+          }
+          if ((event.position - downPosition).distance <= kTouchSlop) {
+            widget.onTap!();
+          }
+        },
+        onPointerCancel: (_) {
+          _pointerDownPosition = null;
+        },
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          child: Align(
+            widthFactor: 1,
+            heightFactor: 1,
+            alignment: Alignment.centerLeft,
+            child: widget.child,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -846,7 +871,7 @@ class _SourceLabel extends StatelessWidget {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final Color badgeInk = isDark
         ? Color.lerp(palette.primary, Colors.white, 0.28)!
-        : Color.lerp(palette.primary, palette.textPrimary, 0.28)!;
+        : Color.lerp(palette.primary, palette.textPrimary, 0.42)!;
     final Color badgeBg = palette.primary.withValues(
       alpha: isDark ? 0.14 : 0.085,
     );
@@ -921,7 +946,10 @@ class _SourceLabel extends StatelessWidget {
               key: ValueKey('desktop-message-source-$messageId'),
               onTap: onTap,
               borderRadius: BorderRadius.circular(999),
-              child: badge,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 32),
+                child: Center(widthFactor: 1, heightFactor: 1, child: badge),
+              ),
             ),
           );
   }

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui' show ImageByteFormat, PointerDeviceKind;
+import 'dart:ui' show ImageByteFormat, PointerDeviceKind, SemanticsAction;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -46,6 +46,9 @@ import 'package:board_game_agent/ui/shared/assistant/assistant_motion.dart';
 import 'package:board_game_agent/ui/shared/assistant/conversation_search_dialog.dart';
 import 'package:board_game_agent/core/localization/app_copy.dart';
 
+part 'assistant/assistant_accessibility_cases.dart';
+part 'assistant/assistant_session_flow_cases.dart';
+
 void _uiTest(String name, WidgetTesterCallback body, {Timeout? timeout}) {
   testWidgets(name, (tester) async {
     final before = debugDisableShadows;
@@ -72,6 +75,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     rootBundle.clear();
   });
+
+  _assistantAccessibilityTests();
+  _assistantSessionFlowTests();
 
   _uiTest('conversation search remains usable with keyboard and large text', (
     tester,
@@ -378,37 +384,7 @@ void main() {
       final ai = _DelayedAi(honorAbort: true);
       final controller = await _controller(_MemoryStore(), ai: ai);
       addTearDown(controller.dispose);
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      if (spatial) {
-        await controller.setColorScheme(ColorSchemeOption.spatialCinema);
-      }
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
-      );
-      controller.browseSession.destination = 'assistant';
-      controller.openGlobalAssistant();
-      await tester.binding.setSurfaceSize(const Size(1280, 800));
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: spatial
-              ? SpatialWorkspace(controller: controller, onOpenAbout: () {})
-              : LayoutBuilder(
-                  builder: (_, box) =>
-                      DesktopResponsive.supportsDesktopViewport(box.biggest)
-                      ? DesktopWorkspace(
-                          controller: controller,
-                          onOpenAbout: () {},
-                        )
-                      : HomeScreen(controller: controller, onOpenAbout: () {}),
-                ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      if (spatial) {
-        await tester.tap(find.byKey(const ValueKey('spatial-menu-assistant')));
-        await tester.pumpAndSettle();
-      }
+      await _mountResponsiveAssistant(tester, controller, spatial: spatial);
       final field = find.byKey(const ValueKey('assistant-draft'));
       TextEditingController editor() =>
           tester.widget<TextField>(field).controller!;
