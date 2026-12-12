@@ -131,6 +131,7 @@ abstract final class SkinShopCatalog {
   static const String composerDefaultId = 'composer_default';
   static const String composerFiresideId = 'composer_fireside_christmas';
   static const String composerFrostSnowId = 'composer_frost_snow';
+  static const String composerAmalfiId = 'composer_amalfi_coast';
 
   static const List<SkinDefinition> all = <SkinDefinition>[
     SkinDefinition(
@@ -159,6 +160,14 @@ abstract final class SkinShopCatalog {
       recommendedTheme: ColorSchemeOption.spatialCinema,
       seasonalFreeWindow: christmasFreeWindow,
       autoEquipOnFirstSeasonalVisit: true,
+    ),
+    SkinDefinition(
+      id: composerAmalfiId,
+      slot: SkinSlot.composer,
+      nameZh: '阿马尔菲海岸',
+      nameEn: 'Amalfi Coast',
+      priceCoins: 100,
+      recommendedTheme: null,
     ),
   ];
 

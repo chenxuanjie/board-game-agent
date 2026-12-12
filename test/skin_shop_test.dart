@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show ImageByteFormat, PointerDeviceKind;
 
 import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
@@ -14,11 +15,14 @@ import 'package:board_game_agent/features/skins/models/skin_shop_models.dart';
 import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
 import 'package:board_game_agent/ui/desktop/settings_pane.dart';
 import 'package:board_game_agent/ui/mobile/settings_screen.dart';
+import 'package:board_game_agent/ui/shared/assistant/amalfi_composer_surface.dart';
 import 'package:board_game_agent/ui/shared/assistant/assistant_presentation.dart';
 import 'package:board_game_agent/ui/shared/assistant/fireside_composer_surface.dart';
 import 'package:board_game_agent/ui/shared/assistant/frost_snow_composer_surface.dart';
 import 'package:board_game_agent/ui/shared/skin_shop_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -72,10 +76,12 @@ void main() {
           SkinShopCatalog.composerDefaultId,
           SkinShopCatalog.composerFiresideId,
           SkinShopCatalog.composerFrostSnowId,
+          SkinShopCatalog.composerAmalfiId,
         ]);
         expect(composerSkins.map((SkinDefinition s) => s.priceCoins), <int>[
           0,
           50,
+          100,
           100,
         ]);
         expect(SkinShopCatalog.byId('composer_cinema_starlight'), isNull);
@@ -812,7 +818,17 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('限时免费'), findsNothing);
-        expect(find.text('100 金币'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(
+              const ValueKey(
+                'skin-shop-item-${SkinShopCatalog.composerFrostSnowId}',
+              ),
+            ),
+            matching: find.text('100 金币'),
+          ),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
       },
     );
@@ -997,6 +1013,312 @@ void main() {
           expect(tester.takeException(), isNull);
         },
       );
+    }
+  });
+
+  testWidgets(
+    'Amalfi previews, equips and keeps the editor across viewport changes',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final controller = _createController();
+      final draft = TextEditingController();
+      addTearDown(controller.dispose);
+      addTearDown(draft.dispose);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 900);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetViewInsets);
+      var sent = 0;
+      var micTaps = 0;
+      final motion = ValueNotifier(false);
+      addTearDown(motion.dispose);
+      if (Platform.environment.containsKey('AMALFI_CAPTURE_DIR')) {
+        await tester.runAsync(() async {
+          await (FontLoader('Noto Sans SC')..addFont(
+                rootBundle.load('assets/fonts/NotoSansSC-Variable.ttf'),
+              ))
+              .load();
+          await (FontLoader('MaterialIcons')
+                ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf')))
+              .load();
+        });
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          builder: (context, child) => ValueListenableBuilder(
+            valueListenable: motion,
+            builder: (context, enabled, _) => enabled
+                ? MediaQuery(data: MediaQuery.of(context), child: child!)
+                : _reduceMotion(context, child),
+          ),
+          home: LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 760;
+              return Scaffold(
+                appBar: AppBar(
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => SkinShopScreen(
+                            controller: controller,
+                            desktop: wide,
+                          ),
+                        ),
+                      ),
+                      child: const Text('皮肤商店'),
+                    ),
+                  ],
+                ),
+                body: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: RepaintBoundary(
+                    key: const ValueKey('amalfi-capture'),
+                    child: ColoredBox(
+                      color: Theme.of(context).scaffoldBackgroundColor,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 38),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 750),
+                          child: AssistantComposer(
+                            controller: controller,
+                            textController: draft,
+                            useGlobalMode: true,
+                            desktop: wide,
+                            workbench: wide,
+                            keyboardVisible:
+                                !wide && View.of(context).viewInsets.bottom > 0,
+                            onMicTap: wide
+                                ? null
+                                : () async {
+                                    micTaps++;
+                                  },
+                            onSend: () async {
+                              sent++;
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.tap(find.text('皮肤商店'));
+      await tester.pumpAndSettle();
+      final card = find.byKey(
+        const ValueKey('skin-shop-item-${SkinShopCatalog.composerAmalfiId}'),
+      );
+      await tester.ensureVisible(card);
+      await tester.tap(card);
+      await tester.pumpAndSettle();
+      expect(find.byType(AmalfiComposerSurface), findsOneWidget);
+      final preview = find.byKey(const ValueKey('skin-shop-sandbox-input'));
+      await tester.enterText(preview, '试玩海浪');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(preview).controller!.text, isEmpty);
+      final equip = find.byKey(const ValueKey('skin-shop-primary-action'));
+      await tester.ensureVisible(equip);
+      await tester.tap(equip);
+      await tester.pumpAndSettle();
+      expect(
+        controller.equippedSkinIdFor(SkinSlot.composer),
+        SkinShopCatalog.composerAmalfiId,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      final surface = find.byType(AmalfiComposerSurface);
+      final field = find.byKey(const ValueKey('assistant-draft'));
+      expect(tester.widget<AmalfiComposerSurface>(surface).compact, isFalse);
+      await tester.enterText(field, '有什么适合周末聚会的合作桌游？');
+      await tester.pumpAndSettle();
+      final editor = tester.state<EditableTextState>(find.byType(EditableText));
+      final sendButton = find.byKey(const ValueKey('desktop-composer-send'));
+      expect(
+        tester.getRect(surface).right - tester.getRect(sendButton).right,
+        lessThan(32),
+      );
+      await _captureAmalfi(tester, 'wide');
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      expect(tester.widget<AmalfiComposerSurface>(surface).compact, isTrue);
+      expect(
+        tester.state<EditableTextState>(find.byType(EditableText)),
+        same(editor),
+      );
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      expect(draft.text, '有什么适合周末聚会的合作桌游？');
+      await _captureAmalfi(tester, 'narrow');
+      draft.clear();
+      await tester.pumpAndSettle();
+      expect(
+        tester.getBottomLeft(field).dy,
+        lessThanOrEqualTo(
+          tester
+              .getTopLeft(
+                find.byKey(const ValueKey('assistant-context-button')),
+              )
+              .dy,
+        ),
+      );
+      await _captureAmalfi(tester, 'narrow-empty');
+      await tester.tap(find.byIcon(Icons.mic_none_rounded));
+      expect(micTaps, 1);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 310);
+      await tester.enterText(field, '规则问题\n如何计分？');
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<AmalfiComposerSurface>(surface).keyboardOpen,
+        isTrue,
+      );
+
+      expect(
+        tester.getSize(find.byKey(const ValueKey('assistant-composer-send'))),
+        const Size.square(48),
+      );
+      await _captureAmalfi(tester, 'narrow-ime');
+      await tester.tap(find.byKey(const ValueKey('assistant-composer-send')));
+      expect(sent, 1);
+      tester.view.physicalSize = const Size(320, 740);
+      await tester.enterText(field, '规则问题\n' * 10);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('assistant-expand-draft')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      tester.view.resetViewInsets();
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.enterText(field, '有什么适合周末聚会的合作桌游？');
+      await tester.pumpAndSettle();
+      final restingBounds = tester.getRect(surface);
+      final sendBounds = tester.getRect(
+        find.byKey(const ValueKey('assistant-composer-send')),
+      );
+      ScaffoldMessenger.of(tester.element(surface)).removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+      motion.value = true;
+      await tester.pump();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      final rim = restingBounds.bottomLeft + const Offset(70, -5);
+      expect(
+        tester.hitTestOnBinding(rim).path.map((entry) => entry.target),
+        contains(tester.renderObject(surface)),
+      );
+      await mouse.addPointer(location: rim);
+      await mouse.moveTo(rim + const Offset(5, 0));
+      await tester.pump(const Duration(milliseconds: 80));
+      await mouse.moveTo(rim + const Offset(110, 0));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 17));
+      }
+      await _captureAmalfi(tester, 'hover');
+      // Small individual browser events should still build a visible wake.
+      for (var i = 1; i <= 60; i++) {
+        await mouse.moveTo(rim + Offset(110.0 + i, 0));
+        if (i % 4 == 0) {
+          await tester.pump(const Duration(milliseconds: 17));
+        }
+      }
+      await _captureAmalfi(tester, 'slow-hover');
+      await mouse.removePointer();
+      for (var i = 0; i < 48; i++) {
+        if (i == 34 || i == 40) {
+          await tester.tap(
+            find.byKey(const ValueKey('assistant-composer-send')),
+          );
+        }
+        await tester.pump(const Duration(milliseconds: 17));
+      }
+      expect(sent, 3);
+      expect(tester.getRect(surface), restingBounds);
+      expect(
+        tester.getRect(find.byKey(const ValueKey('assistant-composer-send'))),
+        sendBounds,
+      );
+      await _captureAmalfi(tester, 'surge');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('Amalfi pauses the water animation behind another route', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final navigator = GlobalKey<NavigatorState>();
+    final draft = TextEditingController();
+    addTearDown(draft.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        home: Scaffold(
+          body: Center(
+            child: AmalfiComposerSurface(
+              textController: draft,
+              focused: false,
+              sendPulse: 0,
+              child: const SizedBox(width: 600, height: 100),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(tester.hasRunningAnimations, isTrue);
+    final waterSurface = find.byType(AmalfiComposerSurface);
+    final edge = tester.getBottomLeft(waterSurface) + const Offset(4, -6);
+    final gesture = await tester.startGesture(edge);
+    for (var i = 1; i <= 8; i++) {
+      await tester.pump(const Duration(milliseconds: 70));
+      await gesture.moveTo(edge + Offset(i * 74.0, 0));
+    }
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(tester.takeException(), isNull);
+    navigator.currentState!.push<void>(
+      MaterialPageRoute(
+        builder: (_) => const Scaffold(body: Text('Another route')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.hasRunningAnimations, isFalse);
+    navigator.currentState!.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.hasRunningAnimations, isTrue);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pumpAndSettle();
+    expect(tester.hasRunningAnimations, isFalse);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpWidget(const SizedBox());
+  });
+}
+
+Future<void> _captureAmalfi(WidgetTester tester, String variant) async {
+  final path = Platform.environment['AMALFI_CAPTURE_DIR'];
+  if (path == null) return;
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(const ValueKey('amalfi-capture')),
+  );
+  await tester.runAsync(() async {
+    final image = await boundary.toImage();
+    try {
+      final png = await image.toByteData(format: ImageByteFormat.png);
+      await Directory(path).create(recursive: true);
+      await File(
+        '$path/amalfi-$variant.png',
+      ).writeAsBytes(png!.buffer.asUint8List());
+    } finally {
+      image.dispose();
     }
   });
 }

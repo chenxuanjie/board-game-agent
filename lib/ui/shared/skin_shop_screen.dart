@@ -7,6 +7,7 @@ import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/color_scheme_option.dart';
 import '../../features/skins/models/skin_shop_models.dart';
+import 'assistant/amalfi_composer_surface.dart';
 import 'assistant/fireside_composer_surface.dart';
 import 'assistant/frost_snow_composer_surface.dart';
 import 'skin_shop_kit/skin_shop_kit.dart';
@@ -603,9 +604,7 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
 
 /// Interactive sandbox preview for composer skins inside [SkinShopPreviewStage].
 ///
-/// Responds smoothly to focus and typing energy using implicit animations
-/// (zero infinite repeating tickers) so users can test how each skin feels
-/// before claiming or equipping it.
+/// The sandbox reuses the equipped surface and keeps drafts local.
 class _SkinComposerSandboxPreview extends StatefulWidget {
   const _SkinComposerSandboxPreview({
     required this.skinId,
@@ -678,16 +677,20 @@ class _SkinComposerSandboxPreviewState
         : 'Type here to test this composer skin feel & glow...';
     final bool fireside = widget.skinId == SkinShopCatalog.composerFiresideId;
     final bool frostSnow = widget.skinId == SkinShopCatalog.composerFrostSnowId;
+    final bool decorated =
+        fireside ||
+        frostSnow ||
+        widget.skinId == SkinShopCatalog.composerAmalfiId;
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final bool compactPreview =
-            (fireside || frostSnow) &&
+            decorated &&
             FrostSnowComposerSurface.isCompactViewport(
               context,
               availableWidth: constraints.maxWidth,
             );
-        final bool wideDecorated = (fireside || frostSnow) && !compactPreview;
+        final bool wideDecorated = decorated && !compactPreview;
 
         final Widget composer = switch (widget.skinId) {
           SkinShopCatalog.composerFiresideId => Padding(
@@ -746,6 +749,37 @@ class _SkinComposerSandboxPreviewState
                   chipLabel: widget.isChinese ? '冰霜落雪' : 'Frost & Snow',
                   chipIcon: Icons.ac_unit_rounded,
                   frostSnow: true,
+                  compact: compactPreview,
+                ),
+              ),
+            ),
+          ),
+          SkinShopCatalog.composerAmalfiId => Padding(
+            padding: compactPreview
+                ? const EdgeInsets.fromLTRB(10, 12, 10, 16)
+                : const EdgeInsets.fromLTRB(26, 16, 26, 34),
+            child: AmalfiComposerSurface(
+              textController: _textController,
+              focused: _focusNode.hasFocus,
+              sendPulse: _sendPulse,
+              compact: compactPreview,
+              keyboardOpen: MediaQuery.viewInsetsOf(context).bottom > 0,
+              child: Padding(
+                padding: compactPreview
+                    ? const EdgeInsets.fromLTRB(14, 12, 12, 10)
+                    : const EdgeInsets.fromLTRB(20, 16, 16, 12),
+                child: _composerInner(
+                  textColor: AmalfiComposerSurface.textColor,
+                  hintColor: AmalfiComposerSurface.hintColor,
+                  cursorColor: AmalfiComposerSurface.cursorColor,
+                  hintText: hintText,
+                  chipColor: const Color(0xFFDDF2FA),
+                  chipTextColor: AmalfiComposerSurface.toolColor,
+                  sendBackground: AmalfiComposerSurface.actionBackground,
+                  sendForeground: AmalfiComposerSurface.actionForeground,
+                  sendGradient: AmalfiComposerSurface.actionGradient,
+                  chipLabel: widget.isChinese ? '阿马尔菲海岸' : 'Amalfi Coast',
+                  chipIcon: Icons.waves_rounded,
                   compact: compactPreview,
                 ),
               ),
@@ -835,13 +869,19 @@ class _SkinComposerSandboxPreviewState
     required Color chipTextColor,
     required Color sendBackground,
     required Color sendForeground,
+    Gradient? sendGradient,
     required String chipLabel,
     IconData chipIcon = Icons.auto_awesome_outlined,
     bool fireside = false,
     bool frostSnow = false,
     bool compact = false,
   }) {
-    final bool large = (fireside || frostSnow) && !compact;
+    final bool large =
+        (fireside || frostSnow || sendGradient != null) && !compact;
+    final gradient = MediaQuery.highContrastOf(context)
+        ? null
+        : sendGradient ??
+              (fireside ? FiresideComposerSurface.actionGradient : null);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -910,9 +950,9 @@ class _SkinComposerSandboxPreviewState
                 color: sendBackground,
                 borderRadius: BorderRadius.circular(999),
                 child: Ink(
-                  decoration: fireside && !MediaQuery.highContrastOf(context)
-                      ? const BoxDecoration(
-                          gradient: FiresideComposerSurface.actionGradient,
+                  decoration: gradient != null
+                      ? BoxDecoration(
+                          gradient: gradient,
                           shape: BoxShape.circle,
                         )
                       : null,
@@ -950,9 +990,58 @@ class _ComposerSkinThumbnail extends StatelessWidget {
     return switch (skinId) {
       SkinShopCatalog.composerFiresideId => _buildFiresideThumb(),
       SkinShopCatalog.composerFrostSnowId => _buildFrostSnowThumb(),
+      SkinShopCatalog.composerAmalfiId => _buildAmalfiThumb(),
       _ => _buildDefaultThumb(context),
     };
   }
+
+  Widget _buildAmalfiThumb() => Container(
+    color: const Color(0xFFE6F4FA),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+    child: Center(
+      child: Container(
+        height: 42,
+        padding: const EdgeInsets.fromLTRB(10, 0, 8, 4),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFF95CBE1)),
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0xFFFFFAF2),
+              Colors.white,
+              Color(0xFF84CFEA),
+              Color(0xFF3D9CD9),
+            ],
+            stops: [0, .70, .76, 1],
+          ),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x484CB8DF),
+              blurRadius: 9,
+              offset: Offset(0, 5),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            const Expanded(
+              child: Divider(color: Color(0xFFB6CDD9), endIndent: 10),
+            ),
+            Container(
+              width: 18,
+              height: 18,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: AmalfiComposerSurface.actionGradient,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _buildDefaultThumb(BuildContext context) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;

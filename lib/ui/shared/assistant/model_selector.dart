@@ -22,6 +22,7 @@ class AssistantModelSelector extends StatefulWidget {
     this.compact = false,
     this.iconOnly = false,
     this.workbench = false,
+    this.workbenchBorder,
     this.workbenchFill,
     this.workbenchHover,
     this.iconColor,
@@ -35,6 +36,7 @@ class AssistantModelSelector extends StatefulWidget {
   final bool compact;
   final bool iconOnly;
   final bool workbench;
+  final Color? workbenchBorder;
   final Color? workbenchFill;
   final Color? workbenchHover;
   final Color? iconColor;
@@ -256,7 +258,7 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
                             widget.workbenchFill == null &&
                             MediaQuery.highContrastOf(context)
                       ? palette.outline
-                      : Colors.transparent,
+                      : (widget.workbenchBorder ?? Colors.transparent),
                 ),
               ),
               child: Row(
