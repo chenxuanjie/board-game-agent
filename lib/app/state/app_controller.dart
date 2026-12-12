@@ -1,8 +1,8 @@
 import 'dart:collection';
-import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 import 'assistant_session_controller.dart';
+import 'assistant_model_catalog.dart';
 import 'browse_session.dart';
 
 import 'package:app_ai_assistant/model_access.dart';
@@ -43,6 +43,7 @@ import '../../features/assistant/models/rule_citation.dart';
 import '../../features/assistant/services/ai_service.dart';
 import '../../features/assistant/services/rule_evidence_client.dart';
 import '../../features/assistant/services/conversation_store.dart';
+import '../../features/assistant/services/board_history_storage.dart';
 import '../../features/settings/services/preferences_service.dart';
 import '../../features/games/services/daily_game_recommender.dart';
 import '../../features/games/services/personal_game_recommender.dart';
@@ -61,6 +62,8 @@ import '../../core/theme/palette_registry.dart';
 import '../../core/localization/app_copy.dart';
 import '../../features/skins/models/skin_shop_models.dart';
 
+export 'assistant_model_catalog.dart' show AiModelLoadState;
+
 part 'app_controller/collections.dart';
 part 'app_controller/gallery.dart';
 part 'app_controller/rankings.dart';
@@ -75,8 +78,6 @@ part 'app_controller/library_updates.dart';
 part 'app_controller/documents.dart';
 part 'app_controller/identity_scope.dart';
 part 'app_controller/skin_shop.dart';
-
-enum AiModelLoadState { idle, loading, success, empty, failure }
 
 enum AiServiceCheckStage { models, chatProbe }
 
@@ -110,7 +111,6 @@ class AppController extends ChangeNotifier {
        _baseConversationStore = conversationStore ?? const ConversationStore(),
        _colorScheme = initialColorScheme ?? defaultColorScheme,
        _aiService = aiService,
-       _conversationStore = conversationStore ?? const ConversationStore(),
        _gameManifestService = gameManifestService,
        _remoteAssetService = remoteAssetService,
        _speechService = speechService,
@@ -118,7 +118,9 @@ class AppController extends ChangeNotifier {
        _realtimeVoiceService =
            realtimeVoiceService ?? const UnconfiguredRealtimeVoiceService() {
     addListener(_syncAssistantSession);
-    _conversationStore = _conversationStore.forIdentityScope(identityUserId);
+    _historyStorage = BoardHistoryStorage(
+      _baseConversationStore.forIdentityScope(identityUserId),
+    );
     if (identityUserId != null) {
       _gameVotes.dispose();
       _gameVotes = GameVoteService(preferences: _preferencesService);
@@ -133,12 +135,7 @@ class AppController extends ChangeNotifier {
     }
     if (_aiApiConfig.accountService) {
       _aiApiConfig = _aiApiConfig.copyWith(accountContext: scope ?? '');
-      invalidateAiModels();
-      if (scope != null) {
-        _availableAiModels = const [
-          AiModel(id: AiApiConfig.defaultLoomexModel, ownedBy: 'loomex'),
-        ];
-      }
+      _modelCatalog.reset(loomex: scope != null);
       _aiConnectivityStatus = ConnectivityStatus.unknown(
         scope == null ? '请登录后使用 Loomex' : '等待检查',
       );
@@ -310,7 +307,7 @@ class AppController extends ChangeNotifier {
         ..canMutate = (() => !_switchingIdentityScope)
         ..onSaved = _notifyListeners;
   final AiService _aiService;
-  ConversationStore _conversationStore;
+  ConversationStore get _conversationStore => _historyStorage.store;
   final GameManifestService _gameManifestService;
   final RemoteAssetService _remoteAssetService;
   final SpeechService _speechService;
@@ -338,12 +335,11 @@ class AppController extends ChangeNotifier {
   AiApiConfig _aiApiConfig = AiApiConfig.defaultOpenAi;
   String? _accountAiScope;
   List<AiApiConfig> _customAiPresets = <AiApiConfig>[];
-  List<AiModel> _availableAiModels = <AiModel>[];
-  AiModelLoadState _aiModelLoadState = AiModelLoadState.idle;
-  String? _aiModelLoadError;
-  Future<List<AiModel>>? _aiModelRefreshFuture;
-  String? _aiModelRefreshSignature;
-  int _aiModelRefreshGeneration = 0;
+  late final _modelCatalog = AssistantModelCatalog(
+    fetch: _aiService.listModels,
+    presentError: _safeStatusError,
+    changed: _notifyListeners,
+  );
   List<AssetSourceConfig> _assetSourceConfigs = [];
   List<GameInfo> _games = <GameInfo>[];
   List<GameInfo>? _personalizedCatalog;
@@ -391,7 +387,7 @@ class AppController extends ChangeNotifier {
   int _selectionWriteVersion = 0;
   bool _saveAllConversations = false;
   final Set<String> _pendingConversationIds = {};
-  final Map<String, String> _serializedConversations = {};
+  late BoardHistoryStorage _historyStorage;
   bool _conversationDirty = false;
   bool _conversationSaveFailed = false;
   Future<void>? _conversationCommitFuture;
@@ -482,10 +478,9 @@ class AppController extends ChangeNotifier {
       _accountAiScope != null && !_switchingIdentityScope;
   List<AiApiConfig> get customAiPresets =>
       List<AiApiConfig>.unmodifiable(_customAiPresets);
-  List<AiModel> get availableAiModels =>
-      List<AiModel>.unmodifiable(_availableAiModels);
-  AiModelLoadState get aiModelLoadState => _aiModelLoadState;
-  String? get aiModelLoadError => _aiModelLoadError;
+  List<AiModel> get availableAiModels => _modelCatalog.models;
+  AiModelLoadState get aiModelLoadState => _modelCatalog.state;
+  String? get aiModelLoadError => _modelCatalog.error;
   List<AssetSourceConfig> get assetSourceConfigs =>
       List<AssetSourceConfig>.unmodifiable(_assetSourceConfigs);
   ConnectivityStatus get aiConnectivityStatus => _aiConnectivityStatus;
@@ -1048,6 +1043,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> disposeServices() async {
     _controllerDisposed = true;
+    _modelCatalog.reset();
     _cancelGameCatalogRequest();
     gameVotes.dispose();
     _favoriteStatistics?.dispose();
@@ -1095,6 +1091,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _controllerDisposed = true;
+    _modelCatalog.reset();
     assistantSession.dispose();
     assistantContentChanges.dispose();
     _cancelGameCatalogRequest();

@@ -11,7 +11,7 @@
 SSE 解析通过公共助手的 `AgUiClient` 调用锁定的 `openai_dart`，中断和恢复使用当前 AG-UI Python 适配器的 `resume[]`、`RUN_FINISHED.outcome`。升级时复验 SSE 收尾、工具标识关联、取消和恢复。NAS 登录、代理 SSE 和容器重启属于现场验证。
 
 <a id="shared-agent"></a>
-## 公共助手里程碑二 · 阶段 0 至 3
+## 公共助手里程碑二 · 阶段 0 至 4
 
 [返回系统架构](system-architecture.md#system)
 
@@ -26,7 +26,7 @@ SSE 解析通过公共助手的 `AgUiClient` 调用锁定的 `openai_dart`，中
 | 工具 | 桌游提供规则证据、排行、收藏、投票与评论，小车未启用相同的客户端工具 | 公共包负责工具登记、关联、去重、超时和回执。授权、二次确认与具体操作仍在桌游 |
 | 会话与交互 | 桌游 `AssistantSessionController` 和页面混入，小车公共 `AssistantConversation` 与 `AssistantWorkspace` | 阶段 2 已共用独立草稿、反向选区、阅读位置、生成中切换、重试、听写和搜索。保留账号清理顺序 |
 | 聊天界面 | 桌游宽窄屏与空间影院共用 Markdown，小车使用公共 `AssistantPage` | [阶段 3](#shared-ui) 共用气泡、输入框、历史列表和聊天布局。保留四套皮肤、规则依据侧栏、弹层、PDF 跳页、字体缩放和减少动画 |
-| 服务与数据 | 桌游本地会话库、个人库、模型设置和语音，小车使用公共服务及宿主适配 | 阶段 4 先适配后复用。保留游客与账号隔离、存储键、数据库、PowerSync 队列和账号排空屏障 |
+| 服务与数据 | 桌游本地会话库、个人库、模型设置和语音，小车使用公共服务及宿主适配 | [阶段 4](#shared-services) 通过适配器接入公共语音、账号请求、模型刷新和历史增量接口。保留游客与账号隔离、存储键、数据库、PowerSync 队列和账号排空屏障 |
 | 最终清理 | 各应用仍有自身的界面和服务 | 阶段 5 复查功能、依赖边界和两端回归，再删除被替代的实现 |
 
 ### 阶段 1 · 从请求到恢复
@@ -77,4 +77,19 @@ SSE 解析通过公共助手的 `AgUiClient` 调用锁定的 `openai_dart`，中
 
 复验时先在宽屏搜索游戏名，收起再打开历史栏，然后清空搜索。切换到窄屏，检查快捷提问、输入法换行、停止生成后的操作和来源跳页。公共组件的边界用例见 `app_ai_assistant/test/assistant_shared_ui_test.dart`。桌游回归覆盖[会话菜单](../test/conversation_drawer_test.dart)、[滚动跟随](../test/assistant_scroll_follow_test.dart)与[皮肤切换](../test/skin_shop_test.dart)。
 
-服务与数据复用留在阶段 4。当前保留应用自己的模型设置、语音服务、会话存储和账号切换流程。
+<a id="shared-services"></a>
+## 阶段 4 · 共用可选服务
+
+桌游和小车在本地都直接依赖 `app_ai_assistant_services`。该包提供平台调用和数据接口。各应用仍决定使用哪个账号、存储位置、模型策略和数据库表。
+
+| 能力 | 公共服务 | 应用差异 |
+| --- | --- | --- |
+| 听写 | `AssistantSpeechInput` 绑定系统回调、选择匹配语言、限制识别和停止时间 | 桌游保留音量反馈与选区写入，小车继续接收部分识别结果，停止时等待最终文本 |
+| 朗读 | `AssistantSpeechText` 解析 Markdown 语法树。`AssistantSpeechOutput` 处理语言、播放、停止及异常 | 桌游沿用语速与 Android 音频设置，小车保留再次点击停止。Windows 原生朗读继续禁用 |
+| 账号网络 | `sendAssistantAccountRequest` 限制请求大小、过滤请求头、禁止跟随重定向并在读取响应时检查账号 | [桌游适配器](../lib/features/assistant/services/account_ai_http_client.dart)保留模型发现、续期、取消及 512 KiB 限制。小车使用 `AssistantAccountTransport` 的 128 KiB 限制与远程运行控制。自带密钥走独立客户端 |
+| 模型列表 | `AssistantModelLoader` 合并同一来源的并发刷新。切换来源后旧结果失效 | [桌游模型目录](../lib/app/state/assistant_model_catalog.dart)保留允许的模型范围和连接错误提示。小车保留账号返回的生成选项 |
+| 历史与同步 | `AssistantHistoryStorage` 约定读取和提交，`AssistantHistoryBatch` 捕获更新和显式删除。批次未包含的会话保持原样 | [桌游存储适配器](../lib/features/assistant/services/board_history_storage.dart)沿用游客 v4 文件或浏览器键及登录后的个人库。小车沿用逐会话缓存、待同步标记和独立 PowerSync 表 |
+
+账号切换仍按[原有流程](../lib/app/state/app_controller/identity_scope.dart)排空写入和语音操作，再切换存储实例。桌游的本机快照仅在写入成功后更新编码缓存。小车读取同步数据时会先叠加尚未提交的本地编辑和删除。两个应用均由 PowerSync 管理网络上传，未增加上传队列或迁移历史数据。
+
+本地复验覆盖[账号与模型切换、保存失败及草稿选择](../test/assistant_service_adapters_test.dart)、[账号排空](../test/identity_scope_storage_test.dart)和[朗读内容](../test/markdown_sanitizer_test.dart)。公共服务测试另覆盖播放中止、请求头过滤、账号变化后丢弃响应以及同步变更。真实麦克风、扬声器和跨设备同步仍需现场验证。

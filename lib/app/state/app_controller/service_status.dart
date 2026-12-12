@@ -230,9 +230,7 @@ extension AppServiceStatusController on AppController {
     final AiApiConfig config = _aiApiConfig;
     if (!config.isConfigured ||
         (config.accountService && !accountAiAvailable)) {
-      _availableAiModels = <AiModel>[];
-      _aiModelLoadState = AiModelLoadState.idle;
-      _aiModelLoadError = null;
+      _modelCatalog.reset();
       _aiConnectivityStatus = ConnectivityStatus(
         state: ConnectivityState.failure,
         message: config.accountService ? '请登录后使用 Loomex' : '未配置 AI 服务',

@@ -42,13 +42,8 @@ extension AppAiConfigurationController on AppController {
     _aiConnectivityStatus = ConnectivityStatus.unknown(
       !next.isConfigured ? '未配置 AI 服务' : '等待检查',
     );
-    if (_aiModelSignature(previous) != _aiModelSignature(next)) {
-      invalidateAiModels();
-      if (next.accountService && accountAiAvailable) {
-        _availableAiModels = const [
-          AiModel(id: AiApiConfig.defaultLoomexModel, ownedBy: 'loomex'),
-        ];
-      }
+    if (!AssistantModelCatalog.sameSource(previous, next)) {
+      _modelCatalog.reset(loomex: next.accountService && accountAiAvailable);
     }
     if (rememberPreset && _isSaveableCustomPreset(next)) {
       final presets = _upsertCustomPreset(_customAiPresets, next);
@@ -183,65 +178,8 @@ extension AppAiConfigurationController on AppController {
     return result;
   }
 
-  Future<List<AiModel>> refreshAiModels({AiApiConfig? config}) {
-    final AiApiConfig target = config ?? _aiApiConfig;
-    final String signature = _aiModelSignature(target);
-    final Future<List<AiModel>>? active = _aiModelRefreshFuture;
-    if (active != null && _aiModelRefreshSignature == signature) {
-      return active;
-    }
-
-    final int generation = ++_aiModelRefreshGeneration;
-    _aiModelRefreshSignature = signature;
-    _aiModelLoadState = AiModelLoadState.loading;
-    _aiModelLoadError = null;
-    _notifyListeners();
-
-    final Future<List<AiModel>> future = _aiService
-        .listModels(target)
-        .then((List<AiModel> models) async {
-          if (generation != _aiModelRefreshGeneration) {
-            return models;
-          }
-          final List<AiModel> eligible = models
-              .where((AiModel model) => AiModelPolicy.allowsModel(model.id))
-              .toList(growable: false);
-          _availableAiModels = eligible;
-          _aiModelLoadState = eligible.isEmpty
-              ? AiModelLoadState.empty
-              : AiModelLoadState.success;
-          _aiModelLoadError = null;
-          // /models is discovery only. An unavailable or filtered model is
-          // retained in preferences and blocked by the request policy.
-          _notifyListeners();
-          return eligible;
-        })
-        .catchError((Object error, StackTrace stackTrace) {
-          if (generation != _aiModelRefreshGeneration) {
-            return Future<List<AiModel>>.error(error, stackTrace);
-          }
-          final bool empty =
-              error is AiProtocolException &&
-              error.message.toLowerCase().contains('empty model list');
-          _aiModelLoadState = empty
-              ? AiModelLoadState.empty
-              : AiModelLoadState.failure;
-          _aiModelLoadError = _safeStatusError(error);
-          _availableAiModels = <AiModel>[];
-          _notifyListeners();
-          return Future<List<AiModel>>.error(error, stackTrace);
-        });
-    _aiModelRefreshFuture = future;
-    future
-        .whenComplete(() {
-          if (identical(_aiModelRefreshFuture, future)) {
-            _aiModelRefreshFuture = null;
-            _aiModelRefreshSignature = null;
-          }
-        })
-        .catchError((Object _) => <AiModel>[]);
-    return future;
-  }
+  Future<List<AiModel>> refreshAiModels({AiApiConfig? config}) =>
+      _modelCatalog.refresh(config ?? _aiApiConfig);
 
   Future<void> _refreshAiModelsOnInitialize() async {
     try {
@@ -252,17 +190,8 @@ extension AppAiConfigurationController on AppController {
   }
 
   void invalidateAiModels() {
-    ++_aiModelRefreshGeneration;
-    _aiModelRefreshFuture = null;
-    _aiModelRefreshSignature = null;
-    _availableAiModels = <AiModel>[];
-    _aiModelLoadState = AiModelLoadState.idle;
-    _aiModelLoadError = null;
+    _modelCatalog.reset();
     _notifyListeners();
-  }
-
-  String _aiModelSignature(AiApiConfig config) {
-    return '${config.clientBaseUrl.trim()}\n${config.apiKey.trim()}\n${config.accountContext}';
   }
 
   Future<String> testAiApiConfig(AiApiConfig config) async {

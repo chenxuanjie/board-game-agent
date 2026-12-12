@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
+
+import 'package:app_ai_assistant_services/app_ai_assistant_services.dart';
 import 'package:http/http.dart' as http;
 import '../../../core/network/app_http_client.dart';
 import '../../identity/services/account_service.dart';
@@ -46,7 +47,11 @@ final class AccountAiHttpClient extends http.BaseClient {
       'DELETE' => RegExp(r'^agent/[A-Za-z0-9_-]{1,96}$').hasMatch(route),
       _ => false,
     };
-    if (request.url.hasQuery || !allowed) {
+    if (!request.url.path.startsWith('/v1/') ||
+        request.url.hasQuery ||
+        request.url.hasFragment ||
+        request.url.userInfo.isNotEmpty ||
+        !allowed) {
       throw http.ClientException('Loomex operation is unavailable');
     }
     bool valid() =>
@@ -57,75 +62,46 @@ final class AccountAiHttpClient extends http.BaseClient {
         service.isSignedIn;
     final transport = createAppHttpClient();
     final abort = Completer<void>();
-    void Function()? release;
+    late final void Function() cleanup;
     void cancel() {
       if (!abort.isCompleted) abort.complete();
-      release?.call();
+      cleanup();
     }
 
     void changed() {
       if (!valid()) cancel();
     }
 
-    _cancel.add(cancel);
-    service.addListener(changed);
     var cleaned = false;
-    void cleanup() {
+    cleanup = () {
       if (cleaned) return;
       cleaned = true;
       service.removeListener(changed);
       _cancel.remove(cancel);
       transport.close();
-    }
-
-    release = cleanup;
-
-    try {
-      final sourceAbort = request is http.Abortable
-          ? request.abortTrigger
-          : null;
-      if (sourceAbort != null) unawaited(sourceAbort.then((_) => cancel()));
-      final token = await service.aiAccessToken();
-      if (!valid() || abort.isCompleted) {
-        throw http.ClientException('Loomex request cancelled');
-      }
-      final bytes = BytesBuilder(copy: false);
-      await for (final chunk in request.finalize()) {
+    };
+    _cancel.add(cancel);
+    service.addListener(changed);
+    final sourceAbort = request is http.Abortable ? request.abortTrigger : null;
+    if (sourceAbort != null) unawaited(sourceAbort.then((_) => cancel()));
+    final prefix = service.usesWebAccount ? '/api' : '';
+    return sendAssistantAccountRequest(
+      request: request,
+      client: transport,
+      applicationId: 'board_game_agent',
+      target: origin.resolve('$prefix/v1/apps/board_game_agent/ai/$route'),
+      accessToken: service.aiAccessToken,
+      guard: () {
         if (!valid() || abort.isCompleted) {
           throw http.ClientException('Loomex request cancelled');
         }
-        if (bytes.length + chunk.length > 512 * 1024) {
-          throw http.ClientException('AI request exceeds its size limit');
-        }
-        bytes.add(chunk);
-      }
-      final prefix = service.usesWebAccount ? '/api' : '';
-      final target = origin.resolve(
-        '$prefix/v1/apps/board_game_agent/ai/$route',
-      );
-      final forward =
-          http.AbortableRequest(
-              request.method,
-              target,
-              abortTrigger: abort.future,
-            )
-            ..followRedirects = false
-            ..headers.addAll({
-              for (final entry in request.headers.entries)
-                if ({
-                  'content-type',
-                  'accept',
-                  'openai-beta',
-                  'idempotency-key',
-                }.contains(entry.key.toLowerCase()))
-                  entry.key: entry.value,
-              'Authorization': 'Bearer $token',
-              'X-App-ID': 'board_game_agent',
-            })
-            ..bodyBytes = bytes.takeBytes();
-      final response = await transport.send(forward);
-      if (response.statusCode == 401 || response.statusCode == 403) {
-        cleanup();
+      },
+      streaming: operation == 'agent',
+      maxBytes: 512 * 1024,
+      abortTrigger: abort.future,
+      preserveModelHeaders: true,
+      release: cleanup,
+      onDenied: (status) {
         return http.StreamedResponse(
           Stream.value(
             utf8.encode(
@@ -138,35 +114,11 @@ final class AccountAiHttpClient extends http.BaseClient {
               }),
             ),
           ),
-          response.statusCode,
+          status,
           headers: {'content-type': 'application/json'},
         );
-      }
-      Stream<List<int>> content() async* {
-        try {
-          await for (final chunk in response.stream) {
-            if (!valid() || abort.isCompleted) {
-              throw http.ClientException('Loomex request cancelled');
-            }
-            yield chunk;
-          }
-        } finally {
-          cleanup();
-        }
-      }
-
-      return http.StreamedResponse(
-        content(),
-        response.statusCode,
-        headers: response.headers,
-        reasonPhrase: response.reasonPhrase,
-        contentLength: response.contentLength,
-        isRedirect: response.isRedirect,
-      );
-    } catch (_) {
-      cleanup();
-      rethrow;
-    }
+      },
+    );
   }
 
   @override

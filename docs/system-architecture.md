@@ -2,7 +2,7 @@
 
 [返回 README](../README.md) · [系统全景](#system) · [跨应用分工](assistant-ag-ui.md#shared-agent) · [助手现状](#assistant-current) · [交互与验收](#assistant-target)
 
-更新于 2026-12-12。三张图分别展示系统全景、助手状态归属和发送与重试流程。Web 构建与部署流程另见 [Web 交付说明](web-ghcr.md)。
+更新于 2026-12-13。三张图分别展示系统全景、助手状态归属和发送与重试流程。Web 构建与部署流程另见 [Web 交付说明](web-ghcr.md)。
 
 <a id="system"></a>
 ## 1. 当前系统全景
@@ -22,7 +22,9 @@ flowchart TD
     AI -->|账号模型| Domain["AgUiConversation · 桌游工具与规则证据"]
     Domain --> Runner["app_ai_assistant · AgUiToolRunner"]
     Runner --> Client["AgUiClient · HTTP 与 SSE"]
-    Client --> Agent["Loomex · AG-UI"]
+    Client --> Auth["AccountAiHttpClient · 账号和路由校验"]
+    Auth --> Services["app_ai_assistant_services · 授权转发"]
+    Services --> Agent["Loomex · AG-UI"]
     AI -->|自带密钥| Access["app_ai_assistant · model_access.dart"]
     Access -->|Chat Completions / Responses| Provider["用户配置的模型服务"]
 ```
@@ -36,7 +38,7 @@ flowchart TD
 <a id="assistant-current"></a>
 ## 2. 宽窄屏怎样共享当前会话？
 
-本节的 `AssistantWorkspace` 是桌游应用内的界面逻辑。小车使用的同名类来自公共包。两端共用协议层、会话交互状态和聊天界面组件。桌游控制器继承公共包的 `AssistantSessionState`，小车的公共工作区持有这个类的实例。各应用继续使用原有的消息存储和生成服务。详见[阶段 2 的边界和验收](assistant-ag-ui.md#session-state)。
+本节的 `AssistantWorkspace` 是桌游应用内的界面逻辑。小车使用的同名类来自公共包。两端共用协议层、会话交互状态和聊天界面组件。桌游控制器继承公共包的 `AssistantSessionState`，小车的公共工作区持有这个类的实例。两端还共用[可选服务](assistant-ag-ui.md#shared-services)，保留自己的数据库和业务规则。详见[阶段 2 的边界和验收](assistant-ag-ui.md#session-state)。
 
 [AppController](../lib/app/state/app_controller.dart) 持有 [AssistantSessionController](../lib/app/state/assistant_session_controller.dart)，与 [BrowseSession](../lib/app/state/browse_session.dart) 同级。切换宽窄屏时，原会话和生成任务继续存在。主动切换会话时，助手停止原会话的生成，保留已收到的回答，并为可重试的回答显示重试按钮。
 
@@ -54,7 +56,9 @@ flowchart TD
     History["会话历史 / 通知定位"] --> Session
     App["AppController<br/>当前会话、消息、生成任务"] -->|持有并同步选择| Session
     Session -->|发送、重试、取消、会话操作| App
-    App --> Save["ConversationStore · 会话保存"]
+    App --> Catalog["AssistantModelCatalog · 模型列表"]
+    App --> HistoryStore["BoardHistoryStorage · 会话增量和本机快照"]
+    HistoryStore --> Save["ConversationStore · 个人库或游客存储"]
     App --> AI["BoardGameAiService · 流式回答"]
 ```
 
@@ -67,11 +71,15 @@ flowchart TD
 
 桌游的桌面、手机和空间影院共用公共包的聊天主体。小车通过默认页面接入这些组件。修改消息操作、输入法处理、历史列表或停靠断点时，先查[公共组件与宿主的分工](assistant-ag-ui.md#shared-ui)。桌游专有的规则引用、PDF 跳页、游戏分组和皮肤仍在应用内维护。
 
+### 模型、语音和历史记录由谁维护
+
+[AssistantModelCatalog](../lib/app/state/assistant_model_catalog.dart) 负责桌游模型列表、过滤与错误状态。[BoardHistoryStorage](../lib/features/assistant/services/board_history_storage.dart) 将会话变更交给原有存储，切换账号后使用新的实例。桌游和小车从 `app_ai_assistant_services` 复用模型请求去重、语音、账号请求转发和历史增量接口。具体分工与复验方法见[阶段 4](assistant-ag-ui.md#shared-services)。
+
 ### 一条问题如何变成回答
 
 1. [共用输入栏](../lib/ui/shared/assistant/assistant_presentation.dart) 经共用工作区调用 `AssistantSessionController.submit`。控制器检查当前会话是否正在提交，再由[业务层](../lib/app/state/app_controller/assistant.dart)校验模型和消息，等待[本机提交](../lib/app/state/app_controller/conversations.dart)成功后才启动回答。
 2. 模型返回的文字增量合批刷新。[MessageBubble](../lib/ui/shared/assistant/message_bubble.dart) 将桌游消息交给公共 `AssistantMessageBubble`，由 `AssistantMarkdown` 渲染正文，复用已完成的段落，生成结束后统一渲染全文。
-3. 手动朗读或开启自动语音回复时，[TtsService](../lib/features/assistant/services/tts_service.dart) 从 [Markdown 语法树](../lib/features/assistant/services/markdown_sanitizer.dart)提取可读文本，保留消息原文。
+3. 手动朗读或开启自动语音回复时，[TtsService](../lib/features/assistant/services/tts_service.dart) 将语言和消息传给公共语音服务。公共包的 `AssistantSpeechText` 从 Markdown 语法树提取可读文本，保留消息原文。
 
 <a id="assistant-target"></a>
 ## 3. 助手交互与验收

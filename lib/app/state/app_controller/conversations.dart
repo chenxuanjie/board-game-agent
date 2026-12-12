@@ -212,7 +212,6 @@ extension AppConversationController on AppController {
   }
 
   static const String _globalConversationKey = 'global';
-  static const int _conversationStoreVersion = 4;
   static const int _maxMessagesPerConversation = 100;
 
   String _conversationKeyForContext({required bool useGlobalMode}) {
@@ -510,11 +509,9 @@ extension AppConversationController on AppController {
   Future<void> _restoreConversations({bool throwOnError = false}) async {
     final epoch = _identityScopeEpoch;
     try {
-      final changes = await _conversationStore.loadChanges().timeout(
-        const Duration(seconds: 8),
-      );
-      if (epoch != _identityScopeEpoch) return;
-      if (changes != null) {
+      final changes = await _historyStorage.readProjection();
+      if (epoch != _identityScopeEpoch || changes == null) return;
+      if (!changes.complete) {
         for (final id in changes.deleted) {
           _conversations.remove(id);
           _generationStates.remove(id);
@@ -529,23 +526,12 @@ extension AppConversationController on AppController {
         }
         return;
       }
-      final stored = await _conversationStore.load().timeout(
-        const Duration(seconds: 8),
-      );
-      if (epoch != _identityScopeEpoch || stored == null) {
-        return;
-      }
-      final Map<String, dynamic> json =
-          jsonDecode(stored) as Map<String, dynamic>;
-      final Map<String, dynamic> conversations =
-          json['conversations'] as Map<String, dynamic>? ?? <String, dynamic>{};
-
+      final conversations = changes.updated;
       // Unsent conversations exist only in memory. A refresh of this account
       // cannot reconstruct them from the stored snapshot.
       _conversations.removeWhere(
         (_, conversation) => !_personalReloadCommit || !conversation.isDraft,
       );
-      _serializedConversations.clear();
       bool removedLegacyGreetings = false;
       for (final MapEntry<String, dynamic> entry in conversations.entries) {
         final AiConversation? restored = _conversationFromStoredEntry(
@@ -563,13 +549,8 @@ extension AppConversationController on AppController {
           );
         }
       }
-      for (final entry in _conversations.entries) {
-        if (!entry.value.isDraft) {
-          _serializedConversations[entry.key] = jsonEncode(entry.value.toMap());
-        }
-      }
-      final String? persistedSelection =
-          (json['selectedConversationId'] as String?)?.trim();
+      _historyStorage.adopt(_conversations);
+      final persistedSelection = changes.selection;
       if ((_selectedConversationId == null ||
               _selectedConversationId!.isEmpty) &&
           persistedSelection != null &&
@@ -598,66 +579,15 @@ extension AppConversationController on AppController {
     String? selectionAfterDelete,
   }) async {
     try {
-      if (_conversationStore.personalStore != null) {
-        final entries = <String, dynamic>{
-          for (final id
-              in changedIds ??
-                  (excludingConversationId == null
-                      ? _conversations.keys
-                      : const <String>[]))
-            if (id != excludingConversationId &&
-                _conversations[id]?.isDraft == false)
-              id: _conversations[id]!.toMap(),
-          if (replacement != null && !replacement.isDraft)
-            replacement.id: replacement.toMap(),
-        };
-        await _conversationStore.saveChanges(entries, {
-          ?excludingConversationId,
-        });
-        _conversationDirty =
-            _conversationSaveScheduled || _pendingConversationIds.isNotEmpty;
-        if (!_conversationDirty) _setConversationSaveFailed(false);
-        return;
-      }
-      // Keep the existing atomic guest snapshot, but encode only changed
-      // sessions. Joining cached JSON avoids walking every historical message.
-      final encoded = Map<String, String>.of(_serializedConversations);
-      final ids = changedIds ?? _conversations.keys.toSet();
-      encoded.removeWhere(
-        (id, _) =>
-            id == excludingConversationId ||
-            !_conversations.containsKey(id) ||
-            _conversations[id]!.isDraft,
+      await _historyStorage.persist(
+        _conversations,
+        selectedId: excludingConversationId == null
+            ? _selectedConversationId
+            : selectionAfterDelete,
+        changedIds: changedIds,
+        excludingConversationId: excludingConversationId,
+        replacement: replacement,
       );
-      for (final id in ids) {
-        final conversation = _conversations[id];
-        if (id != excludingConversationId && conversation?.isDraft == false) {
-          encoded[id] = jsonEncode(conversation!.toMap());
-        }
-      }
-      if (replacement != null && !replacement.isDraft) {
-        encoded[replacement.id] = jsonEncode(replacement.toMap());
-      }
-      final metadata = jsonEncode({
-        'version': _conversationStoreVersion,
-        'savedAt': DateTime.now().toIso8601String(),
-        'selectedConversationId': excludingConversationId == null
-            ? (_conversations[_selectedConversationId]?.isDraft == false
-                  ? _selectedConversationId
-                  : null)
-            : (_conversations[selectionAfterDelete]?.isDraft == false
-                  ? selectionAfterDelete
-                  : null),
-      });
-      final entries = encoded.entries
-          .map((entry) => '${jsonEncode(entry.key)}:${entry.value}')
-          .join(',');
-      await _conversationStore.save(
-        '${metadata.substring(0, metadata.length - 1)},"conversations":{$entries}}',
-      );
-      _serializedConversations
-        ..clear()
-        ..addAll(encoded);
       _conversationDirty =
           _conversationSaveScheduled || _pendingConversationIds.isNotEmpty;
       if (!_conversationDirty) _setConversationSaveFailed(false);

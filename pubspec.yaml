@@ -14,6 +14,8 @@ dependencies:
     path: ../apps/app-foundation/packages/app_about
   app_ai_assistant:
     path: ../apps/app-foundation/packages/app_ai_assistant
+  app_ai_assistant_services:
+    path: ../apps/app-foundation/packages/app_ai_assistant_services
   app_client:
     path: ../apps/app-foundation/packages/app_client
   app_core:
@@ -25,7 +27,6 @@ dependencies:
   crypto: ^3.0.7
   flutter_secure_storage: ^9.2.4
   flutter_svg: ^2.3.0
-  flutter_tts: ^4.2.3
   http: ^1.6.0
   package_info_plus: ^8.3.0
   remote_update:
@@ -34,7 +35,6 @@ dependencies:
     path: ../apps/app-foundation/packages/remote_update_webdav
   share_plus: ^11.1.0
   flutter_markdown_plus: 1.1.0
-  markdown: ^7.3.1
   pdfrx: ^2.3.2
   path_provider: ^2.1.5
   powersync: 2.5.0
@@ -43,7 +43,6 @@ dependencies:
   uuid: 4.6.0
   shared_preferences: ^2.5.3
   web: 1.1.1
-  speech_to_text: ^7.3.0
   file_picker: ^10.3.10
   webdav_settings:
     path: ../apps/app-foundation/packages/webdav_settings

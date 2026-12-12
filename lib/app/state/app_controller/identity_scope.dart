@@ -62,6 +62,7 @@ extension AppIdentityScopeController on AppController {
   ) async {
     _switchingIdentityScope = true;
     _identityScopeEpoch++;
+    _modelCatalog.reset();
     _cancelGameCatalogRequest();
     _gameCatalogGeneration++;
     _gameCatalogFuture = null;
@@ -133,7 +134,6 @@ extension AppIdentityScopeController on AppController {
     _nationalDayList = null;
 
     _conversations.clear();
-    _serializedConversations.clear();
     _pendingConversationIds.clear();
     _saveAllConversations = false;
     _conversationSaveScheduled = false;
@@ -170,9 +170,8 @@ extension AppIdentityScopeController on AppController {
       userId,
       store: personalStore,
     );
-    _conversationStore = _baseConversationStore.forIdentityScope(
-      userId,
-      store: personalStore,
+    _historyStorage = BoardHistoryStorage(
+      _baseConversationStore.forIdentityScope(userId, store: personalStore),
     );
     _gameVotes = GameVoteService(
       preferences: _preferencesService,

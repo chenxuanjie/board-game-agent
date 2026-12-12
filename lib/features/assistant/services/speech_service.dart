@@ -1,15 +1,12 @@
 import 'package:flutter/services.dart';
-import 'package:speech_to_text/speech_recognition_error.dart';
-import 'package:speech_to_text/speech_recognition_result.dart';
-import 'package:speech_to_text/speech_to_text.dart';
+import 'package:app_ai_assistant_services/app_ai_assistant_services.dart';
 
 import '../../../core/localization/app_language.dart';
 
 class SpeechService {
-  final SpeechToText _speech = SpeechToText();
+  final _speech = AssistantSpeechInput();
   bool _initialized = false;
   bool _available = false;
-  List<LocaleName> _locales = const <LocaleName>[];
   String? _lastError;
   String _lastStatus = 'notListening';
 
@@ -26,8 +23,8 @@ class SpeechService {
     try {
       _lastError = null;
       _available = await _speech.initialize(
-        debugLogging: false,
-        onError: (SpeechRecognitionError error) {
+        refresh: true,
+        onError: (error) {
           _lastError = '${error.errorMsg}: ${error.permanent}';
           onListeningStopped?.call();
         },
@@ -38,17 +35,11 @@ class SpeechService {
           }
         },
       );
-
-      if (_available) {
-        _locales = await _speech.locales();
-      }
     } on PlatformException catch (error) {
       _available = false;
-      _locales = const <LocaleName>[];
       _lastError = '${error.code}: ${error.message ?? 'speech platform error'}';
     } catch (error) {
       _available = false;
-      _locales = const <LocaleName>[];
       _lastError = error.toString();
     }
 
@@ -59,27 +50,11 @@ class SpeechService {
   Future<bool> reinitialize({VoidCallback? onListeningStopped}) async {
     _initialized = false;
     _available = false;
-    _locales = const <LocaleName>[];
     return initialize(onListeningStopped: onListeningStopped);
   }
 
-  String resolveLocaleId(AppLanguage language) {
-    final preferred = language.speechLocale.toLowerCase();
-    for (final locale in _locales) {
-      if (locale.localeId.toLowerCase() == preferred) {
-        return locale.localeId;
-      }
-    }
-
-    final prefix = preferred.split('_').first;
-    for (final locale in _locales) {
-      if (locale.localeId.toLowerCase().startsWith(prefix)) {
-        return locale.localeId;
-      }
-    }
-
-    return language.speechLocale;
-  }
+  String resolveLocaleId(AppLanguage language) =>
+      _speech.resolveLocale(language.speechLocale);
 
   Future<bool> startListening({
     required AppLanguage language,
@@ -93,21 +68,11 @@ class SpeechService {
 
     try {
       _lastError = null;
-      final SpeechListenOptions options = SpeechListenOptions(
-        listenMode: ListenMode.dictation,
-        partialResults: true,
-        cancelOnError: false,
-        onDevice: false,
-        autoPunctuation: true,
-        enableHapticFeedback: false,
-      );
       await _speech.listen(
-        localeId: resolveLocaleId(language),
-        listenOptions: options,
-        listenFor: const Duration(seconds: 40),
-        pauseFor: const Duration(seconds: 5),
-        onSoundLevelChange: onSoundLevel,
-        onResult: (SpeechRecognitionResult result) {
+        locale: language.speechLocale,
+        cancelOnError: false,
+        onSoundLevel: onSoundLevel,
+        onResult: (result) {
           onResult(result.recognizedWords);
           if (result.finalResult) {
             onListeningStopped();
