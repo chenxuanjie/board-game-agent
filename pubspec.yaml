@@ -12,6 +12,8 @@ dependencies:
     sdk: flutter
   app_about:
     path: ../apps/app-foundation/packages/app_about
+  app_about_webdav:
+    path: ../apps/app-foundation/packages/app_about_webdav
   app_ai_assistant:
     path: ../apps/app-foundation/packages/app_ai_assistant
   app_ai_assistant_services:
@@ -24,6 +26,8 @@ dependencies:
     path: ../apps/app-foundation/packages/app_identity
   app_notifications:
     path: ../apps/app-foundation/packages/app_notifications
+  app_platform_core:
+    path: ../apps/app-foundation/packages/app_platform_core
   crypto: ^3.0.7
   flutter_secure_storage: ^9.2.4
   flutter_svg: ^2.3.0
@@ -46,8 +50,6 @@ dependencies:
   file_picker: ^10.3.10
   webdav_settings:
     path: ../apps/app-foundation/packages/webdav_settings
-  webdav_sync:
-    path: ../apps/app-foundation/packages/webdav_sync
   window_manager: ^0.5.2
 
 dependency_overrides:

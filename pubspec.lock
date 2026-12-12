@@ -7,7 +7,14 @@ packages:
       path: "../apps/app-foundation/packages/app_about"
       relative: true
     source: path
-    version: "0.3.0"
+    version: "0.4.0"
+  app_about_webdav:
+    dependency: "direct main"
+    description:
+      path: "../apps/app-foundation/packages/app_about_webdav"
+      relative: true
+    source: path
+    version: "0.1.0"
   app_ai_assistant:
     dependency: "direct main"
     description:
@@ -54,6 +61,13 @@ packages:
     dependency: "direct main"
     description:
       path: "../apps/app-foundation/packages/app_notifications"
+      relative: true
+    source: path
+    version: "0.1.0"
+  app_platform_core:
+    dependency: "direct main"
+    description:
+      path: "../apps/app-foundation/packages/app_platform_core"
       relative: true
     source: path
     version: "0.1.0"
@@ -1163,13 +1177,6 @@ packages:
       relative: true
     source: path
     version: "0.3.0"
-  webdav_sync:
-    dependency: "direct main"
-    description:
-      path: "../apps/app-foundation/packages/webdav_sync"
-      relative: true
-    source: path
-    version: "0.1.0"
   webdriver:
     dependency: transitive
     description:
