@@ -79,14 +79,10 @@ class AssistantBackdrop extends StatelessWidget {
           dark: Theme.of(context).brightness == Brightness.dark,
           child: child!,
         );
-      } else if (id == SkinShopCatalog.noonSkyId ||
-          id == SkinShopCatalog.morningSkyId) {
+      } else if (id == SkinShopCatalog.noonSkyId) {
         scene = Theme(
           data: _light,
-          child: SkyScene(
-            morning: id == SkinShopCatalog.morningSkyId,
-            child: child!,
-          ),
+          child: SkyScene(child: child!),
         );
       } else {
         return child!;
@@ -174,8 +170,7 @@ abstract class _EffectState<T extends StatefulWidget> extends State<T>
 }
 
 class SkyScene extends StatefulWidget {
-  const SkyScene({super.key, this.morning = false, required this.child});
-  final bool morning;
+  const SkyScene({super.key, required this.child});
   final Widget child;
   static _SkySceneState? _of(BuildContext context) =>
       context.findAncestorStateOfType<_SkySceneState>();
@@ -228,9 +223,7 @@ class _SkySceneState extends _EffectState<SkyScene> {
           Positioned.fill(
             child: IgnorePointer(
               child: RepaintBoundary(
-                child: CustomPaint(
-                  painter: _SkyPainter(world, widget.morning, repaint),
-                ),
+                child: CustomPaint(painter: _SkyPainter(world, repaint)),
               ),
             ),
           ),

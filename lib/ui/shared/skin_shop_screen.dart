@@ -371,7 +371,6 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
         return ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: SkyScene(
-            morning: skin.id == SkinShopCatalog.morningSkyId,
             child: Padding(
               padding: const EdgeInsets.only(top: 90, bottom: 20),
               child: sandbox,
@@ -1057,18 +1056,12 @@ class _ComposerSkinThumbnail extends StatelessWidget {
       SkinShopCatalog.composerFrostSnowId => _buildFrostSnowThumb(),
       SkinShopCatalog.composerAmalfiId => _buildAmalfiThumb(),
       SkinShopCatalog.composerSkyId ||
-      SkinShopCatalog.noonSkyId ||
-      SkinShopCatalog.morningSkyId => DecoratedBox(
-        decoration: BoxDecoration(
+      SkinShopCatalog.noonSkyId => DecoratedBox(
+        decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              skinId == SkinShopCatalog.morningSkyId
-                  ? const Color(0xff9bcdfa)
-                  : const Color(0xff4da4f4),
-              const Color(0xffeff9ff),
-            ],
+            colors: [Color(0xff4da4f4), Color(0xffeff9ff)],
           ),
         ),
         child: Center(

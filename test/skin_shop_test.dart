@@ -107,6 +107,35 @@ void main() {
       },
     );
 
+    test('a retired backdrop falls back without replacing the composer', () {
+      expect(
+        SkinShopCatalog.forSlot(
+          SkinSlot.workspaceBackdrop,
+        ).map((skin) => skin.id),
+        [
+          SkinSlot.workspaceBackdrop.defaultSkinId,
+          SkinShopCatalog.noonSkyId,
+          SkinShopCatalog.sunlitPoolId,
+        ],
+      );
+      const previous = 'workspace_morning_sky';
+      final restored = SkinShopState.fromMap({
+        'ownedSkinIds': [previous],
+        'equippedBySlot': {
+          SkinSlot.workspaceBackdrop.code: previous,
+          SkinSlot.composer.code: SkinShopCatalog.composerSkyId,
+        },
+      });
+      expect(
+        restored.equippedIdFor(SkinSlot.workspaceBackdrop),
+        SkinSlot.workspaceBackdrop.defaultSkinId,
+      );
+      expect(
+        restored.equippedIdFor(SkinSlot.composer),
+        SkinShopCatalog.composerSkyId,
+      );
+    });
+
     test(
       'Frost & Snow annual free window (Nov 25 - Dec 31), expiration fallback, and 100-coin buyout',
       () async {
@@ -1303,7 +1332,6 @@ void main() {
             key: const ValueKey('sky-capture'),
             child: Scaffold(
               body: SkyScene(
-                morning: true,
                 child: Align(
                   alignment: Alignment.center,
                   child: Padding(
@@ -1382,19 +1410,19 @@ void main() {
         ),
       );
       final item = find.byKey(
-        const ValueKey('skin-shop-item-${SkinShopCatalog.morningSkyId}'),
+        const ValueKey('skin-shop-item-${SkinShopCatalog.noonSkyId}'),
       );
       await tester.ensureVisible(item);
       await tester.tap(item);
       await tester.pumpAndSettle();
-      expect(tester.widget<SkyScene>(find.byType(SkyScene)).morning, isTrue);
+      expect(find.byType(SkyScene), findsOneWidget);
       final action = find.byKey(const ValueKey('skin-shop-primary-action'));
       await tester.ensureVisible(action);
       await tester.tap(action);
       await tester.pumpAndSettle();
       expect(
         controller.equippedSkinIdFor(SkinSlot.workspaceBackdrop),
-        SkinShopCatalog.morningSkyId,
+        SkinShopCatalog.noonSkyId,
       );
       expect(
         controller.equippedSkinIdFor(SkinSlot.composer),

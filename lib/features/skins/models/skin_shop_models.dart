@@ -133,7 +133,6 @@ abstract final class SkinShopCatalog {
   static const composerSkyId = 'composer_clear_sky';
   static const noonSkyId = 'workspace_clear_sky';
   static const sunlitPoolId = 'workspace_sunlit_pool';
-  static const morningSkyId = 'workspace_morning_sky';
 
   static const List<SkinDefinition> all = <SkinDefinition>[
     SkinDefinition(
@@ -191,12 +190,6 @@ abstract final class SkinShopCatalog {
       nameEn: 'Afternoon Sky',
     ),
     SkinDefinition(
-      id: morningSkyId,
-      slot: SkinSlot.workspaceBackdrop,
-      nameZh: '晨曦淡蓝',
-      nameEn: 'Morning Sky',
-    ),
-    SkinDefinition(
       id: sunlitPoolId,
       slot: SkinSlot.workspaceBackdrop,
       nameZh: '日光泳池',
@@ -210,7 +203,7 @@ abstract final class SkinShopCatalog {
 
   static final Set<String> builtInDefaultIds = <String>{
     // Included skins are available without spending the first-free-pick reward.
-    composerSkyId, noonSkyId, morningSkyId, sunlitPoolId,
+    composerSkyId, noonSkyId, sunlitPoolId,
     for (final SkinSlot slot in SkinSlot.values) slot.defaultSkinId,
     for (final SkinDefinition skin in all)
       if (skin.isBuiltInDefault) skin.id,

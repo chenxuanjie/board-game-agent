@@ -218,10 +218,8 @@ class _SkyWorld {
 }
 
 class _SkyPainter extends CustomPainter {
-  _SkyPainter(this.world, this.morning, Listenable repaint)
-    : super(repaint: repaint);
+  _SkyPainter(this.world, Listenable repaint) : super(repaint: repaint);
   final _SkyWorld world;
-  final bool morning;
   static const src = Rect.fromLTWH(0, 0, 128, 128);
   static final _airliner = Path()
     ..moveTo(13, 0)
@@ -256,19 +254,12 @@ class _SkyPainter extends CustomPainter {
         ..shader = ui.Gradient.linear(
           Offset.zero,
           Offset(0, size.height),
-          morning
-              ? const [
-                  Color(0xff7abdf6),
-                  Color(0xffc2e2fd),
-                  Color(0xffeff7ff),
-                  Color(0xfffcfdfe),
-                ]
-              : const [
-                  Color(0xff4da4f4),
-                  Color(0xff9fd2fc),
-                  Color(0xffe7f4ff),
-                  Color(0xfff7fbff),
-                ],
+          const [
+            Color(0xff4da4f4),
+            Color(0xff9fd2fc),
+            Color(0xffe7f4ff),
+            Color(0xfff7fbff),
+          ],
           const [0, .44, .78, 1],
         ),
     );
@@ -364,6 +355,5 @@ class _SkyPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SkyPainter old) =>
-      old.morning != morning || world != old.world;
+  bool shouldRepaint(_SkyPainter old) => world != old.world;
 }
