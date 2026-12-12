@@ -1,8 +1,8 @@
 # 桌游导师系统架构
 
-[返回 README](../README.md) · [系统全景](#system) · [助手现状](#assistant-current) · [改造目标](#assistant-target)
+[返回 README](../README.md) · [系统全景](#system) · [助手现状](#assistant-current) · [交互与验收](#assistant-target)
 
-更新于 2026-12-12。前两张图展示第一阶段完成后的客户端，第三张图展示后续目标。Web 构建与部署流程另见 [Web 交付说明](web-ghcr.md)。
+更新于 2026-12-12。三张图分别展示系统全景、助手状态归属和第二阶段的发送与重试流程。Web 构建与部署流程另见 [Web 交付说明](web-ghcr.md)。
 
 <a id="system"></a>
 ## 1. 当前系统全景
@@ -32,16 +32,16 @@ flowchart TD
 <a id="assistant-current"></a>
 ## 2. 宽窄屏怎样共享当前会话？
 
-**第一阶段已实现。** [AppController](../lib/app/state/app_controller.dart) 持有 [AssistantSessionController](../lib/app/state/assistant_session_controller.dart)，与 [BrowseSession](../lib/app/state/browse_session.dart) 同级。页面重建时，原会话和生成任务继续存在。
+**第一、二阶段已实现。** [AppController](../lib/app/state/app_controller.dart) 持有 [AssistantSessionController](../lib/app/state/assistant_session_controller.dart)，与 [BrowseSession](../lib/app/state/browse_session.dart) 同级。页面重建时，原会话和生成任务继续存在。
 
 ```mermaid
 flowchart TD
     Wide["DesktopAssistantPane · 宽屏"] --> Binding["AssistantWorkspace · 共用页面逻辑"]
     Narrow["AssistantChatScreen · 窄屏"] --> Binding
-    Binding -->|读写| Session["AssistantSessionController<br/>每个会话的草稿、选区、阅读位置"]
+    Binding -->|输入与操作| Session["AssistantSessionController<br/>草稿、选区、阅读位置、听写与搜索"]
+    History["会话历史 / 通知定位"] --> Session
     App["AppController<br/>当前会话、消息、生成任务"] -->|持有并同步选择| Session
-    Wide -->|发送等操作| App
-    Narrow -->|发送等操作| App
+    Session -->|发送、重试、取消、会话操作| App
     App --> Save["ConversationStore · 会话保存"]
     App --> AI["BoardGameAiService · 流式回答"]
 ```
@@ -53,38 +53,40 @@ flowchart TD
 
 ### 一条问题如何变成回答
 
-1. [共用输入栏](../lib/ui/shared/assistant/assistant_presentation.dart) 触发页面发送回调。页面调用 [sendPrompt](../lib/app/state/app_controller/assistant.dart) 校验模型和消息，等待[本机提交](../lib/app/state/app_controller/conversations.dart)成功后才启动回答。
+1. [共用输入栏](../lib/ui/shared/assistant/assistant_presentation.dart) 经共用工作区调用 `AssistantSessionController.submit`。控制器检查当前会话是否正在提交，再由[业务层](../lib/app/state/app_controller/assistant.dart)校验模型和消息，等待[本机提交](../lib/app/state/app_controller/conversations.dart)成功后才启动回答。
 2. 模型返回的文字增量合批刷新。[MessageBubble](../lib/ui/shared/assistant/message_bubble.dart) 调用公共包的 `AssistantMarkdown`，复用已完成的段落，生成结束后统一渲染全文。
 3. 手动朗读或开启自动语音回复时，[TtsService](../lib/features/assistant/services/tts_service.dart) 从 [Markdown 语法树](../lib/features/assistant/services/markdown_sanitizer.dart)提取可读文本，保留消息原文。
 
 <a id="assistant-target"></a>
-## 3. 助手后续改造计划
+## 3. 助手交互与验收
 
-**第二阶段**将发送、重试、取消、听写、删除及搜索定位从两个页面移入共用入口，并逐一检查四套输入栏皮肤。下图是目标结构，业务操作仍交给 `AppController` 执行。
+**重试前先校验**。原先重试会先删除问题和失败提示，模型不可用时可能丢掉两条消息。现在发送和重试共用校验逻辑。
 
 ```mermaid
 flowchart TD
-    Entry["桌面工作区 / 移动端 / 空间影院 / Agent 导航"] --> Workspace["AssistantWorkspace · 统一工作区"]
-    Workspace --> Wide["宽屏 · 会话侧栏、消息区、依据侧栏"]
-    Workspace --> Narrow["窄屏 · 会话抽屉、消息区、依据浮层"]
-    Wide --> Session["AssistantSessionController · 共享交互状态"]
-    Narrow --> Session
-    Session -->|调用现有业务操作| App["AppController · 会话、消息、生成与取消"]
-    App --> Store["会话保存与同步"]
-    App --> AI["规则检索与模型服务"]
+    Send["发送草稿"] --> Gate["检查会话、账号和进行中的请求"]
+    Retry["重试失败消息"] --> Gate
+    Gate --> Validate["校验模型、重试目标与消息内容"]
+    Validate -->|未通过| Keep["保留原消息与重试入口<br/>普通发送恢复未被改写的草稿"]
+    Validate -->|通过| Commit["更新内存消息并提交本机存储"]
+    Commit -->|保存失败| Failed["显示可重试的失败提示"]
+    Commit -->|保存成功且未取消| Run["开始模型请求并接收流式回答"]
 ```
 
-| 场景 | 改造后的预期行为 |
+| 场景 | 责任与行为 |
 | --- | --- |
-| 编辑、缩放、换皮肤 | 按会话即时记录草稿和选区。页面持有焦点、滚动控件和布局，皮肤负责装饰。复用[滚动跟随逻辑](../lib/ui/shared/assistant/assistant_scroll_follow_controller.dart)，重新排版后按消息锚点恢复阅读位置，原本跟随底部的会话继续跟随。 |
-| 切会话、听写、定位消息 | 统一处理主动切换、[听写](../lib/ui/shared/assistant/assistant_dictation_session.dart)和搜索高亮。用户主动切走时停止原生成并保留部分回答。旧页面或旧听写回调不能覆盖新草稿。 |
-| 发送、取消、重试 | 共享入口阻止重复操作。当前 `retryMessage()` 会先删除原问题和失败提示，再尝试发送。业务层也需调整顺序，重试失败时保留原问题和重试入口。 |
-| 切换账号 | 隔离旧回调，清空原账号的临时状态。保留[账号交接流程](../lib/app/state/app_controller/identity_scope.dart)中等待旧任务结束、写入完成和检查保存结果的顺序。 |
+| 提交与取消 | 同一会话阻止重复提交。发送后可输入下一条，旧请求失败时不会覆盖新草稿。重试成功复用配对问题的 ID，保留输入栏中尚未发送的内容。 |
+| 会话操作 | [历史抽屉](../lib/ui/shared/assistant/conversation_drawer.dart)、[桌面侧栏](../lib/ui/shared/assistant/desktop_conversation_sidebar.dart)和标题菜单共用新建、选择或删除入口。删除确认仍由界面展示，保存失败保留会话。用户主动切换时停止原生成并保留已有输出。 |
+| 听写 | 识别结果替换原选区。宽窄屏交接时沿用同一次听写，手动编辑、切换会话或退出助手后，旧结果失效。切账号仍由[原有流程](../lib/app/state/app_controller/identity_scope.dart)排空语音与写入任务。 |
+| 查找与通知 | [桌面](../lib/ui/desktop/workspace.dart)和[空间影院](../lib/ui/shared/spatial/spatial_workspace.dart)直接向会话控制器传递目标消息 ID。当前布局负责滚动，定位成功后高亮 3 秒。旧定位回调无法清除更新的高亮。 |
+| 皮肤 | 壁炉、霜雪、晴空与阿马尔菲海岸复用同一个输入框。皮肤只消费焦点、动画信号等呈现信息，不持有草稿或输入控制器。 |
 
 ### 如何验证改造
 
 第一阶段的[会话切换测试](../test/conversation_drawer_test.dart)覆盖普通布局和空间影院反复跨断点、生成中保留草稿与反向选区，以及主动切换后保留部分回答。[滚动测试](../test/assistant_scroll_follow_test.dart)覆盖宽窄屏互换后的阅读位置与跟随状态。[账号测试](../test/identity_scope_storage_test.dart)覆盖同账号刷新和跨账号隔离。
 
-**第三阶段**将扩展流式生成和连续切换的组合测试，补齐重试失败、[听写和资料引用](../test/mobile_assistant_interaction_test.dart)以及 `meetsGuideline` 无障碍检查。
+第二阶段新增[重试与并发操作测试](../test/identity_scope_storage_test.dart)、[跨布局听写测试](../test/mobile_assistant_interaction_test.dart)、[四套皮肤共用输入框测试](../test/skin_shop_test.dart)和[长列表定位测试](../test/desktop/desktop_assistant_design_test_cases.dart)。可在编辑草稿时切换皮肤，检查选区和焦点，也可在已有下一条草稿时重试失败的回答。
+
+**第三阶段待实施**。扩展流式生成、缩放和连续切换会话的组合回归，增加 `meetsGuideline` 无障碍检查。
 
 手动体验时，先在桌游专属会话发起提问，生成中输入第二个问题并选中几个字。反复缩放窗口，检查会话、选区和回答是否延续。再上滑阅读旧消息并切换布局，确认新回答不会把阅读位置拉到底部。

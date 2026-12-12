@@ -85,7 +85,7 @@ enum LibraryLoadState { idle, loading, success, empty, failure }
 /// Result of reading the remote library manifests.
 ///
 class AppController extends ChangeNotifier {
-  final assistantSession = AssistantSessionController();
+  late final assistantSession = AssistantSessionController(this);
   final browseSession = BrowseSession();
   AppController({
     required PreferencesService preferencesService,

@@ -248,8 +248,8 @@ class ConversationHistoryPanel extends StatefulWidget {
 }
 
 class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
-  bool _creating = false;
-  String? _deletingId;
+  bool get _creating => widget.controller.assistantSession.creating;
+  String? get _deletingId => widget.controller.assistantSession.deletingId;
   String? _error;
   final _scroll = ScrollController();
   final _searchController = TextEditingController();
@@ -271,7 +271,8 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
   Future<void> _delete(AiConversation conversation) async {
     if (_creating || _deletingId != null) return;
     final copy = widget.controller.copy;
-    final identity = widget.controller.identityUserId;
+    final owner = widget.controller.assistantSession;
+    final version = owner.selectionVersion;
     final confirmed = await showAppDialog<bool>(
       context: context,
       animationStyle: AppMotion.menuStyle(context),
@@ -302,22 +303,19 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
     );
     if (confirmed != true ||
         !mounted ||
-        identity != widget.controller.identityUserId ||
-        widget.controller.isSwitchingIdentityScope) {
+        owner != widget.controller.assistantSession ||
+        !owner.isCurrent(version)) {
       return;
     }
     final index = widget.controller.conversations.indexWhere(
       (c) => c.id == conversation.id,
     );
-    setState(() {
-      _deletingId = conversation.id;
-      _error = null;
-    });
+    setState(() => _error = null);
     try {
-      await widget.controller.deleteConversation(conversation.id);
+      final deleted = await owner.deleteConversation(conversation.id);
       if (mounted &&
-          identity == widget.controller.identityUserId &&
-          !widget.controller.isSwitchingIdentityScope &&
+          deleted &&
+          owner == widget.controller.assistantSession &&
           !AppMotion.reduced(context) &&
           !widget.persistent &&
           index >= 0) {
@@ -332,22 +330,18 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
           ),
         );
       }
-    } finally {
-      if (mounted) setState(() => _deletingId = null);
     }
   }
 
   Future<void> _create() async {
     if (_creating || _deletingId != null) return;
-    setState(() {
-      _creating = true;
-      _error = null;
-    });
+    setState(() => _error = null);
+    final owner = widget.controller.assistantSession;
     try {
-      await widget.controller.createConversation(
+      final created = await owner.createConversation(
         useGlobalMode: widget.controller.selectedConversation?.isGlobal ?? true,
       );
-      if (mounted) {
+      if (mounted && created && owner == widget.controller.assistantSession) {
         final conversation = widget.controller.selectedConversation;
         widget.onClose();
         if (conversation != null) widget.onOpenConversation?.call(conversation);
@@ -355,7 +349,6 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _creating = false;
           _error = widget.controller.copy.conversationSaveFailed;
         });
       }
@@ -364,7 +357,10 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.controller,
+    animation: Listenable.merge([
+      widget.controller,
+      widget.controller.assistantSession,
+    ]),
     builder: (context, _) {
       final controller = widget.controller;
       final copy = controller.copy;
@@ -614,7 +610,9 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
             onTap: !enabled || _creating || _deletingId != null
                 ? null
                 : () {
-                    controller.selectConversation(conversation.id);
+                    controller.assistantSession.selectConversation(
+                      conversation.id,
+                    );
                     widget.onClose();
                     widget.onOpenConversation?.call(conversation);
                   },

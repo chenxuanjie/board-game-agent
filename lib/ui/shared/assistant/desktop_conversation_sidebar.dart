@@ -322,9 +322,10 @@ extension _DesktopConversationSidebar on _ConversationHistoryPanelState {
                                     justNow: copy.localized('刚刚', 'Now'),
                                     onSelect: _deletingId != null
                                         ? null
-                                        : () => controller.selectConversation(
-                                            conversation.id,
-                                          ),
+                                        : () => controller.assistantSession
+                                              .selectConversation(
+                                                conversation.id,
+                                              ),
                                     onDelete: _deletingId != null
                                         ? null
                                         : () => _delete(conversation),

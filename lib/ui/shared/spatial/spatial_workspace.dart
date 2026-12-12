@@ -64,7 +64,6 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
   final _localNavigator = GlobalKey<NavigatorState>();
   GlobalKey<NavigatorState> get _navigator =>
       widget.navigatorKey ?? _localNavigator;
-  final _assistantPane = GlobalKey<DesktopAssistantPaneState>();
   final _search = TextEditingController();
   String _menu = 'home';
   String? _page, _sample;
@@ -245,15 +244,10 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
         showAppFailureNotice(context, c.copy.activityConversationUnavailable);
         return;
       }
-      c.selectConversation(id);
+      c.assistantSession.selectConversation(id, messageId: activity.messageId);
       setState(() {
         _detail = null;
         _menu = _page = 'assistant';
-      });
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _assistantPane.currentState?.revealMessage(activity.messageId);
-        }
       });
     } else if (activity.kind == AppActivityKind.aiCompleted ||
         activity.kind == AppActivityKind.aiFailed) {

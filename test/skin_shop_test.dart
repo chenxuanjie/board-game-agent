@@ -586,6 +586,29 @@ void main() {
           tester.state<EditableTextState>(find.byType(EditableText)),
           same(editable),
         );
+        for (var day = 3; day <= 6; day++) {
+          await controller.checkInForSkinCoins(now: DateTime(2026, 6, day));
+        }
+        await controller.unlockSkin(SkinShopCatalog.composerAmalfiId);
+        const selection = TextSelection(baseOffset: 6, extentOffset: 2);
+        draft.selection = selection;
+        for (final (id, surface) in [
+          (SkinShopCatalog.composerSkyId, SkyComposerSurface),
+          (SkinShopCatalog.composerAmalfiId, AmalfiComposerSurface),
+          (SkinShopCatalog.composerFiresideId, FiresideComposerSurface),
+          (SkinShopCatalog.composerFrostSnowId, FrostSnowComposerSurface),
+        ]) {
+          await controller.equipSkin(SkinSlot.composer, id);
+          await tester.pumpAndSettle();
+          expect(find.byType(surface), findsOneWidget);
+          expect(
+            tester.state<EditableTextState>(find.byType(EditableText)),
+            same(editable),
+          );
+          expect(draft.selection, selection);
+          expect(draft.text, '未发送的桌游问题');
+          expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+        }
         expect(tester.takeException(), isNull);
       },
     );
@@ -1671,15 +1694,12 @@ void main() {
   ) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final navigator = GlobalKey<NavigatorState>();
-    final draft = TextEditingController();
-    addTearDown(draft.dispose);
     await tester.pumpWidget(
       MaterialApp(
         navigatorKey: navigator,
         home: Scaffold(
           body: Center(
             child: AmalfiComposerSurface(
-              textController: draft,
               focused: false,
               sendPulse: 0,
               child: const SizedBox(width: 600, height: 100),

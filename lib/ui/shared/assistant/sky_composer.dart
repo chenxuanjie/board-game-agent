@@ -3,13 +3,13 @@ part of 'sky_scene.dart';
 class SkyComposerSurface extends StatefulWidget {
   const SkyComposerSurface({
     super.key,
-    required this.controller,
+    this.typingPulse = 0,
     required this.focused,
     required this.sendPulse,
     required this.child,
     this.recording = false,
   });
-  final TextEditingController controller;
+  final int typingPulse;
   final bool focused, recording;
   final int sendPulse;
   final Widget child;
@@ -51,15 +51,7 @@ class _AirState extends _EffectState<SkyComposerSurface> {
   Offset? pointer;
   bool hovering = false;
   bool queued = false;
-  late String text;
   _SkyWorld? world;
-  @override
-  void initState() {
-    super.initState();
-    text = widget.controller.text;
-    widget.controller.addListener(_changed);
-  }
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -70,11 +62,7 @@ class _AirState extends _EffectState<SkyComposerSurface> {
   @override
   void didUpdateWidget(SkyComposerSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.controller != oldWidget.controller) {
-      oldWidget.controller.removeListener(_changed);
-      text = widget.controller.text;
-      widget.controller.addListener(_changed);
-    }
+    if (widget.typingPulse != oldWidget.typingPulse) _onTyping();
     world?.recording = widget.recording;
     if (!moving) return;
     if (widget.focused && !oldWidget.focused) _boost(.25);
@@ -89,16 +77,14 @@ class _AirState extends _EffectState<SkyComposerSurface> {
     if (world != null) world!.target = math.max(world!.target, value);
   }
 
-  void _changed() {
-    if (text == widget.controller.text) return;
-    text = widget.controller.text;
-    if (!moving || !widget.focused || text.isEmpty) return;
+  void _onTyping() {
+    if (!moving || !widget.focused) return;
     _boost(math.min(1, target + .22));
     if (queued) return;
     queued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       queued = false;
-      if (!mounted || !moving || text.isEmpty || !widget.focused) return;
+      if (!mounted || !moving || !widget.focused) return;
       final box = context.findRenderObject() as RenderBox?;
       if (box == null ||
           !box.hasSize ||
@@ -119,8 +105,13 @@ class _AirState extends _EffectState<SkyComposerSurface> {
 
       visit(box);
       final field = editable;
-      final selection = widget.controller.selection;
-      if (field == null || !field.hasSize || !selection.isValid) return;
+      final selection = field?.selection;
+      if (field == null ||
+          !field.hasSize ||
+          selection == null ||
+          !selection.isValid) {
+        return;
+      }
       final rect = field.getLocalRectForCaret(selection.extent);
       final p = field.localToGlobal(rect.center, ancestor: box);
       if (!p.isFinite) return;
@@ -172,7 +163,6 @@ class _AirState extends _EffectState<SkyComposerSurface> {
   @override
   void dispose() {
     world?.recording = false;
-    widget.controller.removeListener(_changed);
     super.dispose();
   }
 

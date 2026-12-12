@@ -17,18 +17,13 @@ class DesktopAssistantPane extends StatefulWidget {
   final ValueChanged<GameInfo>? onOpenRules;
 
   @override
-  State<DesktopAssistantPane> createState() => DesktopAssistantPaneState();
+  State<DesktopAssistantPane> createState() => _DesktopAssistantPaneState();
 }
 
-class DesktopAssistantPaneState extends State<DesktopAssistantPane>
+class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
     with AssistantWorkspace<DesktopAssistantPane> {
   bool _showMessageTimes = false;
   Timer? _messageTimesTimer;
-  bool _creating = false;
-  bool _changingConversation = false;
-  String? _searchHighlight;
-  Timer? _searchHighlightTimer;
-  final _composerKey = GlobalKey<AssistantComposerState>();
   bool _historyCollapsed = false;
   bool? _inspectorOverride;
   String? _inspectedMessageId;
@@ -53,7 +48,6 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane>
     _historyToggleFocus.dispose();
     _historyCloseFocus.dispose();
     _messageTimesTimer?.cancel();
-    _searchHighlightTimer?.cancel();
     super.dispose();
   }
 
@@ -134,9 +128,9 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane>
             bindings: {
               if (workbench) ...{
                 const SingleActivator(LogicalKeyboardKey.keyN, control: true):
-                    _createConversation,
+                    createConversation,
                 const SingleActivator(LogicalKeyboardKey.keyN, meta: true):
-                    _createConversation,
+                    createConversation,
               },
               if (overlay)
                 const SingleActivator(LogicalKeyboardKey.escape): () =>
@@ -183,9 +177,9 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane>
                                           )
                                         : null,
                                     closeFocusNode: _historyCloseFocus,
-                                    onNewConversation: _creating
+                                    onNewConversation: session.creating
                                         ? null
-                                        : _createConversation,
+                                        : createConversation,
                                     onClose: () {
                                       final restoreFocus =
                                           _historyCloseFocus.hasFocus;
@@ -326,13 +320,13 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane>
     final actions = AssistantConversationActions(
       copy: controller.copy,
       title: conversation.title,
-      creating: _creating,
+      creating: session.creating,
       desktop: workbench,
-      onCreate: _createConversation,
-      onFind: hasMessages ? () => unawaited(_findInConversation()) : null,
-      onDelete: _changingConversation || conversation.isDraft
+      onCreate: createConversation,
+      onFind: hasMessages ? () => unawaited(findInConversation()) : null,
+      onDelete: session.changing || conversation.isDraft
           ? null
-          : () => unawaited(_deleteConversation()),
+          : () => unawaited(deleteConversation()),
     );
     final headerHeight = DesktopAssistantColors.headerHeight(context);
     return Column(
@@ -518,7 +512,7 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane>
                               copy: controller.copy,
                               compact: box.maxHeight < 320,
                               gameTitle: game?.title,
-                              onPrompt: _usePrompt,
+                              onPrompt: usePrompt,
                             ),
                           ),
                         ),
@@ -556,10 +550,9 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane>
                                 ),
                           );
                         }
+                        final message = messages[index];
                         return Column(
-                          key: ValueKey(
-                            '${conversation.id}:${messages[index].id}',
-                          ),
+                          key: ValueKey('${conversation.id}:${message.id}'),
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             if (showRun && index == lastAssistantIndex)
@@ -581,20 +574,19 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane>
                                       expanded: expanded,
                                     ),
                               ),
-                            if (!(messages[index].role == ChatRole.assistant &&
-                                messages[index].isStreaming &&
-                                messages[index].text.trim().isEmpty &&
+                            if (!(message.role == ChatRole.assistant &&
+                                message.isStreaming &&
+                                message.text.trim().isEmpty &&
                                 showRun))
                               AssistantMessageEntrance(
                                 key: ValueKey(
-                                  '${conversation.id}:${messages[index].id}',
+                                  '${conversation.id}:${message.id}',
                                 ),
-                                animate: knownMessages.add(messages[index].id),
+                                animate: knownMessages.add(message.id),
                                 child: AnimatedContainer(
                                   duration: AppMotion.duration(context),
                                   decoration: BoxDecoration(
-                                    color:
-                                        _searchHighlight == messages[index].id
+                                    color: searchHighlight == message.id
                                         ? palette.primaryContainer.withValues(
                                             alpha: .35,
                                           )
@@ -603,10 +595,10 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane>
                                   ),
                                   child: MessageBubble(
                                     key: messageKeys.putIfAbsent(
-                                      messages[index].id,
+                                      message.id,
                                       GlobalKey.new,
                                     ),
-                                    message: messages[index],
+                                    message: message,
                                     palette: palette,
                                     copy: controller.copy,
                                     showAssistantAvatar: false,
@@ -614,33 +606,26 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane>
                                     hoverRevealActions: workbench,
                                     isLatest: index == lastAssistantIndex,
                                     onSourceTap: workbench
-                                        ? () => _openInspector(messages[index])
+                                        ? () => _openInspector(message)
                                         : null,
                                     onReferenceTap: workbench
-                                        ? (source) => _openInspector(
-                                            messages[index],
-                                            source,
-                                          )
+                                        ? (source) =>
+                                              _openInspector(message, source)
                                         : null,
                                     maxWidth: workbench ? 760 : 780,
                                     desktopLayout: true,
                                     onSpeak:
-                                        messages[index].role ==
-                                                ChatRole.assistant &&
+                                        message.role == ChatRole.assistant &&
                                             controller.voiceReplyAvailable
                                         ? () => controller.speakMessage(
-                                            messages[index].text,
+                                            message.text,
                                           )
                                         : null,
                                     speakTooltip: controller.copy.speakAgain,
-                                    onCopy: () =>
-                                        _copyAnswer(messages[index].text),
+                                    onCopy: () => _copyAnswer(message.text),
                                     copyTooltip: controller.copy.copyAnswer,
-                                    onRetry: messages[index].canRetry
-                                        ? () => controller.retryMessage(
-                                            messages[index],
-                                            useGlobalMode: useGlobalMode,
-                                          )
+                                    onRetry: message.canRetry
+                                        ? () => retry(message)
                                         : null,
                                     retryTooltip: controller.copy.retry,
                                     showTimestamp: _showMessageTimes,
@@ -676,16 +661,16 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane>
         Padding(
           padding: EdgeInsets.fromLTRB(contentInset, 9, contentInset, 18),
           child: AssistantComposer(
-            key: _composerKey,
+            key: composerKey,
             desktop: true,
             workbench: workbench,
             contextGameTitle: game?.title,
             controller: controller,
             textController: draftController,
             useGlobalMode: useGlobalMode,
-            onSend: _send,
+            onSend: send,
             onMicTap: workbench && controller.speechAvailable
-                ? _toggleListening
+                ? toggleListening
                 : null,
             onConfigureAi: widget.onConfigureAi,
           ),
@@ -712,35 +697,8 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane>
     }
   }
 
-  /// Reveals a specific answer after navigation from the notification center.
-  /// Missing or expired message IDs are intentionally ignored because the
-  /// conversation itself is still a valid destination.
-  void revealMessage(String? messageId) {
-    final String? normalized = messageId?.trim();
-    if (normalized == null || normalized.isEmpty) return;
-    final conversation = controller.selectedConversation;
-    final identity = controller.identityUserId;
-    if (conversation == null ||
-        !conversation.messages.any((message) => message.id == normalized)) {
-      return;
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted ||
-          controller.selectedConversationId != conversation.id ||
-          controller.identityUserId != identity) {
-        return;
-      }
-      // A lazy list may not have mounted the target message yet.
-      unawaited(_revealSearchResult(normalized, conversation.id, identity));
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
-  }
-
   @override
   void onConversationChanged() {
-    if (dictation.ownsRecording) unawaited(_stopListening());
-    _searchHighlightTimer?.cancel();
-    _searchHighlight = null;
     _inspectorOverride = null;
     _inspectedMessageId = null;
     _inspectedSourceIndex = null;
@@ -757,148 +715,6 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane>
     _messageTimesTimer = Timer(const Duration(seconds: 4), () {
       if (mounted) setState(() => _showMessageTimes = false);
     });
-  }
-
-  Future<void> _findInConversation() async {
-    final controller = this.controller;
-    final id = controller.selectedConversationId;
-    final identity = controller.identityUserId;
-    final messages = controller.messagesForContext(
-      useGlobalMode: controller.selectedConversationIsGlobal,
-    );
-    if (id == null || messages.isEmpty) return;
-    final target = await showAppDialog<String>(
-      context: context,
-      builder: (_) => ConversationSearchDialog(
-        messages: List.of(messages),
-        copy: controller.copy,
-      ),
-    );
-    if (!mounted ||
-        target == null ||
-        id != controller.selectedConversationId ||
-        identity != controller.identityUserId) {
-      return;
-    }
-    await _revealSearchResult(target, id, identity);
-  }
-
-  Future<void> _revealSearchResult(
-    String messageId,
-    String conversationId,
-    String? identity,
-  ) async {
-    if (!scrollController.hasClients) return;
-    _searchHighlightTimer?.cancel();
-    setState(() {
-      _searchHighlight = messageId;
-    });
-    scrollFollow.pauseFollowing();
-    scrollController.jumpTo(0);
-    await WidgetsBinding.instance.endOfFrame;
-    for (var step = 0; step < 500; step++) {
-      if (!mounted ||
-          !scrollController.hasClients ||
-          controller.selectedConversationId != conversationId ||
-          controller.identityUserId != identity) {
-        return;
-      }
-      final targetContext = messageKeys[messageId]?.currentContext;
-      if (targetContext != null && targetContext.mounted && mounted) {
-        await Scrollable.ensureVisible(
-          targetContext,
-          alignment: .2,
-          duration: AppMotion.duration(context, AppMotion.content),
-          curve: AppMotion.curve,
-        );
-        if (!mounted) return;
-        _searchHighlightTimer = Timer(const Duration(seconds: 3), () {
-          if (mounted) setState(() => _searchHighlight = null);
-        });
-        return;
-      }
-      final position = scrollController.position;
-      final next = (position.pixels + position.viewportDimension * .8).clamp(
-        0.0,
-        position.maxScrollExtent,
-      );
-      if (next <= position.pixels) break;
-      scrollController.jumpTo(next);
-      await WidgetsBinding.instance.endOfFrame;
-    }
-    if (mounted) {
-      setState(() => _searchHighlight = null);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            controller.copy.localized(
-              '暂时无法定位消息',
-              'Could not locate this message',
-            ),
-          ),
-        ),
-      );
-    }
-  }
-
-  Future<void> _deleteConversation() async {
-    if (_changingConversation) return;
-    final controller = this.controller;
-    final conversation = controller.selectedConversation;
-    if (conversation == null) return;
-    final identity = controller.identityUserId;
-    final copy = controller.copy;
-    final confirmed = await showAppDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(copy.localized('删除对话？', 'Delete conversation?')),
-        content: Text(
-          copy.localized(
-            '将删除“${conversation.title}”及其消息，此操作无法撤销。',
-            'This conversation and its messages will be deleted.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(copy.localized('取消', 'Cancel')),
-          ),
-          TextButton(
-            key: const ValueKey('assistant-confirm-change'),
-            onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(
-              foregroundColor: AppPalette.of(context).error,
-            ),
-            child: Text(copy.localized('删除', 'Delete')),
-          ),
-        ],
-      ),
-    );
-    if (!mounted ||
-        confirmed != true ||
-        controller.selectedConversationId != conversation.id ||
-        controller.identityUserId != identity) {
-      return;
-    }
-    setState(() => _changingConversation = true);
-    try {
-      await controller.deleteConversation(conversation.id);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              copy.localized(
-                '操作未完成，请重试',
-                'Could not complete the action. Try again.',
-              ),
-            ),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _changingConversation = false);
-    }
   }
 
   Future<void> _copyAnswer(String text) async {
@@ -920,117 +736,13 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane>
     }
   }
 
-  void _usePrompt(String prompt) {
-    draftController.text = prompt;
-    draftController.selection = TextSelection.collapsed(offset: prompt.length);
-    _composerKey.currentState?.focusDraft();
-  }
-
-  Future<void> _toggleListening() async {
-    if (controller.isListening || dictation.isStarting) {
-      if (dictation.ownsRecording) {
-        await _stopListening();
-      } else {
-        await controller.stopListening();
-      }
-      return;
-    }
-    if (controller.assistantMode == AssistantMode.realtimeVoice) {
-      showAppFailureNotice(
-        context,
-        controller.copy.assistantRealtimeUnavailable,
-      );
-      return;
-    }
-    final conversation = controller.selectedConversationId;
-    final identity = controller.identityUserId;
-    bool current() =>
-        mounted &&
-        controller.selectedConversationId == conversation &&
-        controller.identityUserId == identity;
-    await dictation.start(isCurrent: current);
-    if (mounted &&
-        current() &&
-        !controller.isListening &&
-        controller.speechError != null) {
-      showAppFailureNotice(context, controller.speechError!);
-    }
-  }
-
-  Future<void> _stopListening() async {
-    try {
-      await dictation.stop();
-    } catch (_) {
-      if (mounted) {
-        showAppFailureNotice(
-          context,
-          controller.copy.localized(
-            '无法结束听写，请重试。',
-            'Could not stop dictation. Try again.',
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _createConversation() async {
-    if (_creating) return;
-    setState(() => _creating = true);
-    try {
-      await controller.createConversation(
-        useGlobalMode: controller.selectedConversationIsGlobal,
-      );
-      if (mounted) _composerKey.currentState?.focusDraft();
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(controller.copy.conversationSaveFailed)),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _creating = false);
-    }
-  }
-
-  Future<void> _send() async {
-    final String text = draftController.text.trim();
-    final bool useGlobalMode = controller.selectedConversationIsGlobal;
-    if (text.isEmpty ||
-        controller.isSendingForContext(useGlobalMode: useGlobalMode)) {
-      return;
-    }
-    if (!controller.hasSelectedAiModel) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(controller.copy.aiApiModelRequired)),
-      );
-      return;
-    }
-    final conversationId = controller.selectedConversationId;
-    final identity = controller.identityUserId;
+  @override
+  void onSubmitting() {
     if (_inspectedMessageId != null || _inspectedSourceIndex != null) {
       setState(() {
         _inspectedMessageId = null;
         _inspectedSourceIndex = null;
       });
-    }
-    scrollFollow.followLatest(animated: false);
-    draftController.clear();
-    final accepted = await controller.sendPrompt(
-      text,
-      useGlobalMode: useGlobalMode,
-    );
-    if (!accepted &&
-        mounted &&
-        draftController.text.isEmpty &&
-        controller.selectedConversationId == conversationId &&
-        controller.identityUserId == identity) {
-      draftController.text = text;
-      final error = controller.lastPromptSaveError;
-      if (error != null) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error)));
-      }
     }
   }
 }

@@ -364,6 +364,7 @@ class AssistantComposerState extends State<AssistantComposer>
   double _lastKeyboardInset = 0;
   bool _keyboardClosing = false;
   int _sendPulse = 0;
+  int _typingPulse = 0;
 
   @override
   void initState() {
@@ -395,12 +396,12 @@ class AssistantComposerState extends State<AssistantComposer>
   void focusDraft() => _focus.requestFocus();
 
   Future<void> _expandDraft() async {
-    final conversation = widget.controller.selectedConversationId;
-    final identity = widget.controller.identityUserId;
-    if (widget.controller.isListening) await widget.controller.stopListening();
+    final owner = widget.controller.assistantSession;
+    final version = owner.selectionVersion;
+    await owner.stopDictation();
     if (!mounted ||
-        widget.controller.selectedConversationId != conversation ||
-        widget.controller.identityUserId != identity) {
+        owner != widget.controller.assistantSession ||
+        !owner.isCurrent(version)) {
       return;
     }
     final initial = widget.textController.value;
@@ -411,8 +412,8 @@ class AssistantComposerState extends State<AssistantComposer>
     );
     if (mounted &&
         edited != null &&
-        widget.controller.selectedConversationId == conversation &&
-        widget.controller.identityUserId == identity &&
+        owner == widget.controller.assistantSession &&
+        owner.isCurrent(version) &&
         widget.textController.text == initial.text) {
       widget.textController.value = edited;
     }
@@ -652,6 +653,9 @@ class AssistantComposerState extends State<AssistantComposer>
                 key: const ValueKey('assistant-draft'),
                 focusNode: _focus,
                 controller: widget.textController,
+                onChanged: (text) {
+                  if (text.isNotEmpty) _typingPulse++;
+                },
                 style: textStyle,
                 cursorColor: frostSnow
                     ? const Color(0xFFBAE6FD)
@@ -881,7 +885,7 @@ class AssistantComposerState extends State<AssistantComposer>
                     ),
                     tooltip: actionLabel,
                     onPressed: sending
-                        ? () => widget.controller.stopGenerating(
+                        ? () => widget.controller.assistantSession.cancel(
                             useGlobalMode: widget.useGlobalMode,
                           )
                         : listening
@@ -1159,7 +1163,7 @@ class AssistantComposerState extends State<AssistantComposer>
                         bottom: compactDecorated ? 0 : 12,
                       ),
                       child: FiresideComposerSurface(
-                        textController: widget.textController,
+                        typingPulse: _typingPulse,
                         focused: _focused,
                         sendPulse: _sendPulse,
                         compact: compactDecorated,
@@ -1190,7 +1194,7 @@ class AssistantComposerState extends State<AssistantComposer>
                     )
                   : sky
                   ? SkyComposerSurface(
-                      controller: widget.textController,
+                      typingPulse: _typingPulse,
                       focused: _focused,
                       sendPulse: _sendPulse,
                       recording: listening,
@@ -1202,7 +1206,7 @@ class AssistantComposerState extends State<AssistantComposer>
                         bottom: compactDecorated ? 0 : 12,
                       ),
                       child: AmalfiComposerSurface(
-                        textController: widget.textController,
+                        typingPulse: _typingPulse,
                         focused: _focused,
                         sendPulse: _sendPulse,
                         compact: compactDecorated,

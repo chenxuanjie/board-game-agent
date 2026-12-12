@@ -64,7 +64,6 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   static const Duration _favoriteSnackBarDuration = AppMotion.notice;
 
   final _scaffoldKey = GlobalKey<ScaffoldState>();
-  final _assistantPane = GlobalKey<DesktopAssistantPaneState>();
   final _coverLayerKey = GlobalKey();
   final _detailHeroKey = GlobalKey();
   CoverOrigin? _coverOrigin;
@@ -443,11 +442,11 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
       }
       return;
     }
-    widget.controller.selectConversation(conversationId);
+    widget.controller.assistantSession.selectConversation(
+      conversationId,
+      messageId: activity.messageId,
+    );
     setState(() => _page = 'assistant');
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _assistantPane.currentState?.revealMessage(activity.messageId);
-    });
   }
 
   void _refreshSearch() {
@@ -675,7 +674,6 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                         },
                       ),
                       'assistant' => DesktopAssistantPane(
-                        key: _assistantPane,
                         controller: widget.controller,
                         viewportWidth: width,
                         onOpenGame: _game,

@@ -22,7 +22,6 @@ extension _SpatialBusinessPages on _SpatialWorkspaceState {
       'assistant' =>
         wide
             ? DesktopAssistantPane(
-                key: _assistantPane,
                 controller: c,
                 viewportWidth: viewportWidth,
                 onOpenGame: _openGame,

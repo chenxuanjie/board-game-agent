@@ -41,6 +41,48 @@ void main() {
     }
   });
 
+  testWidgets(
+    'dictation follows a layout replacement and ignores late results after exit',
+    (tester) async {
+      final speech = _Speech();
+      final controller = _Controller(speech);
+      await _mount(tester, controller, desktop: true);
+      final field = find.byKey(const ValueKey('assistant-draft'));
+      final draft = tester.widget<TextField>(field).controller!;
+      draft.value = const TextEditingValue(
+        text: '前后',
+        selection: TextSelection.collapsed(offset: 1),
+      );
+      await tester.pumpAndSettle();
+      await tester.longPress(
+        find.byKey(const ValueKey('desktop-composer-send')),
+      );
+      await tester.pumpAndSettle();
+      final recognize = speech.results.single;
+      recognize('第一段');
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          home: AssistantChatScreen(
+            controller: controller,
+            useGlobalMode: true,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(controller.isListening, isTrue);
+      recognize('完整内容');
+      await tester.pump();
+      expect(controller.assistantSession.current.draft.text, '前完整内容后');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      recognize('过期结果');
+      expect(controller.isListening, isFalse);
+      expect(controller.assistantSession.current.draft.text, '前完整内容后');
+    },
+  );
+
   for (final desktop in [false, true]) {
     testWidgets(
       'dictation preserves selection and rejects stale results desktop=$desktop',

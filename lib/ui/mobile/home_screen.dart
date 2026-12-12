@@ -214,7 +214,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openConversation(AiConversation conversation) {
     if (!mounted) return;
-    widget.controller.selectConversation(conversation.id);
+    widget.controller.assistantSession.selectConversation(conversation.id);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => AssistantChatScreen(

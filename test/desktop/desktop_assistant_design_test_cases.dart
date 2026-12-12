@@ -43,7 +43,6 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
           mobile ? const Size(390, 844) : const Size(1280, 800),
         );
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        final paneKey = GlobalKey<DesktopAssistantPaneState>();
         await tester.pumpWidget(
           MaterialApp(
             builder: (context, child) => MediaQuery(
@@ -56,12 +55,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
                     controller: controller,
                     useGlobalMode: true,
                   )
-                : Scaffold(
-                    body: DesktopAssistantPane(
-                      key: paneKey,
-                      controller: controller,
-                    ),
-                  ),
+                : Scaffold(body: DesktopAssistantPane(controller: controller)),
           ),
         );
         await tester.pumpAndSettle();
@@ -85,16 +79,21 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
           bubbles().any((bubble) => bubble.message.id == 'history-0'),
           isTrue,
         );
-        if (!mobile) {
-          paneKey.currentState!.revealMessage('history-70');
-          for (var frame = 0; frame < 120; frame++) {
-            await tester.pump(const Duration(milliseconds: 16));
-          }
-          expect(
-            bubbles().any((bubble) => bubble.message.id == 'history-70'),
-            isTrue,
-          );
+        final session = controller.assistantSession;
+        session.selectConversation('global', messageId: 'history-70');
+        final first = session.highlight!;
+        session.revealMessage('history-71');
+        session.finishReveal(first.serial, found: false);
+        expect(session.highlight?.id, 'history-71');
+        for (var frame = 0; frame < 120; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
         }
+        expect(
+          bubbles().any((bubble) => bubble.message.id == 'history-71'),
+          isTrue,
+        );
+        await tester.pump(const Duration(seconds: 4));
+        expect(session.highlight, isNull);
         expect(tester.takeException(), isNull);
       },
     );

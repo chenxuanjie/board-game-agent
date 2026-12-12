@@ -522,10 +522,13 @@ extension AppAssistantController on AppController {
     _notifyListeners();
   }
 
-  Future<bool> sendPrompt(
+  Future<bool> sendPrompt(String prompt, {bool useGlobalMode = false}) =>
+      _submitPrompt(prompt, useGlobalMode: useGlobalMode);
+
+  Future<bool> _submitPrompt(
     String prompt, {
-    bool useGlobalMode = false,
-    String? retryMessageId,
+    required bool useGlobalMode,
+    String? retryTargetId,
   }) async {
     if (_switchingIdentityScope) return false;
     final trimmed = prompt.trim();
@@ -574,6 +577,28 @@ extension AppAssistantController on AppController {
       useGlobalMode: useGlobalMode,
     );
 
+    // A stale retry button must never turn into an unrelated new request.
+    // Keep the original pair untouched until all synchronous checks pass.
+    int? retryStart;
+    int? retryEnd;
+    String? retryMessageId;
+    if (retryTargetId != null) {
+      final index = messages.indexWhere((m) => m.id == retryTargetId);
+      if (index < 0 ||
+          !messages[index].canRetry ||
+          messages[index].retryPrompt?.trim() != trimmed) {
+        return false;
+      }
+      retryStart = index;
+      retryEnd = index + 1;
+      if (index > 0 &&
+          messages[index - 1].role == ChatRole.user &&
+          messages[index - 1].text.trim() == trimmed) {
+        retryStart = index - 1;
+        retryMessageId = messages[index - 1].id;
+      }
+    }
+
     final userMessage = ChatMessage(
       id: retryMessageId ?? '${const Uuid().v4()}-user',
       role: ChatRole.user,
@@ -592,6 +617,7 @@ extension AppAssistantController on AppController {
       return false;
     }
 
+    if (retryStart != null) messages.removeRange(retryStart, retryEnd!);
     final firstSubmission = !messages.any((item) => item.role == ChatRole.user);
     messages.add(userMessage);
     if (firstSubmission && _selectedConversationId == conversationId) {
@@ -901,44 +927,15 @@ extension AppAssistantController on AppController {
     return true;
   }
 
-  Future<void> retryMessage(
+  Future<bool> retryMessage(
     ChatMessage message, {
     required bool useGlobalMode,
   }) async {
-    if (_switchingIdentityScope) return;
-    final String? prompt = message.retryPrompt;
-    if (!message.canRetry ||
-        prompt == null ||
-        prompt.trim().isEmpty ||
-        isSendingForContext(useGlobalMode: useGlobalMode)) {
-      return;
-    }
-    final List<ChatMessage> messages = _messagesForContext(
+    if (!message.canRetry || message.retryPrompt == null) return false;
+    return _submitPrompt(
+      message.retryPrompt!,
       useGlobalMode: useGlobalMode,
-    );
-    final String conversationId = _conversationIdForContext(
-      useGlobalMode: useGlobalMode,
-    );
-    final int failedIndex = messages.indexWhere(
-      (ChatMessage item) => item.id == message.id,
-    );
-    String? retryMessageId;
-    if (failedIndex >= 0) {
-      if (failedIndex > 0 &&
-          messages[failedIndex - 1].role == ChatRole.user &&
-          messages[failedIndex - 1].text.trim() == prompt.trim()) {
-        retryMessageId = messages[failedIndex - 1].id;
-        messages.removeRange(failedIndex - 1, failedIndex + 1);
-      } else {
-        messages.removeAt(failedIndex);
-      }
-      _queueConversationSave(conversationId: conversationId);
-      _notifyListeners();
-    }
-    await sendPrompt(
-      prompt,
-      useGlobalMode: useGlobalMode,
-      retryMessageId: retryMessageId,
+      retryTargetId: message.id,
     );
   }
 

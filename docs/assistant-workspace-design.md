@@ -1,6 +1,6 @@
 # AI 助手界面
 
-助手架构见 [当前实现与源码入口](system-architecture.md#assistant-current) 和 [助手后续改造计划](system-architecture.md#assistant-target)。下文保留各阶段的界面设计与验收记录。
+助手架构见 [当前实现与源码入口](system-architecture.md#assistant-current) 和 [助手交互与验收](system-architecture.md#assistant-target)。下文保留各阶段的界面设计与验收记录。
 
 2026-10-19：通用助手不以桌游目录为进入条件。没有可用目录或目录加载失败时，
 共用模式菜单禁用知识库选项，仅悬停/长按显示原因；紧凑上下文面板同样禁用知识库

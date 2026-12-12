@@ -3,10 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_motion.dart';
 import 'package:flutter/services.dart';
-import '../shared/app_modals.dart';
 
 import '../../features/assistant/models/ai_run.dart';
-import '../../features/assistant/models/assistant_mode.dart';
 import '../../features/assistant/models/chat_message.dart';
 import '../../app/state/app_controller.dart';
 import '../../core/theme/app_palette.dart';
@@ -17,7 +15,6 @@ import '../shared/assistant/sky_scene.dart';
 import '../shared/assistant/assistant_workspace.dart';
 import '../shared/assistant/conversation_drawer.dart';
 import '../shared/assistant/message_bubble.dart';
-import '../shared/assistant/conversation_search_dialog.dart';
 import '../shared/assistant/assistant_toolbar_icon.dart';
 import '../shared/assistant/conversation_actions.dart';
 import '../shared/assistant/scroll_to_bottom_button.dart';
@@ -50,12 +47,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
     with AssistantWorkspace<AssistantChatScreen> {
   bool _showMessageTimes = false;
   Timer? _messageTimeVisibilityTimer;
-  final _composerKey = GlobalKey<AssistantComposerState>();
-  bool _creating = false;
   bool _openingReference = false;
-  Timer? _searchHighlightTimer;
-  String? _searchHighlight;
-  bool _changingConversation = false;
 
   @override
   AppController get controller => widget.controller;
@@ -71,7 +63,6 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
   void dispose() {
     widget.controller.stopSpeaking();
     _messageTimeVisibilityTimer?.cancel();
-    _searchHighlightTimer?.cancel();
     super.dispose();
   }
 
@@ -179,19 +170,19 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
                   controller.selectedConversation?.title ??
                   widget.customTitle ??
                   copy.globalAiTitle,
-              creating: _creating,
-              onCreate: _createConversation,
+              creating: session.creating,
+              onCreate: createConversation,
               onFind:
                   controller
                       .messagesForContext(useGlobalMode: useGlobalMode)
                       .isEmpty
                   ? null
-                  : () => unawaited(_findInConversation()),
+                  : () => unawaited(findInConversation()),
               onDelete:
                   controller.selectedConversation?.isDraft != false ||
-                      _changingConversation
+                      session.changing
                   ? null
-                  : () => unawaited(_deleteConversation()),
+                  : () => unawaited(deleteConversation()),
             ),
           ),
         ],
@@ -229,7 +220,8 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
                             controller: controller,
                             messages: messages,
                             scrollController: scrollController,
-                            onQuickPrompt: _sendQuickPrompt,
+                            onRetry: retry,
+                            onQuickPrompt: usePrompt,
                             onCopy: _copyAssistantAnswer,
                             useGlobalMode: useGlobalMode,
                             showMessageTimes: _showMessageTimes,
@@ -245,7 +237,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
                                 ),
                             animateMessage: knownMessages.add,
                             messageKeys: messageKeys,
-                            highlightedId: _searchHighlight,
+                            highlightedId: searchHighlight,
                             headerInset: showRuleSearchNotice
                                 ? 12
                                 : headerInset + 6,
@@ -349,10 +341,10 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
                   child: _Composer(
                     controller: controller,
                     textController: draftController,
-                    composerKey: _composerKey,
+                    composerKey: composerKey,
                     useGlobalMode: useGlobalMode,
-                    onSend: _sendCurrentText,
-                    onMicTap: _toggleListening,
+                    onSend: send,
+                    onMicTap: toggleListening,
                     keyboardVisible:
                         widget.keyboardVisible ??
                         MediaQuery.viewInsetsOf(context).bottom > 0,
@@ -366,158 +358,9 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
     );
   }
 
-  @override
-  void onConversationChanged() {
-    if (dictation.ownsRecording) unawaited(_stopListening());
-    _searchHighlightTimer?.cancel();
-    _searchHighlight = null;
-  }
-
   String get _conversationContextKey =>
       widget.controller.selectedConversationId ??
       (useGlobalMode ? 'global' : 'game:${widget.controller.selectedGame.id}');
-
-  Future<void> _findInConversation() async {
-    final controller = widget.controller;
-    final id = controller.selectedConversationId;
-    final identity = controller.identityUserId;
-    final messages = controller.messagesForContext(
-      useGlobalMode: useGlobalMode,
-    );
-    if (id == null || messages.isEmpty) return;
-    final target = await showAppDialog<String>(
-      context: context,
-      builder: (_) => ConversationSearchDialog(
-        messages: List.of(messages),
-        copy: controller.copy,
-      ),
-    );
-    if (!mounted ||
-        target == null ||
-        id != controller.selectedConversationId ||
-        identity != controller.identityUserId) {
-      return;
-    }
-    await _revealSearchResult(target, id, identity);
-  }
-
-  Future<void> _revealSearchResult(
-    String messageId,
-    String conversationId,
-    String? identity,
-  ) async {
-    if (!scrollController.hasClients) return;
-    _searchHighlightTimer?.cancel();
-    setState(() {
-      _searchHighlight = messageId;
-    });
-    scrollFollow.pauseFollowing();
-    scrollController.jumpTo(0);
-    await WidgetsBinding.instance.endOfFrame;
-    for (var step = 0; step < 500; step++) {
-      if (!mounted ||
-          !scrollController.hasClients ||
-          widget.controller.selectedConversationId != conversationId ||
-          widget.controller.identityUserId != identity) {
-        return;
-      }
-      final targetContext = messageKeys[messageId]?.currentContext;
-      if (targetContext != null && targetContext.mounted && mounted) {
-        await Scrollable.ensureVisible(
-          targetContext,
-          alignment: .2,
-          duration: AppMotion.duration(context, AppMotion.content),
-          curve: AppMotion.curve,
-        );
-        if (!mounted) return;
-        _searchHighlightTimer = Timer(const Duration(seconds: 3), () {
-          if (mounted) setState(() => _searchHighlight = null);
-        });
-        return;
-      }
-      final position = scrollController.position;
-      final next = (position.pixels + position.viewportDimension * .8).clamp(
-        0.0,
-        position.maxScrollExtent,
-      );
-      if (next <= position.pixels) break;
-      scrollController.jumpTo(next);
-      await WidgetsBinding.instance.endOfFrame;
-    }
-    if (mounted) {
-      setState(() => _searchHighlight = null);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            widget.controller.copy.localized(
-              '暂时无法定位消息',
-              'Could not locate this message',
-            ),
-          ),
-        ),
-      );
-    }
-  }
-
-  Future<void> _deleteConversation() async {
-    if (_changingConversation) return;
-    final controller = widget.controller;
-    final conversation = controller.selectedConversation;
-    if (conversation == null) return;
-    final identity = controller.identityUserId;
-    final copy = controller.copy;
-    final confirmed = await showAppDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(copy.localized('删除对话？', 'Delete conversation?')),
-        content: Text(
-          copy.localized(
-            '将删除“${conversation.title}”及其消息，此操作无法撤销。',
-            'This conversation and its messages will be deleted.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(copy.localized('取消', 'Cancel')),
-          ),
-          TextButton(
-            key: const ValueKey('assistant-confirm-change'),
-            onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(
-              foregroundColor: AppPalette.of(context).error,
-            ),
-            child: Text(copy.localized('删除', 'Delete')),
-          ),
-        ],
-      ),
-    );
-    if (!mounted ||
-        confirmed != true ||
-        controller.selectedConversationId != conversation.id ||
-        controller.identityUserId != identity) {
-      return;
-    }
-    setState(() => _changingConversation = true);
-    try {
-      await controller.deleteConversation(conversation.id);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              copy.localized(
-                '操作未完成，请重试',
-                'Could not complete the action. Try again.',
-              ),
-            ),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _changingConversation = false);
-    }
-  }
 
   Future<void> _copyAssistantAnswer(String text) async {
     final String value = text.trim();
@@ -577,141 +420,6 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
     });
   }
 
-  Future<void> _createConversation() async {
-    if (_creating) return;
-    setState(() => _creating = true);
-    try {
-      await widget.controller.createConversation(useGlobalMode: useGlobalMode);
-      if (mounted) _composerKey.currentState?.focusDraft();
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(widget.controller.copy.conversationSaveFailed),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _creating = false);
-    }
-  }
-
-  Future<void> _sendCurrentText() async {
-    final text = draftController.text.trim();
-    if (text.isEmpty ||
-        widget.controller.isSendingForContext(useGlobalMode: useGlobalMode)) {
-      return;
-    }
-
-    // Validate the model before clearing the draft. The controller also
-    // guards this invariant for non-UI callers, but the chat page must give
-    // immediate feedback while preserving the user's text.
-    if (!widget.controller.hasSelectedAiModel) {
-      final messenger = ScaffoldMessenger.of(context);
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(content: Text(widget.controller.copy.aiApiModelRequired)),
-        );
-      return;
-    }
-
-    final conversationId = widget.controller.selectedConversationId;
-    scrollFollow.followLatest(animated: false);
-    draftController.clear();
-    final accepted = await widget.controller.sendPrompt(
-      text,
-      useGlobalMode: useGlobalMode,
-    );
-    if (!accepted &&
-        mounted &&
-        draftController.text.isEmpty &&
-        widget.controller.selectedConversationId == conversationId) {
-      draftController.text = text;
-      final error = widget.controller.lastPromptSaveError;
-      if (error != null) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error)));
-      }
-    }
-  }
-
-  Future<void> _sendQuickPrompt(String prompt) async {
-    draftController.text = prompt;
-    draftController.selection = TextSelection.collapsed(offset: prompt.length);
-    _composerKey.currentState?.focusDraft();
-  }
-
-  Future<void> _toggleListening() async {
-    final controller = widget.controller;
-    if (controller.assistantMode == AssistantMode.realtimeVoice) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(controller.copy.assistantRealtimeUnavailable)),
-        );
-      }
-      return;
-    }
-    if (!controller.speechAvailable) {
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            controller.speechError == null
-                ? controller.copy.micUnavailable
-                : '${controller.copy.micUnavailable} ${controller.speechError}',
-          ),
-        ),
-      );
-      return;
-    }
-
-    if (controller.isListening || dictation.isStarting) {
-      if (dictation.ownsRecording) {
-        await _stopListening();
-      } else {
-        await controller.stopListening();
-      }
-      return;
-    }
-
-    final conversation = controller.selectedConversationId;
-    final identity = controller.identityUserId;
-    await dictation.start(
-      isCurrent: () =>
-          mounted &&
-          controller.selectedConversationId == conversation &&
-          controller.identityUserId == identity,
-    );
-    if (!controller.isListening && controller.speechError != null && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(controller.speechError!)));
-    }
-  }
-
-  Future<void> _stopListening() async {
-    try {
-      await dictation.stop();
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              widget.controller.copy.localized(
-                '无法结束听写，请重试。',
-                'Could not stop dictation. Try again.',
-              ),
-            ),
-          ),
-        );
-      }
-    }
-  }
-
   Future<void> _openReference(ChatMessage message, int index) async {
     if (_openingReference ||
         index < 0 ||
@@ -734,7 +442,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
         : null;
     setState(() => _openingReference = true);
     try {
-      await dictation.stop();
+      await session.stopDictation();
       if (!mounted || !current()) return;
       final resource = findAssistantReferenceResource(
         controller.libraryResources,
@@ -779,6 +487,7 @@ class _MessageList extends StatelessWidget {
     required this.controller,
     required this.messages,
     required this.scrollController,
+    required this.onRetry,
     required this.onQuickPrompt,
     required this.onCopy,
     required this.useGlobalMode,
@@ -798,6 +507,7 @@ class _MessageList extends StatelessWidget {
   final AppController controller;
   final List<ChatMessage> messages;
   final ScrollController scrollController;
+  final ValueChanged<ChatMessage> onRetry;
   final Future<void> Function(String prompt) onQuickPrompt;
   final Future<void> Function(String text) onCopy;
   final bool useGlobalMode;
@@ -869,8 +579,9 @@ class _MessageList extends StatelessWidget {
               onExpandedChanged: onRunExpandedChanged,
             );
           }
+          final message = messages[index];
           return Column(
-            key: ValueKey('$runContextKey:${messages[index].id}'),
+            key: ValueKey('$runContextKey:${message.id}'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (showRun && index == lastAssistantIndex)
@@ -885,21 +596,18 @@ class _MessageList extends StatelessWidget {
                   initialExpanded: runExpanded,
                   onExpandedChanged: onRunExpandedChanged,
                 ),
-              if (!(messages[index].role == ChatRole.assistant &&
-                  messages[index].isStreaming &&
-                  messages[index].text.trim().isEmpty &&
+              if (!(message.role == ChatRole.assistant &&
+                  message.isStreaming &&
+                  message.text.trim().isEmpty &&
                   showRun))
                 AssistantMessageEntrance(
-                  key: ValueKey('$runContextKey:${messages[index].id}'),
-                  animate: animateMessage(messages[index].id),
+                  key: ValueKey('$runContextKey:${message.id}'),
+                  animate: animateMessage(message.id),
                   child: AnimatedContainer(
-                    key: messageKeys.putIfAbsent(
-                      messages[index].id,
-                      GlobalKey.new,
-                    ),
+                    key: messageKeys.putIfAbsent(message.id, GlobalKey.new),
                     duration: AppMotion.duration(context),
                     decoration: BoxDecoration(
-                      color: highlightedId == messages[index].id
+                      color: highlightedId == message.id
                           ? AppPalette.of(
                               context,
                             ).primary.withValues(alpha: .10)
@@ -907,31 +615,26 @@ class _MessageList extends StatelessWidget {
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: MessageBubble(
-                      message: messages[index],
+                      message: message,
                       onReferenceTap: (reference) =>
-                          onReferenceTap(messages[index], reference),
+                          onReferenceTap(message, reference),
                       palette: AppPalette.of(context),
                       copy: copy,
                       showAssistantAvatar: false,
                       onSpeak:
-                          messages[index].role == ChatRole.assistant &&
+                          message.role == ChatRole.assistant &&
                               controller.voiceReplyAvailable
-                          ? () => controller.speakMessage(messages[index].text)
+                          ? () => controller.speakMessage(message.text)
                           : null,
                       speakTooltip: copy.speakAgain,
                       onCopy:
-                          messages[index].role == ChatRole.assistant &&
-                              !messages[index].isStreaming &&
-                              !messages[index].isFailed
-                          ? () => onCopy(messages[index].text)
+                          message.role == ChatRole.assistant &&
+                              !message.isStreaming &&
+                              !message.isFailed
+                          ? () => onCopy(message.text)
                           : null,
                       copyTooltip: copy.copyAnswer,
-                      onRetry: messages[index].canRetry
-                          ? () => controller.retryMessage(
-                              messages[index],
-                              useGlobalMode: useGlobalMode,
-                            )
-                          : null,
+                      onRetry: message.canRetry ? () => onRetry(message) : null,
                       retryTooltip: copy.retry,
                       showTimestamp: showMessageTimes,
                       onTap: onMessageTap,

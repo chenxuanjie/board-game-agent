@@ -7,9 +7,7 @@ void main() {
   testWidgets('Fireside paints during hover and stops behind another route', (
     tester,
   ) async {
-    final text = TextEditingController();
     final navigator = GlobalKey<NavigatorState>();
-    addTearDown(text.dispose);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
 
     await tester.pumpWidget(
@@ -18,7 +16,6 @@ void main() {
         home: Scaffold(
           body: Center(
             child: FiresideComposerSurface(
-              textController: text,
               focused: false,
               sendPulse: 0,
               child: const SizedBox(width: 520, height: 110),
@@ -33,7 +30,6 @@ void main() {
     await mouse.moveTo(const Offset(630, 280));
     await tester.pump(const Duration(milliseconds: 20));
     await mouse.moveTo(const Offset(540, 280));
-    text.text = '桌游规则';
     await tester.pump(const Duration(milliseconds: 20));
     expect(tester.hasRunningAnimations, isTrue);
 
@@ -62,10 +58,8 @@ void main() {
   testWidgets(
     'Fireside spawns symmetric embers, deduplicates repeated wipes, and bursts on sendPulse',
     (tester) async {
-      final text = TextEditingController();
       int pulse = 0;
       late StateSetter updateHost;
-      addTearDown(text.dispose);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
 
       const double cardWidth = 520;
@@ -77,7 +71,6 @@ void main() {
                 builder: (context, setState) {
                   updateHost = setState;
                   return FiresideComposerSurface(
-                    textController: text,
                     focused: true,
                     sendPulse: pulse,
                     child: const SizedBox(width: cardWidth, height: 110),
@@ -139,12 +132,11 @@ void main() {
   testWidgets(
     'Compact mobile Fireside spawns 22 top-edge embers, melts fog on focus/typing without wipe stamps, and suppresses embers during recording',
     (tester) async {
-      final text = TextEditingController();
       bool focused = false;
       bool suppress = false;
+      int typingPulse = 0;
       int pulse = 0;
       late StateSetter updateHost;
-      addTearDown(text.dispose);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
 
       const double cardWidth = 340;
@@ -156,12 +148,12 @@ void main() {
                 builder: (context, setState) {
                   updateHost = setState;
                   return FiresideComposerSurface(
-                    textController: text,
                     focused: focused,
                     sendPulse: pulse,
                     compact: true,
                     capsule: true,
                     suppressAtmosphere: suppress,
+                    typingPulse: typingPulse,
                     child: const SizedBox(width: cardWidth, height: 64),
                   );
                 },
@@ -191,7 +183,7 @@ void main() {
       // Focus + typing warms the hearth and smoothly melts compact fog opacity.
       final double idleFog = state.debugCompactFogOpacity;
       updateHost(() => focused = true);
-      text.text = '壁炉温暖测试';
+      updateHost(() => typingPulse++);
       for (int i = 0; i < 20; i++) {
         await tester.pump(const Duration(milliseconds: 25));
       }
