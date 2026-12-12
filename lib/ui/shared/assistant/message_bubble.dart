@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:app_ai_assistant/app_ai_assistant.dart' show AssistantMarkdown;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show kTouchSlop, PointerDeviceKind;
-import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
 import '../../../features/assistant/models/answer_source.dart';
 import '../../../features/assistant/models/chat_message.dart';

@@ -273,6 +273,15 @@ void main() {
           .remotePath,
       'docs/notes.md',
     );
+    await tester.tap(find.text(controller.copy.retry));
+    await tester.pumpAndSettle();
+    expect(find.byType(Table), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is SelectableText && w.textSpan?.toPlainText() == '抽取 2 张牌。',
+      ),
+      findsOneWidget,
+    );
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.tap(find.text('不可用资料'));
@@ -429,6 +438,8 @@ class _Tts extends TtsService {
 }
 
 class _Assets extends RemoteAssetService {
+  int _notesAttempts = 0;
+
   @override
   bool get accessAllowed => true;
   @override
@@ -443,5 +454,9 @@ class _Assets extends RemoteAssetService {
     required List<AssetSourceConfig> sources,
     required String remotePath,
     bool forceRefresh = false,
-  }) async => '# 原文\n规则说明';
+  }) async {
+    if (remotePath != 'docs/notes.md') return '# 原文\n规则说明';
+    if (++_notesAttempts == 1) return null;
+    return '## 原文\n\n抽取 **2 张牌**。\n\n人数 | 手牌\n---|---\n2 | 3';
+  }
 }

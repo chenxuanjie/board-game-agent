@@ -98,6 +98,12 @@ Android 和紧凑 Web 使用一行工具栏：回答模式仅保留图标，名�
 
 布局与交互测试覆盖 280/320/390/430 dp、中英文、1/1.5/2 倍字号，以及录音识别期间停止、长按录音、发送和生成时模式菜单。测试使用语音替身，未在真实 Android 麦克风上验证。主题区分度调整见 [紧凑界面对比度](compact-interface-contrast.md)。
 
+## Markdown 展示与朗读（2026-12-12）
+
+应用和公共包 `app_ai_assistant` 同步锁定 [flutter_markdown_plus 1.1.0](https://pub.dev/packages/flutter_markdown_plus/versions/1.1.0)（BSD-3-Clause）。`message_bubble.dart`、公共包的 `lib/src/assistant_markdown.dart` 及 `markdown_document_screen.dart` 复用其 `MarkdownBody` 和 `MarkdownStyleSheet`。该版本要求 Flutter ≥3.35、Dart ^3.9，依赖 Flutter、markdown、meta 和 path。升级时两仓一起验证分块复用、最终正文选择和表格布局。Web 远端构建前需从公共包已提交的源码重新生成 `packaging/ci/shared-packages.*`。
+
+`lib/features/assistant/services/markdown_sanitizer.dart` 直接使用 [markdown 7.3.1](https://pub.dev/packages/markdown/versions/7.3.1)（BSD-3-Clause，依赖 args 和 meta）的 `Document` 解析语法树，仅转换朗读文本。裸网址按中英文标点处理，避免吞掉后续规则。升级时复查表格、脚注和自动链接解析。步骤提示跟随应用语言，Windows 仍沿用现有朗读禁用策略。
+
 ## 回滚
 
 本次改动保留在独立分支和 worktree 中。尚未合并时原分支不受影响；合并后可回退该界面变更。配置和会话存储格式均未升级，不需要数据迁移。

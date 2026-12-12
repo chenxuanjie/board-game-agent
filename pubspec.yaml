@@ -36,7 +36,8 @@ dependencies:
   remote_update_webdav:
     path: ../apps/app-foundation/packages/remote_update_webdav
   share_plus: ^11.1.0
-  flutter_markdown: ^0.7.7+1
+  flutter_markdown_plus: 1.1.0
+  markdown: ^7.3.1
   pdfrx: ^2.3.2
   path_provider: ^2.1.5
   powersync: 2.5.0

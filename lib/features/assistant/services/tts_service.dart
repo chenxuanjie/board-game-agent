@@ -11,6 +11,7 @@ class TtsService {
   bool _initialized = false;
   bool _ready = false;
   bool _speaking = false;
+  AppLanguage _language = AppLanguage.zhHans;
   Future<void> _operationQueue = Future<void>.value();
 
   bool get _isWindows =>
@@ -96,6 +97,7 @@ class TtsService {
   }
 
   Future<void> _setLanguageInternal(AppLanguage language) async {
+    _language = language;
     final locale = language == AppLanguage.zhHans ? 'zh-CN' : 'en-US';
     try {
       // Windows supports setLanguage through SAPI but does not implement the
@@ -118,10 +120,14 @@ class TtsService {
       return Future<void>.value();
     }
     return _enqueue(() async {
-      final plainText = MarkdownSanitizer.toSpeechPlainText(text);
-      if (plainText.isEmpty || !_initialized || !_ready) {
+      if (!_initialized || !_ready) {
         return;
       }
+      final plainText = MarkdownSanitizer.toSpeechPlainText(
+        text,
+        language: _language,
+      );
+      if (plainText.isEmpty) return;
 
       try {
         // Do not send a redundant stop to Windows SAPI. If a previous utterance
