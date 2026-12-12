@@ -11,6 +11,7 @@ import '../../../core/theme/app_palette.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../features/skins/models/skin_shop_models.dart';
 import 'amalfi_composer_surface.dart';
+import 'sky_scene.dart';
 import 'fireside_composer_surface.dart';
 import 'frost_snow_composer_surface.dart';
 import 'model_selector.dart';
@@ -354,6 +355,7 @@ class AssistantComposer extends StatefulWidget {
 class AssistantComposerState extends State<AssistantComposer>
     with WidgetsBindingObserver {
   late final FocusNode _focus;
+  final GlobalKey _launchKey = GlobalKey();
   final GlobalKey _composerBodyKey = GlobalKey();
   final GlobalKey _fieldKey = GlobalKey();
   bool _focused = false;
@@ -421,7 +423,10 @@ class AssistantComposerState extends State<AssistantComposer>
         !widget.controller.isSendingForContext(
           useGlobalMode: widget.useGlobalMode,
         )) {
-      if (mounted) setState(() => _sendPulse++);
+      if (mounted) {
+        SkyScene.launch(context, _launchKey.currentContext);
+        setState(() => _sendPulse++);
+      }
       unawaited(widget.onSend());
     }
   }
@@ -449,7 +454,9 @@ class AssistantComposerState extends State<AssistantComposer>
         final bool frostSnow =
             equippedSkin == SkinShopCatalog.composerFrostSnowId;
         final bool amalfi = equippedSkin == SkinShopCatalog.composerAmalfiId;
-        final bool decorated = fireside || frostSnow || amalfi;
+        final sky = equippedSkin == SkinShopCatalog.composerSkyId;
+        final glass = amalfi || sky;
+        final bool decorated = fireside || frostSnow || glass;
         final sending = widget.controller.isSendingForContext(
           useGlobalMode: widget.useGlobalMode,
         );
@@ -489,7 +496,7 @@ class AssistantComposerState extends State<AssistantComposer>
           _lastKeyboardInset = keyboardInset;
         }
         final showModel =
-            amalfi ||
+            glass ||
             widget.workbench ||
             _pickerOpen ||
             (widget.desktop ||
@@ -507,7 +514,9 @@ class AssistantComposerState extends State<AssistantComposer>
                 ? FiresideComposerSurface.toolColor
                 : frostSnow
                 ? FrostSnowComposerSurface.toolColor
-                : amalfi
+                : sky
+                ? SkyComposerSurface.tool
+                : glass
                 ? AmalfiComposerSurface.toolColor
                 : highContrast
                 ? palette.textPrimary
@@ -516,14 +525,14 @@ class AssistantComposerState extends State<AssistantComposer>
                 ? Colors.white.withValues(alpha: .09)
                 : fireside
                 ? FiresideComposerSurface.toolColor.withValues(alpha: .09)
-                : amalfi
+                : glass
                 ? AmalfiComposerSurface.pillFill
                 : null;
             final Color? workbenchPillHover = frostSnow
                 ? Colors.white.withValues(alpha: .16)
                 : fireside
                 ? FiresideComposerSurface.toolColor.withValues(alpha: .16)
-                : amalfi
+                : glass
                 ? Colors.white
                 : null;
             final bool compactDecorated =
@@ -567,8 +576,10 @@ class AssistantComposerState extends State<AssistantComposer>
                           ? FiresideComposerSurface.textColor
                           : frostSnow
                           ? FrostSnowComposerSurface.textColor
-                          : amalfi
-                          ? AmalfiComposerSurface.textColor
+                          : glass
+                          ? (sky
+                                ? SkyComposerSurface.ink
+                                : AmalfiComposerSurface.textColor)
                           : null,
                     );
             final painter = TextPainter(
@@ -583,7 +594,7 @@ class AssistantComposerState extends State<AssistantComposer>
               maxLines: 1,
             )..layout(maxWidth: textWidth);
             final expanded =
-                amalfi ||
+                glass ||
                 wideDecorated ||
                 (mobileKeyboard && !_keyboardClosing) ||
                 (_pickerOpen && _pickerHeldExpanded) ||
@@ -646,27 +657,36 @@ class AssistantComposerState extends State<AssistantComposer>
                     ? const Color(0xFFBAE6FD)
                     : fireside
                     ? FiresideComposerSurface.actionColor
-                    : amalfi
-                    ? AmalfiComposerSurface.cursorColor
+                    : glass
+                    ? (sky
+                          ? SkyComposerSurface.cursor
+                          : AmalfiComposerSurface.cursorColor)
                     : null,
-                minLines: workbench ? (amalfi ? 1 : 2) : null,
+                minLines: workbench ? (glass ? 1 : 2) : null,
                 maxLines: workbench ? 5 : null,
                 expands: !workbench,
                 keyboardType: TextInputType.multiline,
                 textInputAction: TextInputAction.newline,
                 textAlignVertical: TextAlignVertical.center,
                 decoration: InputDecoration(
-                  hintText: copy.localized(
-                    '询问桌游助手',
-                    'Ask the board game assistant',
-                  ),
+                  hintText: sky
+                      ? copy.localized(
+                          '写下今天的好心情或灵感…',
+                          'Write down a thought or idea…',
+                        )
+                      : copy.localized(
+                          '询问桌游助手',
+                          'Ask the board game assistant',
+                        ),
                   hintStyle: decorated
                       ? textStyle.copyWith(
                           color: fireside
                               ? FiresideComposerSurface.hintColor
                               : frostSnow
                               ? FrostSnowComposerSurface.hintColor
-                              : AmalfiComposerSurface.hintColor,
+                              : (sky
+                                    ? SkyComposerSurface.hint
+                                    : AmalfiComposerSurface.hintColor),
                         )
                       : null,
                   border: InputBorder.none,
@@ -683,7 +703,7 @@ class AssistantComposerState extends State<AssistantComposer>
               ),
             );
             Widget glassTool(Widget icon) =>
-                amalfi && !highContrast ? AmalfiGlassTool(child: icon) : icon;
+                glass && !highContrast ? AmalfiGlassTool(child: icon) : icon;
             final contextButton = Builder(
               builder: (buttonContext) => IconButton(
                 key: const ValueKey('assistant-context-button'),
@@ -705,7 +725,7 @@ class AssistantComposerState extends State<AssistantComposer>
                 icon: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    glassTool(Icon(Icons.add_rounded, size: amalfi ? 17 : 22)),
+                    glassTool(Icon(Icons.add_rounded, size: glass ? 17 : 22)),
                     if (widget.controller.assistantKnowledgeAvailable &&
                         (!widget.useGlobalMode ||
                             widget.controller.globalUseCurrentGameKnowledge))
@@ -718,8 +738,10 @@ class AssistantComposerState extends State<AssistantComposer>
                           decoration: BoxDecoration(
                             color: frostSnow
                                 ? const Color(0xFFBAE6FD)
-                                : amalfi
-                                ? AmalfiComposerSurface.cursorColor
+                                : glass
+                                ? (sky
+                                      ? SkyComposerSurface.cursor
+                                      : AmalfiComposerSurface.cursorColor)
                                 : palette.primary,
                             shape: BoxShape.circle,
                           ),
@@ -729,13 +751,23 @@ class AssistantComposerState extends State<AssistantComposer>
                 ),
               ),
             );
-            final model = AssistantModelSelector(
+            final skyLabel =
+                sky &&
+                (workbench || (!canExpandDraft && constraints.maxWidth >= 272));
+            final selector = AssistantModelSelector(
               controller: widget.controller,
               enabled: true,
               compact: true,
-              iconOnly: !workbench,
-              workbench: workbench,
-              workbenchBorder: amalfi && workbench
+              iconOnly: !workbench && !skyLabel,
+              leading: skyLabel
+                  ? const Icon(
+                      Icons.cloud_outlined,
+                      size: 15,
+                      color: SkyComposerSurface.cursor,
+                    )
+                  : null,
+              workbench: workbench || skyLabel,
+              workbenchBorder: glass && (workbench || skyLabel)
                   ? AmalfiComposerSurface.pillEdge
                   : null,
               workbenchFill: workbenchPillFill,
@@ -754,9 +786,26 @@ class AssistantComposerState extends State<AssistantComposer>
                   widget.onConfigureAi ??
                   () => Navigator.of(context).pushNamed('/settings/ai'),
             );
-            final insetAction = amalfi && !workbench;
+            final model = skyLabel && !workbench
+                ? SizedBox(
+                    height: 48,
+                    width: math.min(
+                      160.0,
+                      constraints.maxWidth - 2 * horizontalPad - 100,
+                    ),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: selector,
+                    ),
+                  )
+                : selector;
+            final insetAction = glass && !workbench;
             final actionDecoration = BoxDecoration(
-              color: fireside
+              color: sky
+                  ? (highContrast
+                        ? SkyComposerSurface.ink
+                        : SkyComposerSurface.cursor)
+                  : fireside
                   ? (enabled
                         ? FiresideComposerSurface.actionColor
                         : const Color(0xFFEFDBCB))
@@ -764,14 +813,16 @@ class AssistantComposerState extends State<AssistantComposer>
                   ? (enabled
                         ? FrostSnowComposerSurface.actionBackground
                         : FrostSnowComposerSurface.disabledActionBackground)
-                  : amalfi
+                  : glass
                   ? (enabled
                         ? AmalfiComposerSurface.actionBackground
                         : const Color(0xFFE1EBF2))
                   : (enabled
                         ? palette.textPrimary
                         : palette.disabledBackground),
-              gradient: amalfi && enabled && !highContrast
+              gradient: sky && !highContrast
+                  ? SkyComposerSurface.action
+                  : amalfi && enabled && !highContrast
                   ? AmalfiComposerSurface.actionGradient
                   : !workbench &&
                         fireside &&
@@ -779,7 +830,9 @@ class AssistantComposerState extends State<AssistantComposer>
                         !MediaQuery.highContrastOf(context)
                   ? FiresideComposerSurface.actionGradient
                   : null,
-              boxShadow: amalfi && enabled && !highContrast
+              boxShadow: sky && !highContrast
+                  ? SkyComposerSurface.shadows
+                  : amalfi && enabled && !highContrast
                   ? AmalfiComposerSurface.actionShadows
                   : !workbench &&
                         (fireside || frostSnow) &&
@@ -797,15 +850,18 @@ class AssistantComposerState extends State<AssistantComposer>
                   : null,
               borderRadius: BorderRadius.circular(24),
             );
-            final actionGlyph = AnimatedSwitcher(
-              duration: AppMotion.duration(context),
-              child: Icon(
-                actionIcon,
-                key: ValueKey(actionIcon),
-                size: amalfi ? 18 : 21,
-              ),
-            );
+            final actionGlyph = sky && !sending && !listening
+                ? SkyActionIcon(pulse: _sendPulse, voice: voiceAction)
+                : AnimatedSwitcher(
+                    duration: AppMotion.duration(context),
+                    child: Icon(
+                      actionIcon,
+                      key: ValueKey(actionIcon),
+                      size: glass ? 18 : 21,
+                    ),
+                  );
             final action = TooltipTheme(
+              key: _launchKey,
               data: TooltipTheme.of(
                 context,
               ).copyWith(triggerMode: TooltipTriggerMode.manual),
@@ -836,11 +892,11 @@ class AssistantComposerState extends State<AssistantComposer>
                         ? widget.onMicTap
                         : null,
                     style: IconButton.styleFrom(
-                      foregroundColor: fireside
+                      foregroundColor: fireside || sky
                           ? Colors.white
                           : frostSnow
                           ? FrostSnowComposerSurface.actionForeground
-                          : amalfi
+                          : glass
                           ? (highContrast
                                 ? Colors.black
                                 : AmalfiComposerSurface.actionForeground)
@@ -849,8 +905,10 @@ class AssistantComposerState extends State<AssistantComposer>
                           ? FiresideComposerSurface.toolColor
                           : frostSnow
                           ? FrostSnowComposerSurface.disabledActionForeground
-                          : amalfi
-                          ? AmalfiComposerSurface.hintColor
+                          : glass
+                          ? (sky
+                                ? SkyComposerSurface.hint
+                                : AmalfiComposerSurface.hintColor)
                           : palette.disabledForeground,
                       minimumSize: Size.square(toolSize),
                       maximumSize: Size.square(toolSize),
@@ -881,7 +939,7 @@ class AssistantComposerState extends State<AssistantComposer>
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      if (amalfi)
+                      if (glass)
                         Expanded(
                           child: Align(
                             alignment: Alignment.centerLeft,
@@ -908,7 +966,7 @@ class AssistantComposerState extends State<AssistantComposer>
                               listening
                                   ? Icons.stop_rounded
                                   : Icons.mic_none_rounded,
-                              size: amalfi ? 17 : 19,
+                              size: glass ? 17 : 19,
                             ),
                           ),
                         ),
@@ -943,7 +1001,7 @@ class AssistantComposerState extends State<AssistantComposer>
                               : 12),
                 padding: workbench
                     ? (decorated
-                          ? (amalfi
+                          ? (glass
                                 ? const EdgeInsets.fromLTRB(18, 9, 20, 13)
                                 : const EdgeInsets.fromLTRB(16, 11, 16, 11))
                           : const EdgeInsets.fromLTRB(12, 8, 12, 9))
@@ -1002,7 +1060,7 @@ class AssistantComposerState extends State<AssistantComposer>
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           field,
-                          if (amalfi) const SizedBox(height: 4),
+                          if (glass) SizedBox(height: sky ? 12 : 4),
                           toolbar,
                         ],
                       )
@@ -1032,7 +1090,7 @@ class AssistantComposerState extends State<AssistantComposer>
                           ),
                           if (canExpandDraft)
                             Positioned(
-                              left: wideDecorated || amalfi ? 104 : 48,
+                              left: wideDecorated || glass ? 104 : 48,
                               bottom: 0,
                               child: IconButton(
                                 key: const ValueKey('assistant-expand-draft'),
@@ -1055,8 +1113,8 @@ class AssistantComposerState extends State<AssistantComposer>
                           AnimatedPositioned(
                             duration: motion,
                             curve: AppMotion.curve,
-                            left: wideDecorated || amalfi ? 48 : null,
-                            right: wideDecorated || amalfi ? null : 48,
+                            left: wideDecorated || glass ? 48 : null,
+                            right: wideDecorated || glass ? null : 48,
                             bottom: expanded ? 0 : (contentHeight - 48) / 2,
                             child: ExcludeFocus(
                               excluding: !showModel,
@@ -1129,6 +1187,14 @@ class AssistantComposerState extends State<AssistantComposer>
                             : null,
                         child: composer,
                       ),
+                    )
+                  : sky
+                  ? SkyComposerSurface(
+                      controller: widget.textController,
+                      focused: _focused,
+                      sendPulse: _sendPulse,
+                      recording: listening,
+                      child: composer,
                     )
                   : amalfi
                   ? Padding(

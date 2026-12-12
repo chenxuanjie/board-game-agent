@@ -22,6 +22,7 @@ class AssistantModelSelector extends StatefulWidget {
     this.compact = false,
     this.iconOnly = false,
     this.workbench = false,
+    this.leading,
     this.workbenchBorder,
     this.workbenchFill,
     this.workbenchHover,
@@ -36,6 +37,7 @@ class AssistantModelSelector extends StatefulWidget {
   final bool compact;
   final bool iconOnly;
   final bool workbench;
+  final Widget? leading;
   final Color? workbenchBorder;
   final Color? workbenchFill;
   final Color? workbenchHover;
@@ -271,6 +273,10 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
                       color: widget.iconColor ?? palette.textPrimary,
                     )
                   else ...[
+                    if (widget.leading != null) ...[
+                      widget.leading!,
+                      const SizedBox(width: 6),
+                    ],
                     Flexible(
                       child: Text(
                         modelLabel,

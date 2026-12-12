@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'dart:ui' show ImageByteFormat, PointerDeviceKind;
+import 'dart:ui' show FragmentProgram, ImageByteFormat, PointerDeviceKind;
 
 import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
@@ -13,6 +13,9 @@ import 'package:board_game_agent/features/library/services/remote_asset_service.
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/skins/models/skin_shop_models.dart';
 import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
+import 'package:board_game_agent/ui/desktop/business_panes.dart';
+import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
+import 'package:board_game_agent/ui/shared/assistant/sky_scene.dart';
 import 'package:board_game_agent/ui/desktop/settings_pane.dart';
 import 'package:board_game_agent/ui/mobile/settings_screen.dart';
 import 'package:board_game_agent/ui/shared/assistant/amalfi_composer_surface.dart';
@@ -77,12 +80,14 @@ void main() {
           SkinShopCatalog.composerFiresideId,
           SkinShopCatalog.composerFrostSnowId,
           SkinShopCatalog.composerAmalfiId,
+          SkinShopCatalog.composerSkyId,
         ]);
         expect(composerSkins.map((SkinDefinition s) => s.priceCoins), <int>[
           0,
           50,
           100,
           100,
+          0,
         ]);
         expect(SkinShopCatalog.byId('composer_cinema_starlight'), isNull);
         expect(SkinShopCatalog.byId('composer_parchment_guild'), isNull);
@@ -424,7 +429,7 @@ void main() {
         // Switch to reserved future slots.
         for (final SkinSlot slot in <SkinSlot>[
           SkinSlot.chatBubble,
-          SkinSlot.workspaceBackdrop,
+
           SkinSlot.gameCard,
         ]) {
           final Finder tab = find.byKey(
@@ -1017,6 +1022,389 @@ void main() {
   });
 
   testWidgets(
+    'Sunlit pool previews only the background and leaves other slots alone',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final controller = _createController();
+      addTearDown(controller.dispose);
+      await controller.equipSkin(
+        SkinSlot.composer,
+        SkinShopCatalog.composerSkyId,
+      );
+      final bubble = controller.equippedSkinIdFor(SkinSlot.chatBubble);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          builder: _reduceMotion,
+          home: SkinShopScreen(
+            controller: controller,
+            initialSlot: SkinSlot.workspaceBackdrop,
+            desktop: false,
+          ),
+        ),
+      );
+      final item = find.byKey(
+        const ValueKey('skin-shop-item-${SkinShopCatalog.sunlitPoolId}'),
+      );
+      await tester.ensureVisible(item);
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+      expect(find.byType(SunlitPoolScene), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('skin-shop-sandbox-input')),
+        findsNothing,
+      );
+      final action = find.byKey(const ValueKey('skin-shop-primary-action'));
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      final saved = SkinShopState.fromMap(controller.skinShopState.toMap());
+      expect(
+        saved.equippedIdFor(SkinSlot.workspaceBackdrop),
+        SkinShopCatalog.sunlitPoolId,
+      );
+      expect(
+        saved.equippedIdFor(SkinSlot.composer),
+        SkinShopCatalog.composerSkyId,
+      );
+      expect(saved.equippedIdFor(SkinSlot.chatBubble), bubble);
+      expect(controller.canClaimFreeSkin, isTrue);
+    },
+  );
+
+  testWidgets(
+    'Sunlit pool shader spans history, handles input and keeps the default composer',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final controller = _createController();
+      addTearDown(controller.dispose);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await _loadBackdropFonts(tester);
+      // Load the actual shader asset outside the fake animation clock.
+      final program = await tester.runAsync(
+        () => FragmentProgram.fromAsset(SunlitPoolScene.asset),
+      );
+      expect(program, isNotNull);
+      await controller.equipSkin(
+        SkinSlot.workspaceBackdrop,
+        SkinShopCatalog.sunlitPoolId,
+      );
+      controller.openGlobalAssistant();
+      for (final wide in [true, false]) {
+        tester.view.physicalSize = wide
+            ? const Size(1000, 690)
+            : const Size(390, 840);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            builder: (_, child) => RepaintBoundary(
+              key: const ValueKey('sky-capture'),
+              child: child,
+            ),
+            home: wide
+                ? Scaffold(body: DesktopAssistantPane(controller: controller))
+                : AssistantChatScreen(
+                    controller: controller,
+                    useGlobalMode: true,
+                  ),
+          ),
+        );
+        await tester.pump();
+        final pool = find.byType(SunlitPoolScene);
+        expect(pool, findsOneWidget);
+        expect(find.byType(SkyScene), findsNothing);
+        expect(find.byType(SkyComposerSurface), findsNothing);
+        if (wide) {
+          final history = find.byKey(
+            const ValueKey('desktop-conversation-sidebar'),
+          );
+          expect(find.ancestor(of: history, matching: pool), findsOneWidget);
+          expect(tester.widget<Material>(history).color, Colors.transparent);
+        }
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: const Offset(32, 140));
+        await mouse.moveTo(const Offset(112, 142));
+        await mouse.removePointer();
+        await tester.tapAt(
+          wide ? const Offset(145, 440) : const Offset(280, 555),
+        );
+        for (var i = 0; i < 14; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        await _captureSky(tester, wide ? 'pool-wide' : 'pool-phone');
+        await tester.enterText(
+          find.byKey(const ValueKey('assistant-draft')),
+          '泳池测试',
+        );
+        await tester.pump();
+        expect(find.text('泳池测试'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      }
+    },
+  );
+
+  testWidgets(
+    'Sky skins equip separately, restore and render on both assistant pages',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final controller = _createController();
+      addTearDown(controller.dispose);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      tester.view.physicalSize = const Size(1000, 690);
+      await controller.equipSkin(
+        SkinSlot.composer,
+        SkinShopCatalog.composerSkyId,
+      );
+      expect(
+        controller.equippedSkinIdFor(SkinSlot.workspaceBackdrop),
+        SkinSlot.workspaceBackdrop.defaultSkinId,
+      );
+      await controller.equipSkin(
+        SkinSlot.workspaceBackdrop,
+        SkinShopCatalog.noonSkyId,
+      );
+      expect(controller.canClaimFreeSkin, isTrue);
+      final saved = SkinShopState.fromMap(controller.skinShopState.toMap());
+      expect(
+        saved.equippedIdFor(SkinSlot.composer),
+        SkinShopCatalog.composerSkyId,
+      );
+      expect(
+        saved.equippedIdFor(SkinSlot.workspaceBackdrop),
+        SkinShopCatalog.noonSkyId,
+      );
+      controller.openGlobalAssistant();
+      await _loadBackdropFonts(tester);
+      for (final wide in [true, false]) {
+        tester.view.physicalSize = wide
+            ? const Size(1000, 690)
+            : const Size(390, 840);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            builder: (_, child) => RepaintBoundary(
+              key: const ValueKey('sky-capture'),
+              child: child,
+            ),
+            home: wide
+                ? Scaffold(body: DesktopAssistantPane(controller: controller))
+                : AssistantChatScreen(
+                    controller: controller,
+                    useGlobalMode: true,
+                  ),
+          ),
+        );
+        await tester.pump();
+        expect(find.byType(SkyScene), findsOneWidget);
+        expect(find.byType(SkyComposerSurface), findsOneWidget);
+        await tester.enterText(
+          find.byKey(const ValueKey('assistant-draft')),
+          '适合晴朗周末的桌游有哪些？',
+        );
+        for (var i = 0; i < 24; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        await _captureSky(tester, wide ? 'wide' : 'phone');
+        if (wide) {
+          final history = find.byKey(
+            const ValueKey('desktop-conversation-sidebar'),
+          );
+          expect(
+            find.ancestor(of: history, matching: find.byType(SkyScene)),
+            findsOneWidget,
+          );
+          expect(tester.widget<Material>(history).color, Colors.transparent);
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          await mouse.addPointer(location: const Offset(120, 186));
+          await mouse.moveTo(const Offset(410, 209));
+          await tester.pump(const Duration(milliseconds: 32));
+          await mouse.removePointer();
+          await controller.equipSkin(
+            SkinSlot.workspaceBackdrop,
+            SkinSlot.workspaceBackdrop.defaultSkinId,
+          );
+          await tester.pump();
+          expect(find.byType(SkyScene), findsNothing);
+          expect(
+            tester.widget<Material>(history).color,
+            isNot(Colors.transparent),
+          );
+          expect(find.text('适合晴朗周末的桌游有哪些？'), findsOneWidget);
+          await controller.equipSkin(
+            SkinSlot.workspaceBackdrop,
+            SkinShopCatalog.noonSkyId,
+          );
+          await tester.pump();
+        } else {
+          await tester.tap(
+            find.byKey(const ValueKey('assistant-conversations-trigger')),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 450));
+          expect(
+            find.ancestor(
+              of: find.byKey(const ValueKey('assistant-conversation-drawer')),
+              matching: find.byType(SkyScene),
+            ),
+            findsOneWidget,
+          );
+          await _captureSky(tester, 'drawer');
+          Navigator.of(
+            tester.element(
+              find.byKey(const ValueKey('assistant-conversation-drawer')),
+            ),
+          ).pop();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 450));
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      }
+      await controller.equipSkin(
+        SkinSlot.workspaceBackdrop,
+        SkinSlot.workspaceBackdrop.defaultSkinId,
+      );
+      expect(
+        controller.equippedSkinIdFor(SkinSlot.composer),
+        SkinShopCatalog.composerSkyId,
+      );
+    },
+  );
+
+  testWidgets(
+    'Sky sends launch from the action, preserve the draft and pause offscreen',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final controller = _createController();
+      final draft = TextEditingController();
+      addTearDown(controller.dispose);
+      addTearDown(draft.dispose);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 720);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetViewInsets);
+      await controller.equipSkin(
+        SkinSlot.composer,
+        SkinShopCatalog.composerSkyId,
+      );
+      var sent = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          home: RepaintBoundary(
+            key: const ValueKey('sky-capture'),
+            child: Scaffold(
+              body: SkyScene(
+                morning: true,
+                child: Align(
+                  alignment: Alignment.center,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: AssistantComposer(
+                      controller: controller,
+                      textController: draft,
+                      useGlobalMode: true,
+                      onSend: () async {
+                        sent++;
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final input = find.byKey(const ValueKey('assistant-draft'));
+      await tester.tap(input);
+      await tester.pump();
+      await tester.enterText(input, '打字时，光标旁升起一缕云');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tap(find.byKey(const ValueKey('assistant-composer-send')));
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      expect(sent, 1);
+      expect(
+        tester
+            .widget<SkyComposerSurface>(find.byType(SkyComposerSurface))
+            .sendPulse,
+        1,
+      );
+      await _captureSky(tester, 'takeoff');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      tester.view.physicalSize = const Size(320, 720);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(draft.text, '打字时，光标旁升起一缕云');
+      expect(tester.takeException(), isNull);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      try {
+        await tester.pump(const Duration(seconds: 1));
+        expect(tester.hasRunningAnimations, isFalse);
+      } finally {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      }
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Sky backdrop preview supports independent equip and reduced motion',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final controller = _createController();
+      addTearDown(controller.dispose);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          builder: _reduceMotion,
+          home: SkinShopScreen(
+            controller: controller,
+            initialSlot: SkinSlot.workspaceBackdrop,
+            desktop: false,
+          ),
+        ),
+      );
+      final item = find.byKey(
+        const ValueKey('skin-shop-item-${SkinShopCatalog.morningSkyId}'),
+      );
+      await tester.ensureVisible(item);
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SkyScene>(find.byType(SkyScene)).morning, isTrue);
+      final action = find.byKey(const ValueKey('skin-shop-primary-action'));
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(
+        controller.equippedSkinIdFor(SkinSlot.workspaceBackdrop),
+        SkinShopCatalog.morningSkyId,
+      );
+      expect(
+        controller.equippedSkinIdFor(SkinSlot.composer),
+        SkinSlot.composer.defaultSkinId,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'Amalfi previews, equips and keeps the editor across viewport changes',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
@@ -1317,6 +1705,37 @@ Future<void> _captureAmalfi(WidgetTester tester, String variant) async {
       await File(
         '$path/amalfi-$variant.png',
       ).writeAsBytes(png!.buffer.asUint8List());
+    } finally {
+      image.dispose();
+    }
+  });
+}
+
+Future<void> _loadBackdropFonts(WidgetTester tester) async {
+  if (Platform.environment.containsKey('SKY_CAPTURE_DIR')) {
+    await tester.runAsync(() async {
+      await (FontLoader('Noto Sans SC')
+            ..addFont(rootBundle.load('assets/fonts/NotoSansSC-Variable.ttf')))
+          .load();
+      await (FontLoader(
+        'MaterialIcons',
+      )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+    });
+  }
+}
+
+Future<void> _captureSky(WidgetTester tester, String variant) async {
+  final path = Platform.environment['SKY_CAPTURE_DIR'];
+  if (path == null) return;
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(const ValueKey('sky-capture')),
+  );
+  await tester.runAsync(() async {
+    final image = await boundary.toImage();
+    try {
+      final png = await image.toByteData(format: ImageByteFormat.png);
+      await Directory(path).create(recursive: true);
+      await File('$path/$variant.png').writeAsBytes(png!.buffer.asUint8List());
     } finally {
       image.dispose();
     }

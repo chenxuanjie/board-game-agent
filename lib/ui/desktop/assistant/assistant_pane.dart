@@ -136,14 +136,22 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
           final width = widget.viewportWidth ?? constraints.maxWidth;
           final workbench = !DesktopResponsive.isNarrow(width);
           if (!workbench) {
-            return _DesktopAssistantEmptyPane(controller: controller);
+            return AssistantBackdrop(
+              controller: controller,
+              builder: (_) =>
+                  _DesktopAssistantEmptyPane(controller: controller),
+            );
           }
           final palette = DesktopAssistantColors.palette(context);
           return Theme(
             data: DesktopAssistantColors.theme(context),
             child: ColoredBox(
               color: palette.pageBackground,
-              child: _DesktopAssistantEmptyPane(controller: controller),
+              child: AssistantBackdrop(
+                controller: controller,
+                builder: (_) =>
+                    _DesktopAssistantEmptyPane(controller: controller),
+              ),
             ),
           );
         },
@@ -219,73 +227,77 @@ class DesktopAssistantPaneState extends State<DesktopAssistantPane> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  ColoredBox(
-                    color: workbench
-                        ? palette.pageBackground
-                        : Colors.transparent,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (pinnedHistory)
-                          ExcludeFocus(
-                            key: const ValueKey('assistant-history-slot'),
-                            excluding: !showHistory,
-                            child: Offstage(
-                              offstage: !showHistory,
-                              child: SizedBox(
-                                width: pinnedInspector ? 260 : 232,
-                                child: ConversationHistoryPanel(
-                                  controller: controller,
-                                  persistent: true,
-                                  closeTriggerKey: showHistory
-                                      ? const ValueKey(
-                                          'assistant-conversations-trigger',
-                                        )
-                                      : null,
-                                  closeFocusNode: _historyCloseFocus,
-                                  onNewConversation: _creating
-                                      ? null
-                                      : _createConversation,
-                                  onClose: () {
-                                    final restoreFocus =
-                                        _historyCloseFocus.hasFocus;
-                                    setState(() => _historyCollapsed = true);
-                                    if (restoreFocus) {
-                                      WidgetsBinding.instance
-                                          .addPostFrameCallback((_) {
-                                            if (mounted && _historyCollapsed) {
-                                              _historyToggleFocus
-                                                  .requestFocus();
-                                            }
-                                          });
-                                    }
-                                  },
+                  AssistantBackdrop(
+                    controller: controller,
+                    builder: (context) => ColoredBox(
+                      color: workbench && !AssistantBackdrop.active(context)
+                          ? palette.pageBackground
+                          : Colors.transparent,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (pinnedHistory)
+                            ExcludeFocus(
+                              key: const ValueKey('assistant-history-slot'),
+                              excluding: !showHistory,
+                              child: Offstage(
+                                offstage: !showHistory,
+                                child: SizedBox(
+                                  width: pinnedInspector ? 260 : 232,
+                                  child: ConversationHistoryPanel(
+                                    controller: controller,
+                                    persistent: true,
+                                    closeTriggerKey: showHistory
+                                        ? const ValueKey(
+                                            'assistant-conversations-trigger',
+                                          )
+                                        : null,
+                                    closeFocusNode: _historyCloseFocus,
+                                    onNewConversation: _creating
+                                        ? null
+                                        : _createConversation,
+                                    onClose: () {
+                                      final restoreFocus =
+                                          _historyCloseFocus.hasFocus;
+                                      setState(() => _historyCollapsed = true);
+                                      if (restoreFocus) {
+                                        WidgetsBinding.instance
+                                            .addPostFrameCallback((_) {
+                                              if (mounted &&
+                                                  _historyCollapsed) {
+                                                _historyToggleFocus
+                                                    .requestFocus();
+                                              }
+                                            });
+                                      }
+                                    },
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        Expanded(
-                          key: const ValueKey('assistant-chat-slot'),
-                          child: LayoutBuilder(
-                            builder: (context, chatBox) => _chat(
-                              context,
-                              conversation: conversation,
-                              game: game,
-                              hasMessages: messages.isNotEmpty,
-                              width: chatBox.maxWidth,
-                              workbench: workbench,
-                              pinnedHistory: pinnedHistory,
-                              showHistory: showHistory,
-                              showInspector: showInspector,
+                          Expanded(
+                            key: const ValueKey('assistant-chat-slot'),
+                            child: LayoutBuilder(
+                              builder: (context, chatBox) => _chat(
+                                context,
+                                conversation: conversation,
+                                game: game,
+                                hasMessages: messages.isNotEmpty,
+                                width: chatBox.maxWidth,
+                                workbench: workbench,
+                                pinnedHistory: pinnedHistory,
+                                showHistory: showHistory,
+                                showInspector: showInspector,
+                              ),
                             ),
                           ),
-                        ),
-                        SizedBox(
-                          width: showInspector && pinnedInspector
-                              ? inspectorWidth
-                              : 0,
-                        ),
-                      ],
+                          SizedBox(
+                            width: showInspector && pinnedInspector
+                                ? inspectorWidth
+                                : 0,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   if (overlay)

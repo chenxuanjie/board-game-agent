@@ -16,6 +16,7 @@ extension _DesktopConversationSidebar on _ConversationHistoryPanelState {
     final controller = widget.controller;
     final copy = controller.copy;
     final palette = AppPalette.of(context);
+    final sky = SkyScene.active(context);
     final headerHeight = DesktopAssistantColors.headerHeight(context);
     final showShortcut = MediaQuery.textScalerOf(context).scale(12) <= 16.5;
     final gameNames = {
@@ -53,7 +54,9 @@ extension _DesktopConversationSidebar on _ConversationHistoryPanelState {
       },
       child: Material(
         key: const ValueKey('desktop-conversation-sidebar'),
-        color: palette.surfaceContainer,
+        color: AssistantBackdrop.active(context)
+            ? Colors.transparent
+            : palette.surfaceContainer,
         child: DecoratedBox(
           decoration: BoxDecoration(
             border: Border(right: BorderSide(color: palette.outline)),
@@ -158,7 +161,9 @@ extension _DesktopConversationSidebar on _ConversationHistoryPanelState {
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 38),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    backgroundColor: palette.textPrimary,
+                    backgroundColor: sky
+                        ? palette.primary
+                        : palette.textPrimary,
                     foregroundColor: palette.surface,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,

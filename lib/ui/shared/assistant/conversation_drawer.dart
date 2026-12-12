@@ -12,6 +12,7 @@ import '../../../core/theme/app_palette.dart';
 import '../../../features/assistant/models/ai_conversation.dart';
 import 'assistant_toolbar_icon.dart';
 import 'assistant_motion.dart';
+import 'sky_scene.dart';
 import 'desktop_assistant_colors.dart';
 
 part 'desktop_conversation_sidebar.dart';
@@ -72,10 +73,14 @@ Future<void> showConversationDrawer(
                         height: double.infinity,
                         child: _DrawerMotion(
                           animation: animation,
-                          child: ConversationHistoryPanel(
+                          child: AssistantBackdrop(
                             controller: controller,
-                            onClose: () => Navigator.of(context).pop(),
-                            onOpenConversation: onOpenConversation,
+                            builder: (context) => ConversationHistoryPanel(
+                              controller: controller,
+                              onClose: () => Navigator.of(context).pop(),
+                              onOpenConversation: onOpenConversation,
+                            ),
+                            clipRadius: 24,
                           ),
                         ),
                       ),
@@ -409,8 +414,10 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
         label: copy.conversationDrawerTitle,
         child: Material(
           key: const ValueKey('assistant-conversation-drawer'),
-          color: palette.surface,
-          elevation: 16,
+          color: AssistantBackdrop.active(context)
+              ? Colors.transparent
+              : palette.surface,
+          elevation: AssistantBackdrop.active(context) ? 0 : 16,
           shadowColor: Colors.black.withValues(alpha: isDark ? .45 : .18),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
@@ -471,7 +478,9 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
                         ),
                   label: Text(copy.newConversation),
                   style: FilledButton.styleFrom(
-                    backgroundColor: palette.textPrimary,
+                    backgroundColor: SkyScene.active(context)
+                        ? palette.primary
+                        : palette.textPrimary,
                     foregroundColor: palette.surface,
                     minimumSize: const Size(0, 46),
                     shape: RoundedRectangleBorder(

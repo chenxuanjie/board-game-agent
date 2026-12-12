@@ -13,6 +13,7 @@ import '../../core/theme/app_palette.dart';
 import '../shared/assistant/ai_run_activity.dart';
 import '../shared/assistant/assistant_context_menu.dart';
 import '../shared/assistant/assistant_presentation.dart';
+import '../shared/assistant/sky_scene.dart';
 import '../shared/assistant/assistant_view_state.dart';
 import '../shared/assistant/conversation_drawer.dart';
 import '../shared/assistant/message_bubble.dart';
@@ -147,7 +148,11 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AssistantBackdrop(controller: widget.controller, builder: _chat);
+
+  Widget _chat(BuildContext context) {
+    final backdrop = AssistantBackdrop.active(context);
     final controller = widget.controller;
     final copy = controller.copy;
     final screenWidth = MediaQuery.sizeOf(context).width;
@@ -198,6 +203,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     );
 
     return Scaffold(
+      backgroundColor: backdrop ? Colors.transparent : null,
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         toolbarHeight: 60,
@@ -332,7 +338,12 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                               gradient: LinearGradient(
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
-                                colors: showRuleSearchNotice
+                                colors: backdrop
+                                    ? [
+                                        palette.surface.withValues(alpha: .5),
+                                        palette.surface.withValues(alpha: 0),
+                                      ]
+                                    : showRuleSearchNotice
                                     ? <Color>[
                                         palette.pageBackground,
                                         palette.pageBackground.withValues(
@@ -357,7 +368,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                                           alpha: 0,
                                         ),
                                       ],
-                                stops: showRuleSearchNotice
+                                stops: backdrop || showRuleSearchNotice
                                     ? const <double>[0, 1]
                                     : const <double>[
                                         0,

@@ -8,6 +8,7 @@ import '../../core/theme/app_palette.dart';
 import '../../core/theme/color_scheme_option.dart';
 import '../../features/skins/models/skin_shop_models.dart';
 import 'assistant/amalfi_composer_surface.dart';
+import 'assistant/sky_scene.dart';
 import 'assistant/fireside_composer_surface.dart';
 import 'assistant/frost_snow_composer_surface.dart';
 import 'skin_shop_kit/skin_shop_kit.dart';
@@ -283,15 +284,6 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
       label: copy.localized('界面氛围', 'Workspace Vibe'),
       icon: Icons.wallpaper_rounded,
       tabKey: const ValueKey<String>('skin-shop-slot-workspace_backdrop'),
-      comingSoonBadgeLabel: copy.localized('即将开放', 'Coming soon'),
-      comingSoonTitle: copy.localized(
-        '界面氛围皮肤筹备中',
-        'Workspace ambience coming soon',
-      ),
-      comingSoonDescription: copy.localized(
-        '已为工作区氛围预留槽位，后续可叠加桌布质感、书房木纹或季节限定光影背景。',
-        'Reserved for ambient workspace overlays such as tabletop textures, warm study grain, and seasonal lighting.',
-      ),
     ),
     SkinShopSlotSpec(
       id: SkinSlot.gameCard.code,
@@ -346,13 +338,47 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
       preferDarkStage: skin.recommendedTheme == ColorSchemeOption.spatialCinema,
       thumbnailBuilder: (BuildContext context) =>
           _ComposerSkinThumbnail(skinId: skin.id),
-      stagePreviewBuilder: (BuildContext context, bool previewDark) =>
-          _SkinComposerSandboxPreview(
-            skinId: skin.id,
-            previewDark: previewDark,
-            isChinese: copy.isChinese,
-            desktop: widget.desktop,
+      stagePreviewBuilder: (context, previewDark) {
+        final backdrop = skin.slot == SkinSlot.workspaceBackdrop;
+        if (backdrop && skin.isBuiltInDefault) {
+          return SizedBox(
+            height: 150,
+            child: Center(
+              child: Icon(
+                Icons.wallpaper_rounded,
+                size: 42,
+                color: previewDark ? Colors.white60 : Colors.black45,
+              ),
+            ),
+          );
+        }
+        if (skin.id == SkinShopCatalog.sunlitPoolId) {
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SunlitPoolScene(
+              dark: previewDark,
+              child: const SizedBox(width: double.infinity, height: 224),
+            ),
+          );
+        }
+        final sandbox = _SkinComposerSandboxPreview(
+          skinId: backdrop ? SkinShopCatalog.composerSkyId : skin.id,
+          previewDark: previewDark,
+          isChinese: copy.isChinese,
+          desktop: widget.desktop,
+        );
+        if (!backdrop) return sandbox;
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: SkyScene(
+            morning: skin.id == SkinShopCatalog.morningSkyId,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 90, bottom: 20),
+              child: sandbox,
+            ),
           ),
+        );
+      },
     );
   }
 
@@ -658,7 +684,9 @@ class _SkinComposerSandboxPreviewState
     return (focusBoost + typingBoost).clamp(0.0, 1.0);
   }
 
+  final _sendKey = GlobalKey();
   void _handleSandboxSend() {
+    SkyScene.launch(context, _sendKey.currentContext);
     setState(() {
       _textController.clear();
       _sendPulse++;
@@ -680,7 +708,8 @@ class _SkinComposerSandboxPreviewState
     final bool decorated =
         fireside ||
         frostSnow ||
-        widget.skinId == SkinShopCatalog.composerAmalfiId;
+        widget.skinId == SkinShopCatalog.composerAmalfiId ||
+        widget.skinId == SkinShopCatalog.composerSkyId;
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
@@ -749,6 +778,34 @@ class _SkinComposerSandboxPreviewState
                   chipLabel: widget.isChinese ? '冰霜落雪' : 'Frost & Snow',
                   chipIcon: Icons.ac_unit_rounded,
                   frostSnow: true,
+                  compact: compactPreview,
+                ),
+              ),
+            ),
+          ),
+          SkinShopCatalog.composerSkyId => Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: compactPreview ? 8 : 24,
+              vertical: 12,
+            ),
+            child: SkyComposerSurface(
+              controller: _textController,
+              focused: _focusNode.hasFocus,
+              sendPulse: _sendPulse,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                child: _composerInner(
+                  textColor: SkyComposerSurface.ink,
+                  hintColor: SkyComposerSurface.hint,
+                  cursorColor: SkyComposerSurface.cursor,
+                  hintText: hintText,
+                  chipColor: const Color(0xb8ffffff),
+                  chipTextColor: SkyComposerSurface.tool,
+                  sendBackground: SkyComposerSurface.cursor,
+                  sendForeground: Colors.white,
+                  sendGradient: SkyComposerSurface.action,
+                  chipLabel: widget.isChinese ? '晴空助手' : 'Clear Sky',
+                  chipIcon: Icons.cloud_outlined,
                   compact: compactPreview,
                 ),
               ),
@@ -957,16 +1014,24 @@ class _SkinComposerSandboxPreviewState
                         )
                       : null,
                   child: InkWell(
+                    key: _sendKey,
                     onTap: _handleSandboxSend,
                     borderRadius: BorderRadius.circular(999),
                     child: SizedBox(
                       width: large ? 40 : 30,
                       height: large ? 40 : 30,
-                      child: Icon(
-                        Icons.arrow_upward_rounded,
-                        size: large ? 20 : 16,
-                        color: sendForeground,
-                      ),
+                      child: widget.skinId == SkinShopCatalog.composerSkyId
+                          ? Center(
+                              child: SkyActionIcon(
+                                pulse: _sendPulse,
+                                voice: false,
+                              ),
+                            )
+                          : Icon(
+                              Icons.arrow_upward_rounded,
+                              size: large ? 20 : 16,
+                              color: sendForeground,
+                            ),
                     ),
                   ),
                 ),
@@ -991,6 +1056,70 @@ class _ComposerSkinThumbnail extends StatelessWidget {
       SkinShopCatalog.composerFiresideId => _buildFiresideThumb(),
       SkinShopCatalog.composerFrostSnowId => _buildFrostSnowThumb(),
       SkinShopCatalog.composerAmalfiId => _buildAmalfiThumb(),
+      SkinShopCatalog.composerSkyId ||
+      SkinShopCatalog.noonSkyId ||
+      SkinShopCatalog.morningSkyId => DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              skinId == SkinShopCatalog.morningSkyId
+                  ? const Color(0xff9bcdfa)
+                  : const Color(0xff4da4f4),
+              const Color(0xffeff9ff),
+            ],
+          ),
+        ),
+        child: Center(
+          child: skinId == SkinShopCatalog.composerSkyId
+              ? Container(
+                  height: 38,
+                  margin: const EdgeInsets.symmetric(horizontal: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 9),
+                  decoration: BoxDecoration(
+                    color: const Color(0xeaffffff),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Colors.white),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(
+                        Icons.cloud_outlined,
+                        color: SkyComposerSurface.cursor,
+                        size: 16,
+                      ),
+                      Spacer(),
+                      Icon(
+                        Icons.near_me_outlined,
+                        color: SkyComposerSurface.cursor,
+                        size: 18,
+                      ),
+                    ],
+                  ),
+                )
+              : const Icon(
+                  Icons.flight_takeoff_rounded,
+                  color: Colors.white,
+                  size: 40,
+                ),
+        ),
+      ),
+      SkinShopCatalog.sunlitPoolId => const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topRight,
+            end: Alignment.bottomLeft,
+            colors: [Color(0xffe1faff), Color(0xff81d8fc)],
+          ),
+        ),
+        child: Center(
+          child: Icon(Icons.pool_rounded, color: Color(0xff0877a4), size: 38),
+        ),
+      ),
+      'workspace_backdrop_default' => const Center(
+        child: Icon(Icons.wallpaper_rounded),
+      ),
       _ => _buildDefaultThumb(context),
     };
   }

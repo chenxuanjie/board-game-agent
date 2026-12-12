@@ -21,6 +21,7 @@ import '../../core/theme/app_palette.dart';
 import '../../core/localization/app_copy.dart';
 import '../shared/assistant/ai_run_activity.dart';
 import '../shared/assistant/assistant_presentation.dart';
+import '../shared/assistant/sky_scene.dart';
 import '../shared/assistant/assistant_view_state.dart';
 import '../shared/assistant/assistant_toolbar_icon.dart';
 import '../shared/assistant/desktop_assistant_colors.dart';

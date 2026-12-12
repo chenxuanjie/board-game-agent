@@ -2,10 +2,7 @@ import '../../../core/theme/color_scheme_option.dart';
 
 /// Extensible customization slots managed by the Skin Shop.
 ///
-/// Only [composer] carries purchasable/claimable skins initially; additional
-/// slots are modeled up front so future cosmetic categories (chat bubbles,
-/// workspace backdrops, board-game card frames) drop in without changing state
-/// persistence or shop routing.
+/// Composer and workspace skins are independent, including their defaults.
 enum SkinSlot {
   composer(code: 'composer', defaultSkinId: 'composer_default'),
   chatBubble(code: 'chat_bubble', defaultSkinId: 'chat_bubble_default'),
@@ -133,6 +130,11 @@ abstract final class SkinShopCatalog {
   static const String composerFrostSnowId = 'composer_frost_snow';
   static const String composerAmalfiId = 'composer_amalfi_coast';
 
+  static const composerSkyId = 'composer_clear_sky';
+  static const noonSkyId = 'workspace_clear_sky';
+  static const sunlitPoolId = 'workspace_sunlit_pool';
+  static const morningSkyId = 'workspace_morning_sky';
+
   static const List<SkinDefinition> all = <SkinDefinition>[
     SkinDefinition(
       id: composerDefaultId,
@@ -169,6 +171,37 @@ abstract final class SkinShopCatalog {
       priceCoins: 100,
       recommendedTheme: null,
     ),
+    SkinDefinition(
+      id: composerSkyId,
+      slot: SkinSlot.composer,
+      nameZh: '晴空流云',
+      nameEn: 'Clear Sky',
+    ),
+    SkinDefinition(
+      id: 'workspace_backdrop_default',
+      slot: SkinSlot.workspaceBackdrop,
+      nameZh: '默认背景',
+      nameEn: 'Default backdrop',
+      isBuiltInDefault: true,
+    ),
+    SkinDefinition(
+      id: noonSkyId,
+      slot: SkinSlot.workspaceBackdrop,
+      nameZh: '午后晴空',
+      nameEn: 'Afternoon Sky',
+    ),
+    SkinDefinition(
+      id: morningSkyId,
+      slot: SkinSlot.workspaceBackdrop,
+      nameZh: '晨曦淡蓝',
+      nameEn: 'Morning Sky',
+    ),
+    SkinDefinition(
+      id: sunlitPoolId,
+      slot: SkinSlot.workspaceBackdrop,
+      nameZh: '日光泳池',
+      nameEn: 'Sunlit Pool',
+    ),
   ];
 
   static final Map<String, SkinDefinition> _byId = <String, SkinDefinition>{
@@ -176,6 +209,8 @@ abstract final class SkinShopCatalog {
   };
 
   static final Set<String> builtInDefaultIds = <String>{
+    // Included skins are available without spending the first-free-pick reward.
+    composerSkyId, noonSkyId, morningSkyId, sunlitPoolId,
     for (final SkinSlot slot in SkinSlot.values) slot.defaultSkinId,
     for (final SkinDefinition skin in all)
       if (skin.isBuiltInDefault) skin.id,
