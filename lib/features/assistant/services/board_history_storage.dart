@@ -67,6 +67,9 @@ final class BoardHistoryStorage
         (personal && excludingConversationId != null
             ? const <String>[]
             : conversations.keys);
+    // Dart 3.11.5's Web compiler crashes on an inline const constructor
+    // in the value of a null-aware map entry. Keep the deletion marker here.
+    const deletion = AssistantHistoryChange<Map<String, dynamic>>(null);
     final changes = <String, AssistantHistoryChange<Map<String, dynamic>>>{
       for (final id in ids)
         if (id != excludingConversationId &&
@@ -74,9 +77,8 @@ final class BoardHistoryStorage
           id: AssistantHistoryChange(conversations[id]!.toMap()),
       if (!personal)
         for (final id in _encoded.keys)
-          if (conversations[id]?.isDraft != false)
-            id: const AssistantHistoryChange(null),
-      ?excludingConversationId: const AssistantHistoryChange(null),
+          if (conversations[id]?.isDraft != false) id: deletion,
+      ?excludingConversationId: deletion,
       if (replacement != null && !replacement.isDraft)
         replacement.id: AssistantHistoryChange(replacement.toMap()),
     };
