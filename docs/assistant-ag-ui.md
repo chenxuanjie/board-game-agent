@@ -11,7 +11,7 @@
 SSE 解析通过公共助手的 `AgUiClient` 调用锁定的 `openai_dart`，中断和恢复使用当前 AG-UI Python 适配器的 `resume[]`、`RUN_FINISHED.outcome`。升级时复验 SSE 收尾、工具标识关联、取消和恢复。NAS 登录、代理 SSE 和容器重启属于现场验证。
 
 <a id="shared-agent"></a>
-## 公共助手里程碑二 · 阶段 0 与 1
+## 公共助手里程碑二 · 阶段 0 至 2
 
 [返回系统架构](system-architecture.md#system)
 
@@ -24,7 +24,7 @@ SSE 解析通过公共助手的 `AgUiClient` 调用锁定的 `openai_dart`，中
 | 账号模型 | 桌游自行 POST、解析流和恢复中断，小车经公共客户端查询远程运行 | 阶段 1 共用传输与事件校验。保留两种后台请求格式和恢复策略 |
 | 自定义模型 | 桌游走 Responses 规则工作流，小车把 Chat Completions 转为 AG-UI 事件 | 公共包负责请求大小估算与事件转换。应用保留端点、预算上限、模型策略、提示词和资料选择 |
 | 工具 | 桌游提供规则证据、排行、收藏、投票与评论，小车未启用相同的客户端工具 | 公共包负责工具登记、关联、去重、超时和回执。授权、二次确认与具体操作仍在桌游 |
-| 会话与交互 | 桌游 `AssistantSessionController` 和页面混入，小车公共 `AssistantConversation` 与 `AssistantWorkspace` | 阶段 2 对齐独立草稿、反向选区、阅读位置、生成中切换、重试、听写和搜索。保留账号清理顺序 |
+| 会话与交互 | 桌游 `AssistantSessionController` 和页面混入，小车公共 `AssistantConversation` 与 `AssistantWorkspace` | 阶段 2 已共用独立草稿、反向选区、阅读位置、生成中切换、重试、听写和搜索。保留账号清理顺序 |
 | 聊天界面 | 桌游宽窄屏与空间影院共用 Markdown，小车使用公共 `AssistantPage` | 阶段 3 对齐气泡、输入栏、历史和布局。保留四套皮肤、规则依据侧栏、弹层、PDF 跳页、字体缩放和减少动画 |
 | 服务与数据 | 桌游本地会话库、个人库、模型设置和语音，小车使用公共服务及宿主适配 | 阶段 4 先适配后复用。保留游客与账号隔离、存储键、数据库、PowerSync 队列和账号排空屏障 |
 | 最终清理 | 各应用仍有自身的界面和服务 | 阶段 5 复查功能、依赖边界和两端回归，再删除被替代的实现 |
@@ -45,3 +45,20 @@ SSE 解析通过公共助手的 `AgUiClient` 调用锁定的 `openai_dart`，中
 - 公共助手包运行 `flutter test --no-pub test/ag_ui_tool_runner_test.dart test/assistant_remote_runs_test.dart test/assistant_conversation_test.dart`。
 - 小车运行 `flutter test --no-pub test/custom_ai_service_test.dart test/station_assistant_test.dart`。
 - 在各工程分别执行静态分析和全量测试。模拟 HTTP 只能验证本地协议和状态，真实账号、服务重启与设备仍需现场验证。
+
+<a id="session-state"></a>
+## 阶段 2 · 共用会话交互状态
+
+`app_ai_assistant` 的 `AssistantSessionState` 按会话 ID 保存文字、选区和阅读位置。页面仅保留控件、焦点、滚动控制器和输入法组合状态。每次切换都会使旧听写和搜索结果失效。删除会话会移除对应视图状态，切换账号时重置整个状态集合。
+
+| 操作 | 共用处理 | 应用保留的职责 |
+| --- | --- | --- |
+| 发送与重试 | 每会话独立防重入。普通发送被拒绝且期间没有编辑时恢复原草稿。重试不清除下一条草稿 | 桌游校验模型和消息归属，小车由公共会话记录失败提问并支持恢复 |
+| 取消与切换 | 合并重复停止请求，采用新的选中会话与账号版本，丢弃过期回调 | 桌游主动切换会停止原回答并保留部分输出。小车仍由各会话管理自己的运行，支持后台继续生成 |
+| 阅读与搜索 | `AssistantReadingAnchor` 按视口上方三分之一处的消息和相对位置定位，找不到锚点时使用像素偏移。高亮带有序号，旧的定位完成通知不会清掉新的高亮 | 页面处理布局、滚动动画和跳转按钮 |
+| 听写 | 按原选区替换，手动改字或切换会话后忽略旧结果 | 宿主负责麦克风、平台权限和语音服务生命周期 |
+| 历史恢复 | 视图状态与聊天内容分开管理 | 桌游草稿仅在内存。小车沿用原有草稿与偏移字段，另存可选的选区，旧记录无选区时光标放在末尾 |
+
+桌游的[会话模块](../lib/app/state/app_controller/conversations.dart)负责选择同步、列表过滤排序、历史通知与消息匹配。[交互适配器](../lib/app/state/assistant_session_controller.dart)保留业务校验和语音服务接入。数据库、账号排空顺序及 PowerSync 写入队列未变。
+
+复验时在两个会话中分别输入草稿，反向选中一段文字，缩窄窗口后切回来。再检查发送后输入新草稿、重试、生成中停止、上滑阅读和切换账号。自动化覆盖见公共包 `test/assistant_session_state_test.dart`、`test/assistant_page_interaction_test.dart` 与桌游[跨布局测试](../test/assistant/assistant_session_flow_cases.dart)。

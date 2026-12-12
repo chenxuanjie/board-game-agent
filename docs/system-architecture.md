@@ -36,7 +36,7 @@ flowchart TD
 <a id="assistant-current"></a>
 ## 2. 宽窄屏怎样共享当前会话？
 
-本节的 `AssistantWorkspace` 是桌游应用内的界面逻辑。小车使用的同名类来自公共包。两端已共用协议层，会话工作区和页面仍分别维护。
+本节的 `AssistantWorkspace` 是桌游应用内的界面逻辑。小车使用的同名类来自公共包。两端共用协议层和会话交互状态。桌游控制器继承公共包的 `AssistantSessionState`，小车的公共工作区持有这个类的实例。各应用继续使用原有的消息存储和生成服务。详见[阶段 2 的边界和验收](assistant-ag-ui.md#session-state)。
 
 [AppController](../lib/app/state/app_controller.dart) 持有 [AssistantSessionController](../lib/app/state/assistant_session_controller.dart)，与 [BrowseSession](../lib/app/state/browse_session.dart) 同级。切换宽窄屏时，原会话和生成任务继续存在。主动切换会话时，助手停止原会话的生成，保留已收到的回答，并为可重试的回答显示重试按钮。
 
@@ -44,7 +44,9 @@ flowchart TD
 flowchart TD
     Wide["DesktopAssistantPane · 宽屏"] --> Binding["AssistantWorkspace · 共用页面逻辑"]
     Narrow["AssistantChatScreen · 窄屏"] --> Binding
-    Binding -->|输入与操作| Session["AssistantSessionController<br/>草稿、选区、阅读位置、听写与搜索"]
+    Binding -->|输入与操作| Session["AssistantSessionController · 桌游适配"]
+    Session -->|继承| Shared["app_ai_assistant · AssistantSessionState<br/>草稿、选区、阅读位置、听写与搜索"]
+    Car["小车 · 公共 AssistantWorkspace"] -->|持有| Shared
     History["会话历史 / 通知定位"] --> Session
     App["AppController<br/>当前会话、消息、生成任务"] -->|持有并同步选择| Session
     Session -->|发送、重试、取消、会话操作| App

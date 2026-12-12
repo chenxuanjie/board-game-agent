@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderAbstractViewport;
+import 'package:app_ai_assistant/app_ai_assistant.dart'
+    show AssistantReadingAnchor;
 
 import '../../../app/state/app_controller.dart';
 import '../../../app/state/assistant_session_controller.dart';
@@ -186,68 +187,23 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
         view.reading = null;
         return;
       }
-      final position = scrollController.position;
-      final point = position.pixels + position.viewportDimension / 3;
-      String? id;
-      var fraction = 0.0;
-      var distance = double.infinity;
-      for (final entry in _bounds().entries) {
-        final box = entry.value;
-        final y = point.clamp(box.top, box.bottom);
-        if ((point - y).abs() >= distance) continue;
-        distance = (point - y).abs();
-        id = entry.key;
-        fraction = (y - box.top) / box.height;
-      }
-      view.reading = (
-        offset: position.pixels,
-        messageId: id,
-        fraction: fraction,
-        hasNewContent: scrollFollow.hasNewContent,
+      view.reading = AssistantReadingAnchor.capture(
+        scrollController.position,
+        messageKeys,
+        scrollFollow.hasNewContent,
       );
     });
   }
 
-  Map<String, Rect> _bounds() {
-    final result = <String, Rect>{};
-    for (final entry in messageKeys.entries) {
-      final box = entry.value.currentContext?.findRenderObject();
-      if (box is! RenderBox ||
-          !box.attached ||
-          !box.hasSize ||
-          box.size.height <= 0) {
-        continue;
-      }
-      final viewport = RenderAbstractViewport.maybeOf(box);
-      if (viewport == null) continue;
-      final top = viewport.getOffsetToReveal(box, 0).offset;
-      result[entry.key] = Offset(0, top) & box.size;
-    }
-    return result;
-  }
-
-  double? _anchorOffset(AssistantReadingPosition reading) {
-    final bounds = _bounds();
-    final target = bounds[reading.messageId];
-    if (target != null) {
-      return target.top +
-          target.height * reading.fraction -
-          scrollController.position.viewportDimension / 3;
-    }
-    // Lazy list: estimate the next jump from the mounted rows, then refine
-    // using the actual extent once the requested message has been laid out.
-    final messages = controller.messagesForContext(
-      useGlobalMode: useGlobalMode,
-    );
-    final index = messages.indexWhere((m) => m.id == reading.messageId);
-    if (index < 0 || bounds.isEmpty) return null;
-    final first = messages.indexWhere((m) => bounds.containsKey(m.id));
-    final last = messages.lastIndexWhere((m) => bounds.containsKey(m.id));
-    if (first < 0) return null;
-    final top = bounds[messages[first].id]!.top;
-    final bottom = bounds[messages[last].id]!.bottom;
-    return top + (index - first) * (bottom - top) / (last - first + 1);
-  }
+  double? _anchorOffset(AssistantReadingPosition reading) =>
+      AssistantReadingAnchor.resolve(
+        reading,
+        messageKeys,
+        scrollController.position.viewportDimension,
+        controller
+            .messagesForContext(useGlobalMode: useGlobalMode)
+            .map((m) => m.id),
+      );
 
   Future<void> usePrompt(String prompt) async {
     session.edit(

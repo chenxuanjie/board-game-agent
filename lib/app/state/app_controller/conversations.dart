@@ -1,6 +1,107 @@
 part of '../app_controller.dart';
 
 extension AppConversationController on AppController {
+  String? get selectedConversationId => _selectedConversationId;
+
+  void _syncAssistantSession() {
+    if (_personalReloadCommit) return;
+    assistantSession.synchronize(
+      epoch: _identityScopeEpoch,
+      running: () =>
+          isSendingForContext(useGlobalMode: selectedConversationIsGlobal),
+      selectedId: _switchingIdentityScope ? null : _selectedConversationId,
+      containsConversation: _conversations.containsKey,
+    );
+  }
+
+  bool get selectedConversationIsGlobal =>
+      selectedConversation?.scope == AiConversationScope.global;
+  AiConversation? get selectedConversation {
+    final String? id = _selectedConversationId;
+    return id == null ? null : _conversations[id]?.copyWith();
+  }
+
+  List<AiConversation> get _visibleConversations {
+    final List<AiConversation> result = _conversations.values
+        .where((item) => !item.isDraft && _isConversationAvailable(item))
+        .map((AiConversation conversation) => conversation.copyWith())
+        .toList();
+    result.sort((AiConversation left, AiConversation right) {
+      final time = right.updatedAt.compareTo(left.updatedAt);
+      return time == 0 ? left.id.compareTo(right.id) : time;
+    });
+    return List<AiConversation>.unmodifiable(result);
+  }
+
+  String? _inferActivityConversationId(AppActivity activity) {
+    // Completed and failed notifications are timestamped next to the answer
+    // commit. Prefer that temporal link so a global answer mentioning the
+    // featured game's title is not mistaken for a game-scoped session.
+    String? nearestId;
+    Duration? nearestDistance;
+    for (final AiConversation conversation in _conversations.values) {
+      final bool hasAssistantMessage = conversation.messages.any(
+        (ChatMessage message) => message.role == ChatRole.assistant,
+      );
+      if (!hasAssistantMessage) continue;
+      final Duration distance = _conversationActivityDistance(
+        conversation,
+        activity.createdAt,
+      );
+      if (nearestDistance == null || distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestId = conversation.id;
+      }
+    }
+    if (nearestId != null) return nearestId;
+
+    final RegExpMatch? titleMatch = RegExp(
+      r'《([^》]+)》',
+    ).firstMatch(activity.message);
+    final String? gameTitle = titleMatch?.group(1)?.trim();
+    if (gameTitle != null && gameTitle.isNotEmpty) {
+      for (final GameInfo game in _games) {
+        if (game.title.trim() == gameTitle ||
+            game.title.toLowerCase().contains(gameTitle.toLowerCase()) ||
+            gameTitle.toLowerCase().contains(game.title.toLowerCase())) {
+          final String id = _conversationKeyForGameId(game.id);
+          if (_conversations.containsKey(id)) return id;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  String? _inferActivityMessageId(String conversationId, DateTime createdAt) {
+    final AiConversation? conversation = _conversations[conversationId];
+    if (conversation == null) return null;
+    ChatMessage? nearest;
+    Duration? nearestDistance;
+    for (final ChatMessage message in conversation.messages) {
+      if (message.role != ChatRole.assistant) continue;
+      final Duration distance = message.timestamp.difference(createdAt).abs();
+      if (nearestDistance == null || distance < nearestDistance) {
+        nearestDistance = distance;
+        nearest = message;
+      }
+    }
+    return nearest?.id;
+  }
+
+  Duration _conversationActivityDistance(
+    AiConversation conversation,
+    DateTime createdAt,
+  ) {
+    Duration? nearest;
+    for (final ChatMessage message in conversation.messages) {
+      if (message.role != ChatRole.assistant) continue;
+      final Duration distance = message.timestamp.difference(createdAt).abs();
+      if (nearest == null || distance < nearest) nearest = distance;
+    }
+    return nearest ?? conversation.updatedAt.difference(createdAt).abs();
+  }
+
   AiConversation _ensureConversationForContext({
     required bool useGlobalMode,
     String? gameId,
