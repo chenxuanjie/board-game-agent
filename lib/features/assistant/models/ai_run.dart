@@ -1,4 +1,4 @@
-import 'package:app_ai_client/app_ai_client.dart';
+import 'package:app_ai_assistant/model_access.dart';
 
 import 'board_game_ai_answer.dart';
 import 'rule_citation.dart';

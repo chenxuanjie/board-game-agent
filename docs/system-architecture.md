@@ -20,7 +20,8 @@ flowchart TD
     Store --> Sync["应用 API 上传与 PowerSync 同步"]
     AI -->|需要规则依据| Library
     AI -->|账号模型| Agent["Loomex · AG-UI"]
-    AI -->|自带密钥| Provider["用户配置的模型服务"]
+    AI -->|自带密钥| Access["app_ai_assistant · model_access.dart"]
+    Access -->|Chat Completions / Responses| Provider["用户配置的模型服务"]
 ```
 
 | 要了解的问题 | 从哪里看 |

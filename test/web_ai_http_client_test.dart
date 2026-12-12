@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:app_ai_client/app_ai_client.dart';
+import 'package:app_ai_assistant/model_access.dart';
 import 'package:board_game_agent/features/assistant/services/web_ai_http_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;

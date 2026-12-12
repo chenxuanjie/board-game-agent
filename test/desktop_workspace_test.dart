@@ -6,7 +6,7 @@ import 'dart:io';
 import 'dart:ui' show ImageByteFormat, PointerDeviceKind;
 import 'package:flutter/foundation.dart';
 
-import 'package:app_ai_client/app_ai_client.dart';
+import 'package:app_ai_assistant/model_access.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';

@@ -1,7 +1,7 @@
 import 'support/catalog_fixture.dart';
 import 'dart:io';
 
-import 'package:app_ai_client/app_ai_client.dart';
+import 'package:app_ai_assistant/model_access.dart';
 import 'package:board_game_agent/features/assistant/models/ai_answer_mode.dart';
 import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';

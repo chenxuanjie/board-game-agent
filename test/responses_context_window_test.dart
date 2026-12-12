@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:app_ai_client/app_ai_client.dart';
+import 'package:app_ai_assistant/model_access.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
 import 'package:board_game_agent/features/assistant/models/responses_context_window.dart';
 import 'package:board_game_agent/features/assistant/services/responses_compaction_store.dart';

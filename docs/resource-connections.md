@@ -50,7 +50,7 @@ Web 已接入同源账号网关和只读挂载资料，不在浏览器生成 Web
 
 验收覆盖 320/390/1280 dp 未登录界面、旧 guest 凭据重启失效、登录/退出隔离以及未登录网络和缓存访问拒绝。真实 NAS 凭据与原生系统安全存储的端到端验证需私有测试环境，不能由内存夹具证明。回滚可恢复代码版本；本次没有删除旧安全存储键或个人数据。
 
-协议依据：[群晖 DSM 登录官方指南](https://kb.synology.com/en-us/DG/DSM_Login_Web_API_Guide/2)。继续复用 app_identity、flutter_secure_storage、webdav_settings 和 app_ai_client 现有网络工厂，没有新依赖。v4 公共配置键与旧 v3 键相同；历史版本迁移需保留 v4 配置或恢复旧版备份，个人数据和云同步日志不改格式。
+协议依据：[群晖 DSM 登录官方指南](https://kb.synology.com/en-us/DG/DSM_Login_Web_API_Guide/2)。继续复用 app_identity、flutter_secure_storage、webdav_settings 和 app_ai_assistant 现有网络工厂，没有新依赖。v4 公共配置键与旧 v3 键相同；历史版本迁移需保留 v4 配置或恢复旧版备份，个人数据和云同步日志不改格式。
 
 ## 2026-10-06 验证记录
 

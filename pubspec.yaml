@@ -14,8 +14,6 @@ dependencies:
     path: ../apps/app-foundation/packages/app_about
   app_ai_assistant:
     path: ../apps/app-foundation/packages/app_ai_assistant
-  app_ai_client:
-    path: ../apps/app-foundation/packages/app_ai_client
   app_client:
     path: ../apps/app-foundation/packages/app_client
   app_core:
@@ -29,7 +27,6 @@ dependencies:
   flutter_svg: ^2.3.0
   flutter_tts: ^4.2.3
   http: ^1.6.0
-  openai_dart: 8.0.0
   package_info_plus: ^8.3.0
   remote_update:
     path: ../apps/app-foundation/packages/remote_update

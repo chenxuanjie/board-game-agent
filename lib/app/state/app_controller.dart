@@ -5,7 +5,7 @@ import 'dart:io';
 import 'assistant_session_controller.dart';
 import 'browse_session.dart';
 
-import 'package:app_ai_client/app_ai_client.dart';
+import 'package:app_ai_assistant/model_access.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import 'package:flutter/painting.dart' show PaintingBinding;

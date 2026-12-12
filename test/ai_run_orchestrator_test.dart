@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:app_ai_client/app_ai_client.dart';
+import 'package:app_ai_assistant/model_access.dart';
 
 import 'package:board_game_agent/features/assistant/models/ai_run.dart';
 import 'package:board_game_agent/features/assistant/models/board_game_ai_answer.dart';

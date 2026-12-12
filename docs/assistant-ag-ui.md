@@ -8,4 +8,4 @@
 - 账号 Loomex 模型发现使用 `GET /ai/agent/models`。旧 `/ai/loomex/v1/*` 路径统一退役。需要配套更新 FastAPI 与 Flutter。BYOK 仍用用户配置的服务。
 - 炸弹猫索引资料沿用现有检索、印次、结构化引用校验。账号模式的模型调用也经过 AG-UI。其他游戏可通过规则证据工具读取文本。登记且允许 AI 使用的 PDF 在账号模式下按整体文件预算校验后交由同一 Agent 生成。BYOK 仍使用原有文档工作流。
 
-SSE parser 使用锁定的 `openai_dart`，中断和恢复使用当前 AG-UI Python 适配器的 `resume[]`、`RUN_FINISHED.outcome`。升级时复验 SSE 收尾、工具标识关联、取消和恢复。NAS 登录、代理 SSE 和容器重启属于现场验证。
+SSE 解析通过公共助手的 `decodeModelEvents` 调用锁定的 `openai_dart`，中断和恢复使用当前 AG-UI Python 适配器的 `resume[]`、`RUN_FINISHED.outcome`。升级时复验 SSE 收尾、工具标识关联、取消和恢复。NAS 登录、代理 SSE 和容器重启属于现场验证。

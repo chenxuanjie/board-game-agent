@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:uuid/uuid.dart';
 import 'package:crypto/crypto.dart';
-import 'package:app_ai_client/app_ai_client.dart';
+import 'package:app_ai_assistant/model_access.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../core/localization/app_language.dart';

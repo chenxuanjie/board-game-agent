@@ -7,7 +7,7 @@ import '../../identity/services/account_service.dart';
 import '../models/ai_api_config.dart';
 
 /// Account requests use the application API; BYOK keeps its existing transport.
-/// SDK parsing, retries and aborts remain in app_ai_client/openai_dart.
+/// SDK parsing, retries and aborts remain in the shared model adapters.
 final class AccountAiHttpClient extends http.BaseClient {
   AccountAiHttpClient({required this.account, required http.Client byok})
     : _byok = byok;

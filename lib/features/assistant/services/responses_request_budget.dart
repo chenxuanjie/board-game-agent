@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:app_ai_client/app_ai_client.dart';
+import 'package:app_ai_assistant/model_access.dart';
 
 /// Conservative preflight bound; the existing HTTP transports remain the
 /// authority on actual encoded bytes. No request serialization is replaced.

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-import 'package:openai_dart/openai_dart.dart' show SseParser;
+import 'package:app_ai_assistant/model_access.dart' show decodeModelEvents;
 
 import '../models/ai_api_config.dart';
 
@@ -69,7 +69,7 @@ final class AgUiTransport {
           return chunk;
         })
         .timeout(const Duration(seconds: 95));
-    yield* const SseParser().parse(bounded);
+    yield* decodeModelEvents(bounded);
   }
 
   Future<Map<String, dynamic>?> status(String thread) async {
