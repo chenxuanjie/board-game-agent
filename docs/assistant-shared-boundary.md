@@ -2,7 +2,7 @@
 
 > **文档性质**：本文件为**由 AI 持续维护的专项架构边界文档**，从属于 [桌游助手开发规范与标准](development-standards.md)（冲突时以开发规范为准），并与 [系统架构](system-architecture.md#assistant-current)、[AG-UI 接入说明](assistant-ag-ui.md#shared-agent) 及 `../apps/app-foundation/packages/app_ai_assistant/MODULE.md` 配套使用。  
 > **维护触发条件**：每次修改 AI 助手 UI、交互、会话状态或公共包接口时，执行 AI **必须先读本文件确认归属，改完后同步更新第 3 节现状矩阵**，避免文档与代码漂移。  
-> **最后核对日期**：2026-12-13（桌游阶段 3 改造完成后基线）。
+> **最后核对日期**：2026-12-13（桌游阶段 4 改造完成后基线）。
 
 ---
 
@@ -47,14 +47,14 @@
 ### 2.1 必须归属公共包（`app_ai_assistant` / `app_ai_assistant_services`）的能力
 
 - **聊天视口与消息呈现**：三栏响应式断点（`AssistantChatLayout` / `AssistantChatFrame` / `AssistantChatBody`）、消息气泡（`AssistantMessageBubble`）、增量 Markdown（`AssistantMarkdown`）、滚动跟随与跳底按钮（`AssistantScrollFollowController` / `AssistantScrollToBottomButton`）、欢迎区（`AssistantWelcome`）、加载骨架屏与动效组件。
-- **输入与语音通用交互**：焦点/IME 组词/回车发送/高度测算/长文展开编辑（`AssistantInputState`）、桌面独立麦克风与移动单按钮状态解析（避免桌面双 Stop 与误触长按）、桌面/移动通用录音状态条（`AssistantRecordingBanner`）。
+- **输入与语音通用交互**：焦点/IME 组词/回车发送/高度测算/长文展开编辑（`AssistantInputState`）、桌面独立麦克风与移动单按钮状态解析（`AssistantComposerActionSpec`）、桌面/移动通用录音状态条（`AssistantRecordingBanner`）。
 - **顶栏与弹窗套件**：
   - 顶栏标题与可点击范围徽标（`AssistantHeaderTitle`，`desktop` 样式与 `onTap` 可点击性解耦）、头部操作菜单（`AssistantConversationActions`）；
   - 模型与推理选择器（`AssistantModelMenu`，含搜索、刷新、服务切换选中态、手机防弹键盘、样式插槽）；
   - 回答设置浮层菜单（`showAssistantContextMenu` / `showAssistantContextPopover`，含异步保存锁、顶部进度条、禁用原因与错误提示）；
   - 会话内消息搜索弹窗（`showAssistantMessageSearchDialog`，含清除按钮、命中计数、关键词高亮、回车跳转）。
 - **历史会话列表与侧栏/抽屉壳**：分组列表与单行运行态/删除态（`AssistantHistoryList` / `AssistantHistoryRow`）、数据驱动的停靠侧栏与玻璃抽屉容器（`AssistantHistoryView` / `showAssistantHistorySheet`，统一搜索与 `Esc` 关闭）。
-- **引用依据栏通用壳**：页头、关闭焦点恢复、用户关闭偏好记忆、加载进度条、通用引用卡片（支持可选点击回调与 URL 复制/打开）。
+- **引用依据栏通用壳**：`AssistantReferenceFrame` 提供页头与加载进度条，`AssistantCitationLink` 支持复制和打开网页。默认页的 `AssistantReferencePanel` 同样复用这两个组件。关闭偏好与焦点由宿主页面管理。
 - **底层协议与平台服务**：AG-UI SSE、工具调度、模型客户端、语音输入输出、朗读文本提取、账号转发、模型去重加载。
 
 ### 2.2 必须保留在桌游助手（`board-game-agent`）的独有内容
@@ -86,7 +86,7 @@
 | --- | ---: | :---: | --- | --- |
 | `lib/ui/shared/assistant/message_bubble.dart` | 503 | ✅ | `AssistantMessageBubble` / `AssistantMarkdown` | 薄业务适配：仅做来源徽标、证据/引用卡片与 PDF 跳转 |
 | `lib/ui/shared/assistant/assistant_theme.dart` | 33 | ✅ | `AssistantAppearance` / `AssistantLocalizations` | 主题与文案桥接，长期保留 |
-| `lib/ui/shared/assistant/assistant_workspace.dart` | 408 | ✅ | `AssistantScrollFollowController` / `AssistantSessionState` | 宽窄屏共用页面混入，负责搜索结果定位和录音数据绑定 |
+| `lib/ui/shared/assistant/assistant_workspace.dart` | 409 | ✅ | `AssistantScrollFollowController` / `AssistantSessionState` | 宽窄屏共用页面混入，负责搜索结果定位和录音数据绑定 |
 | `lib/ui/shared/assistant/conversation_save_notice.dart` | 77 | 🔒 | — | 桌游离线/保存失败重试提示，保留 |
 | `lib/ui/shared/assistant/agent_write_confirmation.dart` | 74 | 🔒 | — | 桌游删除评论二次确认弹窗，保留 |
 | `lib/ui/shared/assistant/ai_run_activity.dart` | 1444 | 🔒 | — | 桌游多阶段检索/工具时间轴映射，保留 |
@@ -99,9 +99,9 @@
 | `assistant_pane.dart` 与 `assistant_chat_screen.dart` 顶栏 | — | ✅ | `AssistantHeaderTitle` | 工作台与手机标题打开回答设置，桌面窄面板通过公共 `AssistantHistoryButton` 打开历史 |
 | `lib/ui/shared/assistant/model_selector.dart` | 380 | ✅ | `AssistantModelMenu` / `AssistantModelSetting` | 桌游保留模型白名单、服务预设校验、推理与速度映射和皮肤按钮。公共包负责弹层、搜索、切换与保存反馈 |
 | `lib/ui/shared/assistant/conversation_drawer.dart` | 347 | ✅ | `AssistantHistoryView` / `showAssistantHistorySheet` | 已删除独立桌面侧栏。桌游提供分组、皮肤、删除确认、保存错误和会话操作，公共包负责抽屉动效、筛选与折叠 |
-| `lib/ui/shared/assistant/assistant_presentation.dart` | 889 | 🟡 | `AssistantComposer` / `AssistantInputState` | 保留皮肤外壳挂载与欢迎语；将动作按钮状态解析（防双 Stop/禁桌面长按）和桌面展开编辑下沉公共包共享 |
-| `lib/ui/desktop/assistant/rule_sources_panel.dart` | 415 | 🟡/🔒 | `AssistantReferencePanel` | 通用面板壳、加载条、链接卡片可复用公共组件；游戏资料库与 PDF 跳页保留在桌游 |
-| `lib/ui/desktop/assistant/assistant_pane.dart`、`lib/ui/mobile/assistant_chat_screen.dart` | 1350 | 🔒 | 组合使用公共布局与组件 | 桌游多壳层装配页（阶段 1 已删除废弃 `_DesktopAssistantEmptyPane`） |
+| `lib/ui/shared/assistant/assistant_presentation.dart` | 893 | ✅ | `AssistantComposerActionSpec` / `AssistantInputState` | 共用动作判定、长文测量与编辑器。桌游保留皮肤、欢迎语和输入栏布局 |
+| `lib/ui/desktop/assistant/rule_sources_panel.dart` | 413 | ✅ / 🔒 | `AssistantReferenceFrame` / `AssistantCitationLink` | 共用页头、加载条、链接校验和复制。桌游负责资料匹配、展开、打开浏览器和 PDF 跳页 |
+| `lib/ui/desktop/assistant/assistant_pane.dart`、`lib/ui/mobile/assistant_chat_screen.dart` | 1390 | 🔒 | 组合使用公共布局与组件 | 桌游多壳层装配页（阶段 1 已删除废弃 `_DesktopAssistantEmptyPane`） |
 
 ### 3.2 状态、协议与服务层（`lib/app/state/`、`lib/features/assistant/`）
 
@@ -110,7 +110,7 @@
 | `lib/app/state/assistant_session_controller.dart` | ✅ | 继承公共 `AssistantSessionState`，保留桌游模型校验与语音生命周期 |
 | `lib/app/state/assistant_model_catalog.dart`、`lib/features/assistant/services/board_history_storage.dart`、`speech_service.dart`、`tts_service.dart`、`account_ai_http_client.dart` | ✅ | 已通过适配器对接 `app_ai_assistant_services` |
 | `lib/features/assistant/services/ag_ui_conversation.dart`、`responses_request_budget.dart` | ✅ | 已复用 `app_ai_assistant/logic.dart` 与 `model_access.dart` |
-| `lib/app/state/app_controller/assistant.dart`（阶段 1 基线） | 🔒 | 已落地 `ensureAssistantSession()`、解耦 `selectGame()` 与 `assistantGame`；停止生成闭环与是否对齐公共包“跨会话后台续跑”见改造方案 |
+| `lib/app/state/app_controller/assistant.dart`、`assistant_generation.dart` | 🔒 | 桌游负责请求、流式批处理和停止收尾。手动停止与会话切换分别记录，主动切会话仍取消原请求，未启用阶段 5 |
 
 ---
 

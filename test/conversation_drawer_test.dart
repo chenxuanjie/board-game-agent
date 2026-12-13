@@ -994,12 +994,59 @@ void main() {
       await tester.tap(find.byTooltip(controller.copy.copyAnswer));
       await tester.pumpAndSettle();
       expect(clipboard, '保留的答案内容');
+      expect(
+        controller.messagesForContext(useGlobalMode: true).last.source,
+        isNull,
+      );
       expect(find.text(controller.copy.answerCopied), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );
 
+  testWidgets(
+    'manual stop before the first token persists a retry without copy or speech',
+    (tester) async {
+      final ai = _SessionStreams();
+      final store = MemoryConversationStore();
+      final controller = await _controller(store, ai: ai);
+      addTearDown(controller.dispose);
+      controller.openGlobalAssistant();
+      await controller.saveAiApiConfig(
+        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      );
+      await _mount(tester, controller, const Size(390, 844));
+      final response = controller.sendPrompt('  取消回归  ', useGlobalMode: true);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(ai.requests.single.prompt, '取消回归');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('assistant-composer-send')));
+      await tester.pumpAndSettle();
+      await response;
+      final reply = controller.messagesForContext(useGlobalMode: true).last;
+      expect(reply.isFailed, isTrue);
+      expect(reply.canRetry, isTrue);
+      expect(reply.retryPrompt, '取消回归');
+      expect(reply.source, isNull);
+      expect(reply.text, '已停止生成');
+      expect(store.value, contains('已停止生成'));
+      final retry = find.widgetWithText(TextButton, controller.copy.retry);
+      expect(retry, findsOneWidget);
+      expect(find.byTooltip(controller.copy.copyAnswer), findsNothing);
+      expect(find.byIcon(Icons.volume_up_rounded), findsNothing);
+      await tester.tap(retry);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(ai.requests.map((r) => r.prompt), ['取消回归', '取消回归']);
+      await controller.stopGenerating(useGlobalMode: true);
+      await tester.pumpAndSettle();
+      expect(
+        controller
+            .messagesForContext(useGlobalMode: true)
+            .where((m) => m.role == ChatRole.user),
+        hasLength(1),
+      );
+    },
+  );
   testWidgets(
     'AI stop finishes in fake time before delayed provider cleanup',
     (tester) async {
@@ -1330,6 +1377,9 @@ void main() {
       expect(controller.selectedConversationId, gameChat);
       expect(inspector, findsOneWidget);
       expect(tester.getSize(inspector).width, 300);
+      await tester.tap(inspectorToggle);
+      await tester.pumpAndSettle();
+      expect(inspector, findsNothing);
       expect(tester.state<EditableTextState>(editable), same(editor));
       await tester.tap(
         find.byKey(ValueKey('assistant-conversation-$globalChat')),
@@ -1337,6 +1387,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(draft).controller!.text, composing.text);
 
+      await tester.tap(gameRow);
+      await tester.pumpAndSettle();
+      expect(inspector, findsNothing);
+      await tester.tap(
+        find.byKey(ValueKey('assistant-conversation-$globalChat')),
+      );
+      await tester.pumpAndSettle();
       for (final width in [
         1280.0,
         1279.0,

@@ -251,10 +251,7 @@ extension AppConversationController on AppController {
   void _invalidateActiveRuns() {
     for (final _ChatGenerationState generation in _generationStates.values) {
       generation.contextEpoch += 1;
-      if (!generation.isSending) continue;
-      generation.wasStopped = true;
-      final Completer<void>? abort = generation.abort;
-      if (abort != null && !abort.isCompleted) abort.complete();
+      generation.stop();
     }
   }
 
@@ -269,12 +266,7 @@ extension AppConversationController on AppController {
   // Navigation cancels the provider while allowing the live response to finish
   // its cancellation state. Deleted/reset contexts still invalidate the epoch.
   void _stopGenerationForKey(String key) {
-    final generation = _generationStates[key];
-    if (generation == null) return;
-    if (!generation.isSending) return;
-    generation.wasStopped = true;
-    final Completer<void>? abort = generation.abort;
-    if (abort != null && !abort.isCompleted) abort.complete();
+    _generationStates[key]?.stop();
   }
 
   List<ChatMessage> _messagesForCurrentContext() {

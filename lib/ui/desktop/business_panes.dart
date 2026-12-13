@@ -5,6 +5,8 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
     show
         AssistantConversationActions,
         AssistantHeaderTitle,
+        AssistantCitationLink,
+        AssistantReferenceFrame,
         AssistantHistorySearchController,
         AssistantHistoryButton,
         assistantDesktopHeaderHeight,
@@ -13,6 +15,7 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
         AssistantVectorIcon,
         AssistantVectorGlyph;
 import 'package:file_picker/file_picker.dart';
+import 'package:url_launcher/url_launcher.dart' show launchUrl, LaunchMode;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';

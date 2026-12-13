@@ -467,14 +467,7 @@ extension AppAssistantController on AppController {
     final _ChatGenerationState generation = _generationStateForContext(
       useGlobalMode: useGlobalMode,
     );
-    if (!generation.isSending) {
-      return;
-    }
-    generation.wasStopped = true;
-    final Completer<void>? abort = generation.abort;
-    if (abort != null && !abort.isCompleted) {
-      abort.complete();
-    }
+    generation.stop(_StopReason.user);
   }
 
   Future<void> clearConversation() async {
@@ -502,7 +495,7 @@ extension AppAssistantController on AppController {
     final GameInfo contextGame = useGlobalMode ? selectedGame : assistantGame;
     final epoch = _identityScopeEpoch;
     final providerId = _providerConversationId(conversationId);
-    await stopGenerating(useGlobalMode: useGlobalMode);
+    generation.stop();
     messages.clear();
     _conversations[conversationId]?.rotateAgentThread();
     if (_aiService is AiConversationContextReset) {
@@ -627,8 +620,7 @@ extension AppAssistantController on AppController {
     }
     _trimConversationMessages(messages);
     _queueConversationSave(conversationId: conversationId);
-    generation.isSending = true;
-    generation.wasStopped = false;
+    final generationAbort = generation.beginRequest();
     final int operationToken = ++generation.operationToken;
     final int contextEpoch = generation.contextEpoch;
     final finished = Completer<void>();
@@ -639,8 +631,6 @@ extension AppAssistantController on AppController {
       ..contextKey = conversationId
       ..userMessageId = userMessage.id;
     _startRunPresentation(generation);
-    final Completer<void> generationAbort = Completer<void>();
-    generation.abort = generationAbort;
     final String draftId = '${const Uuid().v4()}-assistant';
     final ChatMessage draftMessage = ChatMessage(
       id: draftId,
@@ -670,7 +660,26 @@ extension AppAssistantController on AppController {
       '[chat] send prompt game=${game.slug} global=$useGlobalMode mode=${answerMode.code}',
     );
 
+    BoardGameAiAnswer? finalAnswer;
     bool promptCommitted = false;
+    void finishStoppedReply() {
+      _finishRunPresentation(generation, AiRunStatus.cancelled);
+      final draft = _messageById(messages, draftId);
+      if (draft == null) return;
+      final reply = generation.stoppedReply(
+        draft,
+        promptCommitted: promptCommitted,
+        prompt: trimmed,
+        copy: copy,
+        answer: finalAnswer,
+      );
+      if (reply == null) {
+        messages.removeWhere((item) => item.id == draftId);
+      } else {
+        _replaceMessage(messages, reply);
+      }
+    }
+
     try {
       await _commitConversationState();
       promptCommitted = true;
@@ -689,7 +698,7 @@ extension AppAssistantController on AppController {
         _queueConversationSave(conversationId: conversationId);
         return true;
       }
-      BoardGameAiAnswer? finalAnswer;
+
       BoardGameAiStreamEvent? terminalEvent;
       AiRunResult? terminalRunResult;
       await for (final BoardGameAiStreamEvent event in _abortableAiStream(
@@ -707,9 +716,9 @@ extension AppAssistantController on AppController {
             messages.where((ChatMessage item) => item.id != draftId),
           ),
           useCurrentGameKnowledge: useCurrentGameKnowledge,
-          abortTrigger: generationAbort.future,
+          abortTrigger: generationAbort,
         ),
-        generationAbort.future,
+        generationAbort,
         onCancellation: _trackProviderCleanup,
       )) {
         if (_switchingIdentityScope ||
@@ -754,22 +763,7 @@ extension AppAssistantController on AppController {
       deltaBatcher.flush();
       final ChatMessage? currentDraft = _messageById(messages, draftId);
       if (generation.wasStopped) {
-        _finishRunPresentation(generation, AiRunStatus.cancelled);
-        if (currentDraft != null && currentDraft.text.trim().isNotEmpty) {
-          _replaceMessage(
-            messages,
-            currentDraft.copyWith(
-              state: ChatMessageState.complete,
-              source: finalAnswer?.source ?? AnswerSource.generalAdvice,
-              evidence: finalAnswer?.evidence ?? const <EvidenceChunk>[],
-              citations: finalAnswer?.citations ?? const <RuleCitation>[],
-              canRetry: true,
-              retryPrompt: trimmed,
-            ),
-          );
-        } else {
-          messages.removeWhere((ChatMessage item) => item.id == draftId);
-        }
+        finishStoppedReply();
         _trimConversationMessages(messages);
         _queueConversationSave(conversationId: conversationId);
       } else if (finalAnswer != null) {
@@ -863,21 +857,7 @@ extension AppAssistantController on AppController {
         return true;
       }
       if (generation.wasStopped) {
-        _finishRunPresentation(generation, AiRunStatus.cancelled);
-        final ChatMessage? currentDraft = _messageById(messages, draftId);
-        if (currentDraft != null && currentDraft.text.trim().isNotEmpty) {
-          _replaceMessage(
-            messages,
-            currentDraft.copyWith(
-              state: ChatMessageState.complete,
-              source: AnswerSource.generalAdvice,
-              canRetry: true,
-              retryPrompt: trimmed,
-            ),
-          );
-        } else {
-          messages.removeWhere((ChatMessage item) => item.id == draftId);
-        }
+        finishStoppedReply();
       } else {
         _finishRunPresentation(generation, AiRunStatus.failed);
         final ChatMessage? currentDraft = _messageById(messages, draftId);
@@ -921,8 +901,7 @@ extension AppAssistantController on AppController {
       deltaBatcher.dispose();
       if (!finished.isCompleted) finished.complete();
       if (generation.operationToken == operationToken) {
-        generation.abort = null;
-        generation.isSending = false;
+        generation.endRequest();
         _notifyListeners();
       }
     }

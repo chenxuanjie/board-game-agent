@@ -589,6 +589,50 @@ void main() {
           expect(draft.text, '未发送的桌游问题');
           expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
         }
+        tester.view.physicalSize = const Size(1280, 900);
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: _reduceMotion,
+            theme: AppTheme.buildTheme(controller.palette),
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 820,
+                  child: AssistantComposer(
+                    controller: controller,
+                    textController: draft,
+                    useGlobalMode: true,
+                    onSend: () async {},
+                    onMicTap: () async {},
+                    desktop: true,
+                    workbench: true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        for (final id in [
+          SkinShopCatalog.composerDefaultId,
+          SkinShopCatalog.composerSkyId,
+          SkinShopCatalog.composerAmalfiId,
+          SkinShopCatalog.composerFiresideId,
+          SkinShopCatalog.composerFrostSnowId,
+        ]) {
+          await controller.equipSkin(SkinSlot.composer, id);
+          await tester.pumpAndSettle();
+          expect(
+            tester.widget<TextField>(field).decoration?.hintText,
+            controller.copy.localized('询问桌游助手', 'Ask the board game assistant'),
+          );
+          final model = tester.getRect(
+            find.byKey(const ValueKey('desktop-model-selector')),
+          );
+          final mic = tester.getRect(
+            find.byKey(const ValueKey('assistant-desktop-microphone')),
+          );
+          expect(mic.left - model.right, closeTo(4, 1), reason: id);
+        }
         expect(tester.takeException(), isNull);
       },
     );

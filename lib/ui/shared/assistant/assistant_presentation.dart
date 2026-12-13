@@ -163,7 +163,8 @@ class AssistantComposerState
 
   @override
   void submitDraft() {
-    if (widget.textController.text.trim().isNotEmpty &&
+    if (!widget.controller.isListening &&
+        widget.textController.text.trim().isNotEmpty &&
         !widget.controller.isSendingForContext(
           useGlobalMode: widget.useGlobalMode,
         )) {
@@ -196,25 +197,26 @@ class AssistantComposerState
         final sending = widget.controller.isSendingForContext(
           useGlobalMode: widget.useGlobalMode,
         );
-        final canSend =
-            widget.textController.text.trim().isNotEmpty && !sending;
         final listening =
             widget.controller.isListening && widget.onMicTap != null;
-        final voiceAction =
-            !widget.workbench && widget.onMicTap != null && !canSend;
-        final actionIcon = sending || listening
-            ? Icons.stop_rounded
-            : voiceAction
-            ? Icons.mic_none_rounded
-            : Icons.arrow_upward_rounded;
+        final spec = shared.AssistantComposerActionSpec(
+          desktop: widget.desktop,
+          hasMic: widget.onMicTap != null,
+          hasText: widget.textController.text.trim().isNotEmpty,
+          sending: sending,
+          listening: listening,
+        );
+        final canSend = spec.canSend;
+        final voiceAction = spec.voiceAction;
+        final actionIcon = spec.actionIcon;
         final actionLabel = sending
             ? copy.stopGenerating
-            : listening
+            : spec.stopRecording
             ? copy.tapToStop
             : voiceAction
             ? copy.speechReady
             : copy.send;
-        final enabled = sending || listening || canSend || voiceAction;
+        final enabled = spec.actionEnabled;
         // Scaffold removes viewInsets from its body's MediaQuery. The view
         // still exposes the IME animation, including its closing frames.
         final keyboardInset = keyboardHeight(context);
@@ -333,7 +335,7 @@ class AssistantComposerState
             final expanded = layout.expanded;
             final fieldHeight = layout.fieldHeight;
             final contentHeight = layout.contentHeight;
-            final canExpandDraft = layout.canExpandDraft;
+            final canExpandDraft = !listening && layout.canExpandDraft;
             final motion = AppMotion.duration(context, AppMotion.content);
 
             final field = buildDraftField(
@@ -352,12 +354,10 @@ class AssistantComposerState
                         ? SkyComposerSurface.cursor
                         : AmalfiComposerSurface.cursorColor)
                   : null,
-              hintText: sky
-                  ? copy.localized(
-                      '写下今天的好心情或灵感…',
-                      'Write down a thought or idea…',
-                    )
-                  : copy.localized('询问桌游助手', 'Ask the board game assistant'),
+              hintText: copy.localized(
+                '询问桌游助手',
+                'Ask the board game assistant',
+              ),
               hintStyle: decorated
                   ? textStyle.copyWith(
                       color: fireside
@@ -528,7 +528,7 @@ class AssistantComposerState
                       size: glass ? 18 : 21,
                     ),
                   );
-            final canDictate = canSend && widget.onMicTap != null && !listening;
+            final canDictate = spec.canLongPressDictate;
             final action = TooltipTheme(
               key: _launchKey,
               data: TooltipTheme.of(
@@ -553,7 +553,7 @@ class AssistantComposerState
                         ? () => widget.controller.assistantSession.cancel(
                             useGlobalMode: widget.useGlobalMode,
                           )
-                        : listening
+                        : spec.stopRecording
                         ? widget.onMicTap
                         : canSend
                         ? submitDraft
@@ -608,18 +608,22 @@ class AssistantComposerState
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      if (glass)
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: model,
+                      if (canExpandDraft)
+                        IconButton(
+                          key: const ValueKey('assistant-expand-draft'),
+                          tooltip: copy.localized('展开编辑', 'Expand editor'),
+                          onPressed: _expandDraft,
+                          icon: Icon(
+                            Icons.open_in_full_rounded,
+                            size: 19,
+                            color: toolColor,
                           ),
-                        )
-                      else
-                        Flexible(child: model),
-                      if (widget.onMicTap != null) ...[
+                        ),
+                      Flexible(child: model),
+                      if (spec.separateMic) ...[
                         const SizedBox(width: 4),
                         IconButton(
+                          key: const ValueKey('assistant-desktop-microphone'),
                           tooltip: listening
                               ? copy.tapToStop
                               : copy.speechReady,
@@ -632,7 +636,7 @@ class AssistantComposerState
                           ),
                           icon: glassTool(
                             Icon(
-                              listening
+                              listening && !sending
                                   ? Icons.stop_rounded
                                   : Icons.mic_none_rounded,
                               size: glass ? 17 : 19,

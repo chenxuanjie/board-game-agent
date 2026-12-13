@@ -16,7 +16,6 @@ import '../../features/assistant/models/ai_api_config.dart';
 import '../../features/assistant/models/ai_model_policy.dart';
 import '../../features/assistant/models/ai_answer_mode.dart';
 import '../../features/assistant/models/ai_run.dart';
-import '../../features/assistant/models/answer_source.dart';
 import '../../features/assistant/models/assistant_mode.dart';
 import '../../features/library/models/asset_source_config.dart';
 import '../../core/localization/app_language.dart';
@@ -38,7 +37,6 @@ import '../../features/library/models/remote_library_update.dart';
 import '../../features/games/models/recent_game_record.dart';
 import '../../features/library/models/resolved_document.dart';
 import '../../features/games/models/search_history_record.dart';
-import '../../features/assistant/models/evidence_chunk.dart';
 import '../../features/assistant/models/rule_citation.dart';
 import '../../features/assistant/services/ai_service.dart';
 import '../../features/assistant/services/rule_evidence_client.dart';
@@ -70,6 +68,7 @@ part 'app_controller/rankings.dart';
 part 'app_controller/ai_configuration.dart';
 part 'app_controller/assistant.dart';
 part 'app_controller/assistant_run.dart';
+part 'app_controller/assistant_generation.dart';
 part 'app_controller/conversations.dart';
 part 'app_controller/service_status.dart';
 part 'app_controller/library.dart';
@@ -1049,11 +1048,7 @@ class AppController extends ChangeNotifier {
     _favoriteStatistics?.dispose();
     _nationalDayList?.dispose();
     for (final _ChatGenerationState generation in _generationStates.values) {
-      generation.wasStopped = true;
-      final Completer<void>? generationAbort = generation.abort;
-      if (generationAbort != null && !generationAbort.isCompleted) {
-        generationAbort.complete();
-      }
+      generation.stop();
     }
     Object? saveFailure;
     StackTrace? saveStack;
@@ -1100,57 +1095,4 @@ class AppController extends ChangeNotifier {
     super.dispose();
     _remoteAssetService.dispose();
   }
-}
-
-class _StreamTextBatcher {
-  _StreamTextBatcher(this._onFlush);
-
-  final void Function(String delta) _onFlush;
-  final StringBuffer _buffer = StringBuffer();
-  Timer? _timer;
-
-  void add(String delta) {
-    if (delta.isEmpty) return;
-    _buffer.write(delta);
-    _timer ??= Timer(const Duration(milliseconds: 40), flush);
-  }
-
-  void flush() {
-    _timer?.cancel();
-    _timer = null;
-    if (_buffer.isEmpty) return;
-    final String delta = _buffer.toString();
-    _buffer.clear();
-    _onFlush(delta);
-  }
-
-  void dispose() {
-    flush();
-  }
-}
-
-class _ChatGenerationState {
-  String? userMessageId;
-  Completer<void>? finished;
-  AiApiConfig? requestConfig;
-  bool isSending = false;
-  Completer<void>? abort;
-  bool wasStopped = false;
-  bool syntheticRun = false;
-  bool checkpointRestored = false;
-  AiRunResult? runResult;
-  int runSequence = 0;
-  String? runId;
-  String? contextKey;
-  DateTime? runStartedAt;
-  DateTime? runCompletedAt;
-  AiRunStatus? runStatus;
-  int operationToken = 0;
-  int contextEpoch = 0;
-  final List<AiRunEvent> runEvents = <AiRunEvent>[];
-  final Set<(String, int, AiRunEventType)> eventIds = {};
-  List<AiRunEvent>? cachedEvents;
-  List<AiRunEvent> get eventSnapshot =>
-      cachedEvents ??= List<AiRunEvent>.unmodifiable(runEvents);
-  bool useGlobalMode = false;
 }

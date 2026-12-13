@@ -26,6 +26,40 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
   Timer? _messageTimesTimer;
   bool _historyCollapsed = false;
   bool? _inspectorOverride;
+  String? _inspectorOwner;
+  @override
+  void initState() {
+    super.initState();
+    _inspectorOwner = controller.identityUserId;
+  }
+
+  String? _lastConversation;
+  void _focusEmptyConversation(AiConversation conversation) {
+    if (_lastConversation == conversation.id) return;
+    _lastConversation = conversation.id;
+    if (!conversation.isDraft ||
+        controller
+            .messagesForContext(useGlobalMode: conversation.isGlobal)
+            .isNotEmpty) {
+      return;
+    }
+    final owner = session;
+    final version = owner.selectionVersion;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          session != owner ||
+          !owner.isCurrent(version) ||
+          controller.selectedConversationId != conversation.id ||
+          !conversation.isDraft ||
+          controller.isSwitchingIdentityScope ||
+          ModalRoute.of(context)?.isCurrent == false ||
+          !TickerMode.valuesOf(context).enabled) {
+        return;
+      }
+      composerKey.currentState?.focusDraft();
+    });
+  }
+
   String? _inspectedMessageId;
   int? _inspectedSourceIndex;
   int _sourceRequest = 0;
@@ -80,6 +114,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
         },
       );
     }
+    _focusEmptyConversation(conversation);
     final messages = controller.messagesForContext(
       useGlobalMode: conversation.isGlobal,
     );
@@ -653,7 +688,12 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
 
   @override
   void onConversationChanged() {
-    _inspectorOverride = null;
+    _lastConversation = null;
+    if (_inspectorOwner != controller.identityUserId ||
+        _inspectorOverride != false) {
+      _inspectorOverride = null;
+    }
+    _inspectorOwner = controller.identityUserId;
     _inspectedMessageId = null;
     _inspectedSourceIndex = null;
     if (_inspectorScroll.hasClients) _inspectorScroll.jumpTo(0);

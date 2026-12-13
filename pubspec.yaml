@@ -44,6 +44,7 @@ dependencies:
   powersync: 2.5.0
   sqlite_async: 0.14.6
   sqlite3: 3.5.1
+  url_launcher: ^6.3.2
   uuid: 4.6.0
   shared_preferences: ^2.5.3
   web: 1.1.1

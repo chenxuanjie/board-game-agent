@@ -43,6 +43,25 @@ void main() {
     }
   });
 
+  testWidgets('empty desktop focuses the draft and expands long input', (
+    tester,
+  ) async {
+    final controller = _Controller(_Speech());
+    await _mount(tester, controller, desktop: true);
+    final draft = find.byKey(const ValueKey('assistant-draft'));
+    expect(tester.widget<TextField>(draft).focusNode!.hasFocus, isTrue);
+    await tester.enterText(draft, List.filled(10, 'test').join('\n'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('assistant-expand-draft')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('assistant-draft-editor')),
+      'edited',
+    );
+    await tester.tap(find.byKey(const ValueKey('assistant-draft-editor-done')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(draft).controller!.text, 'edited');
+  });
   testWidgets(
     'dictation follows a layout replacement and ignores late results after exit',
     (tester) async {
@@ -56,8 +75,8 @@ void main() {
         selection: TextSelection.collapsed(offset: 1),
       );
       await tester.pumpAndSettle();
-      await tester.longPress(
-        find.byKey(const ValueKey('desktop-composer-send')),
+      await tester.tap(
+        find.byKey(const ValueKey('assistant-desktop-microphone')),
       );
       await tester.pumpAndSettle();
       final recognize = speech.results.single;
@@ -102,9 +121,24 @@ void main() {
             desktop ? 'desktop-composer-send' : 'assistant-composer-send',
           ),
         );
-        await tester.longPress(send);
+        Future<void> startDictation() async {
+          if (desktop) {
+            expect(tester.widget<IconButton>(send).onLongPress, isNull);
+            await tester.tap(
+              find.byKey(const ValueKey('assistant-desktop-microphone')),
+            );
+          } else {
+            await tester.longPress(send);
+          }
+        }
+
+        await startDictation();
         await tester.pumpAndSettle();
         expect(controller.isListening, isTrue);
+        if (desktop) {
+          expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
+          expect(tester.widget<IconButton>(send).onPressed, isNull);
+        }
         final firstResult = speech.results.last;
         firstResult('');
         expect(draft.text, '甲乙丙丁');
@@ -130,7 +164,7 @@ void main() {
         firstResult('最终识别结果');
         await tester.pumpAndSettle();
         expect(draft.text, '甲最终识别结果丁');
-        await tester.longPress(send);
+        await startDictation();
         await tester.pumpAndSettle();
         expect(controller.isListening, isTrue);
         expect(speech.results, hasLength(2));
@@ -141,7 +175,7 @@ void main() {
         expect(draft.text, '手动编辑的草稿');
         expect(controller.isListening, isFalse);
 
-        await tester.longPress(send);
+        await startDictation();
         await tester.pumpAndSettle();
         final oldResult = speech.results.last;
         controller.openGameAssistant(controller.games.last.id);
@@ -153,7 +187,7 @@ void main() {
 
         await tester.enterText(field, '新草稿');
         await tester.pumpAndSettle();
-        await tester.longPress(send);
+        await startDictation();
         await tester.pumpAndSettle();
         final disposedResult = speech.results.last;
         await tester.pumpWidget(const SizedBox());
@@ -276,6 +310,115 @@ void main() {
     );
   }
 
+  testWidgets(
+    'desktop exposes all game documents, web links and loading for evidence',
+    (tester) async {
+      final controller = _Controller(_Speech());
+      controller.history = [
+        ChatMessage(
+          id: 'source',
+          role: ChatRole.assistant,
+          text: '资料',
+          timestamp: DateTime(2026),
+          citations: const [
+            RuleCitation(
+              sourceType: 'web',
+              sourceId: 'link',
+              title: '参考网页',
+              url: 'https://example.org/rules',
+            ),
+          ],
+          evidence: const [
+            EvidenceChunk(sourcePath: 'docs/notes.md', content: '说明'),
+          ],
+        ),
+      ];
+      await _mount(tester, controller, desktop: true);
+      final game = controller.games.first;
+      controller.references = [
+        for (var i = 1; i <= 4; i++)
+          DesktopLibraryResource(
+            id: 'r$i',
+            gameSlug: game.slug,
+            gameTitle: game.title,
+            remotePath: 'r$i.pdf',
+            title: '规则 $i',
+            language: 'zh',
+            type: DesktopLibraryResourceType.rulebook,
+            format: DesktopLibraryResourceFormat.pdf,
+            isRemote: false,
+          ),
+        _resource(
+          'notes',
+          'docs/notes.md',
+          DesktopLibraryResourceFormat.markdown,
+        ),
+      ];
+      controller.openGameAssistant(game.id);
+      await tester.pumpAndSettle();
+      final panel = find.byKey(const ValueKey('desktop-assistant-inspector'));
+      expect(panel, findsOneWidget);
+      expect(find.text('规则 4'), findsNothing);
+      await tester.tap(find.text('共 4 项资料'));
+      await tester.pumpAndSettle();
+      expect(find.text('规则 4'), findsOneWidget);
+      await tester.tap(find.text('收起资料'));
+      await tester.pumpAndSettle();
+      final link = find.descendant(
+        of: panel,
+        matching: find.text('https://example.org/rules'),
+      );
+      expect(
+        find.ancestor(of: link, matching: find.byType(TextButton)),
+        findsOneWidget,
+      );
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final copy = find.descendant(of: panel, matching: find.byTooltip('复制链接'));
+      await tester.ensureVisible(copy);
+      await tester.tap(copy);
+      await tester.pump();
+      expect(copied, 'https://example.org/rules');
+      final open = find.descendant(of: panel, matching: find.text('打开资料'));
+      await tester.ensureVisible(open);
+
+      await tester.tap(open);
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: find.byKey(
+            const ValueKey('desktop-assistant-inspector'),
+            skipOffstage: false,
+          ),
+          skipOffstage: false,
+          matching: find.byType(LinearProgressIndicator, skipOffstage: false),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<MarkdownDocumentScreen>(find.byType(MarkdownDocumentScreen))
+            .remotePath,
+        'docs/notes.md',
+      );
+    },
+  );
   testWidgets('phone citations open PDF page and evidence opens Markdown', (
     tester,
   ) async {

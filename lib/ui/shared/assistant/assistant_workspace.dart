@@ -202,7 +202,8 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
       final created = await owner.createConversation(
         useGlobalMode: useGlobalMode,
       );
-      if (mounted && created && owner == session) {
+      if (!mounted || !created || owner != session) return;
+      if (composerKey.currentWidget case AssistantComposer(desktop: true)) {
         composerKey.currentState?.focusDraft();
       }
     } catch (_) {
