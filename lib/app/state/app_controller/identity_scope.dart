@@ -78,7 +78,7 @@ extension AppIdentityScopeController on AppController {
       state.operationToken++;
     }
     _isListening = false;
-    _speechLevel = 0;
+    _speechLevelNotifier.value = 0;
     final oldVotes = _gameVotes;
     final voteRemoteProvider = _guestVoteTemplate?.remoteProvider;
     final voteScopeProvider = _guestVoteTemplate?.scopeProvider;
@@ -184,67 +184,120 @@ extension AppIdentityScopeController on AppController {
     await _reloadIdentityPersonalState();
     _switchingIdentityScope = _identityScopeRequests > 1;
     _notifyListeners();
+    unawaited(ensureAiModelsLoaded());
   }
 
   Future<void> _reloadIdentityPersonalState({
     bool reloadConversations = true,
   }) async {
-    await _restoreGameGallerySelections();
-    _skinShopState = await _preferencesService.loadSkinShopState().timeout(
-      const Duration(seconds: 8),
+    const timeout = Duration(seconds: 8);
+    final preferences = _preferencesService;
+    final epoch = _identityScopeEpoch;
+    final previousSkin = _skinShopState;
+    final gallery = await _loadGameGallerySelections();
+    final savedSkin = await preferences.loadSkinShopState().timeout(timeout);
+    final voiceReply = await preferences.loadVoiceReplyEnabled().timeout(
+      timeout,
     );
-    await applySeasonalSkinAutoEquip(notify: false);
-    _voiceReplyEnabled = await _preferencesService
-        .loadVoiceReplyEnabled()
-        .timeout(const Duration(seconds: 8));
-    if (!voiceReplyAvailable) _voiceReplyEnabled = false;
-    final mode = await _preferencesService.loadAssistantMode().timeout(
-      const Duration(seconds: 8),
+    final mode = await preferences.loadAssistantMode().timeout(timeout);
+    final gameAnswerMode = await preferences.loadGameAnswerMode().timeout(
+      timeout,
     );
+    final globalAnswerMode = await preferences.loadGlobalAnswerMode().timeout(
+      timeout,
+    );
+    final useCurrentGame = await preferences
+        .loadGlobalUseCurrentGameKnowledge()
+        .timeout(timeout);
+    final selection = await preferences.loadSelectedConversationId().timeout(
+      timeout,
+    );
+    final activities = _activitiesDirty
+        ? null
+        : await preferences.loadActivities().timeout(timeout);
+    List<FavoriteGameRecord>? favorites;
+    try {
+      favorites = await preferences.loadFavoriteGames().timeout(timeout);
+    } on TimeoutException {
+      rethrow;
+    } catch (_) {
+      // Keep the last successful favorites snapshot on a read failure.
+    }
+    final search = await preferences.loadSearchHistory().timeout(timeout);
+    final recent = await preferences.loadRecentGames().timeout(timeout);
+    final recommendations = await preferences
+        .loadDailyRecommendations()
+        .timeout(timeout);
+    final history = reloadConversations
+        ? await _historyStorage.readProjection()
+        : null;
+    if (epoch != _identityScopeEpoch || _controllerDisposed) return;
+
+    // Publish one snapshot. Widgets can continue reading the previous one
+    // throughout the asynchronous loads.
+    final adoptSkin = identical(previousSkin, _skinShopState);
+    final skin = adoptSkin
+        ? _withSeasonalSkinAutoEquip(savedSkin, DateTime.now())
+        : _skinShopState;
+    _gameGallerySelections = gallery;
+    _skinShopState = skin;
+    _voiceReplyEnabled = voiceReplyAvailable && voiceReply;
     _assistantMode =
         mode == AssistantMode.realtimeVoice && !realtimeVoiceAvailable
         ? AssistantMode.textAndDictation
         : mode;
-    _gameAnswerMode = await _preferencesService.loadGameAnswerMode().timeout(
-      const Duration(seconds: 8),
+    _gameAnswerMode = gameAnswerMode;
+    _globalAnswerMode = globalAnswerMode;
+    _globalUseCurrentGameKnowledge = useCurrentGame;
+    if (activities != null && !_activitiesDirty) {
+      _activities = latestActivitiesByKind(
+        activities,
+        maxEntries: AppController._maxActivities,
+      );
+    }
+    if (favorites != null) _applyFavoriteRecords(favorites);
+    _searchHistory = search;
+    _recentGameRecords = recent;
+    if (!_dailyRecommendationsDirty) {
+      _dailyRecommendationHistory = recommendations;
+    }
+    final removedLegacyGreetings =
+        history != null && _applyConversationProjection(history);
+    if (reloadConversations) _refreshConversationMetadata();
+    _selectedConversationId = _resolveSelectedConversationId(
+      selection ?? history?.selection ?? _selectedConversationId,
+      syncSelectedGame: !_personalReloadCommit,
     );
-    _globalAnswerMode = await _preferencesService
-        .loadGlobalAnswerMode()
-        .timeout(const Duration(seconds: 8));
-    _globalUseCurrentGameKnowledge = await _preferencesService
-        .loadGlobalUseCurrentGameKnowledge()
-        .timeout(const Duration(seconds: 8));
-    _selectedConversationId = await _preferencesService
-        .loadSelectedConversationId()
-        .timeout(const Duration(seconds: 8));
-    if (!_activitiesDirty) {
-      final storedActivities = await _preferencesService
-          .loadActivities()
-          .timeout(const Duration(seconds: 8));
-      if (!_activitiesDirty) {
-        _activities = latestActivitiesByKind(
-          storedActivities,
-          maxEntries: AppController._maxActivities,
-        );
+
+    if (adoptSkin && !identical(skin, savedSkin)) {
+      try {
+        await preferences.saveSkinShopState(skin).timeout(timeout);
+      } catch (_) {
+        // Keep the seasonal auto-equip when storage is temporarily unavailable.
       }
     }
-    await _ensureFavoriteRecords().timeout(const Duration(seconds: 8));
-    _searchHistory = await _preferencesService.loadSearchHistory().timeout(
-      const Duration(seconds: 8),
-    );
-    _recentGameRecords = await _preferencesService.loadRecentGames().timeout(
-      const Duration(seconds: 8),
-    );
-    _dailyRecommendationHistory = await _preferencesService
-        .loadDailyRecommendations()
-        .timeout(const Duration(seconds: 8));
-    if (reloadConversations) {
-      await _restoreConversations(throwOnError: true);
-      _refreshConversationMetadata();
+    if (removedLegacyGreetings) await _persistConversations();
+  }
+
+  /// Wait before entering a write queue so the reload can drain that queue.
+  Future<bool> _awaitPersonalReloadBeforeMutation() async {
+    final epoch = _identityScopeEpoch;
+    final deadline = DateTime.now().add(const Duration(seconds: 15));
+    bool accountAvailable() =>
+        !_controllerDisposed &&
+        epoch == _identityScopeEpoch &&
+        _identityScopeRequests == 0 &&
+        !_switchingIdentityScope;
+    while (accountAvailable() && _personalReloadWork != null) {
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) return false;
+      try {
+        await _personalReloadWork!.timeout(remaining);
+      } catch (_) {
+        return false;
+      }
     }
-    _selectedConversationId = _resolveSelectedConversationId(
-      _selectedConversationId,
-    );
+    return accountAvailable() && !_personalMutationsBlocked;
   }
 
   /// Refresh only while editing and streaming have settled. Called after
@@ -253,30 +306,32 @@ extension AppIdentityScopeController on AppController {
     bool reloadConversations = true,
   }) async {
     if (!personalDataIdle) return false;
-    await Future.wait([
-      _conversationSaveQueue,
-      _favoriteMutationQueue,
-      _recentGamesMutationQueue,
-      _preferencesService.drainPersonalWrites(),
-    ]);
-    if (!personalDataIdle) return false;
     final done = Completer<void>();
     _personalReloadWork = done.future;
     _personalReloadCommit = true;
-    _switchingIdentityScope = true;
     try {
-      _favoriteRecordsLoaded = false;
+      await Future.wait([
+        _conversationSaveQueue,
+        _favoriteMutationQueue,
+        _searchHistoryMutationQueue,
+        _recentGamesMutationQueue,
+        _dailyRecommendationSaveQueue,
+        _activitySaveQueue,
+        _preferencesService.drainPersonalWrites(),
+      ]).timeout(const Duration(seconds: 15));
+      if (_switchingIdentityScope || _controllerDisposed) return false;
       await _reloadIdentityPersonalState(
         reloadConversations: reloadConversations,
       );
-      await _gameVotes.reload();
+      if (!_switchingIdentityScope && !_controllerDisposed) {
+        await _gameVotes.reload();
+      }
     } finally {
       _personalReloadCommit = false;
       _personalReloadWork = null;
-      _switchingIdentityScope = _identityScopeRequests > 0;
       done.complete();
+      _notifyListeners();
     }
-    _notifyListeners();
     return true;
   }
 

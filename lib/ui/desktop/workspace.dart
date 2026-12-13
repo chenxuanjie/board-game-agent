@@ -86,8 +86,18 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   bool _clearingSearch = false;
   String _localPage = 'home';
   GameInfo? _initialDetailGame;
-  GameInfo get _detailGame =>
-      _initialDetailGame ?? widget.controller.selectedGame;
+  String? _detailGameId;
+
+  GameInfo get _detailGame {
+    final targetId = _initialDetailGame?.id ?? _detailGameId;
+    if (targetId == null) return widget.controller.selectedGame;
+    return widget.controller.games
+            .where((game) => game.id == targetId)
+            .firstOrNull ??
+        _initialDetailGame ??
+        widget.controller.selectedGame;
+  }
+
   String get _page => _localPage;
   set _page(String value) {
     _localPage = value;
@@ -119,6 +129,13 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
         ? session.destination
         : widget.initialPage;
     if (!_routes.contains(_page) && _page != 'gameDetail') _page = 'home';
+    if (_page == 'gameDetail') {
+      _detailGameId =
+          widget.initialGame?.id ??
+          (widget.controller.hasGames
+              ? widget.controller.selectedGame.id
+              : null);
+    }
     _gameDetailReturnPage = session.detailReturn;
     if (_page == 'games') _search.text = session.library.query;
     widget.controller.addListener(_refresh);
@@ -163,6 +180,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     setState(() {
       _page = page;
       _initialDetailGame = null;
+      _detailGameId = null;
       _focusAiSettings = focusAiSettings;
       if (page == 'library') {
         _libraryGameSlug = null;
@@ -212,6 +230,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     setState(() {
       _gameDetailReturnPage = origin == 'gameDetail' ? 'games' : origin;
       _initialDetailGame = null;
+      _detailGameId = game.id;
       _page = 'gameDetail';
       if (!widget.navigationEntry) {
         widget.controller.browseSession.detailReturn = _gameDetailReturnPage;

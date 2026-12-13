@@ -142,14 +142,21 @@ class BoardPersonalStore extends ChangeNotifier {
       if (!isCurrent()) return;
       _status = database.statusStream.listen((status) {
         if (!isCurrent()) return;
-        syncError = status.anyError == null ? null : '个人数据已保存在本机，同步未完成';
-        notifyListeners();
+        acceptSyncStatus(status);
       });
       await database.connect(
         connector: connector.forConnection(isCurrent),
         options: SyncOptions(httpClient: httpClient ?? createAppHttpClient),
       );
     }, isCurrent: () => !_closed && connector.active());
+  }
+
+  @visibleForTesting
+  void acceptSyncStatus(SyncStatus status) {
+    final nextError = status.anyError == null ? null : '个人数据已保存在本机，同步未完成';
+    if (syncError == nextError) return;
+    syncError = nextError;
+    notifyListeners();
   }
 
   Future<void> close() => _closing ??= _close();
@@ -346,8 +353,11 @@ class BoardPersonalStore extends ChangeNotifier {
     ...preferenceDefaults,
     ...(await records('preferences')).firstOrNull ?? {},
   };
-  Future<void> setPreference(String key, Object value) async {
-    if (!_fields['preferences']!.contains(key)) {
+  Future<void> setPreference(String key, Object value) =>
+      setPreferences({key: value});
+
+  Future<void> setPreferences(Map<String, Object> values) async {
+    if (!values.keys.every(_fields['preferences']!.contains)) {
       throw ArgumentError('Not a cloud preference');
     }
     await database.writeTransaction((tx) async {
@@ -357,9 +367,9 @@ class BoardPersonalStore extends ChangeNotifier {
       final r = {
         ...preferenceDefaults,
         if (old != null) ..._record('preferences', old),
-        key: value,
+        ...values,
       };
-      await _put(tx, 'preferences', r, changedFields: [key]);
+      await _put(tx, 'preferences', r, changedFields: values.keys.toList());
     });
   }
 

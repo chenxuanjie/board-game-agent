@@ -193,20 +193,19 @@ extension AppConversationController on AppController {
   }
 
   void _handleListeningStopped() {
-    if (_isListening || _speechLevel != 0) {
-      _isListening = false;
-      _speechLevel = 0;
-      _notifyListeners();
-    }
+    if (_controllerDisposed) return;
+    final wasListening = _isListening;
+    _isListening = false;
+    _speechLevelNotifier.value = 0;
+    if (wasListening) _notifyListeners();
   }
 
   void _handleSpeechLevel(double level) {
     final double normalized = ((level + 2) / 12).clamp(0.05, 1.0).toDouble();
-    if ((normalized - _speechLevel).abs() < 0.02) {
+    if ((normalized - _speechLevelNotifier.value).abs() < 0.02) {
       return;
     }
-    _speechLevel = normalized;
-    _notifyListeners();
+    _speechLevelNotifier.value = normalized;
   }
 
   static const String _globalConversationKey = 'global';
@@ -501,57 +500,9 @@ extension AppConversationController on AppController {
     try {
       final changes = await _historyStorage.readProjection();
       if (epoch != _identityScopeEpoch || changes == null) return;
-      if (!changes.complete) {
-        for (final id in changes.deleted) {
-          _conversations.remove(id);
-          _generationStates.remove(id);
-          _runExpandedByContext.remove(id);
-        }
-        for (final entry in changes.updated.entries) {
-          final restored = _conversationFromStoredEntry(entry.key, entry.value);
-          if (restored != null && !restored.isUnstarted) {
-            _conversations[entry.key] = restored;
-            _generationStates[entry.key]?.checkpointRestored = false;
-          }
-        }
-        return;
-      }
-      final conversations = changes.updated;
-      // Unsent conversations exist only in memory. A refresh of this account
-      // cannot reconstruct them from the stored snapshot.
-      _conversations.removeWhere(
-        (_, conversation) => !_personalReloadCommit || !conversation.isDraft,
-      );
-      bool removedLegacyGreetings = false;
-      for (final MapEntry<String, dynamic> entry in conversations.entries) {
-        final AiConversation? restored = _conversationFromStoredEntry(
-          entry.key,
-          entry.value,
-        );
-        if (restored?.discardLegacyBootstrapGreeting() == true) {
-          removedLegacyGreetings = true;
-        }
-        if (restored != null && !restored.isUnstarted) {
-          _conversations[entry.key] = restored;
-        } else if (restored != null) {
-          debugPrint(
-            '[chat] skipped unused session during migration: ${restored.id}',
-          );
-        }
-      }
-      _historyStorage.adopt(_conversations);
-      final persistedSelection = changes.selection;
-      if ((_selectedConversationId == null ||
-              _selectedConversationId!.isEmpty) &&
-          persistedSelection != null &&
-          persistedSelection.isNotEmpty) {
-        _selectedConversationId = persistedSelection;
-      }
-      debugPrint(
-        '[chat] restored conversations: ${_conversations.keys.join(', ')}',
-      );
-      for (final _ChatGenerationState generation in _generationStates.values) {
-        generation.checkpointRestored = false;
+      final removedLegacyGreetings = _applyConversationProjection(changes);
+      if (_selectedConversationId?.isNotEmpty != true) {
+        _selectedConversationId = changes.selection;
       }
       if (removedLegacyGreetings) await _persistConversations();
     } catch (error, stackTrace) {
@@ -559,6 +510,55 @@ extension AppConversationController on AppController {
       debugPrint('$stackTrace');
       if (throwOnError) rethrow;
     }
+  }
+
+  bool _applyConversationProjection(BoardHistoryProjection changes) {
+    if (!changes.complete) {
+      for (final id in changes.deleted) {
+        _conversations.remove(id);
+        _generationStates.remove(id);
+        _runExpandedByContext.remove(id);
+      }
+      for (final entry in changes.updated.entries) {
+        final restored = _conversationFromStoredEntry(entry.key, entry.value);
+        if (restored != null && !restored.isUnstarted) {
+          _conversations[entry.key] = restored;
+          _generationStates[entry.key]?.checkpointRestored = false;
+        }
+      }
+      return false;
+    }
+    final conversations = changes.updated;
+    // Unsent conversations exist only in memory. A refresh of this account
+    // cannot reconstruct them from the stored snapshot.
+    _conversations.removeWhere(
+      (_, conversation) => !_personalReloadCommit || !conversation.isDraft,
+    );
+    bool removedLegacyGreetings = false;
+    for (final MapEntry<String, dynamic> entry in conversations.entries) {
+      final AiConversation? restored = _conversationFromStoredEntry(
+        entry.key,
+        entry.value,
+      );
+      if (restored?.discardLegacyBootstrapGreeting() == true) {
+        removedLegacyGreetings = true;
+      }
+      if (restored != null && !restored.isUnstarted) {
+        _conversations[entry.key] = restored;
+      } else if (restored != null) {
+        debugPrint(
+          '[chat] skipped unused session during migration: ${restored.id}',
+        );
+      }
+    }
+    _historyStorage.adopt(_conversations);
+    debugPrint(
+      '[chat] restored conversations: ${_conversations.keys.join(', ')}',
+    );
+    for (final _ChatGenerationState generation in _generationStates.values) {
+      generation.checkpointRestored = false;
+    }
+    return removedLegacyGreetings;
   }
 
   Future<void> _persistConversations({
@@ -644,7 +644,10 @@ extension AppConversationController on AppController {
     );
   }
 
-  String? _resolveSelectedConversationId(String? preferredId) {
+  String? _resolveSelectedConversationId(
+    String? preferredId, {
+    bool syncSelectedGame = true,
+  }) {
     // The saved selection excludes drafts. Keep the active one during a
     // same-account refresh, but never resurrect a deleted conversation.
     final active = assistantSession.current.id;
@@ -660,7 +663,8 @@ extension AppConversationController on AppController {
                   _games.any(
                     (GameInfo game) => game.id == conversation.gameId,
                   )))) {
-        if (conversation.scope == AiConversationScope.game &&
+        if (syncSelectedGame &&
+            conversation.scope == AiConversationScope.game &&
             conversation.gameId != null) {
           _selectedGameId = conversation.gameId!;
         }

@@ -171,13 +171,16 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
         );
       }
     }
-    final List<EvidenceChunk> evidence = await _knowledgeRetriever.retrieve(
-      game: game,
-      assetSourceConfigs: assetSourceConfigs,
-      remoteAssetService: remoteAssetService,
-    );
+    final List<EvidenceChunk> evidence = await _knowledgeRetriever
+        .retrieveForQuery(
+          game: game,
+          query: prompt,
+          assetSourceConfigs: assetSourceConfigs,
+          remoteAssetService: remoteAssetService,
+        );
     final String knowledgeContext = _knowledgeRetriever.formatForPrompt(
       evidence,
+      numberEvidence: true,
     );
     final List<AiMessage> conversation = _buildConversationMessages(
       conversationHistory,
@@ -354,13 +357,26 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
         return;
       }
     }
-    final List<EvidenceChunk> evidence = await _knowledgeRetriever.retrieve(
-      game: game,
-      assetSourceConfigs: assetSourceConfigs,
-      remoteAssetService: remoteAssetService,
+    yield BoardGameAiStreamEvent(
+      status: 'searching_rules',
+      statusDetail: game.title,
     );
+    final List<EvidenceChunk> evidence = await _knowledgeRetriever
+        .retrieveForQuery(
+          game: game,
+          query: prompt,
+          assetSourceConfigs: assetSourceConfigs,
+          remoteAssetService: remoteAssetService,
+        );
+    if (evidence.isNotEmpty) {
+      yield BoardGameAiStreamEvent(
+        status: 'evidence_found',
+        statusDetail: '${evidence.length}',
+      );
+    }
     final String knowledgeContext = _knowledgeRetriever.formatForPrompt(
       evidence,
+      numberEvidence: true,
     );
     final List<AiMessage> conversation = _buildConversationMessages(
       conversationHistory,
@@ -387,7 +403,7 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
             config,
             temperature: 0.1,
             topP: 0.95,
-            maxCompletionTokens: 900,
+            maxCompletionTokens: 3200,
             frequencyPenalty: 0,
             presencePenalty: 0,
           ),
@@ -501,6 +517,10 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
     final ruleFiles = <Map<String, String>>[];
     try {
       if (cancelled) return;
+      yield BoardGameAiStreamEvent(
+        status: 'searching_rules',
+        statusDetail: game.title,
+      );
       if (game.id == explodingKittensEvidenceGameId) {
         matches = await searchRuleEvidence(
           transport: remoteAssetService,
@@ -526,16 +546,29 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
           final remaining = const Duration(seconds: 20) - elapsed.elapsed;
           if (remaining.isNegative || remainingBytes == 0) break;
           final path = resource.assetPathFor(game.slug);
-          final bytes = await remoteAssetService
-              .loadBytes(
-                sources: assetSourceConfigs,
-                remotePath: path,
-                maxBytes: remainingBytes,
-                timeout: remaining,
-                abortTrigger: abortTrigger,
-              )
-              .timeout(remaining);
-          if (bytes == null || bytes.isEmpty) continue;
+          List<int>? bytes;
+          try {
+            bytes = await remoteAssetService
+                .loadBytes(
+                  sources: assetSourceConfigs,
+                  remotePath: path,
+                  maxBytes: remainingBytes,
+                  timeout: remaining,
+                  abortTrigger: abortTrigger,
+                )
+                .timeout(remaining);
+          } on StateError catch (error) {
+            if (error.message == 'Library source changed') rethrow;
+            // A PDF can exceed the attachment budget while its Markdown
+            // counterpart is still retrievable.
+            continue;
+          } on Exception {
+            continue;
+          }
+          if (cancelled) return;
+          if (bytes == null || bytes.isEmpty || bytes.length > remainingBytes) {
+            continue;
+          }
           final digest = sha256.convert(bytes).toString();
           if (resource.sha256 != null && digest != resource.sha256) continue;
           final doc = RuleDocument(
@@ -570,24 +603,26 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
           );
           remainingBytes -= bytes.length;
         }
-        if (verified.isEmpty && !cancelled) {
-          final chunks = await _knowledgeRetriever.retrieve(
+        if (!cancelled) {
+          final chunks = await _knowledgeRetriever.retrieveForQuery(
             game: game,
+            query: prompt,
             assetSourceConfigs: assetSourceConfigs,
             remoteAssetService: remoteAssetService,
           );
-          for (final chunk in chunks.take(4)) {
+          for (final chunk in chunks.take(6)) {
             final id = 'rule-${verified.length + 1}';
             verified[id] = RuleEvidenceMatch(
-              EvidenceChunk(sourcePath: id, content: chunk.content),
-              [
-                RuleCitation(
-                  sourceType: 'rulebook',
-                  sourceId: chunk.sourcePath,
-                  title: chunk.sourceName,
-                  path: chunk.sourcePath,
-                ),
-              ],
+              EvidenceChunk(
+                sourcePath: id,
+                content: chunk.content,
+                title: chunk.title,
+                section: chunk.section,
+                lineStart: chunk.lineStart,
+                lineEnd: chunk.lineEnd,
+                excerpt: chunk.excerpt,
+              ),
+              [_knowledgeRetriever.citationFor(game, chunk)],
             );
           }
         }
@@ -643,6 +678,11 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
       return;
     }
 
+    yield BoardGameAiStreamEvent(
+      status: 'evidence_found',
+      statusDetail: '${matches.length}',
+    );
+
     final instructions = _promptBuilder.buildIndexedKnowledgePrompt(
       language: language,
       game: game,
@@ -654,7 +694,7 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
       config,
       temperature: 0.1,
       topP: 0.95,
-      maxCompletionTokens: 900,
+      maxCompletionTokens: 3200,
       frequencyPenalty: 0,
       presencePenalty: 0,
     );
@@ -891,22 +931,39 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
           .replaceFirst(RegExp(r'^```(?:json)?\s*'), '')
           .replaceFirst(RegExp(r'\s*```$'), ''),
     );
-    if (value is! Map || value['answer'] is! String) {
-      return _unknownAnswer(language);
-    }
-    final text = (value['answer'] as String).trim();
+    final header = value == null
+        ? _indexedEvidenceHeader.firstMatch(raw)
+        : null;
+    final status = value is Map
+        ? value['status']
+        : header == null
+        ? null
+        : 'answered';
+    final rawEvidence = value is Map
+        ? value['evidence']
+        : header == null
+        ? null
+        : _decodeJson(header.group(1)!);
+    final text = value is Map && value['answer'] is String
+        ? (value['answer'] as String).trim()
+        : header == null
+        ? ''
+        : _partialKnowledgeAnswer(raw).trim();
     if (text.isEmpty) return _unknownAnswer(language);
-    if (value['status'] == 'unknown') {
+    if (status == 'unknown') {
       return BoardGameAiAnswer(text: text, source: AnswerSource.insufficient);
     }
-    final ids = _evidenceIds(value['evidence'], matches);
-    if (value['status'] != 'answered' || ids == null) {
-      return _unknownAnswer(language);
-    }
-    final citations = <(String, int?, String?), RuleCitation>{
+    final ids = _evidenceIds(rawEvidence, matches);
+    if (status != 'answered' || ids == null) return _unknownAnswer(language);
+    final citations = <(String, int?, String?, int?), RuleCitation>{
       for (final id in ids)
         for (final citation in matches[id]!.citations)
-          (citation.sourceId, citation.page, citation.edition): citation,
+          (
+            citation.sourceId,
+            citation.page,
+            citation.edition,
+            citation.lineStart,
+          ): citation,
     };
     return BoardGameAiAnswer(
       text: text,

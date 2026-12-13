@@ -3,7 +3,7 @@ import 'dart:async';
 import 'core/platform/native_window_surface.dart';
 import 'ui/shared/spatial/spatial_workspace.dart';
 
-import 'package:app_about/app_about.dart';
+import 'package:app_update/app_update.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -39,6 +39,7 @@ import 'app/state/app_controller.dart';
 import 'core/localization/app_language.dart';
 import 'core/theme/color_scheme_option.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/app_palette.dart';
 import 'ui/mobile/home_screen.dart';
 import 'ui/mobile/settings_screen.dart';
 import 'ui/mobile/game_detail_screen.dart';
@@ -219,7 +220,24 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   bool _initializationComplete = false;
   bool _showAccountLoginAtRoot = false;
   bool _startupUpdateCheckScheduled = false;
-  String? _lastAccountKey;
+  late (AppLanguage, ColorSchemeOption, AppPalette) _lastRootAppearance;
+  late ({String? key, bool? ready, bool? signedIn, String? error, bool login})
+  _lastRootAccount;
+
+  (AppLanguage, ColorSchemeOption, AppPalette) get _rootAppearance => (
+    widget.controller.language,
+    widget.controller.colorScheme,
+    widget.controller.palette,
+  );
+
+  ({String? key, bool? ready, bool? signedIn, String? error, bool login})
+  get _rootAccount => (
+    key: widget.accountService?.nicknameKey,
+    ready: widget.accountService?.dataScopeReady,
+    signedIn: widget.accountService?.isSignedIn,
+    error: widget.accountService?.error,
+    login: _showAccountLoginAtRoot,
+  );
   String? _lastResourceConnection;
   String? _releaseNotificationContext;
   late bool _lastCheckUpdates = widget.controller.checkForUpdates;
@@ -252,6 +270,9 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     widget.rankingNavigation?.resolveNavigator = _rankingNavigator;
     widget.writeConfirmation?.resolveNavigator = _agentRootNavigator;
     WidgetsBinding.instance.addObserver(this);
+    _lastRootAppearance = _rootAppearance;
+    _lastRootAccount = _rootAccount;
+    _lastCheckUpdates = widget.controller.checkForUpdates;
     widget.controller.addListener(_handleControllerChange);
     widget.accountService?.addListener(_handleAccountChange);
     widget.accountService?.onPublications = _releaseMonitor.refresh;
@@ -713,21 +734,25 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
       unawaited(widget.accountService?.retryPublicSync());
     }
     _lastCheckUpdates = enabled;
-    if (mounted) {
-      setState(() {});
+    final appearance = _rootAppearance;
+    if (mounted && appearance != _lastRootAppearance) {
+      setState(() => _lastRootAppearance = appearance);
     }
   }
 
   void _returnFromAccountLogin() {
     if (widget.accountService?.dataScopeReady != true) return;
-    setState(() => _showAccountLoginAtRoot = false);
+    setState(() {
+      _showAccountLoginAtRoot = false;
+      _lastRootAccount = _rootAccount;
+    });
   }
 
   void _handleAccountChange() {
     if (!mounted) return;
     final account = widget.accountService;
     final key = widget.accountService?.nicknameKey;
-    if (_lastAccountKey != null && key != _lastAccountKey) {
+    if (_lastRootAccount.key != null && key != _lastRootAccount.key) {
       // Replace the navigation tree and its root destination together. Popping
       // home and then pushing login reveals the home during the route animation.
       _showAccountLoginAtRoot =
@@ -737,7 +762,6 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
       _navigatorKey = GlobalKey<NavigatorState>();
       _windowChrome.reset();
     }
-    _lastAccountKey = key;
     final notificationContext = account?.dataScopeReady == true
         ? '${account!.serviceAddress}|$key'
         : null;
@@ -753,7 +777,10 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
       unawaited(widget.controller.refreshAssetAccessStatus());
       unawaited(widget.controller.refreshLibraryResources(force: true));
     }
-    setState(() {});
+    final snapshot = _rootAccount;
+    if (snapshot != _lastRootAccount) {
+      setState(() => _lastRootAccount = snapshot);
+    }
   }
 }
 

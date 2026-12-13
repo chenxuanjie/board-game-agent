@@ -1,3 +1,4 @@
+import 'package:board_game_agent/features/library/models/game_resource.dart';
 import 'dart:convert';
 
 import 'package:app_ai_assistant/model_access.dart';
@@ -280,8 +281,8 @@ void main() {
             conversationHistory: const [],
           )
           .toList();
-      expect(events.single.answer!.text, '当前知识库未收录你指定的规则印次。');
-      expect(events.single.answer!.source, AnswerSource.insufficient);
+      expect(events.last.answer!.text, '当前知识库未收录你指定的规则印次。');
+      expect(events.last.answer!.source, AnswerSource.insufficient);
       expect(client.streamRequestCount, 0);
     },
   );
@@ -418,6 +419,127 @@ void main() {
     expect(events.last.answer?.source, AnswerSource.insufficient);
     expect(events.last.answer?.citations, isEmpty);
   });
+
+  test(
+    'truncated indexed answer retains verified text, citation and progress',
+    () async {
+      const output =
+          '{"status":"answered","evidence":["chunk-test"],"answer":"结束时计算总分';
+      final service = BoardGameAiService(
+        aiClient: _FakeAiClient(
+          streams: [
+            [const AiStreamEvent(delta: output)],
+          ],
+        ),
+      );
+      final remote = RemoteAssetService(
+        client: MockClient((_) async => _indexedEvidenceResponse()),
+        serviceOrigin: () => Uri.parse('https://example.test'),
+      );
+      addTearDown(service.dispose);
+      addTearDown(remote.dispose);
+      final events = await service
+          .streamReply(
+            prompt: '规则？',
+            language: AppLanguage.zhHans,
+            game: _gameInfo(id: 'exploding-kittens'),
+            answerMode: AiAnswerMode.knowledgeOnly,
+            useGlobalMode: true,
+            useCurrentGameKnowledge: true,
+            config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6'),
+            assetSourceConfigs: const [],
+            remoteAssetService: remote,
+            conversationHistory: const [],
+          )
+          .toList();
+      expect(events.last.answer?.text, '结束时计算总分');
+      expect(events.last.answer?.source, AnswerSource.rulebook);
+      expect(events.last.answer?.citations.single.page, 2);
+      expect(
+        events
+            .where((event) => event.status != null)
+            .map((event) => event.status),
+        ['searching_rules', 'evidence_found'],
+      );
+    },
+  );
+
+  test(
+    'oversized published PDF falls back to relevant Markdown excerpts',
+    () async {
+      final model = _FakeAiClient();
+      final remote = _OversizedRulebook();
+      late String requestBody;
+      final transport = MockClient((request) async {
+        requestBody = utf8.decode(request.bodyBytes);
+        final input = jsonDecode(requestBody) as Map<String, dynamic>;
+        final ids = {'threadId': input['threadId'], 'runId': input['runId']};
+        return http.Response(
+          [
+            {'type': 'RUN_STARTED', ...ids},
+            {
+              'type': 'TEXT_MESSAGE_CONTENT',
+              'delta':
+                  '{"status":"answered","evidence":["rule-1"],"answer":"按奖章计分。"}',
+            },
+            {'type': 'RUN_FINISHED', ...ids},
+          ].map((event) => 'data: ${jsonEncode(event)}\n\n').join(),
+          200,
+          headers: {'content-type': 'text/event-stream; charset=utf-8'},
+        );
+      });
+      final service = BoardGameAiService(
+        aiClient: model,
+        agentConversation: AgUiConversation(
+          transport,
+          openRankings: (_) async => RankingOpenResult.opened,
+        ),
+      );
+      addTearDown(service.dispose);
+      addTearDown(remote.dispose);
+      final events = await service
+          .streamReply(
+            prompt: '紫色奖章如何计分？',
+            language: AppLanguage.zhHans,
+            game: _gameInfo(
+              resources: const [
+                GameResource(
+                  id: 'pdf',
+                  path: 'docs/rulebook_cn.pdf',
+                  documentType: 'rulebook',
+                  sourceClass: 'official',
+                  origin: 'official',
+                  language: 'zh',
+                  edition: 'test',
+                  status: 'available',
+                  enabled: true,
+                  aiEnabled: true,
+                  priority: 1,
+                  derivedFrom: [],
+                  sourceUrl: null,
+                  reviewStatus: 'verified',
+                  notes: null,
+                ),
+              ],
+            ),
+            answerMode: AiAnswerMode.knowledgeOnly,
+            useGlobalMode: false,
+            config: AiApiConfig.defaultLoomex,
+            assetSourceConfigs: [],
+            remoteAssetService: remote,
+            conversationHistory: [],
+          )
+          .toList();
+      expect(remote.pdfReads, 1);
+      expect(requestBody, contains('紫色奖章'));
+      expect(events.last.answer?.text, '按奖章计分。');
+      expect(events.last.answer?.citations.single.section, '结束计分');
+      expect(
+        events.last.answer?.citations.single.path,
+        endsWith('rulebook_cn.md'),
+      );
+    },
+  );
 
   test('connection probe uses a bounded timeout without retries', () async {
     final _FakeAiClient client = _FakeAiClient();
@@ -750,9 +872,13 @@ http.Response _indexedEvidenceResponse() => http.Response(
   200,
 );
 
-GameInfo _gameInfo({String id = 'cabo'}) {
+GameInfo _gameInfo({
+  String id = 'cabo',
+  List<GameResource> resources = const [],
+}) {
   return GameInfo(
     id: id,
+    resources: resources,
     slug: 'cabo',
     title: 'Cabo',
     subtitle: 'Cabo',
@@ -896,4 +1022,29 @@ class _FakeResponsesRemoteAssetService extends RemoteAssetService {
     Duration? timeout,
     Future<void>? abortTrigger,
   }) async => utf8.encode('# Cabo 官方规则\n游戏开始时每位玩家获得四张牌。');
+}
+
+class _OversizedRulebook extends _FakeRemoteAssetService {
+  int pdfReads = 0;
+  @override
+  bool get accessAllowed => true;
+  @override
+  Future<List<int>?> loadBytes({
+    required List<AssetSourceConfig> sources,
+    required String remotePath,
+    int maxBytes = 64 * 1024 * 1024,
+    Duration? timeout,
+    Future<void>? abortTrigger,
+  }) async {
+    pdfReads++;
+    throw StateError('request_too_large');
+  }
+
+  @override
+  Future<String?> loadTextFromAny({
+    required List<AssetSourceConfig> sources,
+    required List<String> remotePaths,
+  }) async => remotePaths.single.endsWith('rulebook_cn.md')
+      ? '# 结束计分\n紫色奖章每枚三分。'
+      : null;
 }

@@ -9,7 +9,7 @@ extension AppGalleryController on AppController {
 
   /// Browsing positions are local per-account UI state, outside cloud/public data.
   Future<void> rememberGameGalleryImage(GameInfo game, String path) {
-    if (_controllerDisposed || _switchingIdentityScope || path.isEmpty) {
+    if (_controllerDisposed || _personalMutationsBlocked || path.isEmpty) {
       return Future<void>.value();
     }
     _gameGallerySelections[game.slug] = path;
@@ -19,13 +19,17 @@ extension AppGalleryController on AppController {
   }
 
   Future<void> _restoreGameGallerySelections() async {
+    _gameGallerySelections = await _loadGameGallerySelections();
+  }
+
+  Future<Map<String, String>> _loadGameGallerySelections() async {
     try {
-      _gameGallerySelections = await _preferencesService
-          .loadGameGallerySelections()
-          .timeout(const Duration(seconds: 8));
+      return await _preferencesService.loadGameGallerySelections().timeout(
+        const Duration(seconds: 8),
+      );
     } catch (_) {
-      _gameGallerySelections = {};
       debugPrint('[gallery] Could not restore browsing positions');
+      return {};
     }
   }
 }

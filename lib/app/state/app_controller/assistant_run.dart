@@ -73,6 +73,19 @@ extension AppAssistantRunController on AppController {
     if (event.status == 'routing') {
       _appendSyntheticStage(generation, 'routing');
     }
+    if (event.status == 'searching_rules' || event.status == 'evidence_found') {
+      _appendRunEvent(
+        generation,
+        AiRunEvent(
+          runId: generation.runId!,
+          sequence: generation.runSequence++,
+          type: AiRunEventType.status,
+          timestamp: DateTime.now(),
+          status: event.status,
+          detail: event.statusDetail,
+        ),
+      );
+    }
     if (event.delta.isNotEmpty || event.answer != null) {
       _appendSyntheticStage(generation, 'answering');
     }

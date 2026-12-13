@@ -21,6 +21,7 @@ class BoardGameAiStreamEvent {
     this.answer,
     this.isDone = false,
     this.status,
+    this.statusDetail,
     this.citations = const <RuleCitation>[],
     this.runEvent,
     this.runResult,
@@ -31,7 +32,7 @@ class BoardGameAiStreamEvent {
   final String delta;
   final BoardGameAiAnswer? answer;
   final bool isDone;
-  final String? status;
+  final String? status, statusDetail;
   final List<RuleCitation> citations;
   final AiRunEvent? runEvent;
 

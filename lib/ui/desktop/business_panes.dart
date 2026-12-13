@@ -28,6 +28,7 @@ import '../../core/models/app_activity.dart';
 import '../../features/assistant/models/ai_conversation.dart';
 import '../../features/assistant/models/chat_message.dart';
 import '../../features/assistant/models/rule_citation.dart';
+import '../../features/assistant/models/rule_document_title.dart';
 import '../../features/library/models/desktop_library_resource.dart';
 import '../../features/games/models/game_info.dart';
 import '../../features/library/models/resolved_document.dart';

@@ -1,1 +1,1 @@
-export 'package:remote_update/remote_update.dart' show WindowsUpdateInstaller;
+export 'package:app_update/installer.dart' show WindowsUpdateInstaller;

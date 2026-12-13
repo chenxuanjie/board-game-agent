@@ -380,6 +380,32 @@ class AssistantComposerState
             );
             Widget glassTool(Widget icon) =>
                 glass && !highContrast ? AmalfiGlassTool(child: icon) : icon;
+            final knowledgeOnly = !widget.controller.allowSmartSupplement(
+              useGlobalMode: widget.useGlobalMode,
+            );
+            final showKnowledgeLabel =
+                knowledgeOnly && workbench && constraints.maxWidth >= 360;
+            final knowledgeLabel = Builder(
+              builder: (anchor) => TextButton.icon(
+                key: const ValueKey('assistant-knowledge-mode'),
+                onPressed: () => showBoardAnswerSettings(
+                  anchor,
+                  widget.controller,
+                  useGlobalMode: widget.useGlobalMode,
+                ),
+                icon: Icon(
+                  Icons.menu_book_outlined,
+                  size: 14,
+                  color: toolColor,
+                ),
+                label: Text(copy.knowledgeOnlyLabel),
+                style: TextButton.styleFrom(
+                  foregroundColor: toolColor,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  minimumSize: Size(0, toolSize),
+                ),
+              ),
+            );
             final contextButton = Builder(
               builder: (buttonContext) => IconButton(
                 key: const ValueKey('assistant-context-button'),
@@ -392,7 +418,9 @@ class AssistantComposerState
                   padding: EdgeInsets.zero,
                 ),
                 color: toolColor,
-                tooltip: copy.assistantContextTitle,
+                tooltip: knowledgeOnly
+                    ? copy.knowledgeOnlyLabel
+                    : copy.assistantContextTitle,
                 onPressed: () => showBoardAnswerSettings(
                   buttonContext,
                   widget.controller,
@@ -401,7 +429,14 @@ class AssistantComposerState
                 icon: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    glassTool(Icon(Icons.add_rounded, size: glass ? 17 : 22)),
+                    glassTool(
+                      Icon(
+                        knowledgeOnly && !showKnowledgeLabel
+                            ? Icons.menu_book_outlined
+                            : Icons.add_rounded,
+                        size: glass ? 17 : 22,
+                      ),
+                    ),
                     if (widget.controller.assistantKnowledgeAvailable &&
                         (!widget.useGlobalMode ||
                             widget.controller.globalUseCurrentGameKnowledge))
@@ -611,6 +646,7 @@ class AssistantComposerState
             final toolbar = Row(
               children: [
                 contextButton,
+                if (showKnowledgeLabel) knowledgeLabel,
                 const SizedBox(width: 8),
                 Expanded(
                   child: Row(
@@ -675,6 +711,7 @@ class AssistantComposerState
                 height: workbench
                     ? null
                     : contentHeight +
+                          (knowledgeOnly ? toolSize : 0) +
                           (wideDecorated
                               ? 24
                               : compactDecorated
@@ -745,85 +782,108 @@ class AssistantComposerState
                           toolbar,
                         ],
                       )
-                    : Stack(
-                        clipBehavior: decorated ? Clip.none : Clip.hardEdge,
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          AnimatedPositioned(
-                            duration: motion,
-                            curve: AppMotion.curve,
-                            left: expanded ? 8 : 48,
-                            right: expanded ? 8 : (reserveModel ? 96 : 48),
-                            top: 0,
-                            height: expanded ? fieldHeight : contentHeight,
-                            child: Align(
-                              alignment: expanded
-                                  ? Alignment.topLeft
-                                  : Alignment.centerLeft,
-                              child: field,
-                            ),
-                          ),
-                          AnimatedPositioned(
-                            duration: motion,
-                            curve: AppMotion.curve,
-                            left: 0,
-                            bottom: expanded ? 0 : (contentHeight - 48) / 2,
-                            child: contextButton,
-                          ),
-                          if (canExpandDraft)
-                            Positioned(
-                              left: wideDecorated || glass ? 104 : 48,
-                              bottom: 0,
-                              child: IconButton(
-                                key: const ValueKey('assistant-expand-draft'),
-                                tooltip: copy.localized(
-                                  '展开编辑',
-                                  'Expand editor',
+                          if (knowledgeOnly) knowledgeLabel,
+                          Expanded(
+                            child: Stack(
+                              clipBehavior: decorated
+                                  ? Clip.none
+                                  : Clip.hardEdge,
+                              children: [
+                                AnimatedPositioned(
+                                  duration: motion,
+                                  curve: AppMotion.curve,
+                                  left: expanded ? 8 : 48,
+                                  right: expanded
+                                      ? 8
+                                      : (reserveModel ? 96 : 48),
+                                  top: 0,
+                                  height: expanded
+                                      ? fieldHeight
+                                      : contentHeight,
+                                  child: Align(
+                                    alignment: expanded
+                                        ? Alignment.topLeft
+                                        : Alignment.centerLeft,
+                                    child: field,
+                                  ),
                                 ),
-                                onPressed: _expandDraft,
-                                style: IconButton.styleFrom(
-                                  minimumSize: const Size.square(48),
-                                  padding: EdgeInsets.zero,
+                                AnimatedPositioned(
+                                  duration: motion,
+                                  curve: AppMotion.curve,
+                                  left: 0,
+                                  bottom: expanded
+                                      ? 0
+                                      : (contentHeight - 48) / 2,
+                                  child: contextButton,
                                 ),
-                                color: toolColor,
-                                icon: const Icon(
-                                  Icons.open_in_full_rounded,
-                                  size: 19,
-                                ),
-                              ),
-                            ),
-                          AnimatedPositioned(
-                            duration: motion,
-                            curve: AppMotion.curve,
-                            left: wideDecorated || glass ? 48 : null,
-                            right: wideDecorated || glass ? null : 48,
-                            bottom: expanded ? 0 : (contentHeight - 48) / 2,
-                            child: ExcludeFocus(
-                              excluding: !showModel,
-                              child: ExcludeSemantics(
-                                excluding: !showModel,
-                                child: IgnorePointer(
-                                  ignoring: !showModel,
-                                  child: AnimatedOpacity(
-                                    opacity: showModel ? 1 : 0,
-                                    duration: AppMotion.duration(
-                                      context,
-                                      AppMotion.feedback,
+                                if (canExpandDraft)
+                                  Positioned(
+                                    left: wideDecorated || glass ? 104 : 48,
+                                    bottom: 0,
+                                    child: IconButton(
+                                      key: const ValueKey(
+                                        'assistant-expand-draft',
+                                      ),
+                                      tooltip: copy.localized(
+                                        '展开编辑',
+                                        'Expand editor',
+                                      ),
+                                      onPressed: _expandDraft,
+                                      style: IconButton.styleFrom(
+                                        minimumSize: const Size.square(48),
+                                        padding: EdgeInsets.zero,
+                                      ),
+                                      color: toolColor,
+                                      icon: const Icon(
+                                        Icons.open_in_full_rounded,
+                                        size: 19,
+                                      ),
                                     ),
-                                    child: Offstage(
-                                      offstage: !showModel,
-                                      child: model,
+                                  ),
+                                AnimatedPositioned(
+                                  duration: motion,
+                                  curve: AppMotion.curve,
+                                  left: wideDecorated || glass ? 48 : null,
+                                  right: wideDecorated || glass ? null : 48,
+                                  bottom: expanded
+                                      ? 0
+                                      : (contentHeight - 48) / 2,
+                                  child: ExcludeFocus(
+                                    excluding: !showModel,
+                                    child: ExcludeSemantics(
+                                      excluding: !showModel,
+                                      child: IgnorePointer(
+                                        ignoring: !showModel,
+                                        child: AnimatedOpacity(
+                                          opacity: showModel ? 1 : 0,
+                                          duration: AppMotion.duration(
+                                            context,
+                                            AppMotion.feedback,
+                                          ),
+                                          child: Offstage(
+                                            offstage: !showModel,
+                                            child: model,
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
+                                AnimatedPositioned(
+                                  duration: motion,
+                                  curve: AppMotion.curve,
+                                  right: 0,
+                                  bottom: expanded
+                                      ? 0
+                                      : (contentHeight - 48) / 2,
+                                  child: action,
+                                ),
+                              ],
                             ),
-                          ),
-                          AnimatedPositioned(
-                            duration: motion,
-                            curve: AppMotion.curve,
-                            right: 0,
-                            bottom: expanded ? 0 : (contentHeight - 48) / 2,
-                            child: action,
                           ),
                         ],
                       ),

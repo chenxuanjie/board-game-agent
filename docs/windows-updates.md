@@ -1,6 +1,6 @@
 # Windows 与 Android 应用内更新
 
-两端共用 app_about 的 WebDavAppUpdateService 和 AppUpdateContent：检查版本、显示更新说明、下载进度、校验、取消、失败重试与安装入口只有一套实现。remote_update 继续负责通用清单/版本/流式下载/大小与 SHA-256 校验及平台安装器，remote_update_webdav 继续负责 WebDAV 传输。没有新增平行包，也没有保留两套更新引擎。
+两端共用 app_update 的更新界面、清单解析、断点下载、大小与 SHA-256 校验及平台安装器。WebDAV 更新源和 WebDavAppUpdateService 由 app_update_webdav 提供。
 
 ## 平台入口与清单
 

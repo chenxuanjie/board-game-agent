@@ -1,10 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:app_ai_assistant/app_ai_assistant.dart'
     show
         AssistantScrollFollowController,
         AssistantRecordingBanner,
+        AssistantCitationLink,
         AssistantSearchEntry,
         showAssistantMessageSearchDialog;
 
@@ -13,11 +16,19 @@ import '../../../app/state/assistant_session_controller.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../features/assistant/models/chat_message.dart';
+import '../../../features/assistant/models/rule_document_title.dart';
+import '../../../features/library/models/resolved_document.dart';
 import '../app_modals.dart';
 import 'assistant_presentation.dart';
 import 'assistant_theme.dart';
 import 'assistant_reference.dart';
 import '../documents/document_viewer_launcher.dart';
+
+typedef AssistantDocumentReference = ({
+  ResolvedDocument document,
+  String title,
+  DocumentHighlightTarget target,
+});
 
 /// Shared binding for desktop, mobile and both spatial layouts. Only handles
 /// that belong to a mounted widget live here. Never save state on disposal:
@@ -108,6 +119,9 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
     session.draftChanges.addListener(_syncDraft);
     _app.addListener(_appChanged);
     _app.assistantContentChanges.addListener(_updateContent);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(controller.ensureAiModelsLoaded());
+    });
   }
 
   void _unbind() {
@@ -166,6 +180,7 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   }
 
   void _appChanged() {
+    unawaited(controller.ensureAiModelsLoaded());
     _updateContent();
     setState(() {});
   }
@@ -241,14 +256,17 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   Widget recordingBanner(BuildContext context, {required bool desktop}) =>
       ValueListenableBuilder<TextEditingValue>(
         valueListenable: draftController,
-        builder: (context, value, _) => AssistantRecordingBanner(
-          desktop: desktop,
-          level: controller.speechLevel,
-          copy: controller.copy.assistantCopy,
-          appearance: AppPalette.of(context).assistantAppearance,
-          hint: controller.copy.assistantRecordingHint,
-          transcript: value.text,
-          onStop: toggleListening,
+        builder: (context, value, _) => ValueListenableBuilder<double>(
+          valueListenable: controller.speechLevelListenable,
+          builder: (context, level, _) => AssistantRecordingBanner(
+            desktop: desktop,
+            level: level,
+            copy: controller.copy.assistantCopy,
+            appearance: AppPalette.of(context).assistantAppearance,
+            hint: controller.copy.assistantRecordingHint,
+            transcript: value.text,
+            onStop: toggleListening,
+          ),
         ),
       );
 
@@ -353,7 +371,11 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   }
 
   bool openingReference = false;
-  Future<void> openAssistantReference(ChatMessage message, int index) async {
+  Future<void> openAssistantReference(
+    ChatMessage message,
+    int index, {
+    bool Function(AssistantDocumentReference reference)? preview,
+  }) async {
     if (openingReference ||
         index < 0 ||
         index >= message.citations.length + message.evidence.length) {
@@ -383,17 +405,39 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
         path: citation?.path ?? evidence?.sourcePath,
         sourceId: citation?.sourceId,
       );
+      final uri = AssistantCitationLink.parse(citation?.url);
+      if (citation?.sourceType == 'web' || (resource == null && uri != null)) {
+        if (uri == null) throw StateError('Invalid source URL');
+        await _openReferenceLink(uri, current);
+        return;
+      }
       if (resource == null) throw StateError('Source unavailable');
       final document = await controller.resolveLibraryResource(resource);
-      if (!mounted || !current()) return;
+      if (!current()) return;
       if (document == null) throw StateError('Source unavailable');
+      final reference = (
+        document: document,
+        title: ruleDocumentTitle(
+          resource.remotePath,
+          title: resource.title,
+          language: controller.language,
+        ),
+        target: DocumentHighlightTarget(
+          page: citation?.page,
+          section: citation?.section ?? evidence?.section,
+          lineStart: citation?.lineStart ?? evidence?.lineStart,
+          lineEnd: citation?.lineEnd ?? evidence?.lineEnd,
+          quote: citation?.quote ?? evidence?.excerpt,
+        ),
+      );
       setState(() => openingReference = false);
+      if (preview?.call(reference) == true || !mounted) return;
       await DocumentViewerLauncher.open(
         context,
         controller: controller,
-        document: document,
-        title: resource.title,
-        page: (citation?.page ?? 1) > 0 ? citation?.page ?? 1 : 1,
+        document: reference.document,
+        title: reference.title,
+        target: reference.target,
       );
     } catch (_) {
       if (mounted && current()) {
@@ -413,6 +457,26 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
         setState(() => openingReference = false);
       }
     }
+  }
+
+  Future<void> _openReferenceLink(Uri uri, bool Function() current) async {
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // A system browser handler may be unavailable.
+    }
+    if (!mounted || !current()) return;
+    final copy = controller.copy;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(copy.localized('无法打开链接', 'Could not open link')),
+        action: SnackBarAction(
+          label: copy.localized('复制链接', 'Copy link'),
+          onPressed: () =>
+              unawaited(Clipboard.setData(ClipboardData(text: uri.toString()))),
+        ),
+      ),
+    );
   }
 
   Future<void> deleteConversation() async {

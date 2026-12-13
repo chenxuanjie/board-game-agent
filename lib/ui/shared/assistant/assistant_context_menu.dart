@@ -53,6 +53,13 @@ Future<void> showBoardAnswerSettings(
       mode: smart ? 'smart' : 'knowledge',
       useContext: controller.globalUseCurrentGameKnowledge,
     ),
+    readSelection: () => (
+      model: null,
+      mode: controller.allowSmartSupplement(useGlobalMode: useGlobalMode)
+          ? 'smart'
+          : 'knowledge',
+      useContext: controller.globalUseCurrentGameKnowledge,
+    ),
     isRunning: controller.isSendingForContext(useGlobalMode: useGlobalMode),
     onMode: (id) => controller.setAllowSmartSupplement(
       id == 'smart',

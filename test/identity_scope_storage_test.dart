@@ -2,6 +2,7 @@ import 'support/asset_fakes.dart';
 import 'support/voice_fakes.dart';
 import 'support/catalog_fixture.dart';
 import 'support/failing_preferences_store.dart';
+import 'support/memory_conversation_store.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -41,6 +42,58 @@ import 'package:board_game_agent/features/identity/services/board_personal_store
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('saved game conversation stays separate from active browsing', () async {
+    const account = 'a';
+    const conversationId = 'puerto-rico-history';
+    const conversationGame = 'puerto-rico';
+    final faults = _StoreFaults();
+    faults.snapshots[account] = savedGameConversationSnapshot(
+      conversationId: conversationId,
+      gameId: conversationGame,
+    );
+    await PreferencesService(
+      identityUserId: account,
+    ).saveSelectedConversationId(conversationId);
+    final app = await _app(store: _FaultStore(faults));
+    final otherGames = app.games.where((game) => game.id != conversationGame);
+    final first = otherGames.first;
+    final second = otherGames.last;
+
+    app.selectGame(first.id);
+    await app.switchIdentityScope(account);
+    expect(app.selectedConversationId, conversationId);
+    expect(app.selectedGame.id, conversationGame);
+
+    app.selectGame(first.id);
+    expect(await app.recordRecentlyViewed(first), isTrue);
+    expect(
+      await app.reloadServicePersonalState(reloadConversations: false),
+      isTrue,
+    );
+    expect(app.selectedGame.id, first.id);
+    expect(app.selectedConversationId, conversationId);
+
+    final refreshing = app.reloadServicePersonalState();
+    expect(app.personalDataIdle, isFalse);
+    app.selectGame(second.id);
+    expect(app.selectedGame.id, second.id);
+    expect(await refreshing, isTrue);
+    expect(app.selectedGame.id, second.id);
+    expect(app.selectedConversationId, conversationId);
+
+    await app.reloadGames();
+    expect(app.selectedGame.id, second.id);
+    await app.setLanguage(AppLanguage.en);
+    expect(app.selectedGame.id, second.id);
+    expect(app.selectedConversationId, conversationId);
+
+    final switching = app.switchIdentityScope('b');
+    app.selectGame(first.id);
+    expect(app.selectedGame.id, second.id);
+    await switching;
+  });
+
   test(
     'assistant draft survives refresh but cannot cross identity epochs',
     () async {

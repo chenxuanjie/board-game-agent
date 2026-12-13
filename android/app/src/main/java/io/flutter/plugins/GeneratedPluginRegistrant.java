@@ -16,14 +16,14 @@ public final class GeneratedPluginRegistrant {
   private static final String TAG = "GeneratedPluginRegistrant";
   public static void registerWith(@NonNull FlutterEngine flutterEngine) {
     try {
-      flutterEngine.getPlugins().add(new com.myproject.app_about.AppAboutPlugin());
-    } catch (Exception e) {
-      Log.e(TAG, "Error registering plugin app_about, com.myproject.app_about.AppAboutPlugin", e);
-    }
-    try {
       flutterEngine.getPlugins().add(new dev.appfoundation.app_notifications.AppNotificationsPlugin());
     } catch (Exception e) {
       Log.e(TAG, "Error registering plugin app_notifications, dev.appfoundation.app_notifications.AppNotificationsPlugin", e);
+    }
+    try {
+      flutterEngine.getPlugins().add(new com.myproject.app_update.AppUpdatePlugin());
+    } catch (Exception e) {
+      Log.e(TAG, "Error registering plugin app_update, com.myproject.app_update.AppUpdatePlugin", e);
     }
     try {
       flutterEngine.getPlugins().add(new dev.fluttercommunity.plus.device_info.DeviceInfoPlusPlugin());

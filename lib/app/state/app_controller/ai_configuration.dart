@@ -181,6 +181,17 @@ extension AppAiConfigurationController on AppController {
   Future<List<AiModel>> refreshAiModels({AiApiConfig? config}) =>
       _modelCatalog.refresh(config ?? _aiApiConfig);
 
+  Future<void> ensureAiModelsLoaded() async {
+    if (_controllerDisposed ||
+        _switchingIdentityScope ||
+        !_aiApiConfig.isConfigured ||
+        (_aiApiConfig.accountService && !accountAiAvailable) ||
+        _modelCatalog.state != AiModelLoadState.idle) {
+      return;
+    }
+    await _refreshAiModelsOnInitialize();
+  }
+
   Future<void> _refreshAiModelsOnInitialize() async {
     try {
       await refreshAiModels();

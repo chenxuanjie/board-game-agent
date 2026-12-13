@@ -7,19 +7,23 @@ extension AppRankingController on AppController {
     try {
       final records = await _preferencesService.loadFavoriteGames();
       if (epoch != _identityScopeEpoch) return false;
-      _favoriteCreatedAtBySlug
-        ..clear()
-        ..addEntries(
-          records.map((record) => MapEntry(record.gameSlug, record.createdAt)),
-        );
-      _favoriteRecordsLoaded = true;
-      _committedFavoriteSlugs
-        ..clear()
-        ..addAll(_favoriteCreatedAtBySlug.keys);
+      _applyFavoriteRecords(records);
       return true;
     } catch (_) {
       return false;
     }
+  }
+
+  void _applyFavoriteRecords(List<FavoriteGameRecord> records) {
+    _favoriteCreatedAtBySlug
+      ..clear()
+      ..addEntries(
+        records.map((record) => MapEntry(record.gameSlug, record.createdAt)),
+      );
+    _favoriteRecordsLoaded = true;
+    _committedFavoriteSlugs
+      ..clear()
+      ..addAll(_favoriteCreatedAtBySlug.keys);
   }
 
   List<GameRankingEntry> get favoriteRankings =>

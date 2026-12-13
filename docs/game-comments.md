@@ -2,7 +2,7 @@
 
 桌面详情页在“相关游戏”之后显示独立评论区；App 同样在“相关游戏”之后显示评论预览，完整列表与回复分别进入共用页面，底部提供写评论/回复入口。`GameCommentsPanel`、`GameCommentsPage` 共用模型、状态和操作，沿用项目主题。2026-10-17 源码新增 Web 同源适配：游客读取真实公开评论，宽屏与窄屏均显示“登录后评论”入口；登录后使用既有账号发布、回复、点赞或删除自己的评论。原生端访问条件保持原样；见 [Web 账号](web-account.md)。
 
-Web 的 `WebPublicCommentsFiles` 实现既有 `AccountPublicFiles`，复用事件投影、排序、评分、待发送日志和重试。账号网关新增 `/api/comments/entries` 与 `/api/comments/file`；读取来自只读挂载 `COMMENTS_ROOT=/data/comments`，对应宿主目录 `/volume2/friend/apps/board_game_agent_comments/public/v1`，仅允许 `u<UID>/d<设备ID>.json` 并核对文件所有者。写入必须有有效站点会话，重新验证 DSM UID，检查路径/快照/事件均归属于该 UID，再使用该账号的 FileStation 会话上传（`create_parents=false`），回读核对。仅明确缺失时可受控创建自己的 UID 目录（`force_parent=false`），不创建公共根或修改权限；容器挂载保持只读。游客服务为只读且按游客作用域缓存，登录/退出切换会销毁旧服务并取消请求，不会发送游客草稿。当前仅完成源码及替身回归，未更新已交付 TAR、未向真实 NAS 写入测试评论。
+当时的 Web 公开文件适配器实现了旧版公开文件接口，复用事件投影、排序、评分、待发送日志和重试。账号网关新增 `/api/comments/entries` 与 `/api/comments/file`；读取来自只读挂载 `COMMENTS_ROOT=/data/comments`，对应宿主目录 `/volume2/friend/apps/board_game_agent_comments/public/v1`，仅允许 `u<UID>/d<设备ID>.json` 并核对文件所有者。写入必须有有效站点会话，重新验证 DSM UID，检查路径/快照/事件均归属于该 UID，再使用该账号的 FileStation 会话上传（`create_parents=false`），回读核对。仅明确缺失时可受控创建自己的 UID 目录（`force_parent=false`），不创建公共根或修改权限；容器挂载保持只读。游客服务为只读且按游客作用域缓存，登录/退出切换会销毁旧服务并取消请求，不会发送游客草稿。当前仅完成源码及替身回归，未更新已交付 TAR、未向真实 NAS 写入测试评论。
 
 ## 功能与规则
 
@@ -19,7 +19,7 @@ Web 的 `WebPublicCommentsFiles` 实现既有 `AccountPublicFiles`，复用事�
 
 评论采用独立 app namespace `board_game_agent_comments`，目录为 `/<共享目录>/apps/board_game_agent_comments/public/v1/u<UID>/d<设备ID>.json`。不改变 `board_game_agent/public/v1` 的收藏/想玩快照协议，也不共用其同步状态。旧客户端继续读取原统计目录。
 
-管理员在 App 外准备 `apps/board_game_agent_comments/public/v1`，沿用共享目录既有权限。本次交付的目录准备只创建这条固定目录链；不修改权限、移动/删除目录或创建其他账号数据。App 复用 `app_identity.AccountPublicFiles` 的 FileStation 身份绑定、超时、取消、DSM 所有者核验、写后回读及受控初始化，只可创建当前账号自己的 `u<UID>`；上传明确 `create_parents=false`，目录创建 `force_parent=false`。
+管理员在 App 外准备 `apps/board_game_agent_comments/public/v1`，沿用共享目录既有权限。本次交付的目录准备只创建这条固定目录链；不修改权限、移动/删除目录或创建其他账号数据。旧版 App 复用公开文件适配器的 FileStation 身份绑定、超时、取消、DSM 所有者核验、写后回读及受控初始化，只可创建当前账号自己的 `u<UID>`；上传明确 `create_parents=false`，目录创建 `force_parent=false`。
 
 公开记录包含作者昵称、评论正文、发表时间与可选评分；这些内容提交后供其他账号及 Web 游客阅读。评论头像复用现有默认头像，没有头像上传功能。
 

@@ -52,6 +52,7 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
 
 part 'assistant/assistant_accessibility_cases.dart';
 part 'assistant/assistant_session_flow_cases.dart';
+part 'assistant/personal_refresh_frame_cases.dart';
 
 void _uiTest(String name, WidgetTesterCallback body, {Timeout? timeout}) {
   testWidgets(name, (tester) async {
@@ -82,6 +83,7 @@ void main() {
 
   _assistantAccessibilityTests();
   _assistantSessionFlowTests();
+  _personalRefreshFrameTests();
 
   _uiTest('conversation search remains usable with keyboard and large text', (
     tester,
@@ -1588,7 +1590,7 @@ void main() {
   );
 
   _uiTest(
-    'historical answer reveals actions and opens its cited source in the overlay',
+    'historical answer exposes the source overview and handles unavailable documents',
     (tester) async {
       final now = DateTime.utc(2026);
       final chat = AiConversation(
@@ -1705,6 +1707,15 @@ void main() {
       expect(inspector, findsNothing);
       await tester.tap(find.text('Turn order'));
       await tester.pumpAndSettle();
+      expect(inspector, findsNothing);
+      expect(
+        find.text('Could not open the source. Try again.'),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('desktop-message-source-cited')),
+      );
+      await tester.pumpAndSettle();
       final source = find.byKey(const ValueKey('desktop-rule-source-1'));
       expect(
         find.descendant(
@@ -1723,7 +1734,7 @@ void main() {
       final cardSemantics = tester.widget<Semantics>(
         find.ancestor(of: source, matching: find.byType(Semantics)).first,
       );
-      expect(cardSemantics.properties.selected, isTrue);
+      expect(cardSemantics.properties.selected, isFalse);
       await _capture(tester, 'desktop-rule-source-overlay');
       await tester.tapAt(const Offset(100, 100));
       await tester.pumpAndSettle();

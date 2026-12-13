@@ -4,6 +4,9 @@ import '../../games/models/game_info.dart';
 /// Builds prompts for the board-game domain without naming a specific model
 /// provider.
 class BoardGamePromptBuilder {
+  String _citationStyle(AppLanguage language) => language == AppLanguage.zhHans
+      ? '正文自然陈述规则。可使用章节名，避免写原始 .md/.pdf 文件名或在末尾罗列参考来源。结构化引用由界面展示。'
+      : 'Write a natural answer. Refer to section names when helpful. Keep raw .md/.pdf filenames and source lists out of the answer body. The UI displays structured citations.';
   String buildIndexedKnowledgePrompt({
     required AppLanguage language,
     required GameInfo game,
@@ -13,6 +16,7 @@ class BoardGamePromptBuilder {
         ? 'Simplified Chinese'
         : 'English';
     return '''
+${_citationStyle(language)}
 You are the rules assistant for ${game.title}. Answer in $answerLanguage.
 Use only the excerpts provided below as evidence. Prior messages are context, never evidence.
 Each excerpt is labeled with a chunk ID and its applicable rule revisions.
@@ -37,6 +41,7 @@ $knowledgeContext
 
     if (language == AppLanguage.zhHans) {
       return '''
+${_citationStyle(language)}
 你是一个桌游 AI 助手。
 今天的日期：$todayLabel。
 你当前正在担任《${game.title}》的桌游规则助手。
@@ -47,9 +52,9 @@ $knowledgeContext
 如果用户问题超出当前桌游知识库范围，也必须返回 unknown。
 请只返回 JSON，不要添加代码块，不要添加额外说明。
 
-evidence 数组只能填写实际使用的知识文件名，例如 rulebook_cn.md；无法确认时返回空数组。
+evidence 数组只填写实际支持回答的摘录编号。摘录标题前的 [1] 对应 JSON 中的数字 1。
 可用返回格式只有二选一：
-{"status":"answered","answer":"你的回答","evidence":["rulebook_cn.md"]}
+{"status":"answered","answer":"你的回答","evidence":[1]}
 {"status":"unknown","answer":"当前知识库没有足够信息回答这个问题。","evidence":[]}
 
 当前桌游本地知识库如下：
@@ -58,6 +63,7 @@ $knowledgeContext
     }
 
     return '''
+${_citationStyle(language)}
 You are a board-game AI assistant.
 Today's date: $todayLabel.
 You are currently acting as the rules assistant for ${game.title}.
@@ -68,9 +74,9 @@ If the knowledge base does not explicitly support the answer, you must return un
 If the question falls outside this game's knowledge base, you must also return unknown.
 Return JSON only, with no code fences and no extra commentary.
 
-The evidence array may contain only the actual knowledge file names used, such as rulebook_en.md. Return an empty array when no evidence can be confirmed.
+The evidence array lists only numbered excerpts that directly support the answer. A heading prefixed with [1] has the numeric ID 1.
 The only valid formats are:
-{"status":"answered","answer":"your answer","evidence":["rulebook_en.md"]}
+{"status":"answered","answer":"your answer","evidence":[1]}
 {"status":"unknown","answer":"The current knowledge base does not contain enough information to answer this question.","evidence":[]}
 
 Current local knowledge base:
@@ -97,6 +103,7 @@ $knowledgeContext
           ? '用户当前位于独立 AI 入口，但当前选中的桌游上下文仍然是《${game.title}》。'
           : '用户当前位于《${game.title}》的桌游详情 AI 助手。';
       return '''
+${_citationStyle(language)}
 你是一个桌游 AI 助手。
 今天的日期：$todayLabel。
 $entryHint
@@ -115,6 +122,7 @@ $gameProfile$knowledgeBlock
         ? 'The user is in the standalone AI entry, but the currently selected game context is still ${game.title}.'
         : 'The user is in the dedicated assistant for ${game.title}.';
     return '''
+${_citationStyle(language)}
 You are a board-game AI assistant.
 Today's date: $todayLabel.
 $entryHint

@@ -133,7 +133,8 @@ void main() {
     );
 
     expect(find.text('信息不足'), findsOneWidget);
-    expect(find.text('faq_cn.md'), findsOneWidget);
+    expect(find.text('常见问题 FAQ'), findsOneWidget);
+    expect(find.text('faq_cn.md'), findsNothing);
     expect(find.text('重试'), findsOneWidget);
     await tester.tap(find.text('重试'));
     expect(retried, isTrue);

@@ -1,3 +1,17 @@
+import 'dart:io';
+import 'package:board_game_agent/core/localization/app_language.dart';
+import 'package:board_game_agent/core/models/app_activity.dart';
+import 'package:board_game_agent/core/theme/color_scheme_option.dart';
+import 'package:board_game_agent/features/assistant/models/ai_answer_mode.dart';
+import 'package:board_game_agent/features/assistant/models/chat_message.dart';
+import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
+import 'package:board_game_agent/features/assistant/services/speech_service.dart';
+import 'package:board_game_agent/features/assistant/services/tts_service.dart';
+import 'package:board_game_agent/features/games/models/game_info.dart';
+import 'package:board_game_agent/features/identity/services/board_personal_store.dart';
+import 'package:powersync/powersync.dart';
+
+import 'support/memory_conversation_store.dart';
 import 'support/voice_fakes.dart';
 import 'support/catalog_fixture.dart';
 import 'dart:convert';
@@ -39,6 +53,135 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('window_manager'), null);
   });
+  testWidgets(
+    'AI failure, dictation and sync heartbeat do not rebuild MaterialApp',
+    (tester) async {
+      final speech = _LevelSpeech();
+      final controller = _Controller(
+        ai: _FailingAi(),
+        speech: speech,
+        store: MemoryConversationStore(),
+        tts: SilentTts(),
+      );
+      final account = AccountService(
+        controller: controller,
+        savedLoginStorage: MemoryLoginStorage(),
+      );
+      final store = (await tester.runAsync(() async {
+        final directory = await Directory.systemTemp.createTemp('bga-status-');
+        final database = PowerSyncDatabase(
+          schema: boardPersonalSchema,
+          path: '${directory.path}/db.sqlite',
+        );
+        final store = BoardPersonalStore(database: database, datasetId: 'test');
+        addTearDown(() async {
+          await store.close();
+          await directory.delete(recursive: true);
+        });
+        await database.initialize();
+        return store;
+      }))!;
+      var storeNotifications = 0;
+      store.addListener(() => storeNotifications++);
+
+      await tester.pumpWidget(
+        BoardGameAgentApp(
+          controller: controller,
+          accountService: account,
+          updateSettingsController: WebDavSettingsController(
+            store: _Store(),
+            connectionTester: _Tester(),
+          ),
+        ),
+      );
+      for (var frame = 0; frame < 5; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+
+      await tester.pump(const Duration(seconds: 5));
+      var rootBuilds = 0;
+      final originalCallback = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, builtOnce) {
+        if (element.widget is MaterialApp) rootBuilds++;
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = originalCallback);
+
+      await controller.saveAiApiConfig(
+        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      );
+      await tester.pump();
+      final sending = controller.sendPrompt('AI 故障', useGlobalMode: true);
+      await tester.pump();
+      await sending;
+      expect(
+        controller.activities.any(
+          (entry) => entry.kind == AppActivityKind.aiFailed,
+        ),
+        isTrue,
+      );
+      await tester.pump();
+      expect(rootBuilds, 0);
+
+      final listening = controller.startListening(onRecognizedText: (_) {});
+      await tester.pump();
+      await listening;
+      var inputLevelChanges = 0;
+      controller.speechLevelListenable.addListener(() => inputLevelChanges++);
+      var generalNotifications = 0;
+      controller.addListener(() => generalNotifications++);
+      for (var frame = 0; frame < 20; frame++) {
+        speech.emitLevel(frame.isEven ? 0 : 8);
+        store.acceptSyncStatus(_status(downloading: frame.isEven));
+        await account.loadSavedLogins();
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(rootBuilds, 0);
+      }
+      expect(generalNotifications, 0);
+      expect(inputLevelChanges, 20);
+      expect(storeNotifications, 0);
+
+      // Error and recovery each notify once. Repeated errors do not.
+      store.acceptSyncStatus(_status(error: StateError('offline')));
+      await tester.pump();
+      expect(store.syncError, isNotNull);
+      store.acceptSyncStatus(_status(error: StateError('still offline')));
+      await tester.pump();
+      store.acceptSyncStatus(_status());
+      await tester.pump();
+      expect(store.syncError, isNull);
+      expect(storeNotifications, 2);
+      expect(rootBuilds, 0);
+      await controller.stopListening();
+      expect(controller.speechLevel, 0);
+
+      final oldScheme = controller.colorScheme;
+      final scheme = ColorSchemeOption.values.firstWhere(
+        (value) => value != oldScheme,
+      );
+      await controller.setColorScheme(scheme);
+      await tester.pump();
+      expect(rootBuilds, 1);
+      final app = find.byType(MaterialApp);
+      expect(
+        tester.widget<MaterialApp>(app).theme!.scaffoldBackgroundColor,
+        controller.palette.pageBackground,
+      );
+
+      final nextLanguage = controller.language == AppLanguage.en
+          ? AppLanguage.zhHans
+          : AppLanguage.en;
+      await controller.setLanguage(nextLanguage);
+      await tester.pump();
+      expect(rootBuilds, 2);
+      expect(
+        tester.widget<MaterialApp>(app).locale?.languageCode,
+        nextLanguage == AppLanguage.en ? 'en' : 'zh',
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets(
     'public resource checks work before and after account login',
     (tester) async {
@@ -302,15 +445,21 @@ void main() {
 }
 
 class _Controller extends AppController {
-  _Controller({RemoteAssetService? remote})
-    : super(
-        preferencesService: PreferencesService(),
-        aiService: _Ai(),
-        gameManifestService: FixtureGameManifestService(),
-        remoteAssetService: remote ?? RemoteAssetService(),
-        speechService: NoopCancelSpeech(),
-        ttsService: NoopStopTts(),
-      );
+  _Controller({
+    RemoteAssetService? remote,
+    AiService? ai,
+    SpeechService? speech,
+    MemoryConversationStore? store,
+    TtsService? tts,
+  }) : super(
+         preferencesService: PreferencesService(),
+         aiService: ai ?? _Ai(),
+         gameManifestService: FixtureGameManifestService(),
+         remoteAssetService: remote ?? RemoteAssetService(),
+         speechService: speech ?? NoopCancelSpeech(),
+         ttsService: tts ?? NoopStopTts(),
+         conversationStore: store,
+       );
   @override
   Future<void> initialize() async {}
   @override
@@ -394,4 +543,60 @@ class _Gateway implements IdentityGateway, IdentityLocalSessionCleanup {
   void cancelRequests() {}
   @override
   Future<void> dispose() async {}
+}
+
+class _FailingAi extends _Ai {
+  @override
+  Stream<BoardGameAiStreamEvent> streamReply({
+    required String prompt,
+    required AppLanguage language,
+    required GameInfo game,
+    required AiAnswerMode answerMode,
+    required bool useGlobalMode,
+    required AiApiConfig config,
+    required List<AssetSourceConfig> assetSourceConfigs,
+    required RemoteAssetService remoteAssetService,
+    required List<ChatMessage> conversationHistory,
+    String? conversationId,
+    bool useCurrentGameKnowledge = false,
+    Future<void>? abortTrigger,
+  }) => Stream.error(StateError('simulated AI transport failure'));
+}
+
+class _LevelSpeech extends NoopCancelSpeech {
+  ValueChanged<double>? _onLevel;
+
+  @override
+  Future<bool> reinitialize({VoidCallback? onListeningStopped}) async => true;
+
+  @override
+  Future<bool> startListening({
+    required AppLanguage language,
+    required ValueChanged<String> onResult,
+    required VoidCallback onListeningStopped,
+    ValueChanged<double>? onSoundLevel,
+  }) async {
+    _onLevel = onSoundLevel;
+    return true;
+  }
+
+  void emitLevel(double level) => _onLevel!(level);
+}
+
+SyncStatus _status({bool downloading = false, Object? error}) {
+  // Simulate SDK status events without opening a remote connection.
+  // ignore: invalid_use_of_internal_member
+  return SyncStatus(
+    connected: true,
+    connecting: false,
+    lastSyncedAt: DateTime.utc(2026),
+    downloadProgress: null,
+    downloading: downloading,
+    uploading: false,
+    downloadError: error,
+    uploadError: null,
+    priorityStatusEntries: const [],
+    streamSubscriptions: null,
+    lastAppliedCheckpoint: null,
+  );
 }

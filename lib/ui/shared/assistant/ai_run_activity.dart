@@ -385,6 +385,35 @@ class _AiRunActivityState extends State<AiRunActivity> {
                 ),
               );
             }
+          } else if (status == 'searching_rules') {
+            if (active?.key == 'stage:routing') completeStage('routing', null);
+            final title = event.detail?.trim() ?? '';
+            startStage(
+              'official',
+              detail: title.isEmpty
+                  ? _text('正在检索规则资料…', 'Searching the rules…')
+                  : _text(
+                      '正在检索《$title》规则资料…',
+                      'Searching the rules for $title…',
+                    ),
+            );
+          } else if (status == 'evidence_found') {
+            if (active?.key == 'stage:official') {
+              completeStage('official', null);
+            }
+            final count = int.tryParse(event.detail ?? '');
+            startStage(
+              'answering',
+              detail: count == null
+                  ? _text(
+                      '已找到规则依据，正在整理回答…',
+                      'Found rule evidence. Preparing the answer…',
+                    )
+                  : _text(
+                      '已定位 $count 处规则依据，正在整理回答…',
+                      'Found $count rule excerpts. Preparing the answer…',
+                    ),
+            );
           } else if (status == 'answering') {
             if (active == null || active!.key == 'stage:answering') {
               startStage(

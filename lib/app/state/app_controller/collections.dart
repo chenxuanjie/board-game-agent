@@ -34,28 +34,13 @@ extension AppCollectionController on AppController {
     bool Function()? stillAllowed,
   }) async {
     if (_requirePersonalAccount && identityUserId == null) return false;
-    if (_identityScopeRequests > 0 ||
-        (_switchingIdentityScope && _personalReloadWork == null)) {
-      return false;
-    }
     final epoch = _identityScopeEpoch;
-    final deadline = DateTime.now().add(const Duration(seconds: 15));
-    // Wait before joining the mutation queue. Joining first would deadlock a
-    // projection that is draining that queue. Keep the user's intended state.
-    while (_personalReloadWork != null) {
-      desired ??= !isFavorite(game);
-      final remaining = deadline.difference(DateTime.now());
-      if (remaining <= Duration.zero) return false;
-      try {
-        await _personalReloadWork!.timeout(remaining);
-      } catch (_) {
-        return false;
-      }
-      if (_controllerDisposed ||
-          epoch != _identityScopeEpoch ||
-          _identityScopeRequests > 0) {
-        return false;
-      }
+    if (_personalReloadWork != null) desired ??= !isFavorite(game);
+    if (_controllerDisposed ||
+        (_personalMutationsBlocked &&
+            !await _awaitPersonalReloadBeforeMutation()) ||
+        epoch != _identityScopeEpoch) {
+      return false;
     }
     final Future<bool> operation = _favoriteMutationQueue
         .catchError((Object _) {})
@@ -122,7 +107,7 @@ extension AppCollectionController on AppController {
   }
 
   Future<bool> recordSearch(String value) {
-    if (_switchingIdentityScope) return Future<bool>.value(false);
+    if (_personalMutationsBlocked) return Future<bool>.value(false);
     final query = value.trim();
     if (query.isEmpty) return Future<bool>.value(false);
 
@@ -142,7 +127,7 @@ extension AppCollectionController on AppController {
   }
 
   Future<bool> removeSearch(String query) {
-    if (_switchingIdentityScope) return Future<bool>.value(false);
+    if (_personalMutationsBlocked) return Future<bool>.value(false);
     final normalized = query.trim().toLowerCase();
     if (normalized.isEmpty) return Future<bool>.value(false);
 
@@ -160,7 +145,7 @@ extension AppCollectionController on AppController {
   }
 
   Future<bool> clearSearchHistory() {
-    if (_switchingIdentityScope) return Future<bool>.value(false);
+    if (_personalMutationsBlocked) return Future<bool>.value(false);
     final previous = List<SearchHistoryRecord>.from(_searchHistory);
     _searchHistory = <SearchHistoryRecord>[];
     final int stateVersion = ++_searchHistoryStateVersion;
@@ -197,7 +182,7 @@ extension AppCollectionController on AppController {
   }
 
   Future<bool> recordRecentlyViewed(GameInfo game) {
-    if (_switchingIdentityScope) return Future<bool>.value(false);
+    if (_personalMutationsBlocked) return Future<bool>.value(false);
     final slug = game.slug.trim();
     if (slug.isEmpty) return Future<bool>.value(false);
 
@@ -219,7 +204,7 @@ extension AppCollectionController on AppController {
   }
 
   Future<bool> removeRecentlyViewed(GameInfo game) {
-    if (_switchingIdentityScope) return Future<bool>.value(false);
+    if (_personalMutationsBlocked) return Future<bool>.value(false);
     final normalized = game.slug.trim().toLowerCase();
     if (normalized.isEmpty) return Future<bool>.value(false);
 
@@ -237,7 +222,7 @@ extension AppCollectionController on AppController {
   }
 
   Future<bool> clearRecentlyViewed() {
-    if (_switchingIdentityScope) return Future<bool>.value(false);
+    if (_personalMutationsBlocked) return Future<bool>.value(false);
     final previous = List<RecentGameRecord>.from(_recentGameRecords);
     _recentGameRecords = <RecentGameRecord>[];
     final int stateVersion = ++_recentGamesStateVersion;

@@ -96,6 +96,61 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
     expect(context.controller.favoriteCount, 0);
   });
 
+  testWidgets('desktop detail survives a delayed personal data refresh', (
+    tester,
+  ) async {
+    const conversationId = 'puerto-rico-history';
+    const conversationGame = 'puerto-rico';
+    final store = MemoryConversationStore()
+      ..value = savedGameConversationSnapshot(
+        conversationId: conversationId,
+        gameId: conversationGame,
+      );
+    final controller = (await tester.runAsync(() async {
+      final app = await _createController(
+        conversationStore: store,
+        ttsService: UnavailableTts(),
+      );
+      await app.initialize();
+      return app;
+    }))!;
+    addTearDown(controller.dispose);
+    expect(controller.selectedConversationId, conversationId);
+    expect(controller.selectedGame.id, conversationGame);
+
+    await _mount(tester, controller, const Size(1440, 800));
+    await _navigate(tester, '游戏库');
+    final game = controller.games.firstWhere(
+      (game) => game.id != conversationGame,
+    );
+    await tester.tap(
+      find.byKey(ValueKey<String>('desktop-poster-title-${game.id}')),
+    );
+    await tester.pumpAndSettle();
+    final detail = find.byType(DesktopGameDetailPane);
+    expect(tester.widget<DesktopGameDetailPane>(detail).game.id, game.id);
+    final element = tester.element(detail);
+
+    bool? refreshed;
+    Timer(const Duration(milliseconds: 250), () async {
+      refreshed = await controller.reloadServicePersonalState(
+        reloadConversations: false,
+      );
+    });
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(tester.widget<DesktopGameDetailPane>(detail).game.id, game.id);
+    await pumpUntilLocalCommit(tester, () => refreshed != null);
+    await tester.pump();
+    expect(refreshed, isTrue);
+    expect(controller.selectedGame.id, game.id);
+    expect(tester.element(detail), same(element));
+    expect(tester.widget<DesktopGameDetailPane>(detail).game.id, game.id);
+
+    controller.selectGame(conversationGame);
+    await tester.pump();
+    expect(tester.widget<DesktopGameDetailPane>(detail).game.id, game.id);
+  });
+
   testWidgets('detail favorite button keeps its size while feedback animates', (
     tester,
   ) async {

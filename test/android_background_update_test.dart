@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:app_about/app_about.dart';
+import 'package:app_update/app_update.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
