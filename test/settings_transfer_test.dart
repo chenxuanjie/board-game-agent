@@ -1,7 +1,8 @@
+import 'support/asset_fakes.dart';
+import 'support/voice_fakes.dart';
 import 'support/catalog_fixture.dart';
 import 'dart:convert';
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,8 +18,6 @@ import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'package:board_game_agent/features/assistant/services/tts_service.dart';
-import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/models/configuration_transfer.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/settings/services/settings_transfer_service.dart';
@@ -124,16 +123,6 @@ class _Tester implements WebDavConnectionTester {
 
 class _NoAi extends Fake implements AiService {}
 
-class _NoNetwork extends RemoteAssetService {
-  @override
-  Future<File?> cachedFileFor(String remotePath) async => null;
-}
-
-class _NoTts extends TtsService {
-  @override
-  bool get isAvailable => false;
-}
-
 class _Conversations extends ConversationStore {
   @override
   Future<void> save(String payload) async {}
@@ -152,9 +141,9 @@ class _Fixture {
     preferencesService: preferences,
     aiService: _NoAi(),
     gameManifestService: FixtureGameManifestService(),
-    remoteAssetService: _NoNetwork(),
+    remoteAssetService: EmptyFileCache(),
     speechService: SpeechService(),
-    ttsService: _NoTts(),
+    ttsService: UnavailableTts(),
     conversationStore: _Conversations(),
   );
   late final service = SettingsTransferService(

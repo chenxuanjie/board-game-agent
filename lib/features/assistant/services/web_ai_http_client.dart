@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 /// Web-only injection into the existing SDK. All model protocols, retries,
-/// stream parsing and cancellation remain owned by app_ai_client/openai_dart.
+/// stream parsing and cancellation remain owned by the shared model adapters.
 final class WebAiHttpClient extends http.BaseClient {
   WebAiHttpClient({http.Client? inner, Uri? site})
     : _inner = inner ?? http.Client(),

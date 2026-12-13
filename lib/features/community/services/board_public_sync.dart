@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:app_client/app_client.dart';
 import 'package:crypto/crypto.dart';
 import 'package:powersync/powersync.dart';
-import '../../../core/network/app_http_client.dart';
+import 'package:app_core/http_client.dart';
 import '../../identity/services/board_sync_database.dart';
 import 'public_publication.dart';
 

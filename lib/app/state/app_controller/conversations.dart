@@ -1,6 +1,107 @@
 part of '../app_controller.dart';
 
 extension AppConversationController on AppController {
+  String? get selectedConversationId => _selectedConversationId;
+
+  void _syncAssistantSession() {
+    if (_personalReloadCommit) return;
+    assistantSession.synchronize(
+      epoch: _identityScopeEpoch,
+      running: () =>
+          isSendingForContext(useGlobalMode: selectedConversationIsGlobal),
+      selectedId: _switchingIdentityScope ? null : _selectedConversationId,
+      containsConversation: _conversations.containsKey,
+    );
+  }
+
+  bool get selectedConversationIsGlobal =>
+      selectedConversation?.scope == AiConversationScope.global;
+  AiConversation? get selectedConversation {
+    final String? id = _selectedConversationId;
+    return id == null ? null : _conversations[id]?.copyWith();
+  }
+
+  List<AiConversation> get _visibleConversations {
+    final List<AiConversation> result = _conversations.values
+        .where((item) => !item.isDraft && _isConversationAvailable(item))
+        .map((AiConversation conversation) => conversation.copyWith())
+        .toList();
+    result.sort((AiConversation left, AiConversation right) {
+      final time = right.updatedAt.compareTo(left.updatedAt);
+      return time == 0 ? left.id.compareTo(right.id) : time;
+    });
+    return List<AiConversation>.unmodifiable(result);
+  }
+
+  String? _inferActivityConversationId(AppActivity activity) {
+    // Completed and failed notifications are timestamped next to the answer
+    // commit. Prefer that temporal link so a global answer mentioning the
+    // featured game's title is not mistaken for a game-scoped session.
+    String? nearestId;
+    Duration? nearestDistance;
+    for (final AiConversation conversation in _conversations.values) {
+      final bool hasAssistantMessage = conversation.messages.any(
+        (ChatMessage message) => message.role == ChatRole.assistant,
+      );
+      if (!hasAssistantMessage) continue;
+      final Duration distance = _conversationActivityDistance(
+        conversation,
+        activity.createdAt,
+      );
+      if (nearestDistance == null || distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestId = conversation.id;
+      }
+    }
+    if (nearestId != null) return nearestId;
+
+    final RegExpMatch? titleMatch = RegExp(
+      r'《([^》]+)》',
+    ).firstMatch(activity.message);
+    final String? gameTitle = titleMatch?.group(1)?.trim();
+    if (gameTitle != null && gameTitle.isNotEmpty) {
+      for (final GameInfo game in _games) {
+        if (game.title.trim() == gameTitle ||
+            game.title.toLowerCase().contains(gameTitle.toLowerCase()) ||
+            gameTitle.toLowerCase().contains(game.title.toLowerCase())) {
+          final String id = _conversationKeyForGameId(game.id);
+          if (_conversations.containsKey(id)) return id;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  String? _inferActivityMessageId(String conversationId, DateTime createdAt) {
+    final AiConversation? conversation = _conversations[conversationId];
+    if (conversation == null) return null;
+    ChatMessage? nearest;
+    Duration? nearestDistance;
+    for (final ChatMessage message in conversation.messages) {
+      if (message.role != ChatRole.assistant) continue;
+      final Duration distance = message.timestamp.difference(createdAt).abs();
+      if (nearestDistance == null || distance < nearestDistance) {
+        nearestDistance = distance;
+        nearest = message;
+      }
+    }
+    return nearest?.id;
+  }
+
+  Duration _conversationActivityDistance(
+    AiConversation conversation,
+    DateTime createdAt,
+  ) {
+    Duration? nearest;
+    for (final ChatMessage message in conversation.messages) {
+      if (message.role != ChatRole.assistant) continue;
+      final Duration distance = message.timestamp.difference(createdAt).abs();
+      if (nearest == null || distance < nearest) nearest = distance;
+    }
+    return nearest ?? conversation.updatedAt.difference(createdAt).abs();
+  }
+
   AiConversation _ensureConversationForContext({
     required bool useGlobalMode,
     String? gameId,
@@ -19,8 +120,7 @@ extension AppConversationController on AppController {
         : copy.gameAiTitle(game.title);
     final AiConversation? existing = _conversations[id];
     if (existing != null) {
-      if (existing.title != title ||
-          existing.scope !=
+      if (existing.scope !=
               (useGlobalMode
                   ? AiConversationScope.global
                   : AiConversationScope.game) ||
@@ -35,6 +135,11 @@ extension AppConversationController on AppController {
         _conversations[id] = updated;
         if (!updated.isDraft) _queueConversationSave(conversationId: id);
         return updated;
+      }
+      // Keep the message list attached to any in-flight stream.
+      if (existing.title != title) {
+        existing.title = title;
+        if (!existing.isDraft) _queueConversationSave(conversationId: id);
       }
       return existing;
     }
@@ -66,13 +171,7 @@ extension AppConversationController on AppController {
         continue;
       }
       if (conversation.isGlobal) {
-        if (conversation.title != copy.globalAiTitle) {
-          _conversations[entry.key] = conversation.copyWith(
-            title: copy.globalAiTitle,
-            scope: AiConversationScope.global,
-            gameId: null,
-          );
-        }
+        conversation.title = copy.globalAiTitle;
         continue;
       }
       final String? gameId = conversation.gameId;
@@ -88,7 +187,7 @@ extension AppConversationController on AppController {
       }
       final String title = copy.gameAiTitle(game.title);
       if (conversation.title != title) {
-        _conversations[entry.key] = conversation.copyWith(title: title);
+        conversation.title = title;
       }
     }
   }
@@ -111,7 +210,6 @@ extension AppConversationController on AppController {
   }
 
   static const String _globalConversationKey = 'global';
-  static const int _conversationStoreVersion = 4;
   static const int _maxMessagesPerConversation = 100;
 
   String _conversationKeyForContext({required bool useGlobalMode}) {
@@ -151,10 +249,7 @@ extension AppConversationController on AppController {
   void _invalidateActiveRuns() {
     for (final _ChatGenerationState generation in _generationStates.values) {
       generation.contextEpoch += 1;
-      if (!generation.isSending) continue;
-      generation.wasStopped = true;
-      final Completer<void>? abort = generation.abort;
-      if (abort != null && !abort.isCompleted) abort.complete();
+      generation.stop();
     }
   }
 
@@ -163,29 +258,24 @@ extension AppConversationController on AppController {
     final _ChatGenerationState? generation = _generationStates[key];
     if (generation == null) return;
     generation.contextEpoch += 1;
-    _stopGenerationForKey(key);
-  }
-
-  // Navigation cancels the provider while allowing the live response to finish
-  // its cancellation state. Deleted/reset contexts still invalidate the epoch.
-  void _stopGenerationForKey(String key) {
-    final generation = _generationStates[key];
-    if (generation == null) return;
-    if (!generation.isSending) return;
-    generation.wasStopped = true;
-    final Completer<void>? abort = generation.abort;
-    if (abort != null && !abort.isCompleted) abort.complete();
+    generation.stop();
   }
 
   List<ChatMessage> _messagesForCurrentContext() {
     return _messagesForContext(useGlobalMode: false);
   }
 
+  /// Browsing another title must not retarget a game chat or its next turn.
+  GameInfo get assistantGame {
+    final id = _conversations[_selectedConversationId]?.gameId;
+    if (id == null) return selectedGame;
+    return _games.where((game) => game.id == id).firstOrNull ??
+        GameInfo.empty();
+  }
+
   String _conversationIdForContext({required bool useGlobalMode}) {
     final selected = _conversations[_selectedConversationId];
-    if (selected != null &&
-        selected.isGlobal == useGlobalMode &&
-        (useGlobalMode || selected.gameId == selectedGame.id)) {
+    if (selected != null && selected.isGlobal == useGlobalMode) {
       return selected.id;
     }
     return useGlobalMode
@@ -409,11 +499,9 @@ extension AppConversationController on AppController {
   Future<void> _restoreConversations({bool throwOnError = false}) async {
     final epoch = _identityScopeEpoch;
     try {
-      final changes = await _conversationStore.loadChanges().timeout(
-        const Duration(seconds: 8),
-      );
-      if (epoch != _identityScopeEpoch) return;
-      if (changes != null) {
+      final changes = await _historyStorage.readProjection();
+      if (epoch != _identityScopeEpoch || changes == null) return;
+      if (!changes.complete) {
         for (final id in changes.deleted) {
           _conversations.remove(id);
           _generationStates.remove(id);
@@ -428,19 +516,12 @@ extension AppConversationController on AppController {
         }
         return;
       }
-      final stored = await _conversationStore.load().timeout(
-        const Duration(seconds: 8),
+      final conversations = changes.updated;
+      // Unsent conversations exist only in memory. A refresh of this account
+      // cannot reconstruct them from the stored snapshot.
+      _conversations.removeWhere(
+        (_, conversation) => !_personalReloadCommit || !conversation.isDraft,
       );
-      if (epoch != _identityScopeEpoch || stored == null) {
-        return;
-      }
-      final Map<String, dynamic> json =
-          jsonDecode(stored) as Map<String, dynamic>;
-      final Map<String, dynamic> conversations =
-          json['conversations'] as Map<String, dynamic>? ?? <String, dynamic>{};
-
-      _conversations.clear();
-      _serializedConversations.clear();
       bool removedLegacyGreetings = false;
       for (final MapEntry<String, dynamic> entry in conversations.entries) {
         final AiConversation? restored = _conversationFromStoredEntry(
@@ -458,13 +539,8 @@ extension AppConversationController on AppController {
           );
         }
       }
-      for (final entry in _conversations.entries) {
-        if (!entry.value.isDraft) {
-          _serializedConversations[entry.key] = jsonEncode(entry.value.toMap());
-        }
-      }
-      final String? persistedSelection =
-          (json['selectedConversationId'] as String?)?.trim();
+      _historyStorage.adopt(_conversations);
+      final persistedSelection = changes.selection;
       if ((_selectedConversationId == null ||
               _selectedConversationId!.isEmpty) &&
           persistedSelection != null &&
@@ -493,66 +569,15 @@ extension AppConversationController on AppController {
     String? selectionAfterDelete,
   }) async {
     try {
-      if (_conversationStore.personalStore != null) {
-        final entries = <String, dynamic>{
-          for (final id
-              in changedIds ??
-                  (excludingConversationId == null
-                      ? _conversations.keys
-                      : const <String>[]))
-            if (id != excludingConversationId &&
-                _conversations[id]?.isDraft == false)
-              id: _conversations[id]!.toMap(),
-          if (replacement != null && !replacement.isDraft)
-            replacement.id: replacement.toMap(),
-        };
-        await _conversationStore.saveChanges(entries, {
-          ?excludingConversationId,
-        });
-        _conversationDirty =
-            _conversationSaveScheduled || _pendingConversationIds.isNotEmpty;
-        if (!_conversationDirty) _setConversationSaveFailed(false);
-        return;
-      }
-      // Keep the existing atomic guest snapshot, but encode only changed
-      // sessions. Joining cached JSON avoids walking every historical message.
-      final encoded = Map<String, String>.of(_serializedConversations);
-      final ids = changedIds ?? _conversations.keys.toSet();
-      encoded.removeWhere(
-        (id, _) =>
-            id == excludingConversationId ||
-            !_conversations.containsKey(id) ||
-            _conversations[id]!.isDraft,
+      await _historyStorage.persist(
+        _conversations,
+        selectedId: excludingConversationId == null
+            ? _selectedConversationId
+            : selectionAfterDelete,
+        changedIds: changedIds,
+        excludingConversationId: excludingConversationId,
+        replacement: replacement,
       );
-      for (final id in ids) {
-        final conversation = _conversations[id];
-        if (id != excludingConversationId && conversation?.isDraft == false) {
-          encoded[id] = jsonEncode(conversation!.toMap());
-        }
-      }
-      if (replacement != null && !replacement.isDraft) {
-        encoded[replacement.id] = jsonEncode(replacement.toMap());
-      }
-      final metadata = jsonEncode({
-        'version': _conversationStoreVersion,
-        'savedAt': DateTime.now().toIso8601String(),
-        'selectedConversationId': excludingConversationId == null
-            ? (_conversations[_selectedConversationId]?.isDraft == false
-                  ? _selectedConversationId
-                  : null)
-            : (_conversations[selectionAfterDelete]?.isDraft == false
-                  ? selectionAfterDelete
-                  : null),
-      });
-      final entries = encoded.entries
-          .map((entry) => '${jsonEncode(entry.key)}:${entry.value}')
-          .join(',');
-      await _conversationStore.save(
-        '${metadata.substring(0, metadata.length - 1)},"conversations":{$entries}}',
-      );
-      _serializedConversations
-        ..clear()
-        ..addAll(encoded);
       _conversationDirty =
           _conversationSaveScheduled || _pendingConversationIds.isNotEmpty;
       if (!_conversationDirty) _setConversationSaveFailed(false);
@@ -620,7 +645,13 @@ extension AppConversationController on AppController {
   }
 
   String? _resolveSelectedConversationId(String? preferredId) {
-    final String? preferred = preferredId?.trim();
+    // The saved selection excludes drafts. Keep the active one during a
+    // same-account refresh, but never resurrect a deleted conversation.
+    final active = assistantSession.current.id;
+    final preferred =
+        _personalReloadCommit && _conversations[active]?.isDraft == true
+        ? active
+        : preferredId?.trim();
     if (preferred != null && _conversations.containsKey(preferred)) {
       final AiConversation conversation = _conversations[preferred]!;
       if (conversation.isGlobal ||

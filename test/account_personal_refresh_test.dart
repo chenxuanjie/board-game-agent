@@ -1,3 +1,4 @@
+import 'support/voice_fakes.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -8,8 +9,6 @@ import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
-import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'package:board_game_agent/features/assistant/services/tts_service.dart';
 import 'package:board_game_agent/features/community/services/board_public_sync.dart';
 import 'package:board_game_agent/features/games/services/game_manifest_service.dart';
 import 'package:board_game_agent/features/identity/services/account_service.dart';
@@ -351,7 +350,7 @@ class _Harness {
       aiService: _Ai(),
       gameManifestService: GameManifestService(),
       remoteAssetService: RemoteAssetService(),
-      speechService: _Speech(),
+      speechService: NoopCancelSpeech(),
       ttsService: _Tts(),
       conversationStore: const ConversationStore(browserStorage: true),
     );
@@ -444,14 +443,7 @@ class _Ai extends Fake implements AiService {
   void dispose() {}
 }
 
-class _Speech extends SpeechService {
-  @override
-  Future<void> cancelListening() async {}
-}
-
-class _Tts extends TtsService {
-  @override
-  Future<void> stop() async {}
+class _Tts extends NoopStopTts {
   @override
   Future<void> initialize(AppLanguage language) async {}
 }

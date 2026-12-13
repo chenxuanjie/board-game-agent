@@ -467,7 +467,7 @@ void _registerPublishedInputTests() {
           requests.add(r);
           expect(
             r.bodyBytes.length,
-            lessThanOrEqualTo(ResponsesRequestBudget.accountBytes),
+            lessThanOrEqualTo(BoardRequestLimits.accountBytes),
           );
           final body = jsonDecode(r.body) as Map<String, dynamic>;
           final items = body['input'] as List;

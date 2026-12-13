@@ -1,3 +1,4 @@
+import 'support/asset_fakes.dart';
 import 'support/catalog_fixture.dart';
 import 'dart:async';
 import 'dart:io';
@@ -760,7 +761,7 @@ AppController _app(
     preferencesService: prefs,
     aiService: _UnusedAiService(),
     gameManifestService: manifests ?? _Manifests(),
-    remoteAssetService: _NoAssets(),
+    remoteAssetService: EmptyFileCache(),
     speechService: SpeechService(),
     ttsService: TtsService(),
     favoriteRemoteProvider: remote == null && cloud == null
@@ -791,11 +792,6 @@ class _Manifests extends GameManifestService {
     if (fail) throw StateError('Catalog unavailable');
     return [_manifest('a'), _manifest('b'), _manifest('c')];
   }
-}
-
-class _NoAssets extends RemoteAssetService {
-  @override
-  Future<File?> cachedFileFor(String remotePath) async => null;
 }
 
 class _Preferences extends PreferencesService {

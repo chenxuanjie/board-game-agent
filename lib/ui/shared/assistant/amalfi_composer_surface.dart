@@ -14,7 +14,7 @@ part 'amalfi_ocean.dart';
 class AmalfiComposerSurface extends StatefulWidget {
   const AmalfiComposerSurface({
     super.key,
-    required this.textController,
+    this.typingPulse = 0,
     required this.focused,
     required this.sendPulse,
     required this.child,
@@ -45,7 +45,7 @@ class AmalfiComposerSurface extends StatefulWidget {
     colors: [Color(0xFFFFC854), Color(0xFFF77442), Color(0xFFE24830)],
   );
 
-  final TextEditingController textController;
+  final int typingPulse;
   final bool focused;
   final int sendPulse;
   final Widget child;
@@ -60,7 +60,6 @@ class _AmalfiComposerSurfaceState extends State<AmalfiComposerSurface>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final _water = _WaterMotion();
   late final Ticker _ticker;
-  late String _lastText;
 
   bool _canAnimate = false;
   bool _foreground = true;
@@ -70,8 +69,6 @@ class _AmalfiComposerSurfaceState extends State<AmalfiComposerSurface>
   void initState() {
     super.initState();
     _ticker = createTicker(_tick);
-    _lastText = widget.textController.text;
-    widget.textController.addListener(_onTextChanged);
     final state = WidgetsBinding.instance.lifecycleState;
     _foreground = state == null || state == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
@@ -92,10 +89,8 @@ class _AmalfiComposerSurfaceState extends State<AmalfiComposerSurface>
   @override
   void didUpdateWidget(covariant AmalfiComposerSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.textController != widget.textController) {
-      oldWidget.textController.removeListener(_onTextChanged);
-      _lastText = widget.textController.text;
-      widget.textController.addListener(_onTextChanged);
+    if (widget.typingPulse != oldWidget.typingPulse) {
+      _onTyping();
     }
     _syncTicker();
     if (_ticker.isActive && widget.focused && !oldWidget.focused) {
@@ -127,10 +122,7 @@ class _AmalfiComposerSurfaceState extends State<AmalfiComposerSurface>
     _water.advance(elapsed);
   }
 
-  void _onTextChanged() {
-    final text = widget.textController.text;
-    if (text == _lastText) return;
-    _lastText = text;
+  void _onTyping() {
     if (_ticker.isActive && widget.focused) {
       _water.type();
     }
@@ -154,7 +146,6 @@ class _AmalfiComposerSurfaceState extends State<AmalfiComposerSurface>
 
   @override
   void dispose() {
-    widget.textController.removeListener(_onTextChanged);
     WidgetsBinding.instance.removeObserver(this);
     _ticker.dispose();
     _water.dispose();

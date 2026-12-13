@@ -8,6 +8,8 @@ Flutter 桌游目录、规则阅读与 AI 助手，支持 Android、Windows 和 
 
 ## 当前运行架构
 
+**[查看系统架构图](docs/system-architecture.md)** · [AI 助手当前实现](docs/system-architecture.md#assistant-current) · [助手交互与验收](docs/system-architecture.md#assistant-target)
+
 | 内容 | 当前路径 |
 | --- | --- |
 | 账号 | 共用应用服务；固定 `board_game_agent` 应用作用域，账号/应用/origin 隔离 |

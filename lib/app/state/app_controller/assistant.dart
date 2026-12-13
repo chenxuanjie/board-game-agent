@@ -12,6 +12,7 @@ extension AppAssistantController on AppController {
     final write = _conversationSaveQueue.then((_) async {
       final deleted = _conversations[id];
       if (deleted == null) return;
+      if (_selectedConversationId == id) _stopConversationVoice();
       _invalidateGenerationForKey(id);
       if (_aiService is AiConversationContextReset) {
         final game =
@@ -90,7 +91,7 @@ extension AppAssistantController on AppController {
     if (_switchingIdentityScope) {
       throw StateError('Account transition in progress');
     }
-    final gameId = useGlobalMode ? null : selectedGame.id;
+    final gameId = useGlobalMode ? null : assistantGame.id;
     if (!useGlobalMode && !hasGames) throw StateError('No game selected');
     final pending = _conversations.values
         .where(
@@ -121,21 +122,21 @@ extension AppAssistantController on AppController {
   }
 
   void selectGame(String gameId) {
-    if (_switchingIdentityScope) return;
-    final bool gameChanged = _selectedGameId != gameId;
-    final String previousConversationId = _selectedConversationId ?? '';
-    if (gameChanged) _stopGenerationForKey(previousConversationId);
+    if (_switchingIdentityScope || _selectedGameId == gameId) return;
     _selectedGameId = gameId;
-    _selectConversationInternal(_conversationKeyForGameId(gameId));
-    if (gameChanged || previousConversationId != _selectedConversationId) {
-      _notifyListeners();
-    }
+    _notifyListeners();
+  }
+
+  /// Returning to the workspace is not an explicit conversation switch.
+  void ensureAssistantSession() {
+    if (_controllerDisposed || _switchingIdentityScope) return;
+    final current = _conversations[_selectedConversationId];
+    if (current != null && _isConversationAvailable(current)) return;
+    openGlobalAssistant();
   }
 
   /// Opens the game-scoped assistant, using an unsent workspace when needed.
-  bool openGameAssistant(String gameId) => _openGameAssistant(gameId);
-
-  bool _openGameAssistant(String gameId, {bool preserveCurrentRun = false}) {
+  bool openGameAssistant(String gameId) {
     if (_switchingIdentityScope) return false;
     final GameInfo? game = _games
         .where((GameInfo item) => item.id == gameId)
@@ -145,11 +146,6 @@ extension AppAssistantController on AppController {
       return false;
     }
 
-    final String previousConversationId = _selectedConversationId ?? '';
-    final String nextConversationId = _conversationKeyForGameId(game.id);
-    if (!preserveCurrentRun && previousConversationId != nextConversationId) {
-      _stopGenerationForKey(previousConversationId);
-    }
     _selectedGameId = game.id;
     final AiConversation conversation = _ensureConversationForContext(
       useGlobalMode: false,
@@ -161,16 +157,8 @@ extension AppAssistantController on AppController {
   }
 
   /// Opens the cross-game assistant without persisting an empty conversation.
-  void openGlobalAssistant() => _openGlobalAssistant();
-
-  void _openGlobalAssistant({bool preserveCurrentRun = false}) {
+  void openGlobalAssistant() {
     if (_switchingIdentityScope) return;
-    final String previousConversationId = _selectedConversationId ?? '';
-    if (!preserveCurrentRun &&
-        previousConversationId !=
-            AppConversationController._globalConversationKey) {
-      _stopGenerationForKey(previousConversationId);
-    }
     final AiConversation conversation = _ensureConversationForContext(
       useGlobalMode: true,
     );
@@ -204,8 +192,8 @@ extension AppAssistantController on AppController {
     final epoch = _identityScopeEpoch;
     final sourceGame = _selectedGameId;
     if (gameId == null) {
-      _openGlobalAssistant(preserveCurrentRun: true);
-    } else if (!_openGameAssistant(gameId, preserveCurrentRun: true)) {
+      openGlobalAssistant();
+    } else if (!openGameAssistant(gameId)) {
       return null;
     }
     final destination = _selectedConversationId;
@@ -237,9 +225,6 @@ extension AppAssistantController on AppController {
       return;
     }
     final AiConversation conversation = _conversations[normalized]!;
-    if (_selectedConversationId != normalized) {
-      _stopGenerationForKey(_selectedConversationId ?? '');
-    }
     if (conversation.scope == AiConversationScope.game &&
         conversation.gameId != null &&
         _games.any((GameInfo game) => game.id == conversation.gameId)) {
@@ -248,8 +233,7 @@ extension AppAssistantController on AppController {
     if (_selectedConversationId == normalized) {
       return;
     }
-    _selectedConversationId = normalized;
-    _queueSelectedConversationSave(normalized);
+    _selectConversationInternal(normalized);
     _notifyListeners();
   }
 
@@ -260,6 +244,7 @@ extension AppAssistantController on AppController {
       return;
     }
     _selectedConversationId = conversationId;
+    _stopConversationVoice();
     _queueSelectedConversationSave(conversationId);
   }
 
@@ -275,7 +260,7 @@ extension AppAssistantController on AppController {
     _voiceReplyEnabled = enabled;
     await _preferencesService.saveVoiceReplyEnabled(enabled);
     if (!enabled) {
-      await _ttsService.stop();
+      await stopSpeaking();
     }
     _notifyListeners();
   }
@@ -350,23 +335,76 @@ extension AppAssistantController on AppController {
     _notifyListeners();
   }
 
-  Future<void> speakMessage(String text) {
-    if (_switchingIdentityScope) return Future<void>.value();
-    return _trackVoiceOperation(() => _speakMessageNow(text));
-  }
+  bool isConversationRunning(String conversationId) =>
+      !_controllerDisposed &&
+      !_switchingIdentityScope &&
+      _generationStates[conversationId]?.isSending == true;
 
-  Future<void> _speakMessageNow(String text) async {
-    final epoch = _identityScopeEpoch;
-    if (!voiceReplyAvailable) {
-      return;
+  bool isSpeakingMessage(String id) => _playingVoice && _spokenMessageId == id;
+
+  Future<void> toggleSpeech(ChatMessage message) =>
+      isSpeakingMessage(message.id)
+      ? stopSpeaking()
+      : speakMessage(message.text, messageId: message.id);
+
+  Future<void> speakMessage(String text, {String? messageId}) {
+    if (_controllerDisposed ||
+        _switchingIdentityScope ||
+        !voiceReplyAvailable) {
+      return Future<void>.value();
     }
-    await _ttsService.setLanguage(_language);
-    if (epoch != _identityScopeEpoch || _switchingIdentityScope) return;
-    await _ttsService.speak(text);
+    return _trackVoiceOperation(
+      () => _speakMessageNow(text, messageId: messageId),
+    );
   }
 
-  Future<void> stopSpeaking() async {
-    await _ttsService.stop();
+  Future<void> _speakMessageNow(
+    String text, {
+    String? messageId,
+    String? autoConversationId,
+  }) async {
+    if (!voiceReplyAvailable) return;
+    final epoch = _identityScopeEpoch;
+    final token = ++_playbackToken;
+    _playingVoice = true;
+    _spokenMessageId = messageId;
+    _notifyListeners();
+    try {
+      await _ttsService.setLanguage(_language);
+      if (token != _playbackToken ||
+          epoch != _identityScopeEpoch ||
+          _switchingIdentityScope ||
+          _controllerDisposed) {
+        return;
+      }
+      if (autoConversationId != null &&
+          (!_voiceReplyEnabled ||
+              autoConversationId != _selectedConversationId ||
+              !isConversationRunning(autoConversationId))) {
+        return;
+      }
+      await _ttsService.speak(text);
+    } finally {
+      if (token == _playbackToken) {
+        _playingVoice = false;
+        _spokenMessageId = null;
+        _notifyListeners();
+      }
+    }
+  }
+
+  void _stopConversationVoice() {
+    if (_playingVoice) unawaited(_trackVoiceOperation(stopSpeaking));
+  }
+
+  Future<void> stopSpeaking() {
+    _playbackToken++;
+    final notify = _playingVoice;
+    _playingVoice = false;
+    _spokenMessageId = null;
+    final stopped = _ttsService.stop();
+    if (notify) _notifyListeners();
+    return stopped;
   }
 
   Future<void> startListening({
@@ -465,14 +503,7 @@ extension AppAssistantController on AppController {
     final _ChatGenerationState generation = _generationStateForContext(
       useGlobalMode: useGlobalMode,
     );
-    if (!generation.isSending) {
-      return;
-    }
-    generation.wasStopped = true;
-    final Completer<void>? abort = generation.abort;
-    if (abort != null && !abort.isCompleted) {
-      abort.complete();
-    }
+    generation.stop(_StopReason.user);
   }
 
   Future<void> clearConversation() async {
@@ -497,10 +528,12 @@ extension AppAssistantController on AppController {
     final List<ChatMessage> messages = _messagesForContext(
       useGlobalMode: useGlobalMode,
     );
-    final GameInfo contextGame = selectedGame;
+    final GameInfo contextGame = useGlobalMode ? selectedGame : assistantGame;
     final epoch = _identityScopeEpoch;
     final providerId = _providerConversationId(conversationId);
-    await stopGenerating(useGlobalMode: useGlobalMode);
+    generation.stop();
+    if (conversationId == _selectedConversationId) await stopSpeaking();
+    if (epoch != _identityScopeEpoch || _switchingIdentityScope) return;
     messages.clear();
     _conversations[conversationId]?.rotateAgentThread();
     if (_aiService is AiConversationContextReset) {
@@ -515,17 +548,18 @@ extension AppAssistantController on AppController {
     if (existingConversation != null && existingConversation.lastRun != null) {
       existingConversation.lastRun = null;
     }
-    await _ttsService.stop();
-    if (epoch != _identityScopeEpoch || _switchingIdentityScope) return;
     _trimConversationMessages(messages);
     _queueConversationSave(conversationId: conversationId);
     _notifyListeners();
   }
 
-  Future<bool> sendPrompt(
+  Future<bool> sendPrompt(String prompt, {bool useGlobalMode = false}) =>
+      _submitPrompt(prompt, useGlobalMode: useGlobalMode);
+
+  Future<bool> _submitPrompt(
     String prompt, {
-    bool useGlobalMode = false,
-    String? retryMessageId,
+    required bool useGlobalMode,
+    String? retryTargetId,
   }) async {
     if (_switchingIdentityScope) return false;
     final trimmed = prompt.trim();
@@ -537,7 +571,7 @@ extension AppAssistantController on AppController {
     }
     _lastPromptSaveError = null;
     final AiApiConfig requestConfig = _aiApiConfig;
-    final GameInfo game = featuredGame;
+    final GameInfo game = useGlobalMode ? selectedGame : assistantGame;
     final bool useCurrentGameKnowledge = useGlobalMode
         ? globalUseCurrentGameKnowledge
         : assistantKnowledgeAvailable;
@@ -574,6 +608,28 @@ extension AppAssistantController on AppController {
       useGlobalMode: useGlobalMode,
     );
 
+    // A stale retry button must never turn into an unrelated new request.
+    // Keep the original pair untouched until all synchronous checks pass.
+    int? retryStart;
+    int? retryEnd;
+    String? retryMessageId;
+    if (retryTargetId != null) {
+      final index = messages.indexWhere((m) => m.id == retryTargetId);
+      if (index < 0 ||
+          !messages[index].canRetry ||
+          messages[index].retryPrompt?.trim() != trimmed) {
+        return false;
+      }
+      retryStart = index;
+      retryEnd = index + 1;
+      if (index > 0 &&
+          messages[index - 1].role == ChatRole.user &&
+          messages[index - 1].text.trim() == trimmed) {
+        retryStart = index - 1;
+        retryMessageId = messages[index - 1].id;
+      }
+    }
+
     final userMessage = ChatMessage(
       id: retryMessageId ?? '${const Uuid().v4()}-user',
       role: ChatRole.user,
@@ -592,6 +648,7 @@ extension AppAssistantController on AppController {
       return false;
     }
 
+    if (retryStart != null) messages.removeRange(retryStart, retryEnd!);
     final firstSubmission = !messages.any((item) => item.role == ChatRole.user);
     messages.add(userMessage);
     if (firstSubmission && _selectedConversationId == conversationId) {
@@ -599,8 +656,7 @@ extension AppAssistantController on AppController {
     }
     _trimConversationMessages(messages);
     _queueConversationSave(conversationId: conversationId);
-    generation.isSending = true;
-    generation.wasStopped = false;
+    final generationAbort = generation.beginRequest();
     final int operationToken = ++generation.operationToken;
     final int contextEpoch = generation.contextEpoch;
     final finished = Completer<void>();
@@ -611,8 +667,6 @@ extension AppAssistantController on AppController {
       ..contextKey = conversationId
       ..userMessageId = userMessage.id;
     _startRunPresentation(generation);
-    final Completer<void> generationAbort = Completer<void>();
-    generation.abort = generationAbort;
     final String draftId = '${const Uuid().v4()}-assistant';
     final ChatMessage draftMessage = ChatMessage(
       id: draftId,
@@ -642,7 +696,26 @@ extension AppAssistantController on AppController {
       '[chat] send prompt game=${game.slug} global=$useGlobalMode mode=${answerMode.code}',
     );
 
+    BoardGameAiAnswer? finalAnswer;
     bool promptCommitted = false;
+    void finishStoppedReply() {
+      _finishRunPresentation(generation, AiRunStatus.cancelled);
+      final draft = _messageById(messages, draftId);
+      if (draft == null) return;
+      final reply = generation.stoppedReply(
+        draft,
+        promptCommitted: promptCommitted,
+        prompt: trimmed,
+        copy: copy,
+        answer: finalAnswer,
+      );
+      if (reply == null) {
+        messages.removeWhere((item) => item.id == draftId);
+      } else {
+        _replaceMessage(messages, reply);
+      }
+    }
+
     try {
       await _commitConversationState();
       promptCommitted = true;
@@ -661,7 +734,7 @@ extension AppAssistantController on AppController {
         _queueConversationSave(conversationId: conversationId);
         return true;
       }
-      BoardGameAiAnswer? finalAnswer;
+
       BoardGameAiStreamEvent? terminalEvent;
       AiRunResult? terminalRunResult;
       await for (final BoardGameAiStreamEvent event in _abortableAiStream(
@@ -679,9 +752,9 @@ extension AppAssistantController on AppController {
             messages.where((ChatMessage item) => item.id != draftId),
           ),
           useCurrentGameKnowledge: useCurrentGameKnowledge,
-          abortTrigger: generationAbort.future,
+          abortTrigger: generationAbort,
         ),
-        generationAbort.future,
+        generationAbort,
         onCancellation: _trackProviderCleanup,
       )) {
         if (_switchingIdentityScope ||
@@ -726,22 +799,7 @@ extension AppAssistantController on AppController {
       deltaBatcher.flush();
       final ChatMessage? currentDraft = _messageById(messages, draftId);
       if (generation.wasStopped) {
-        _finishRunPresentation(generation, AiRunStatus.cancelled);
-        if (currentDraft != null && currentDraft.text.trim().isNotEmpty) {
-          _replaceMessage(
-            messages,
-            currentDraft.copyWith(
-              state: ChatMessageState.complete,
-              source: finalAnswer?.source ?? AnswerSource.generalAdvice,
-              evidence: finalAnswer?.evidence ?? const <EvidenceChunk>[],
-              citations: finalAnswer?.citations ?? const <RuleCitation>[],
-              canRetry: true,
-              retryPrompt: trimmed,
-            ),
-          );
-        } else {
-          messages.removeWhere((ChatMessage item) => item.id == draftId);
-        }
+        finishStoppedReply();
         _trimConversationMessages(messages);
         _queueConversationSave(conversationId: conversationId);
       } else if (finalAnswer != null) {
@@ -766,8 +824,14 @@ extension AppAssistantController on AppController {
           conversationId: conversationId,
           messageId: draftId,
         );
-        if (_voiceReplyEnabled) {
-          await speakMessage(answer.text);
+        if (_voiceReplyEnabled && conversationId == _selectedConversationId) {
+          await _trackVoiceOperation(
+            () => _speakMessageNow(
+              answer.text,
+              messageId: draftId,
+              autoConversationId: conversationId,
+            ),
+          );
         }
       } else if (terminalEvent != null) {
         _finishRunPresentation(
@@ -835,21 +899,7 @@ extension AppAssistantController on AppController {
         return true;
       }
       if (generation.wasStopped) {
-        _finishRunPresentation(generation, AiRunStatus.cancelled);
-        final ChatMessage? currentDraft = _messageById(messages, draftId);
-        if (currentDraft != null && currentDraft.text.trim().isNotEmpty) {
-          _replaceMessage(
-            messages,
-            currentDraft.copyWith(
-              state: ChatMessageState.complete,
-              source: AnswerSource.generalAdvice,
-              canRetry: true,
-              retryPrompt: trimmed,
-            ),
-          );
-        } else {
-          messages.removeWhere((ChatMessage item) => item.id == draftId);
-        }
+        finishStoppedReply();
       } else {
         _finishRunPresentation(generation, AiRunStatus.failed);
         final ChatMessage? currentDraft = _messageById(messages, draftId);
@@ -893,52 +943,22 @@ extension AppAssistantController on AppController {
       deltaBatcher.dispose();
       if (!finished.isCompleted) finished.complete();
       if (generation.operationToken == operationToken) {
-        generation.abort = null;
-        generation.isSending = false;
+        generation.endRequest();
         _notifyListeners();
       }
     }
     return true;
   }
 
-  Future<void> retryMessage(
+  Future<bool> retryMessage(
     ChatMessage message, {
     required bool useGlobalMode,
   }) async {
-    if (_switchingIdentityScope) return;
-    final String? prompt = message.retryPrompt;
-    if (!message.canRetry ||
-        prompt == null ||
-        prompt.trim().isEmpty ||
-        isSendingForContext(useGlobalMode: useGlobalMode)) {
-      return;
-    }
-    final List<ChatMessage> messages = _messagesForContext(
+    if (!message.canRetry || message.retryPrompt == null) return false;
+    return _submitPrompt(
+      message.retryPrompt!,
       useGlobalMode: useGlobalMode,
-    );
-    final String conversationId = _conversationIdForContext(
-      useGlobalMode: useGlobalMode,
-    );
-    final int failedIndex = messages.indexWhere(
-      (ChatMessage item) => item.id == message.id,
-    );
-    String? retryMessageId;
-    if (failedIndex >= 0) {
-      if (failedIndex > 0 &&
-          messages[failedIndex - 1].role == ChatRole.user &&
-          messages[failedIndex - 1].text.trim() == prompt.trim()) {
-        retryMessageId = messages[failedIndex - 1].id;
-        messages.removeRange(failedIndex - 1, failedIndex + 1);
-      } else {
-        messages.removeAt(failedIndex);
-      }
-      _queueConversationSave(conversationId: conversationId);
-      _notifyListeners();
-    }
-    await sendPrompt(
-      prompt,
-      useGlobalMode: useGlobalMode,
-      retryMessageId: retryMessageId,
+      retryTargetId: message.id,
     );
   }
 

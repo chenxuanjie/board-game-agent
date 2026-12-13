@@ -1,17 +1,32 @@
-import '../shared/assistant/conversation_save_notice.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:app_ai_assistant/app_ai_assistant.dart'
+    show
+        AssistantConversationActions,
+        AssistantHeaderTitle,
+        AssistantCitationLink,
+        AssistantReferenceFrame,
+        AssistantHistorySearchController,
+        AssistantHistoryButton,
+        assistantDesktopHeaderHeight,
+        assistantDesktopToolbarStyle,
+        AssistantScrollToBottomButton,
+        AssistantVectorIcon,
+        AssistantVectorGlyph;
 import 'package:file_picker/file_picker.dart';
+import 'package:url_launcher/url_launcher.dart' show launchUrl, LaunchMode;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../shared/assistant/assistant_theme.dart';
+import '../shared/assistant/assistant_context_menu.dart';
+import '../shared/assistant/conversation_save_notice.dart';
 import '../../core/theme/app_motion.dart';
 
 import '../../core/models/app_activity.dart';
 import '../../features/assistant/models/ai_conversation.dart';
 import '../../features/assistant/models/chat_message.dart';
-import '../../features/assistant/models/assistant_mode.dart';
 import '../../features/assistant/models/rule_citation.dart';
 import '../../features/library/models/desktop_library_resource.dart';
 import '../../features/games/models/game_info.dart';
@@ -22,19 +37,12 @@ import '../../core/localization/app_copy.dart';
 import '../shared/assistant/ai_run_activity.dart';
 import '../shared/assistant/assistant_presentation.dart';
 import '../shared/assistant/sky_scene.dart';
-import '../shared/assistant/assistant_view_state.dart';
-import '../shared/assistant/assistant_toolbar_icon.dart';
+import '../shared/assistant/assistant_workspace.dart';
 import '../shared/assistant/desktop_assistant_colors.dart';
-import '../shared/assistant/conversation_actions.dart';
-import '../shared/assistant/conversation_search_dialog.dart';
-import '../shared/app_modals.dart';
 import '../shared/app_failure_notice.dart';
 import '../shared/assistant/conversation_drawer.dart';
 import '../shared/assistant/message_bubble.dart';
 import '../shared/assistant/rule_source_location.dart';
-import '../shared/assistant/scroll_to_bottom_button.dart';
-import '../shared/assistant/assistant_scroll_follow_controller.dart';
-import '../shared/assistant/assistant_dictation_session.dart';
 import '../shared/assistant/assistant_reference.dart';
 import '../shared/documents/markdown_document_screen.dart';
 import '../shared/documents/pdf_document_screen.dart';

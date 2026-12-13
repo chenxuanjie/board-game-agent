@@ -5,8 +5,8 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
     _assistantDesignTest(
       'long history is lazy and reaches both ends (mobile=$mobile)',
       (tester) async {
-        final store = _WorkspaceConversationStore()
-          .._payload = jsonEncode({
+        final store = MemoryConversationStore()
+          ..value = jsonEncode({
             'version': 4,
             'selectedConversationId': 'global',
             'conversations': {
@@ -33,7 +33,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         final controller = (await tester.runAsync(() async {
           final controller = await _createController(
             conversationStore: store,
-            ttsService: _UnavailableTtsService(),
+            ttsService: UnavailableTts(),
           );
           await controller.initialize();
           return controller;
@@ -43,7 +43,6 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
           mobile ? const Size(390, 844) : const Size(1280, 800),
         );
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        final paneKey = GlobalKey<DesktopAssistantPaneState>();
         await tester.pumpWidget(
           MaterialApp(
             builder: (context, child) => MediaQuery(
@@ -56,12 +55,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
                     controller: controller,
                     useGlobalMode: true,
                   )
-                : Scaffold(
-                    body: DesktopAssistantPane(
-                      key: paneKey,
-                      controller: controller,
-                    ),
-                  ),
+                : Scaffold(body: DesktopAssistantPane(controller: controller)),
           ),
         );
         await tester.pumpAndSettle();
@@ -74,9 +68,11 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
           isTrue,
         );
         final scrollable = find.descendant(
-          of: mobile
-              ? find.byType(ListView).first
-              : find.byKey(const ValueKey('assistant-message-list')),
+          of: find.byKey(
+            ValueKey(
+              'assistant-message-list-${controller.selectedConversationId}',
+            ),
+          ),
           matching: find.byType(Scrollable),
         );
         tester.state<ScrollableState>(scrollable.first).position.jumpTo(0);
@@ -85,16 +81,21 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
           bubbles().any((bubble) => bubble.message.id == 'history-0'),
           isTrue,
         );
-        if (!mobile) {
-          paneKey.currentState!.revealMessage('history-70');
-          for (var frame = 0; frame < 120; frame++) {
-            await tester.pump(const Duration(milliseconds: 16));
-          }
-          expect(
-            bubbles().any((bubble) => bubble.message.id == 'history-70'),
-            isTrue,
-          );
+        final session = controller.assistantSession;
+        session.selectConversation('global', messageId: 'history-70');
+        final first = session.highlight!;
+        session.revealMessage('history-71');
+        session.finishReveal(first.serial, found: false);
+        expect(session.highlight?.id, 'history-71');
+        for (var frame = 0; frame < 120; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
         }
+        expect(
+          bubbles().any((bubble) => bubble.message.id == 'history-71'),
+          isTrue,
+        );
+        await tester.pump(const Duration(seconds: 4));
+        expect(session.highlight, isNull);
         expect(tester.takeException(), isNull);
       },
     );
@@ -107,7 +108,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         () => _createController(
           aiService: ai,
           preferencesService: _InMemoryPreferencesService(),
-          ttsService: _UnavailableTtsService(),
+          ttsService: UnavailableTts(),
         ),
       );
       addTearDown(controller!.dispose);
@@ -315,7 +316,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         () => _createController(
           aiService: ai,
           preferencesService: _InMemoryPreferencesService(),
-          ttsService: _UnavailableTtsService(),
+          ttsService: UnavailableTts(),
         ),
       );
       addTearDown(controller!.dispose);
@@ -714,60 +715,52 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       final controller = AppController(
         preferencesService: preferences,
         aiService: _FakeAiService(),
-        conversationStore: _WorkspaceConversationStore(),
+        conversationStore: MemoryConversationStore(),
         gameManifestService: FixtureGameManifestService(),
-        remoteAssetService: _NoNetworkAssetService(),
+        remoteAssetService: OfflineAssets(),
         speechService: SpeechService(),
-        ttsService: _UnavailableTtsService(),
+        ttsService: UnavailableTts(),
       );
       addTearDown(controller.dispose);
       await tester.runAsync(controller.reloadGames);
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildDesktopTheme(),
-          home: Scaffold(
-            body: AnimatedBuilder(
-              animation: controller,
-              builder: (context, _) => AssistantAnswerModeSelector(
-                controller: controller,
-                useGlobalMode: true,
-                enabled: true,
-              ),
-            ),
-          ),
-        ),
+      controller.openGlobalAssistant();
+      await _mount(tester, controller, const Size(1280, 800));
+      await _navigate(tester, 'AI助手');
+      expect(find.text('通用 · 智能补充'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('assistant-header-scope-anchor')),
       );
-      final trigger = find.byKey(
-        const ValueKey('desktop-answer-mode-selector'),
-      );
-      await tester.tap(trigger);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('assistant-mode-knowledge')));
+      final knowledge = find.byKey(
+        const ValueKey('assistant-context-knowledge'),
+      );
+      final smart = find.byKey(const ValueKey('assistant-context-smart'));
+      await tester.tap(knowledge);
       await tester.pump(const Duration(milliseconds: 180));
       expect(preferences.calls, 1);
-      expect(tester.widget<PopupMenuButton<bool>>(trigger).enabled, isFalse);
+      expect(tester.widget<ListTile>(smart).enabled, isFalse);
+      await tester.tap(smart);
+      await tester.pump();
+      expect(preferences.calls, 1);
       preferences.completion.complete();
       await tester.pumpAndSettle();
       expect(preferences.saved, AiAnswerMode.knowledgeOnly);
+      expect(find.text('通用 · 仅知识库'), findsOneWidget);
       expect(controller.globalAnswerMode, AiAnswerMode.knowledgeOnly);
       expect(controller.gameAnswerMode, AiAnswerMode.knowledgeOnly);
       preferences.completion = Completer<void>();
       preferences.fail = true;
-      await tester.tap(trigger);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('assistant-mode-smart')));
+      await tester.tap(smart);
       await tester.pump(const Duration(milliseconds: 180));
       preferences.completion.complete();
       await tester.pumpAndSettle();
       expect(controller.globalAnswerMode, AiAnswerMode.knowledgeOnly);
       expect(preferences.saved, AiAnswerMode.knowledgeOnly);
-      expect(find.text('模式未保存，请重试'), findsOneWidget);
-      expect(tester.widget<PopupMenuButton<bool>>(trigger).enabled, isTrue);
+      expect(find.text('设置未保存，请重试'), findsOneWidget);
+      expect(tester.widget<ListTile>(smart).enabled, isTrue);
       preferences.completion = Completer<void>();
       preferences.fail = false;
-      await tester.tap(trigger);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('assistant-mode-smart')));
+      await tester.tap(smart);
       await tester.pump(const Duration(milliseconds: 180));
       preferences.completion.complete();
       await tester.pumpAndSettle();
@@ -816,11 +809,11 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       final controller = AppController(
         preferencesService: preferences,
         aiService: _FakeAiService(),
-        conversationStore: _WorkspaceConversationStore(),
+        conversationStore: MemoryConversationStore(),
         gameManifestService: FixtureGameManifestService(),
-        remoteAssetService: _NoNetworkAssetService(),
+        remoteAssetService: OfflineAssets(),
         speechService: SpeechService(),
-        ttsService: _UnavailableTtsService(),
+        ttsService: UnavailableTts(),
       );
       await tester.runAsync(controller.reloadGames);
       addTearDown(controller.dispose);
@@ -978,7 +971,12 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       await _mount(tester, context.controller, const Size(1280, 800));
       await _navigate(tester, 'AI助手');
       await _captureDesktopTypography(tester, 'assistant-welcome');
-      await tester.tap(find.byKey(const ValueKey('assistant-prompt-0')));
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('assistant-prompt-0')),
+          matching: find.byType(InkWell),
+        ),
+      );
       await tester.pumpAndSettle();
       final draft = tester.widget<TextField>(
         find.byKey(const ValueKey('assistant-draft')),
@@ -1004,11 +1002,11 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
     final controller = AppController(
       preferencesService: _InMemoryPreferencesService(),
       aiService: _FakeAiService(),
-      conversationStore: _WorkspaceConversationStore(),
+      conversationStore: MemoryConversationStore(),
       gameManifestService: FixtureGameManifestService(),
-      remoteAssetService: _NoNetworkAssetService(),
+      remoteAssetService: OfflineAssets(),
       speechService: SpeechService(),
-      ttsService: _UnavailableTtsService(),
+      ttsService: UnavailableTts(),
     );
     await tester.runAsync(controller.reloadGames);
     addTearDown(controller.dispose);
@@ -1180,8 +1178,8 @@ class _SourcePreviewController extends AppController {
         aiService: _FakeAiService(),
         gameManifestService: FixtureGameManifestService(),
         speechService: SpeechService(),
-        ttsService: _UnavailableTtsService(),
-        remoteAssetService: _NoNetworkAssetService(),
+        ttsService: UnavailableTts(),
+        remoteAssetService: OfflineAssets(),
       ) {
     configureApplicationLibrary(Uri.parse('https://catalog.example'));
   }

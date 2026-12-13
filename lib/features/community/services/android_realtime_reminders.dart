@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:app_client/app_client.dart';
-import '../../../core/network/app_http_client.dart';
+import 'package:app_core/http_client.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 

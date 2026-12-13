@@ -1,7 +1,8 @@
+import 'support/asset_fakes.dart';
 import 'support/catalog_fixture.dart';
 import 'dart:io';
 
-import 'package:app_ai_client/app_ai_client.dart';
+import 'package:app_ai_assistant/model_access.dart';
 import 'package:board_game_agent/features/assistant/models/ai_answer_mode.dart';
 import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
@@ -19,7 +20,6 @@ import 'package:board_game_agent/features/assistant/services/speech_service.dart
 import 'package:board_game_agent/features/assistant/services/tts_service.dart';
 import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -74,13 +74,10 @@ void main() {
   });
 }
 
-class _DownloadAssetService extends RemoteAssetService {
-  _DownloadAssetService(this.source) : super(client: _NoopHttpClient());
+class _DownloadAssetService extends OfflineAssets {
+  _DownloadAssetService(this.source);
 
   final File source;
-
-  @override
-  Future<File?> cachedFileFor(String remotePath) async => null;
 
   @override
   Future<CachedAsset?> ensureCached({
@@ -95,15 +92,6 @@ class _DownloadAssetService extends RemoteAssetService {
       exists: await source.exists(),
       fromRemote: true,
       sourceId: 'test',
-    );
-  }
-}
-
-class _NoopHttpClient extends http.BaseClient {
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) {
-    return Future<http.StreamedResponse>.error(
-      StateError('network disabled for unit test'),
     );
   }
 }

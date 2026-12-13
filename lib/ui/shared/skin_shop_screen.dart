@@ -653,6 +653,7 @@ class _SkinComposerSandboxPreviewState
   final TextEditingController _textController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   int _sendPulse = 0;
+  int _typingPulse = 0;
 
   @override
   void initState() {
@@ -726,7 +727,7 @@ class _SkinComposerSandboxPreviewState
                 ? const EdgeInsets.fromLTRB(10, 52, 10, 10)
                 : const EdgeInsets.fromLTRB(34, 44, 34, 16),
             child: FiresideComposerSurface(
-              textController: _textController,
+              typingPulse: _typingPulse,
               focused: _focusNode.hasFocus,
               sendPulse: _sendPulse,
               compact: compactPreview,
@@ -788,7 +789,7 @@ class _SkinComposerSandboxPreviewState
               vertical: 12,
             ),
             child: SkyComposerSurface(
-              controller: _textController,
+              typingPulse: _typingPulse,
               focused: _focusNode.hasFocus,
               sendPulse: _sendPulse,
               child: Padding(
@@ -815,7 +816,7 @@ class _SkinComposerSandboxPreviewState
                 ? const EdgeInsets.fromLTRB(10, 12, 10, 16)
                 : const EdgeInsets.fromLTRB(26, 16, 26, 34),
             child: AmalfiComposerSurface(
-              textController: _textController,
+              typingPulse: _typingPulse,
               focused: _focusNode.hasFocus,
               sendPulse: _sendPulse,
               compact: compactPreview,
@@ -945,6 +946,9 @@ class _SkinComposerSandboxPreviewState
         TextField(
           key: const ValueKey<String>('skin-shop-sandbox-input'),
           controller: _textController,
+          onChanged: (text) {
+            if (text.isNotEmpty) _typingPulse++;
+          },
           focusNode: _focusNode,
           cursorColor: cursorColor,
           minLines: 1,

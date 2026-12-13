@@ -1,9 +1,10 @@
+import 'package:app_ai_assistant/logic.dart' show AgentTool, AgentToolResult;
+
 import '../../../app/state/browse_session.dart';
 import '../../games/models/game_info.dart';
 import '../../games/models/game_ranking_entry.dart';
 import '../../games/models/game_metadata_text.dart';
 import '../models/chat_message.dart';
-import 'agent_tool_dispatcher.dart';
 import 'app_navigation_intent.dart';
 
 /// The model supplies search criteria only. The app supplies the current

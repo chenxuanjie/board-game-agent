@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_palette.dart';
@@ -11,12 +9,6 @@ abstract final class DesktopAssistantColors {
 
   static Color inspector(BuildContext context) =>
       _dark(context) ? const Color(0xFF131513) : const Color(0xFFF8F6F1);
-
-  /// Shared header height across the left sidebar, chat canvas, and right
-  /// inspector so the horizontal 1px hairline stays continuous even under
-  /// large system text scaling.
-  static double headerHeight(BuildContext context) =>
-      math.max(52.0, MediaQuery.textScalerOf(context).scale(24.0) + 26.0);
 
   static bool _dark(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark;

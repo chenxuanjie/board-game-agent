@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:app_ai_client/app_ai_client.dart';
+import 'package:app_ai_assistant/model_access.dart';
 import 'package:crypto/crypto.dart';
 
 import '../models/ai_api_config.dart';
@@ -143,8 +143,8 @@ class ResponsesRulesWorkflow {
       serviceTier: config.responseSpeed.serviceTier,
     );
     final budget = config.accountService
-        ? ResponsesRequestBudget.accountBytes
-        : ResponsesRequestBudget.byokBytes;
+        ? BoardRequestLimits.accountBytes
+        : BoardRequestLimits.byokBytes;
     if (!ResponsesRequestBudget.fits(request, budget)) {
       throw const ResponsesRequestTooLarge();
     }
@@ -2466,8 +2466,8 @@ class ResponsesRulesWorkflow {
   }
 
   int _requestLimit(_WorkflowContext context) => context.config.accountService
-      ? ResponsesRequestBudget.accountBytes
-      : ResponsesRequestBudget.byokBytes;
+      ? BoardRequestLimits.accountBytes
+      : BoardRequestLimits.byokBytes;
 
   bool _requestFits(_WorkflowContext context, ResponsesRequest request) =>
       ResponsesRequestBudget.fits(request, _requestLimit(context));

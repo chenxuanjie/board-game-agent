@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:app_about/app_about.dart';
-import '../../../core/network/app_http_client.dart';
+import 'package:app_about_webdav/app_about_webdav.dart';
+import 'package:app_core/http_client.dart';
 import 'package:http/http.dart' as http;
 import 'package:remote_update/remote_update.dart';
 import 'package:webdav_settings/webdav_settings.dart';

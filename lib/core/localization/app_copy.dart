@@ -507,12 +507,6 @@ class AppCopy {
   String get desktopRecentGames => isChinese ? '最近游戏' : 'Recent games';
   String get assistantKnowledgeUnavailable =>
       isChinese ? '桌游资料暂不可用' : 'Game sources are unavailable';
-  String get desktopNoSession => isChinese ? '还没有会话' : 'No sessions yet';
-  String get desktopNoSessionHint => isChinese
-      ? '进入桌游详情页点击“询问 AI”，或直接打开通用助手。'
-      : 'Open a game and ask AI, or start the global assistant.';
-  String get desktopOpenGlobalAssistant =>
-      isChinese ? '打开通用助手' : 'Open global assistant';
   String desktopAssistantMessages(int count) =>
       isChinese ? '$count 条消息' : '$count messages';
   String get desktopOfficialLoaded =>

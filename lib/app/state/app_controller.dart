@@ -1,21 +1,21 @@
 import 'dart:collection';
-import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
+import 'assistant_session_controller.dart';
+import 'assistant_model_catalog.dart';
 import 'browse_session.dart';
 
-import 'package:app_ai_client/app_ai_client.dart';
+import 'package:app_ai_assistant/model_access.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import 'package:flutter/painting.dart' show PaintingBinding;
-import 'package:webdav_sync/webdav_sync.dart' show canonicalJson;
+import 'package:app_platform_core/app_platform_core.dart' show canonicalJson;
 import '../../features/identity/services/board_personal_store.dart';
 
 import '../../features/assistant/models/ai_api_config.dart';
 import '../../features/assistant/models/ai_model_policy.dart';
 import '../../features/assistant/models/ai_answer_mode.dart';
 import '../../features/assistant/models/ai_run.dart';
-import '../../features/assistant/models/answer_source.dart';
 import '../../features/assistant/models/assistant_mode.dart';
 import '../../features/library/models/asset_source_config.dart';
 import '../../core/localization/app_language.dart';
@@ -37,11 +37,11 @@ import '../../features/library/models/remote_library_update.dart';
 import '../../features/games/models/recent_game_record.dart';
 import '../../features/library/models/resolved_document.dart';
 import '../../features/games/models/search_history_record.dart';
-import '../../features/assistant/models/evidence_chunk.dart';
 import '../../features/assistant/models/rule_citation.dart';
 import '../../features/assistant/services/ai_service.dart';
 import '../../features/assistant/services/rule_evidence_client.dart';
 import '../../features/assistant/services/conversation_store.dart';
+import '../../features/assistant/services/board_history_storage.dart';
 import '../../features/settings/services/preferences_service.dart';
 import '../../features/games/services/daily_game_recommender.dart';
 import '../../features/games/services/personal_game_recommender.dart';
@@ -60,12 +60,15 @@ import '../../core/theme/palette_registry.dart';
 import '../../core/localization/app_copy.dart';
 import '../../features/skins/models/skin_shop_models.dart';
 
+export 'assistant_model_catalog.dart' show AiModelLoadState;
+
 part 'app_controller/collections.dart';
 part 'app_controller/gallery.dart';
 part 'app_controller/rankings.dart';
 part 'app_controller/ai_configuration.dart';
 part 'app_controller/assistant.dart';
 part 'app_controller/assistant_run.dart';
+part 'app_controller/assistant_generation.dart';
 part 'app_controller/conversations.dart';
 part 'app_controller/service_status.dart';
 part 'app_controller/library.dart';
@@ -75,8 +78,6 @@ part 'app_controller/documents.dart';
 part 'app_controller/identity_scope.dart';
 part 'app_controller/skin_shop.dart';
 
-enum AiModelLoadState { idle, loading, success, empty, failure }
-
 enum AiServiceCheckStage { models, chatProbe }
 
 enum LibraryLoadState { idle, loading, success, empty, failure }
@@ -84,6 +85,7 @@ enum LibraryLoadState { idle, loading, success, empty, failure }
 /// Result of reading the remote library manifests.
 ///
 class AppController extends ChangeNotifier {
+  late final assistantSession = AssistantSessionController(this);
   final browseSession = BrowseSession();
   AppController({
     required PreferencesService preferencesService,
@@ -108,14 +110,16 @@ class AppController extends ChangeNotifier {
        _baseConversationStore = conversationStore ?? const ConversationStore(),
        _colorScheme = initialColorScheme ?? defaultColorScheme,
        _aiService = aiService,
-       _conversationStore = conversationStore ?? const ConversationStore(),
        _gameManifestService = gameManifestService,
        _remoteAssetService = remoteAssetService,
        _speechService = speechService,
        _ttsService = ttsService,
        _realtimeVoiceService =
            realtimeVoiceService ?? const UnconfiguredRealtimeVoiceService() {
-    _conversationStore = _conversationStore.forIdentityScope(identityUserId);
+    addListener(_syncAssistantSession);
+    _historyStorage = BoardHistoryStorage(
+      _baseConversationStore.forIdentityScope(identityUserId),
+    );
     if (identityUserId != null) {
       _gameVotes.dispose();
       _gameVotes = GameVoteService(preferences: _preferencesService);
@@ -130,12 +134,7 @@ class AppController extends ChangeNotifier {
     }
     if (_aiApiConfig.accountService) {
       _aiApiConfig = _aiApiConfig.copyWith(accountContext: scope ?? '');
-      invalidateAiModels();
-      if (scope != null) {
-        _availableAiModels = const [
-          AiModel(id: AiApiConfig.defaultLoomexModel, ownedBy: 'loomex'),
-        ];
-      }
+      _modelCatalog.reset(loomex: scope != null);
       _aiConnectivityStatus = ConnectivityStatus.unknown(
         scope == null ? '请登录后使用 Loomex' : '等待检查',
       );
@@ -307,7 +306,7 @@ class AppController extends ChangeNotifier {
         ..canMutate = (() => !_switchingIdentityScope)
         ..onSaved = _notifyListeners;
   final AiService _aiService;
-  ConversationStore _conversationStore;
+  ConversationStore get _conversationStore => _historyStorage.store;
   final GameManifestService _gameManifestService;
   final RemoteAssetService _remoteAssetService;
   final SpeechService _speechService;
@@ -317,6 +316,9 @@ class AppController extends ChangeNotifier {
   AppLanguage _language = AppLanguage.zhHans;
   ColorSchemeOption _colorScheme;
   SkinShopState _skinShopState = SkinShopState.initial();
+  int _playbackToken = 0;
+  String? _spokenMessageId;
+  bool _playingVoice = false;
   bool _voiceReplyEnabled = true;
   AssistantMode _assistantMode = AssistantMode.textAndDictation;
   bool _checkForUpdates = true;
@@ -335,12 +337,11 @@ class AppController extends ChangeNotifier {
   AiApiConfig _aiApiConfig = AiApiConfig.defaultOpenAi;
   String? _accountAiScope;
   List<AiApiConfig> _customAiPresets = <AiApiConfig>[];
-  List<AiModel> _availableAiModels = <AiModel>[];
-  AiModelLoadState _aiModelLoadState = AiModelLoadState.idle;
-  String? _aiModelLoadError;
-  Future<List<AiModel>>? _aiModelRefreshFuture;
-  String? _aiModelRefreshSignature;
-  int _aiModelRefreshGeneration = 0;
+  late final _modelCatalog = AssistantModelCatalog(
+    fetch: _aiService.listModels,
+    presentError: _safeStatusError,
+    changed: _notifyListeners,
+  );
   List<AssetSourceConfig> _assetSourceConfigs = [];
   List<GameInfo> _games = <GameInfo>[];
   List<GameInfo>? _personalizedCatalog;
@@ -388,7 +389,7 @@ class AppController extends ChangeNotifier {
   int _selectionWriteVersion = 0;
   bool _saveAllConversations = false;
   final Set<String> _pendingConversationIds = {};
-  final Map<String, String> _serializedConversations = {};
+  late BoardHistoryStorage _historyStorage;
   bool _conversationDirty = false;
   bool _conversationSaveFailed = false;
   Future<void>? _conversationCommitFuture;
@@ -479,10 +480,9 @@ class AppController extends ChangeNotifier {
       _accountAiScope != null && !_switchingIdentityScope;
   List<AiApiConfig> get customAiPresets =>
       List<AiApiConfig>.unmodifiable(_customAiPresets);
-  List<AiModel> get availableAiModels =>
-      List<AiModel>.unmodifiable(_availableAiModels);
-  AiModelLoadState get aiModelLoadState => _aiModelLoadState;
-  String? get aiModelLoadError => _aiModelLoadError;
+  List<AiModel> get availableAiModels => _modelCatalog.models;
+  AiModelLoadState get aiModelLoadState => _modelCatalog.state;
+  String? get aiModelLoadError => _modelCatalog.error;
   List<AssetSourceConfig> get assetSourceConfigs =>
       List<AssetSourceConfig>.unmodifiable(_assetSourceConfigs);
   ConnectivityStatus get aiConnectivityStatus => _aiConnectivityStatus;
@@ -495,34 +495,11 @@ class AppController extends ChangeNotifier {
   String? get libraryLoadError => _libraryLoadError;
   bool get isRefreshingLibrary => _libraryRefreshFuture != null;
   bool get isRefreshingServiceStatuses => _serviceStatusRefreshFuture != null;
-  String? get selectedConversationId => _selectedConversationId;
-
-  /// Includes unsent workspaces so route-local drafts survive history changes.
-  Set<String> get conversationContextIds =>
-      Set.unmodifiable(_conversations.keys);
+  List<AiConversation> get conversations => _visibleConversations;
   List<AppActivity> get activities =>
       List<AppActivity>.unmodifiable(_activities);
   int get unreadActivityCount =>
       _activities.where((AppActivity activity) => !activity.isRead).length;
-  bool get selectedConversationIsGlobal =>
-      selectedConversation?.scope == AiConversationScope.global;
-  AiConversation? get selectedConversation {
-    final String? id = _selectedConversationId;
-    return id == null ? null : _conversations[id]?.copyWith();
-  }
-
-  List<AiConversation> get conversations {
-    final List<AiConversation> result = _conversations.values
-        .where((item) => !item.isDraft && _isConversationAvailable(item))
-        .map((AiConversation conversation) => conversation.copyWith())
-        .toList();
-    result.sort((AiConversation left, AiConversation right) {
-      final time = right.updatedAt.compareTo(left.updatedAt);
-      return time == 0 ? left.id.compareTo(right.id) : time;
-    });
-    return List<AiConversation>.unmodifiable(result);
-  }
-
   RemoteLibraryUpdate? get lastLibraryUpdate => _lastLibraryUpdate;
   String? get libraryUpdateError => _libraryUpdateError;
   int get libraryContentRevision => _libraryContentRevision;
@@ -673,7 +650,7 @@ class AppController extends ChangeNotifier {
 
   bool usesIndexedRulesForContext({required bool useGlobalMode}) =>
       usesIndexedRuleEvidence(
-        gameId: featuredGame.id,
+        gameId: (useGlobalMode ? selectedGame : assistantGame).id,
         answerMode: chatAnswerMode(useGlobalMode: useGlobalMode),
         useGlobalMode: useGlobalMode,
         useCurrentGameKnowledge: globalUseCurrentGameKnowledge,
@@ -833,75 +810,6 @@ class AppController extends ChangeNotifier {
     _queueActivitySave();
   }
 
-  String? _inferActivityConversationId(AppActivity activity) {
-    // Completed and failed notifications are timestamped next to the answer
-    // commit. Prefer that temporal link so a global answer mentioning the
-    // featured game's title is not mistaken for a game-scoped session.
-    String? nearestId;
-    Duration? nearestDistance;
-    for (final AiConversation conversation in _conversations.values) {
-      final bool hasAssistantMessage = conversation.messages.any(
-        (ChatMessage message) => message.role == ChatRole.assistant,
-      );
-      if (!hasAssistantMessage) continue;
-      final Duration distance = _conversationActivityDistance(
-        conversation,
-        activity.createdAt,
-      );
-      if (nearestDistance == null || distance < nearestDistance) {
-        nearestDistance = distance;
-        nearestId = conversation.id;
-      }
-    }
-    if (nearestId != null) return nearestId;
-
-    final RegExpMatch? titleMatch = RegExp(
-      r'《([^》]+)》',
-    ).firstMatch(activity.message);
-    final String? gameTitle = titleMatch?.group(1)?.trim();
-    if (gameTitle != null && gameTitle.isNotEmpty) {
-      for (final GameInfo game in _games) {
-        if (game.title.trim() == gameTitle ||
-            game.title.toLowerCase().contains(gameTitle.toLowerCase()) ||
-            gameTitle.toLowerCase().contains(game.title.toLowerCase())) {
-          final String id = _conversationKeyForGameId(game.id);
-          if (_conversations.containsKey(id)) return id;
-        }
-      }
-    }
-
-    return null;
-  }
-
-  String? _inferActivityMessageId(String conversationId, DateTime createdAt) {
-    final AiConversation? conversation = _conversations[conversationId];
-    if (conversation == null) return null;
-    ChatMessage? nearest;
-    Duration? nearestDistance;
-    for (final ChatMessage message in conversation.messages) {
-      if (message.role != ChatRole.assistant) continue;
-      final Duration distance = message.timestamp.difference(createdAt).abs();
-      if (nearestDistance == null || distance < nearestDistance) {
-        nearestDistance = distance;
-        nearest = message;
-      }
-    }
-    return nearest?.id;
-  }
-
-  Duration _conversationActivityDistance(
-    AiConversation conversation,
-    DateTime createdAt,
-  ) {
-    Duration? nearest;
-    for (final ChatMessage message in conversation.messages) {
-      if (message.role != ChatRole.assistant) continue;
-      final Duration distance = message.timestamp.difference(createdAt).abs();
-      if (nearest == null || distance < nearest) nearest = distance;
-    }
-    return nearest ?? conversation.updatedAt.difference(createdAt).abs();
-  }
-
   Future<void> initialize() {
     if (_controllerDisposed) {
       return Future<void>.error(StateError('Controller is disposed'));
@@ -1047,6 +955,7 @@ class AppController extends ChangeNotifier {
     _selectedConversationId = _resolveSelectedConversationId(
       _selectedConversationId,
     );
+    _syncAssistantSession();
     await _persistSelectedConversationId();
     debugPrint(
       '[updates] initialize loaded games: ${_games.map((g) => '${g.slug}:${g.title}').join(', ')}',
@@ -1136,17 +1045,12 @@ class AppController extends ChangeNotifier {
 
   Future<void> disposeServices() async {
     _controllerDisposed = true;
+    _modelCatalog.reset();
     _cancelGameCatalogRequest();
     gameVotes.dispose();
     _favoriteStatistics?.dispose();
     _nationalDayList?.dispose();
-    for (final _ChatGenerationState generation in _generationStates.values) {
-      generation.wasStopped = true;
-      final Completer<void>? generationAbort = generation.abort;
-      if (generationAbort != null && !generationAbort.isCompleted) {
-        generationAbort.complete();
-      }
-    }
+    _stopAllGenerations();
     Object? saveFailure;
     StackTrace? saveStack;
     try {
@@ -1180,9 +1084,18 @@ class AppController extends ChangeNotifier {
     if (!_controllerDisposed) assistantContentChanges.notifyListeners();
   }
 
+  void _stopAllGenerations() {
+    for (final generation in _generationStates.values) {
+      generation.stop();
+    }
+  }
+
   @override
   void dispose() {
     _controllerDisposed = true;
+    _stopAllGenerations();
+    _modelCatalog.reset();
+    assistantSession.dispose();
     assistantContentChanges.dispose();
     _cancelGameCatalogRequest();
     _invalidateAssetAccessStatus();
@@ -1190,57 +1103,4 @@ class AppController extends ChangeNotifier {
     super.dispose();
     _remoteAssetService.dispose();
   }
-}
-
-class _StreamTextBatcher {
-  _StreamTextBatcher(this._onFlush);
-
-  final void Function(String delta) _onFlush;
-  final StringBuffer _buffer = StringBuffer();
-  Timer? _timer;
-
-  void add(String delta) {
-    if (delta.isEmpty) return;
-    _buffer.write(delta);
-    _timer ??= Timer(const Duration(milliseconds: 40), flush);
-  }
-
-  void flush() {
-    _timer?.cancel();
-    _timer = null;
-    if (_buffer.isEmpty) return;
-    final String delta = _buffer.toString();
-    _buffer.clear();
-    _onFlush(delta);
-  }
-
-  void dispose() {
-    flush();
-  }
-}
-
-class _ChatGenerationState {
-  String? userMessageId;
-  Completer<void>? finished;
-  AiApiConfig? requestConfig;
-  bool isSending = false;
-  Completer<void>? abort;
-  bool wasStopped = false;
-  bool syntheticRun = false;
-  bool checkpointRestored = false;
-  AiRunResult? runResult;
-  int runSequence = 0;
-  String? runId;
-  String? contextKey;
-  DateTime? runStartedAt;
-  DateTime? runCompletedAt;
-  AiRunStatus? runStatus;
-  int operationToken = 0;
-  int contextEpoch = 0;
-  final List<AiRunEvent> runEvents = <AiRunEvent>[];
-  final Set<(String, int, AiRunEventType)> eventIds = {};
-  List<AiRunEvent>? cachedEvents;
-  List<AiRunEvent> get eventSnapshot =>
-      cachedEvents ??= List<AiRunEvent>.unmodifiable(runEvents);
-  bool useGlobalMode = false;
 }

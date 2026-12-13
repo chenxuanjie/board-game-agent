@@ -255,6 +255,14 @@ void main() {
     expect(tapped, isTrue);
 
     await tester.pumpWidget(buildBubble(showTimestamp: true));
+    expect(find.text('12:30'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 80));
+    final fade = find
+        .ancestor(of: find.text('12:30'), matching: find.byType(Opacity))
+        .first;
+    expect(tester.widget<Opacity>(fade).opacity, inExclusiveRange(0, 1));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(tester.widget<Opacity>(fade).opacity, 1);
     expect(find.text('12:30'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('12:30')).dy,

@@ -16,7 +16,7 @@ part 'fireside_composer_artwork.dart';
 class FiresideComposerSurface extends StatefulWidget {
   const FiresideComposerSurface({
     super.key,
-    required this.textController,
+    this.typingPulse = 0,
     required this.focused,
     required this.sendPulse,
     required this.child,
@@ -53,7 +53,7 @@ class FiresideComposerSurface extends StatefulWidget {
         (availableWidth != null && availableWidth < 560);
   }
 
-  final TextEditingController textController;
+  final int typingPulse;
   final bool focused;
   final int sendPulse;
   final Widget child;
@@ -80,7 +80,6 @@ class FiresideComposerSurfaceState extends State<FiresideComposerSurface>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final _FiresideScene _scene = _FiresideScene();
   late final Ticker _ticker;
-  late String _lastText;
   Duration _lastTick = Duration.zero;
   bool _visible = false;
   bool _highContrast = false;
@@ -111,8 +110,6 @@ class FiresideComposerSurfaceState extends State<FiresideComposerSurface>
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
-    _lastText = widget.textController.text;
-    widget.textController.addListener(_onTextChanged);
   }
 
   @override
@@ -129,10 +126,8 @@ class FiresideComposerSurfaceState extends State<FiresideComposerSurface>
   @override
   void didUpdateWidget(FiresideComposerSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.textController != widget.textController) {
-      oldWidget.textController.removeListener(_onTextChanged);
-      _lastText = widget.textController.text;
-      widget.textController.addListener(_onTextChanged);
+    if (widget.typingPulse != oldWidget.typingPulse) {
+      _onTyping();
     }
     if (oldWidget.compact != widget.compact) {
       _syncActivity();
@@ -179,11 +174,8 @@ class FiresideComposerSurfaceState extends State<FiresideComposerSurface>
     }
   }
 
-  void _onTextChanged() {
-    final text = widget.textController.text;
-    final changed = text != _lastText;
-    _lastText = text;
-    if (changed && text.isNotEmpty && _ticker.isActive) {
+  void _onTyping() {
+    if (_ticker.isActive) {
       _scene.warmUp(
         _scene.targetEnergy + (widget.compact ? 0.24 : 0.22),
         burst: widget.suppressAtmosphere ? 0 : (widget.compact ? 1 : 2),
@@ -244,7 +236,6 @@ class FiresideComposerSurfaceState extends State<FiresideComposerSurface>
     }
     _ticker.dispose();
     WidgetsBinding.instance.removeObserver(this);
-    widget.textController.removeListener(_onTextChanged);
     _scene.dispose();
     super.dispose();
   }

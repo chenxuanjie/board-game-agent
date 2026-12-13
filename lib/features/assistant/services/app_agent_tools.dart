@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:app_ai_assistant/logic.dart'
+    show AgentTool, AgentToolDispatcher, AgentToolHandler, AgentToolResult;
 import 'package:crypto/crypto.dart';
 
 import '../../../app/state/app_controller.dart';
@@ -15,7 +17,6 @@ import '../../library/services/remote_asset_service.dart';
 import '../models/chat_message.dart';
 import '../models/rule_citation.dart';
 import 'ag_ui_conversation.dart';
-import 'agent_tool_dispatcher.dart';
 import 'app_navigation_intent.dart';
 import 'app_query_tools.dart';
 import 'app_write_tools.dart';

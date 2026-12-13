@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/foundation.dart';
-import 'package:app_ai_client/app_ai_client.dart';
+import 'package:app_ai_assistant/model_access.dart';
 import 'package:webdav_settings/webdav_settings.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -16,8 +16,7 @@ import 'features/assistant/services/board_game_ai_service.dart';
 import 'features/assistant/services/web_ai_http_client.dart';
 import 'features/assistant/services/account_ai_http_client.dart';
 import 'features/assistant/services/ag_ui_conversation.dart';
-import 'features/assistant/services/ag_ui_transport.dart';
-import 'core/network/app_http_client.dart';
+import 'package:app_core/http_client.dart';
 import 'features/games/services/game_manifest_service.dart';
 import 'features/games/services/game_vote_service.dart';
 import 'features/settings/services/preferences_service.dart';
@@ -111,7 +110,7 @@ Future<void> main() async {
       ),
       onDispose: modelHttpClient.close,
       agentConversation: AgUiConversation(
-        AgUiTransport(modelHttpClient),
+        modelHttpClient,
         openRankings: rankingNavigation.open,
         receiptStorage: const FlutterSecureStorage(),
         bindTools: (conversation, prompt, language, history) =>

@@ -338,9 +338,9 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
       preferencesService: _InMemoryPreferencesService(),
       aiService: aiService,
       gameManifestService: FixtureGameManifestService(),
-      remoteAssetService: _NoNetworkAssetService(),
+      remoteAssetService: OfflineAssets(),
       speechService: SpeechService(),
-      ttsService: _UnavailableTtsService(),
+      ttsService: UnavailableTts(),
     );
     addTearDown(local.dispose);
     await local.saveAiApiConfig(

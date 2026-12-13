@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import '../../../core/network/app_http_client.dart';
+import 'package:app_core/http_client.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../../core/models/connectivity_status.dart';
 import '../models/asset_source_config.dart';

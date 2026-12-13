@@ -1,9 +1,9 @@
+import 'support/voice_fakes.dart';
 import 'support/catalog_fixture.dart';
 import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'package:board_game_agent/features/assistant/services/tts_service.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
@@ -16,11 +16,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _NoAi extends Fake implements AiService {}
-
-class _NoTts extends TtsService {
-  @override
-  bool get isAvailable => false;
-}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -36,7 +31,7 @@ void main() {
           gameManifestService: FixtureGameManifestService(),
           remoteAssetService: RemoteAssetService(),
           speechService: SpeechService(),
-          ttsService: _NoTts(),
+          ttsService: UnavailableTts(),
         );
         addTearDown(controller.dispose);
         await tester.binding.setSurfaceSize(Size(width, 900));

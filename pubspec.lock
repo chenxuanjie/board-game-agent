@@ -7,7 +7,14 @@ packages:
       path: "../apps/app-foundation/packages/app_about"
       relative: true
     source: path
-    version: "0.3.0"
+    version: "0.4.0"
+  app_about_webdav:
+    dependency: "direct main"
+    description:
+      path: "../apps/app-foundation/packages/app_about_webdav"
+      relative: true
+    source: path
+    version: "0.1.0"
   app_ai_assistant:
     dependency: "direct main"
     description:
@@ -15,10 +22,10 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
-  app_ai_client:
+  app_ai_assistant_services:
     dependency: "direct main"
     description:
-      path: "../apps/app-foundation/packages/app_ai_client"
+      path: "../apps/app-foundation/packages/app_ai_assistant_services"
       relative: true
     source: path
     version: "0.1.0"
@@ -54,6 +61,13 @@ packages:
     dependency: "direct main"
     description:
       path: "../apps/app-foundation/packages/app_notifications"
+      relative: true
+    source: path
+    version: "0.1.0"
+  app_platform_core:
+    dependency: "direct main"
+    description:
+      path: "../apps/app-foundation/packages/app_platform_core"
       relative: true
     source: path
     version: "0.1.0"
@@ -177,7 +191,7 @@ packages:
     source: hosted
     version: "7.0.3"
   fake_async:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: fake_async
       sha256: "5368f224a74523e8d2e7399ea1638b37aecfca824a3cc4dfdf77bf1fa905ac44"
@@ -239,14 +253,14 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
-  flutter_markdown:
+  flutter_markdown_plus:
     dependency: "direct main"
     description:
-      name: flutter_markdown
-      sha256: "08fb8315236099ff8e90cb87bb2b935e0a724a3af1623000a9cec930468e0f27"
+      name: flutter_markdown_plus
+      sha256: "9c5b93d76d087b8f5f56313517d35d9e5e4b77ef6ea15201787f93ef39e45fcb"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "0.7.7+1"
+    version: "1.1.0"
   flutter_plugin_android_lifecycle:
     dependency: transitive
     description:
@@ -317,7 +331,7 @@ packages:
     source: sdk
     version: "0.0.0"
   flutter_tts:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: flutter_tts
       sha256: ce5eb209b40e95f2f4a1397116c87ab2fcdff32257d04ed7a764e75894c03775
@@ -524,7 +538,7 @@ packages:
     source: hosted
     version: "4.7.0"
   openai_dart:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: openai_dart
       sha256: "5d991631235e79fbda823377760243eb8af82b17ce55f37db0a5f6d269b29a30"
@@ -887,7 +901,7 @@ packages:
     source: hosted
     version: "1.10.2"
   speech_to_text:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: speech_to_text
       sha256: c07557664974afa061f221d0d4186935bea4220728ea9446702825e8b988db04
@@ -1022,7 +1036,7 @@ packages:
     source: hosted
     version: "1.4.0"
   url_launcher:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: url_launcher
       sha256: f6a7e5c4835bb4e3026a04793a4199ca2d14c739ec378fdfe23fc8075d0439f8
@@ -1163,13 +1177,6 @@ packages:
       relative: true
     source: path
     version: "0.3.0"
-  webdav_sync:
-    dependency: "direct main"
-    description:
-      path: "../apps/app-foundation/packages/webdav_sync"
-      relative: true
-    source: path
-    version: "0.1.0"
   webdriver:
     dependency: transitive
     description:
@@ -1187,7 +1194,7 @@ packages:
     source: hosted
     version: "5.15.0"
   win32_registry:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: win32_registry
       sha256: "6f1b564492d0147b330dd794fee8f512cec4977957f310f9951b5f9d83618dae"

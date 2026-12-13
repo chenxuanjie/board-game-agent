@@ -6,9 +6,9 @@ class _CompactComposerController extends AppController {
         preferencesService: PreferencesService(),
         aiService: _UnusedAiService(),
         gameManifestService: FixtureGameManifestService(),
-        remoteAssetService: _NoNetworkAssetService(),
+        remoteAssetService: EmptyAssetCache(),
         speechService: SpeechService(),
-        ttsService: _UnavailableTtsService(),
+        ttsService: UnavailableTts(),
       );
 
   bool listening = false;

@@ -1,3 +1,5 @@
+import 'support/asset_fakes.dart';
+import 'support/voice_fakes.dart';
 import 'dart:io';
 import 'dart:ui' show FragmentProgram, ImageByteFormat, PointerDeviceKind;
 
@@ -6,10 +8,6 @@ import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/core/theme/color_scheme_option.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'package:board_game_agent/features/assistant/services/tts_service.dart';
-import 'package:board_game_agent/features/library/models/asset_source_config.dart';
-import 'package:board_game_agent/features/library/models/cached_asset.dart';
-import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/skins/models/skin_shop_models.dart';
 import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
@@ -40,30 +38,12 @@ AppController _createController() => AppController(
   preferencesService: PreferencesService(),
   aiService: _UnusedAiService(),
   gameManifestService: FixtureGameManifestService(),
-  remoteAssetService: _NoNetworkAssetService(),
+  remoteAssetService: EmptyAssetCache(),
   speechService: SpeechService(),
-  ttsService: _UnavailableTtsService(),
+  ttsService: UnavailableTts(),
 );
 
 class _UnusedAiService extends Fake implements AiService {}
-
-class _UnavailableTtsService extends TtsService {
-  @override
-  bool get isAvailable => false;
-}
-
-class _NoNetworkAssetService extends RemoteAssetService {
-  @override
-  Future<File?> cachedFileFor(String remotePath) async => null;
-
-  @override
-  Future<CachedAsset?> ensureCached({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-    bool forceRefresh = false,
-    bool allowCachedFallback = true,
-  }) async => null;
-}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -586,6 +566,73 @@ void main() {
           tester.state<EditableTextState>(find.byType(EditableText)),
           same(editable),
         );
+        for (var day = 3; day <= 6; day++) {
+          await controller.checkInForSkinCoins(now: DateTime(2026, 6, day));
+        }
+        await controller.unlockSkin(SkinShopCatalog.composerAmalfiId);
+        const selection = TextSelection(baseOffset: 6, extentOffset: 2);
+        draft.selection = selection;
+        for (final (id, surface) in [
+          (SkinShopCatalog.composerSkyId, SkyComposerSurface),
+          (SkinShopCatalog.composerAmalfiId, AmalfiComposerSurface),
+          (SkinShopCatalog.composerFiresideId, FiresideComposerSurface),
+          (SkinShopCatalog.composerFrostSnowId, FrostSnowComposerSurface),
+        ]) {
+          await controller.equipSkin(SkinSlot.composer, id);
+          await tester.pumpAndSettle();
+          expect(find.byType(surface), findsOneWidget);
+          expect(
+            tester.state<EditableTextState>(find.byType(EditableText)),
+            same(editable),
+          );
+          expect(draft.selection, selection);
+          expect(draft.text, '未发送的桌游问题');
+          expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+        }
+        tester.view.physicalSize = const Size(1280, 900);
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: _reduceMotion,
+            theme: AppTheme.buildTheme(controller.palette),
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 820,
+                  child: AssistantComposer(
+                    controller: controller,
+                    textController: draft,
+                    useGlobalMode: true,
+                    onSend: () async {},
+                    onMicTap: () async {},
+                    desktop: true,
+                    workbench: true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        for (final id in [
+          SkinShopCatalog.composerDefaultId,
+          SkinShopCatalog.composerSkyId,
+          SkinShopCatalog.composerAmalfiId,
+          SkinShopCatalog.composerFiresideId,
+          SkinShopCatalog.composerFrostSnowId,
+        ]) {
+          await controller.equipSkin(SkinSlot.composer, id);
+          await tester.pumpAndSettle();
+          expect(
+            tester.widget<TextField>(field).decoration?.hintText,
+            controller.copy.localized('询问桌游助手', 'Ask the board game assistant'),
+          );
+          final model = tester.getRect(
+            find.byKey(const ValueKey('desktop-model-selector')),
+          );
+          final mic = tester.getRect(
+            find.byKey(const ValueKey('assistant-desktop-microphone')),
+          );
+          expect(mic.left - model.right, closeTo(4, 1), reason: id);
+        }
         expect(tester.takeException(), isNull);
       },
     );
@@ -1671,15 +1718,12 @@ void main() {
   ) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final navigator = GlobalKey<NavigatorState>();
-    final draft = TextEditingController();
-    addTearDown(draft.dispose);
     await tester.pumpWidget(
       MaterialApp(
         navigatorKey: navigator,
         home: Scaffold(
           body: Center(
             child: AmalfiComposerSurface(
-              textController: draft,
               focused: false,
               sendPulse: 0,
               child: const SizedBox(width: 600, height: 100),

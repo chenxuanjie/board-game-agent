@@ -1,226 +1,47 @@
-import 'dart:async';
-import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
-
+import 'package:app_ai_assistant/app_ai_assistant.dart'
+    show
+        AssistantHistoryView,
+        AssistantHistorySearchController,
+        showAssistantHistorySheet,
+        AssistantHistoryList,
+        AssistantHistoryRemoval,
+        AssistantHistoryRow,
+        AssistantVectorIcon,
+        AssistantVectorGlyph;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
 import '../../../core/theme/app_motion.dart';
 import '../app_modals.dart';
 
 import '../../../app/state/app_controller.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../features/assistant/models/ai_conversation.dart';
-import 'assistant_toolbar_icon.dart';
-import 'assistant_motion.dart';
+import 'assistant_theme.dart';
 import 'sky_scene.dart';
-import 'desktop_assistant_colors.dart';
 
-part 'desktop_conversation_sidebar.dart';
-
-/// A shared, floating history surface. The controller owns session data;
-/// this route owns only animation, focus and the pending create operation.
 Future<void> showConversationDrawer(
   BuildContext context, {
   required AppController controller,
   ValueChanged<AiConversation>? onOpenConversation,
 }) {
-  final render = context.findRenderObject();
-  final bounds = render is RenderBox && render.hasSize
-      ? render.localToGlobal(Offset.zero) & render.size
-      : null;
-  final themes = InheritedTheme.capture(
-    from: context,
-    to: Navigator.of(context, rootNavigator: true).context,
-  );
-  final bool isDark = Theme.of(context).brightness == Brightness.dark;
-  final bool blurBarrier =
-      !MediaQuery.highContrastOf(context) && !AppMotion.reduced(context);
-  return presentAppModal<void>(
-    context: context,
-    kind: 'conversation-drawer',
-    route: _ConversationDrawerRoute(
-      reverseDuration: AppMotion.duration(context, AppMotion.menu),
-      barrierDismissible: true,
-      barrierLabel: controller.copy.closeConversations,
-      barrierColor: Colors.black.withValues(alpha: isDark ? .48 : .24),
-      transitionDuration: AppMotion.duration(context, AppMotion.panel),
-      pageBuilder: (context, animation, secondaryAnimation) => themes.wrap(
-        Stack(
-          fit: StackFit.expand,
-          children: <Widget>[
-            if (blurBarrier)
-              IgnorePointer(
-                child: FadeTransition(
-                  opacity: animation,
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
-                    child: const SizedBox.expand(),
-                  ),
-                ),
-              ),
-            SafeArea(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final left = (bounds?.left ?? 0)
-                      .clamp(0.0, math.max(0, constraints.maxWidth - 280))
-                      .toDouble();
-                  return Padding(
-                    padding: EdgeInsets.fromLTRB(left + 12, 12, 12, 12),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: SizedBox(
-                        width: math.min(320, constraints.maxWidth - left - 46),
-                        height: double.infinity,
-                        child: _DrawerMotion(
-                          animation: animation,
-                          child: AssistantBackdrop(
-                            controller: controller,
-                            builder: (context) => ConversationHistoryPanel(
-                              controller: controller,
-                              onClose: () => Navigator.of(context).pop(),
-                              onOpenConversation: onOpenConversation,
-                            ),
-                            clipRadius: 24,
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
+  return showAssistantHistorySheet(
+    context,
+    barrierLabel: controller.copy.closeConversations,
+    present: (route) => presentAppModal<void>(
+      context: context,
+      kind: 'conversation-drawer',
+      route: route,
+    ),
+    builder: (context) => AssistantBackdrop(
+      controller: controller,
+      clipRadius: 24,
+      builder: (context) => ConversationHistoryPanel(
+        controller: controller,
+        onClose: () => Navigator.of(context).pop(),
+        onOpenConversation: onOpenConversation,
       ),
-      transitionBuilder: (_, _, _, child) => child,
     ),
   );
-}
-
-class _ConversationDrawerRoute extends RawDialogRoute<void> {
-  _ConversationDrawerRoute({
-    required this.reverseDuration,
-    required super.pageBuilder,
-    required super.barrierDismissible,
-    required super.barrierLabel,
-    required super.barrierColor,
-    required super.transitionDuration,
-    required super.transitionBuilder,
-  });
-  final Duration reverseDuration;
-  @override
-  Duration get reverseTransitionDuration => reverseDuration;
-}
-
-class _DrawerMotion extends StatefulWidget {
-  const _DrawerMotion({required this.animation, required this.child});
-  final Animation<double> animation;
-  final Widget child;
-  @override
-  State<_DrawerMotion> createState() => _DrawerMotionState();
-}
-
-class _DrawerMotionState extends State<_DrawerMotion> {
-  late final _curve = CurvedAnimation(
-    parent: widget.animation,
-    curve: AppMotion.curve,
-    reverseCurve: AppMotion.exitCurve,
-  );
-  @override
-  void dispose() {
-    _curve.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => FadeTransition(
-    opacity: _curve,
-    child: SlideTransition(
-      position: Tween(
-        begin: const Offset(-1, 0),
-        end: Offset.zero,
-      ).animate(_curve),
-      child: widget.child,
-    ),
-  );
-}
-
-class ConversationTitleButton extends StatefulWidget {
-  const ConversationTitleButton({
-    super.key,
-    required this.title,
-    required this.tooltip,
-    required this.onPressed,
-  });
-  final String title;
-  final String tooltip;
-  final FutureOr<void> Function() onPressed;
-
-  @override
-  State<ConversationTitleButton> createState() =>
-      _ConversationTitleButtonState();
-}
-
-class _ConversationTitleButtonState extends State<ConversationTitleButton> {
-  bool _expanded = false;
-
-  Future<void> _open() async {
-    if (_expanded) return;
-    setState(() => _expanded = true);
-    try {
-      await widget.onPressed();
-    } finally {
-      if (mounted) setState(() => _expanded = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    return Tooltip(
-      message: '${widget.tooltip} · ${widget.title}',
-      child: TextButton(
-        key: const ValueKey('assistant-conversations-trigger'),
-        onPressed: _open,
-        style: TextButton.styleFrom(
-          foregroundColor: palette.textPrimary,
-          minimumSize: const Size(44, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-        ),
-        child: Row(
-          children: [
-            AssistantToolbarIcon(
-              asset: 'assets/mobile/assistant/menu.png',
-              size: 24,
-              color: palette.textPrimary,
-            ),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Text(
-                widget.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
-            const SizedBox(width: 8),
-            AnimatedRotation(
-              turns: _expanded ? .5 : 0,
-              duration: AppMotion.duration(context),
-              child: Icon(
-                Icons.expand_more_rounded,
-                size: 18,
-                color: palette.textSecondary,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class ConversationHistoryPanel extends StatefulWidget {
@@ -233,6 +54,7 @@ class ConversationHistoryPanel extends StatefulWidget {
     this.onNewConversation,
     this.closeTriggerKey,
     this.closeFocusNode,
+    this.searchController,
   });
   final AppController controller;
   final VoidCallback onClose;
@@ -241,6 +63,7 @@ class ConversationHistoryPanel extends StatefulWidget {
   final VoidCallback? onNewConversation;
   final Key? closeTriggerKey;
   final FocusNode? closeFocusNode;
+  final AssistantHistorySearchController? searchController;
 
   @override
   State<ConversationHistoryPanel> createState() =>
@@ -248,30 +71,16 @@ class ConversationHistoryPanel extends StatefulWidget {
 }
 
 class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
-  bool _creating = false;
-  String? _deletingId;
+  bool get _creating => widget.controller.assistantSession.creating;
+  String? get _deletingId => widget.controller.assistantSession.deletingId;
   String? _error;
-  final _scroll = ScrollController();
-  final _searchController = TextEditingController();
   final _removed = <String, (AiConversation, int)>{};
   Object? _removalIdentity;
-  final _collapsedGames = <String>{};
-  bool _searchOpen = false;
-  String _query = '';
-
-  void _updateDesktopHistory(VoidCallback update) => setState(update);
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    _searchController.dispose();
-    super.dispose();
-  }
-
   Future<void> _delete(AiConversation conversation) async {
     if (_creating || _deletingId != null) return;
     final copy = widget.controller.copy;
-    final identity = widget.controller.identityUserId;
+    final owner = widget.controller.assistantSession;
+    final version = owner.selectionVersion;
     final confirmed = await showAppDialog<bool>(
       context: context,
       animationStyle: AppMotion.menuStyle(context),
@@ -302,22 +111,19 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
     );
     if (confirmed != true ||
         !mounted ||
-        identity != widget.controller.identityUserId ||
-        widget.controller.isSwitchingIdentityScope) {
+        owner != widget.controller.assistantSession ||
+        !owner.isCurrent(version)) {
       return;
     }
     final index = widget.controller.conversations.indexWhere(
       (c) => c.id == conversation.id,
     );
-    setState(() {
-      _deletingId = conversation.id;
-      _error = null;
-    });
+    setState(() => _error = null);
     try {
-      await widget.controller.deleteConversation(conversation.id);
+      final deleted = await owner.deleteConversation(conversation.id);
       if (mounted &&
-          identity == widget.controller.identityUserId &&
-          !widget.controller.isSwitchingIdentityScope &&
+          deleted &&
+          owner == widget.controller.assistantSession &&
           !AppMotion.reduced(context) &&
           !widget.persistent &&
           index >= 0) {
@@ -332,22 +138,18 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
           ),
         );
       }
-    } finally {
-      if (mounted) setState(() => _deletingId = null);
     }
   }
 
   Future<void> _create() async {
     if (_creating || _deletingId != null) return;
-    setState(() {
-      _creating = true;
-      _error = null;
-    });
+    setState(() => _error = null);
+    final owner = widget.controller.assistantSession;
     try {
-      await widget.controller.createConversation(
+      final created = await owner.createConversation(
         useGlobalMode: widget.controller.selectedConversation?.isGlobal ?? true,
       );
-      if (mounted) {
+      if (mounted && created && owner == widget.controller.assistantSession) {
         final conversation = widget.controller.selectedConversation;
         widget.onClose();
         if (conversation != null) widget.onOpenConversation?.call(conversation);
@@ -355,7 +157,6 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _creating = false;
           _error = widget.controller.copy.conversationSaveFailed;
         });
       }
@@ -364,29 +165,25 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.controller,
+    animation: Listenable.merge([
+      widget.controller,
+      widget.controller.assistantSession,
+    ]),
     builder: (context, _) {
       final controller = widget.controller;
       final copy = controller.copy;
       final palette = AppPalette.of(context);
       final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      final yesterday = DateTime(today.year, today.month, today.day - 1);
       final identity = (
         controller.identityUserId,
         controller.isSwitchingIdentityScope,
       );
       if (_removalIdentity != identity) {
         _removed.clear();
-        _collapsedGames.clear();
-        _searchOpen = false;
-        _query = '';
-        _searchController.clear();
         _error = null;
         _removalIdentity = identity;
       }
       final conversations = [...controller.conversations];
-      if (widget.persistent) return _desktopSidebar(context, conversations);
       final removed = _removed.values.toList()
         ..sort((a, b) => a.$2.compareTo(b.$2));
       for (final item in removed) {
@@ -394,193 +191,99 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
           conversations.insert(item.$2.clamp(0, conversations.length), item.$1);
         }
       }
-      final groups = <String, List<AiConversation>>{
-        copy.conversationToday: [],
-        copy.conversationYesterday: [],
-        copy.conversationEarlier: [],
+
+      final docked = widget.persistent;
+      final configured = controller.aiApiConfig.isConfigured;
+      final gameNames = {
+        for (final game in controller.games) game.id: game.title,
       };
-      for (final conversation in conversations) {
-        final date = conversation.updatedAt.toLocal();
-        groups[date.isBefore(yesterday)
-                ? copy.conversationEarlier
-                : date.isBefore(today)
-                ? copy.conversationYesterday
-                : copy.conversationToday]!
-            .add(conversation);
-      }
-      final bool isDark = Theme.of(context).brightness == Brightness.dark;
-      return Semantics(
-        namesRoute: true,
-        label: copy.conversationDrawerTitle,
-        child: Material(
-          key: const ValueKey('assistant-conversation-drawer'),
-          color: AssistantBackdrop.active(context)
-              ? Colors.transparent
-              : palette.surface,
-          elevation: AssistantBackdrop.active(context) ? 0 : 16,
-          shadowColor: Colors.black.withValues(alpha: isDark ? .45 : .18),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-            side: BorderSide(
-              color: isDark
-                  ? Colors.white.withValues(alpha: .1)
-                  : palette.textPrimary.withValues(alpha: .08),
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        copy.conversationDrawerTitle,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: copy.closeConversations,
-                      onPressed: widget.onClose,
-                      icon: AssistantVectorIcon(
-                        glyph: AssistantVectorGlyph.drawerClose,
-                        size: 20,
-                        color: palette.textSecondary,
-                      ),
-                      style: IconButton.styleFrom(
-                        foregroundColor: palette.textSecondary,
-                        minimumSize: const Size(44, 44),
-                      ),
-                    ),
-                  ],
+      return AssistantHistoryView<AiConversation>(
+        surfaceKey: docked
+            ? const ValueKey('desktop-conversation-sidebar')
+            : null,
+        docked: docked,
+        scope: identity,
+        items: conversations,
+        copy: copy.assistantCopy,
+        appearance: palette.assistantAppearance,
+        heading: docked
+            ? copy.localized('AI 助手', 'AI Assistant')
+            : copy.conversationDrawerTitle,
+        transparent: AssistantBackdrop.active(context),
+        newChatColor: SkyScene.active(context) ? palette.primary : null,
+        emptyLabel: copy.conversationEmpty,
+        error: _error,
+        creating: _creating,
+        onCreate: _creating || _deletingId != null
+            ? null
+            : docked
+            ? widget.onNewConversation
+            : _create,
+        onDismiss: widget.onClose,
+        closeFocusNode: widget.closeFocusNode,
+        closeKey:
+            widget.closeTriggerKey ??
+            const ValueKey('desktop-conversation-sidebar-close'),
+        searchController: widget.searchController,
+        searchKey: const ValueKey('desktop-conversation-search'),
+        headerKey: docked
+            ? (id) => ValueKey('desktop-conversation-group-$id')
+            : null,
+        status: configured
+            ? controller.aiApiConfig.name
+            : copy.localized('尚未配置 AI 服务', 'AI service not configured'),
+        statusColor: configured ? palette.success : palette.textSecondary,
+        title: (chat) => chat.title,
+        group: (chat) {
+          if (docked) {
+            if (chat.isGlobal) {
+              return (
+                id: 'global',
+                label: copy.localized('通用对话', 'General chats'),
+              );
+            }
+            return (
+              id: 'game:${chat.gameId ?? ''}',
+              label:
+                  gameNames[chat.gameId] ??
+                  copy.localized('桌游对话', 'Game chats'),
+            );
+          }
+          final label = AssistantHistoryList.day(
+            chat.updatedAt,
+            now,
+            copy.conversationToday,
+            copy.conversationYesterday,
+            copy.conversationEarlier,
+          );
+          return (id: label, label: label);
+        },
+        row: (conversation) => docked
+            ? _row(context, conversation, docked: true)
+            : AssistantHistoryRemoval(
+                key: ValueKey('assistant-history-row-${conversation.id}'),
+                removing: _removed.containsKey(conversation.id),
+                onRemoved: () {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted && _removed.containsKey(conversation.id)) {
+                      setState(() => _removed.remove(conversation.id));
+                    }
+                  });
+                },
+                child: _row(
+                  context,
+                  conversation,
+                  enabled: !_removed.containsKey(conversation.id),
                 ),
-                const SizedBox(height: 10),
-                FilledButton.tonalIcon(
-                  key: const ValueKey('assistant-new-conversation'),
-                  onPressed: _creating || _deletingId != null ? null : _create,
-                  icon: _creating
-                      ? SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: palette.surface,
-                          ),
-                        )
-                      : AssistantVectorIcon(
-                          glyph: AssistantVectorGlyph.edit,
-                          size: 17,
-                          color: palette.surface,
-                        ),
-                  label: Text(copy.newConversation),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: SkyScene.active(context)
-                        ? palette.primary
-                        : palette.textPrimary,
-                    foregroundColor: palette.surface,
-                    minimumSize: const Size(0, 46),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                ),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        _error!,
-                        style: Theme.of(
-                          context,
-                        ).textTheme.bodySmall?.copyWith(color: palette.error),
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: 18),
-                Expanded(
-                  child: conversations.isEmpty
-                      ? Center(
-                          child: Text(
-                            copy.conversationEmpty,
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.bodyMedium
-                                ?.copyWith(color: palette.textSecondary),
-                          ),
-                        )
-                      : ListView(
-                          controller: _scroll,
-                          padding: EdgeInsets.zero,
-                          children: [
-                            for (final group in groups.entries)
-                              if (group.value.isNotEmpty) ...[
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    10,
-                                    8,
-                                    10,
-                                    8,
-                                  ),
-                                  child: Text(
-                                    group.key,
-                                    style: Theme.of(context).textTheme.bodySmall
-                                        ?.copyWith(
-                                          color: palette.textSecondary,
-                                        ),
-                                  ),
-                                ),
-                                for (final conversation in group.value)
-                                  AssistantHistoryRemoval(
-                                    key: ValueKey(
-                                      'assistant-history-row-${conversation.id}',
-                                    ),
-                                    removing: _removed.containsKey(
-                                      conversation.id,
-                                    ),
-                                    onRemoved: () {
-                                      WidgetsBinding.instance
-                                          .addPostFrameCallback((_) {
-                                            if (mounted &&
-                                                _removed.containsKey(
-                                                  conversation.id,
-                                                )) {
-                                              setState(
-                                                () => _removed.remove(
-                                                  conversation.id,
-                                                ),
-                                              );
-                                            }
-                                          });
-                                    },
-                                    child: _row(
-                                      context,
-                                      conversation,
-                                      enabled: !_removed.containsKey(
-                                        conversation.id,
-                                      ),
-                                    ),
-                                  ),
-                                const SizedBox(height: 14),
-                              ],
-                          ],
-                        ),
-                ),
-              ],
-            ),
-          ),
-        ),
+              ),
       );
     },
   );
-
   Widget _row(
     BuildContext context,
     AiConversation conversation, {
     bool enabled = true,
+    bool docked = false,
   }) {
     final controller = widget.controller;
     final palette = AppPalette.of(context);
@@ -595,94 +298,53 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
     final Color selectedFill = isDark
         ? palette.surfaceVariant
         : Color.lerp(palette.pageBackground, palette.surfaceVariant, 0.8)!;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Semantics(
-        selected: selected,
-        child: TweenAnimationBuilder<Color?>(
-          tween: ColorTween(end: selected ? selectedFill : Colors.transparent),
-          duration: AppMotion.duration(context),
-          curve: AppMotion.curve,
-          builder: (context, color, child) => Material(
-            color: color,
-            borderRadius: BorderRadius.circular(14),
-            child: child,
-          ),
-          child: InkWell(
-            key: ValueKey('assistant-conversation-${conversation.id}'),
-            borderRadius: BorderRadius.circular(14),
-            onTap: !enabled || _creating || _deletingId != null
-                ? null
-                : () {
-                    controller.selectConversation(conversation.id);
-                    widget.onClose();
-                    widget.onOpenConversation?.call(conversation);
-                  },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          conversation.title,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(
-                                color: palette.textPrimary,
-                                fontWeight: selected
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                              ),
-                        ),
-                        if (scope != null) ...[
-                          const SizedBox(height: 3),
-                          Text(
-                            scope,
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(color: palette.textSecondary),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    key: ValueKey(
-                      'assistant-delete-conversation-${conversation.id}',
-                    ),
-                    tooltip: controller.copy.localized(
-                      '删除会话',
-                      'Delete conversation',
-                    ),
-                    onPressed: !enabled || _creating || _deletingId != null
-                        ? null
-                        : () => _delete(conversation),
-                    style: IconButton.styleFrom(
-                      minimumSize: const Size.square(36),
-                      padding: EdgeInsets.zero,
-                      foregroundColor: palette.textSecondary,
-                    ),
-                    icon: _deletingId == conversation.id
-                        ? const SizedBox.square(
-                            dimension: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : AssistantToolbarIcon(
-                            asset: 'assets/mobile/assistant/delete.png',
-                            size: 17,
-                            color: palette.textSecondary.withValues(
-                              alpha: selected ? .7 : .45,
-                            ),
-                          ),
-                  ),
-                ],
+    final disabled = !enabled || (!docked && _creating) || _deletingId != null;
+    final running = controller.isConversationRunning(conversation.id);
+    return AssistantHistoryRow(
+      key: ValueKey('desktop-chat-row-${conversation.id}'),
+      id: conversation.id,
+      title: conversation.title,
+      scope: !docked && running
+          ? [controller.copy.localized('生成中', 'Generating'), ?scope].join(' · ')
+          : scope,
+      timestamp: conversation.updatedAt,
+      active: selected,
+      docked: docked,
+      isRunning: running,
+      deleting: _deletingId == conversation.id,
+      appearance: palette.assistantAppearance,
+      selectedBackground: docked ? palette.primaryContainer : selectedFill,
+      deleteLabel: controller.copy.localized('删除会话', 'Delete conversation'),
+      justNow: controller.copy.localized('刚刚', 'Now'),
+      deleteIcon: docked
+          ? null
+          : AssistantVectorIcon(
+              glyph: AssistantVectorGlyph.delete,
+              size: 17,
+              color: palette.textSecondary.withValues(
+                alpha: selected ? .7 : .45,
               ),
             ),
-          ),
-        ),
-      ),
+      deleteStyle: docked
+          ? IconButton.styleFrom(
+              minimumSize: const Size.square(34),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              padding: EdgeInsets.zero,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            )
+          : null,
+      onTap: disabled
+          ? null
+          : () {
+              controller.assistantSession.selectConversation(conversation.id);
+              if (!docked) {
+                widget.onClose();
+                widget.onOpenConversation?.call(conversation);
+              }
+            },
+      onDelete: disabled ? null : () => _delete(conversation),
     );
   }
 }

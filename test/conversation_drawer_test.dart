@@ -1,9 +1,12 @@
+import 'support/asset_fakes.dart';
+import 'support/memory_conversation_store.dart';
+import 'support/voice_fakes.dart';
 import 'support/catalog_fixture.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui' show ImageByteFormat, PointerDeviceKind;
+import 'dart:ui' show ImageByteFormat, PointerDeviceKind, SemanticsAction;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -16,7 +19,7 @@ import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/core/theme/app_palette.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/core/theme/color_scheme_option.dart';
-import 'package:board_game_agent/ui/shared/assistant/desktop_assistant_colors.dart';
+
 import 'package:board_game_agent/features/assistant/models/ai_answer_mode.dart';
 import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
@@ -25,22 +28,30 @@ import 'package:board_game_agent/features/assistant/models/ai_conversation.dart'
 import 'package:board_game_agent/features/assistant/models/answer_source.dart';
 import 'package:board_game_agent/features/assistant/models/board_game_ai_answer.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
+import 'package:board_game_agent/features/identity/services/board_personal_store.dart';
 import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'package:board_game_agent/features/assistant/services/tts_service.dart';
 import 'package:board_game_agent/features/games/models/game_info.dart';
 import 'package:board_game_agent/features/library/models/asset_source_config.dart';
-import 'package:board_game_agent/features/library/models/cached_asset.dart';
-import 'package:board_game_agent/features/library/models/remote_asset_file.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/skins/models/skin_shop_models.dart';
 import 'package:board_game_agent/ui/desktop/business_panes.dart';
+import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
+import 'package:board_game_agent/ui/desktop/workspace.dart';
+import 'package:board_game_agent/ui/mobile/home_screen.dart';
+import 'package:board_game_agent/ui/shared/spatial/spatial_workspace.dart';
 import 'package:board_game_agent/ui/desktop/theme.dart';
 import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
-import 'package:board_game_agent/ui/shared/assistant/assistant_motion.dart';
-import 'package:board_game_agent/ui/shared/assistant/conversation_search_dialog.dart';
-import 'package:board_game_agent/core/localization/app_copy.dart';
+import 'package:app_ai_assistant/app_ai_assistant.dart'
+    show
+        AssistantMessageEntrance,
+        AssistantMessageSearchDialog,
+        AssistantSearchEntry,
+        assistantDesktopHeaderHeight;
+
+part 'assistant/assistant_accessibility_cases.dart';
+part 'assistant/assistant_session_flow_cases.dart';
 
 void _uiTest(String name, WidgetTesterCallback body, {Timeout? timeout}) {
   testWidgets(name, (tester) async {
@@ -69,6 +80,9 @@ void main() {
     rootBundle.clear();
   });
 
+  _assistantAccessibilityTests();
+  _assistantSessionFlowTests();
+
   _uiTest('conversation search remains usable with keyboard and large text', (
     tester,
   ) async {
@@ -86,16 +100,10 @@ void main() {
           ).copyWith(textScaler: const TextScaler.linear(1.5)),
           child: child!,
         ),
-        home: ConversationSearchDialog(
-          messages: [
-            ChatMessage(
-              id: 'one',
-              role: ChatRole.user,
-              text: '战争之匣的规则',
-              timestamp: DateTime.utc(2026),
-            ),
+        home: const AssistantMessageSearchDialog(
+          entries: [
+            AssistantSearchEntry(id: 'one', excerpt: '战争之匣的规则', label: '我'),
           ],
-          copy: AppCopy(AppLanguage.zhHans),
         ),
       ),
     );
@@ -146,9 +154,9 @@ void main() {
         desktop: desktop,
         textScale: 1,
       );
-      final list = desktop
-          ? find.byKey(const ValueKey('assistant-message-list'))
-          : find.byType(ListView).first;
+      final list = find.byKey(
+        ValueKey('assistant-message-list-${controller.selectedConversationId}'),
+      );
       ScrollPosition position() =>
           tester.widget<ListView>(list).controller!.position;
       expect(position().extentAfter, closeTo(0, 1));
@@ -190,7 +198,7 @@ void main() {
     _uiTest(
       'new action reuses an unsent draft and first send preserves the input desktop=$desktop',
       (tester) async {
-        final store = _MemoryStore();
+        final store = MemoryConversationStore();
         final controller = await _controller(store);
         addTearDown(controller.dispose);
         controller.openGlobalAssistant();
@@ -275,7 +283,7 @@ void main() {
             ),
           ),
         );
-        final store = _MemoryStore()
+        final store = MemoryConversationStore()
           ..value = jsonEncode({
             'version': 4,
             'selectedConversationId': 'global',
@@ -351,7 +359,10 @@ void main() {
         await tester.tap(
           find.byKey(const ValueKey('assistant-confirm-change')),
         );
-        await tester.pumpAndSettle();
+        // The shared delete state also animates the desktop history spinner.
+        // Let the real async initialization queue drain before settling it.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 100)),
         );
@@ -364,10 +375,78 @@ void main() {
     );
   }
 
+  for (final spatial in [false, true]) {
+    _uiTest('resize preserves game run, draft and selection spatial=$spatial', (
+      tester,
+    ) async {
+      final ai = _DelayedAi(honorAbort: true);
+      final controller = await _controller(MemoryConversationStore(), ai: ai);
+      addTearDown(controller.dispose);
+      await _mountResponsiveAssistant(tester, controller, spatial: spatial);
+      final field = find.byKey(const ValueKey('assistant-draft'));
+      TextEditingController editor() =>
+          tester.widget<TextField>(field).controller!;
+      await tester.enterText(field, '全局草稿');
+      expect(controller.openGameAssistant('puerto-rico'), isTrue);
+      await tester.pumpAndSettle();
+      expect(editor().text, isEmpty);
+      final id = controller.selectedConversationId;
+      final pending = controller.sendPrompt('先手是谁？');
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(ai.started.isCompleted, isTrue);
+      ai.events.add(const BoardGameAiStreamEvent(delta: '第一段'));
+      await tester.pump(const Duration(milliseconds: 100));
+      final sizes = spatial
+          ? [
+              const Size(980, 800),
+              const Size(759, 800),
+              const Size(390, 844),
+              const Size(760, 800),
+              const Size(1280, 800),
+            ]
+          : [
+              const Size(1099, 800),
+              const Size(1100, 800),
+              const Size(1280, 799),
+              const Size(1280, 800),
+              const Size(1100, 801),
+            ];
+      for (final size in sizes) {
+        final draft = TextEditingValue(
+          text: '继续提问 $size',
+          selection: const TextSelection(baseOffset: 4, extentOffset: 1),
+        );
+        editor().value = draft;
+        await tester.binding.setSurfaceSize(size);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.takeException(), isNull, reason: '$size');
+        expect(controller.selectedConversationId, id, reason: '$size');
+        expect(controller.isSendingForContext(useGlobalMode: false), isTrue);
+        expect(editor().value, draft, reason: '$size');
+      }
+      ai.events.add(const BoardGameAiStreamEvent(delta: '第二段'));
+      await tester.pump(const Duration(milliseconds: 100));
+      controller.openGlobalAssistant();
+      await tester.pump();
+      expect(controller.isConversationRunning(id!), isTrue);
+      _answer(ai.events, '第一段第二段');
+      await tester.pumpAndSettle();
+      await pending;
+      expect(editor().text, '全局草稿');
+      controller.selectConversation(id);
+      await tester.pumpAndSettle();
+      expect(controller.selectedConversation!.messages.last.text, '第一段第二段');
+      expect(editor().text, '继续提问 ${sizes.last}');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   _uiTest('game assistant opened as a page has a working back button', (
     tester,
   ) async {
-    final controller = await _controller(_MemoryStore());
+    final controller = await _controller(MemoryConversationStore());
     addTearDown(controller.dispose);
     controller.openGameAssistant('puerto-rico');
     await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -402,7 +481,7 @@ void main() {
   _uiTest(
     'compact assistant remains usable with large text and a short viewport',
     (tester) async {
-      final controller = await _controller(_MemoryStore());
+      final controller = await _controller(MemoryConversationStore());
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
       await _mount(tester, controller, const Size(320, 600), textScale: 1.5);
@@ -450,7 +529,7 @@ void main() {
   _uiTest('header buttons respond to press and return to their original size', (
     tester,
   ) async {
-    final controller = await _controller(_MemoryStore());
+    final controller = await _controller(MemoryConversationStore());
     addTearDown(controller.dispose);
     controller.openGlobalAssistant();
     await _mount(tester, controller, const Size(320, 700));
@@ -524,10 +603,86 @@ void main() {
     expect(await browser.load(), '{"version":4}');
   });
 
+  testWidgets('mobile navigation shrinks with keyboard and returns smoothly', (
+    tester,
+  ) async {
+    final controller = await _controller(MemoryConversationStore());
+    addTearDown(controller.dispose);
+    addTearDown(tester.view.resetViewInsets);
+    await _mountResponsiveAssistant(tester, controller, spatial: false);
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    await _settleAssistant(tester);
+    final bar = find.byKey(const ValueKey('mobile-bottom-navigation'));
+    double height() => tester.getSize(bar).height;
+    final full = height();
+    expect(full, greaterThan(0));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 500);
+    await tester.pump();
+    expect(height(), full);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(height(), inExclusiveRange(0, full));
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(height(), 0);
+    tester.view.resetViewInsets();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(height(), inExclusiveRange(0, full));
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(height(), full);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('speech action switches to stop until playback finishes', (
+    tester,
+  ) async {
+    final voice = _HeldTts();
+    final controller = await _controller(MemoryConversationStore(), tts: voice);
+    addTearDown(controller.dispose);
+    await _mountResponsiveAssistant(tester, controller, spatial: false);
+    final run = controller.sendPrompt('朗读回答', useGlobalMode: true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final stop = find.byTooltip('停止朗读');
+    expect(stop, findsOneWidget);
+    await tester.tap(stop);
+    await tester.pump();
+    expect(voice.stops, 1);
+    await run;
+    expect(find.byTooltip(controller.copy.speakAgain), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'speech survives layout changes and stops on a conversation switch',
+    (tester) async {
+      final voice = _HeldTts();
+      final controller = await _controller(
+        MemoryConversationStore(),
+        tts: voice,
+      );
+      addTearDown(controller.dispose);
+      await _mountResponsiveAssistant(tester, controller, spatial: true);
+      final run = controller.speakMessage('持续朗读', messageId: 'voice');
+      for (final width in [759.0, 760.0, 1280.0]) {
+        await tester.binding.setSurfaceSize(Size(width, 800));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(controller.isSpeakingMessage('voice'), isTrue);
+        expect(voice.stops, 0);
+      }
+      controller.openGameAssistant(controller.games.first.id);
+      await tester.pump();
+      expect(controller.isSpeakingMessage('voice'), isFalse);
+      expect(voice.stops, 1);
+      await run;
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   test(
     'new topics isolate messages and restore alongside v4 conversations',
     () async {
-      final store = _MemoryStore();
+      final store = MemoryConversationStore();
       final ai = _DelayedAi();
       final controller = await _controller(store, ai: ai);
       controller.openGameAssistant('puerto-rico');
@@ -542,8 +697,8 @@ void main() {
       ai.events.add(const BoardGameAiStreamEvent(delta: '部分答案'));
       await Future<void>.delayed(const Duration(milliseconds: 30));
       final second = await controller.createConversation(useGlobalMode: false);
-      ai.events.add(const BoardGameAiStreamEvent(delta: '旧请求迟到的内容'));
-      await ai.events.close();
+      expect(controller.isConversationRunning(first), isTrue);
+      _answer(ai.events, '部分答案和后台补充');
       await response;
       expect(controller.messagesForContext(useGlobalMode: false), isEmpty);
       controller.selectConversation(first);
@@ -552,12 +707,10 @@ void main() {
         '建筑如何计分？',
       );
       expect(controller.conversations, hasLength(1));
+      expect(controller.selectedConversation!.messages.last.text, '部分答案和后台补充');
       expect(
-        controller
-            .messagesForContext(useGlobalMode: false)
-            .map((m) => m.text)
-            .join(),
-        isNot(contains('迟到')),
+        controller.selectedConversation!.lastRun!.status.name,
+        'completed',
       );
       controller.selectConversation(second);
       expect(controller.messagesForContext(useGlobalMode: false), isEmpty);
@@ -569,12 +722,12 @@ void main() {
       await restored.initialize();
       // Let the startup warm-up finish before disposing its controller.
       await Future<void>.delayed(const Duration(milliseconds: 100));
-      // The selected workspace was unsent. Cancellation persists the retained
-      // answer without restoring that transient selection on the next launch.
+      // Restore the completed background response but not the unsent workspace.
       expect(restored.selectedConversationId, isNull);
       expect(restored.conversations.map((c) => c.id), [first]);
       restored.selectConversation(first);
       expect(restored.selectedConversation!.messages.first.text, '建筑如何计分？');
+      expect(restored.selectedConversation!.messages.last.text, '部分答案和后台补充');
       await restored.disposeServices();
       restored.dispose();
     },
@@ -583,7 +736,7 @@ void main() {
   test(
     'repeated new actions remain transient until a valid nonempty send',
     () async {
-      final store = _MemoryStore();
+      final store = MemoryConversationStore();
       final controller = await _controller(store);
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
@@ -620,13 +773,12 @@ void main() {
   );
 
   test(
-    'navigation before prompt commit closes the run without a model request',
+    'navigation before prompt commit preserves the original request',
     () async {
       final store = _GatedStore();
       final ai = _DelayedAi();
       final controller = await _controller(store, ai: ai);
       addTearDown(controller.dispose);
-      // No provider request means this single-subscription stream is unlistened.
       addTearDown(() {
         unawaited(ai.events.close());
       });
@@ -638,14 +790,20 @@ void main() {
       final run = controller.sendPrompt('保存期间切换', useGlobalMode: true);
       await store.started.future.timeout(const Duration(seconds: 5));
       controller.openGameAssistant(controller.games.last.id);
-      store.release.complete();
-      await run.timeout(const Duration(seconds: 5));
-      controller.selectConversation(source);
+      final destination = controller.selectedConversationId;
       expect(ai.started.isCompleted, isFalse);
-      expect(controller.messagesForContext(useGlobalMode: true), hasLength(1));
+      expect(controller.isConversationRunning(source), isTrue);
+      store.release.complete();
+      await ai.started.future.timeout(const Duration(seconds: 5));
+      _answer(ai.events, '后台回答');
+      await run.timeout(const Duration(seconds: 5));
+      expect(controller.selectedConversationId, destination);
+      expect(controller.isConversationRunning(source), isFalse);
+      controller.selectConversation(source);
+      expect(controller.selectedConversation!.messages.last.text, '后台回答');
       expect(
         controller.selectedConversation!.lastRun!.status.name,
-        'cancelled',
+        'completed',
       );
       expect(controller.isSendingForContext(useGlobalMode: true), isFalse);
     },
@@ -653,11 +811,13 @@ void main() {
 
   for (final change in ['new', 'select', 'game']) {
     test(
-      'navigation settles partial response and allows retry change=$change',
+      'navigation keeps streaming into the original conversation change=$change',
       () async {
         final ai = _DelayedAi();
         final controller = await _controller(
-          change == 'select' ? _usedConversationStore() : _MemoryStore(),
+          change == 'select'
+              ? _usedConversationStore()
+              : MemoryConversationStore(),
           ai: ai,
         );
         if (change == 'select') await controller.initialize();
@@ -676,7 +836,7 @@ void main() {
         final pending = controller.sendPrompt('测试切换会话', useGlobalMode: true);
         await ai.started.future.timeout(const Duration(seconds: 5));
         ai.events.add(const BoardGameAiStreamEvent(delta: '已经生成的部分回答'));
-        // Cancel before the 40ms text batch is painted, preserving buffered text.
+        // Navigate before the 40ms text batch is painted, preserving buffered text.
         await Future<void>.delayed(Duration.zero);
         if (change == 'new') {
           await controller.createConversation(useGlobalMode: true);
@@ -685,27 +845,100 @@ void main() {
         } else {
           controller.openGameAssistant(controller.games.last.id);
         }
+        final destination = controller.selectedConversationId!;
+        expect(destination, isNot(source));
+        expect(controller.isConversationRunning(source), isTrue);
+        expect(controller.isConversationRunning(destination), isFalse);
+        _answer(ai.events, '已经生成的部分回答和后续内容');
         await pending.timeout(const Duration(seconds: 5));
+        expect(controller.selectedConversationId, destination);
+        expect(controller.selectedConversation!.messages, isEmpty);
+        expect(controller.isConversationRunning(source), isFalse);
         controller.selectConversation(source);
-        final message = controller.messagesForContext(useGlobalMode: true).last;
-        expect(message.text, '已经生成的部分回答');
+        final message = controller.selectedConversation!.messages.last;
+        expect(message.text, '已经生成的部分回答和后续内容');
         expect(message.isStreaming, isFalse);
-        expect(message.canRetry, isTrue);
-        expect(message.retryPrompt, '测试切换会话');
-        expect(controller.isSendingForContext(useGlobalMode: true), isFalse);
+        expect(message.canRetry, isFalse);
         expect(
           controller.selectedConversation!.lastRun!.status.name,
-          'cancelled',
-        );
-        ai.events.add(const BoardGameAiStreamEvent(delta: '迟到内容'));
-        await Future<void>.delayed(const Duration(milliseconds: 60));
-        expect(
-          controller.messagesForContext(useGlobalMode: true).last.text,
-          message.text,
+          'completed',
         );
       },
     );
   }
+
+  testWidgets('concurrent chats isolate stop, history and automatic speech', (
+    tester,
+  ) async {
+    final ai = _SessionStreams();
+    final tts = _RecordingTts();
+    final store = MemoryConversationStore();
+    final controller = await _controller(store, ai: ai, tts: tts);
+    addTearDown(controller.dispose);
+    controller.openGlobalAssistant();
+    await controller.saveAiApiConfig(
+      controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+    );
+    final first = controller.selectedConversationId!;
+    final a = controller.sendPrompt('问题一', useGlobalMode: true);
+    await tester.pump();
+    final second = await controller.createConversation(useGlobalMode: true);
+    final b = controller.sendPrompt('问题二', useGlobalMode: true);
+    await tester.pump();
+    expect(controller.isConversationRunning(first), isTrue);
+    expect(controller.isConversationRunning(second), isTrue);
+    controller.selectConversation(first);
+    expect(await controller.sendPrompt('重复', useGlobalMode: true), isFalse);
+    expect(ai.requests.map((r) => r.prompt), ['问题一', '问题二']);
+    controller.selectConversation(second);
+    await controller.stopGenerating(useGlobalMode: true);
+    await tester.pump();
+    await b;
+    expect(controller.isConversationRunning(second), isFalse);
+    expect(controller.isConversationRunning(first), isTrue);
+    _answer(ai.requests.first.events, '后台完成');
+    await tester.pump();
+    await a;
+    expect(tts.spoken, isEmpty);
+    expect(controller.selectedConversationId, second);
+    expect(controller.selectedConversation!.lastRun!.status.name, 'cancelled');
+    expect(controller.selectedConversation!.messages.last.canRetry, isTrue);
+    controller.openGlobalAssistant();
+    expect(controller.selectedConversationId, first);
+    expect(controller.selectedConversation!.messages.last.text, '后台完成');
+    final c = controller.sendPrompt('问题三', useGlobalMode: true);
+    await tester.pump();
+    _answer(ai.requests.last.events, '前台完成');
+    await tester.pump();
+    await c;
+    expect(tts.spoken, ['前台完成']);
+    await tester.pump(const Duration(seconds: 1));
+    expect(store.value, contains('后台完成'));
+    expect(store.value, contains('问题二'));
+  });
+
+  testWidgets('disposing cancels foreground and background streams', (
+    tester,
+  ) async {
+    final ai = _SessionStreams();
+    final controller = await _controller(MemoryConversationStore(), ai: ai);
+    controller.openGlobalAssistant();
+    await controller.saveAiApiConfig(
+      controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+    );
+    final first = controller.sendPrompt('后台问题', useGlobalMode: true);
+    await tester.pump();
+    await controller.createConversation(useGlobalMode: true);
+    final second = controller.sendPrompt('前台问题', useGlobalMode: true);
+    await tester.pump();
+    expect(ai.requests, hasLength(2));
+    expect(ai.requests.every((r) => r.events.hasListener), isTrue);
+    controller.dispose();
+    await tester.pump();
+    expect(ai.requests.any((r) => r.events.hasListener), isFalse);
+    await Future.wait([first, second]);
+    ai.dispose();
+  });
 
   test(
     'deletion is durable, keeps failed writes retryable and isolates late deltas',
@@ -757,7 +990,7 @@ void main() {
     _uiTest('unsaved chat warning retries on both layouts desktop=$desktop', (
       tester,
     ) async {
-      final store = _MemoryStore();
+      final store = MemoryConversationStore();
       final ai = _DelayedAi();
       final controller = await _controller(store, ai: ai);
       addTearDown(controller.dispose);
@@ -801,7 +1034,7 @@ void main() {
     _uiTest(
       'delete entry confirms, retries and clears deleted drafts desktop=$desktop',
       (tester) async {
-        final store = _MemoryStore();
+        final store = MemoryConversationStore();
         final controller = await _controller(store);
         addTearDown(controller.dispose);
         controller.openGlobalAssistant();
@@ -881,7 +1114,7 @@ void main() {
     'desktop answer copies to clipboard and hides unavailable speech',
     (tester) async {
       final ai = _DelayedAi(honorAbort: true);
-      final controller = await _controller(_MemoryStore(), ai: ai);
+      final controller = await _controller(MemoryConversationStore(), ai: ai);
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
       await controller.saveAiApiConfig(
@@ -916,12 +1149,59 @@ void main() {
       await tester.tap(find.byTooltip(controller.copy.copyAnswer));
       await tester.pumpAndSettle();
       expect(clipboard, '保留的答案内容');
+      expect(
+        controller.messagesForContext(useGlobalMode: true).last.source,
+        isNull,
+      );
       expect(find.text(controller.copy.answerCopied), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );
 
+  testWidgets(
+    'manual stop before the first token persists a retry without copy or speech',
+    (tester) async {
+      final ai = _SessionStreams();
+      final store = MemoryConversationStore();
+      final controller = await _controller(store, ai: ai);
+      addTearDown(controller.dispose);
+      controller.openGlobalAssistant();
+      await controller.saveAiApiConfig(
+        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      );
+      await _mount(tester, controller, const Size(390, 844));
+      final response = controller.sendPrompt('  取消回归  ', useGlobalMode: true);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(ai.requests.single.prompt, '取消回归');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('assistant-composer-send')));
+      await tester.pumpAndSettle();
+      await response;
+      final reply = controller.messagesForContext(useGlobalMode: true).last;
+      expect(reply.isFailed, isTrue);
+      expect(reply.canRetry, isTrue);
+      expect(reply.retryPrompt, '取消回归');
+      expect(reply.source, isNull);
+      expect(reply.text, '已停止生成');
+      expect(store.value, contains('已停止生成'));
+      final retry = find.widgetWithText(TextButton, controller.copy.retry);
+      expect(retry, findsOneWidget);
+      expect(find.byTooltip(controller.copy.copyAnswer), findsNothing);
+      expect(find.byIcon(Icons.volume_up_rounded), findsNothing);
+      await tester.tap(retry);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(ai.requests.map((r) => r.prompt), ['取消回归', '取消回归']);
+      await controller.stopGenerating(useGlobalMode: true);
+      await tester.pumpAndSettle();
+      expect(
+        controller
+            .messagesForContext(useGlobalMode: true)
+            .where((m) => m.role == ChatRole.user),
+        hasLength(1),
+      );
+    },
+  );
   testWidgets(
     'AI stop finishes in fake time before delayed provider cleanup',
     (tester) async {
@@ -933,7 +1213,7 @@ void main() {
           return cleanup.future;
         },
       );
-      final controller = await _controller(_MemoryStore(), ai: ai);
+      final controller = await _controller(MemoryConversationStore(), ai: ai);
       addTearDown(controller.dispose);
       await controller.saveAiApiConfig(
         controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
@@ -976,7 +1256,7 @@ void main() {
           cancellations++;
         },
       );
-      final controller = await _controller(_MemoryStore(), ai: ai);
+      final controller = await _controller(MemoryConversationStore(), ai: ai);
       addTearDown(controller.dispose);
       await controller.saveAiApiConfig(
         controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
@@ -1010,7 +1290,7 @@ void main() {
   _uiTest('phone drawer switches scope and restores drafts at 320px', (
     tester,
   ) async {
-    final store = _MemoryStore();
+    final store = MemoryConversationStore();
     final controller = await _controller(store);
     addTearDown(controller.dispose);
     controller.openGameAssistant('puerto-rico');
@@ -1068,7 +1348,7 @@ void main() {
   _uiTest(
     'unsent workspace needs no record write and escape restores the page',
     (tester) async {
-      final store = _MemoryStore();
+      final store = MemoryConversationStore();
       final controller = await _controller(store);
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
@@ -1120,7 +1400,7 @@ void main() {
     _uiTest('desktop history fits scaled English text at $size', (
       tester,
     ) async {
-      final controller = await _controller(_MemoryStore());
+      final controller = await _controller(MemoryConversationStore());
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
       controller.openGameAssistant('puerto-rico');
@@ -1168,7 +1448,7 @@ void main() {
   _uiTest(
     'workbench keeps the editor through panels, filters and window breakpoints',
     (tester) async {
-      final controller = await _controller(_MemoryStore());
+      final controller = await _controller(MemoryConversationStore());
       addTearDown(controller.dispose);
       controller.openGameAssistant('puerto-rico');
       await _submitQuestion(controller);
@@ -1240,6 +1520,8 @@ void main() {
         find.byKey(ValueKey('assistant-conversation-$globalChat')),
         findsNothing,
       );
+      await tester.tap(draft);
+      await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(search, findsNothing);
@@ -1250,6 +1532,9 @@ void main() {
       expect(controller.selectedConversationId, gameChat);
       expect(inspector, findsOneWidget);
       expect(tester.getSize(inspector).width, 300);
+      await tester.tap(inspectorToggle);
+      await tester.pumpAndSettle();
+      expect(inspector, findsNothing);
       expect(tester.state<EditableTextState>(editable), same(editor));
       await tester.tap(
         find.byKey(ValueKey('assistant-conversation-$globalChat')),
@@ -1257,6 +1542,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(draft).controller!.text, composing.text);
 
+      await tester.tap(gameRow);
+      await tester.pumpAndSettle();
+      expect(inspector, findsNothing);
+      await tester.tap(
+        find.byKey(ValueKey('assistant-conversation-$globalChat')),
+      );
+      await tester.pumpAndSettle();
       for (final width in [
         1280.0,
         1279.0,
@@ -1345,7 +1637,7 @@ void main() {
           ),
         ],
       );
-      final store = _MemoryStore()
+      final store = MemoryConversationStore()
         ..value = jsonEncode({
           'version': 4,
           'selectedConversationId': chat.id,
@@ -1487,7 +1779,7 @@ void main() {
           ),
         ],
       );
-      final store = _MemoryStore()
+      final store = MemoryConversationStore()
         ..value = jsonEncode({
           'version': 4,
           'selectedConversationId': chat.id,
@@ -1546,9 +1838,7 @@ void main() {
       expect(lightTheme.colorScheme.primary, lightPalette.primary);
 
       // Verify 3-column header seam alignment under 2.0x text scaling.
-      final expectedHeader = DesktopAssistantColors.headerHeight(
-        composerElement,
-      );
+      final expectedHeader = assistantDesktopHeaderHeight(composerElement);
       expect(expectedHeader, greaterThan(52));
       final sidebarHeader = tester
           .widgetList<Container>(
@@ -1658,7 +1948,7 @@ void main() {
     _uiTest('compact assistant draft and picker adapt in $language', (
       tester,
     ) async {
-      final controller = await _controller(_MemoryStore());
+      final controller = await _controller(MemoryConversationStore());
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
       await controller.setLanguage(language);
@@ -1736,7 +2026,7 @@ void main() {
     'shared composer stops a real pending stream and keeps partial text',
     (tester) async {
       final ai = _DelayedAi(honorAbort: true);
-      final controller = await _controller(_MemoryStore(), ai: ai);
+      final controller = await _controller(MemoryConversationStore(), ai: ai);
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
       await controller.saveAiApiConfig(
@@ -1771,7 +2061,7 @@ void main() {
   _uiTest(
     'compact header anchor opens context menu and renders cleanly across widths and high contrast',
     (tester) async {
-      final controller = await _controller(_MemoryStore());
+      final controller = await _controller(MemoryConversationStore());
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
       await _submitQuestion(controller, useGlobalMode: true);
@@ -1883,8 +2173,12 @@ Future<void> _capture(WidgetTester tester, String name) async {
   });
 }
 
-Future<AppController> _controller(_MemoryStore store, {AiService? ai}) async {
-  final controller = _buildController(store, ai: ai);
+Future<AppController> _controller(
+  MemoryConversationStore store, {
+  AiService? ai,
+  SilentTts? tts,
+}) async {
+  final controller = _buildController(store, ai: ai, tts: tts);
   await controller.reloadGames();
   return controller;
 }
@@ -1899,7 +2193,7 @@ Future<void> _submitQuestion(
   await controller.sendPrompt('已发送的问题', useGlobalMode: useGlobalMode);
 }
 
-_MemoryStore _usedConversationStore() {
+MemoryConversationStore _usedConversationStore() {
   final now = DateTime.utc(2026);
   final conversation = AiConversation(
     id: 'global',
@@ -1916,7 +2210,7 @@ _MemoryStore _usedConversationStore() {
       ),
     ],
   );
-  return _MemoryStore()
+  return MemoryConversationStore()
     ..value = jsonEncode({
       'version': 4,
       'selectedConversationId': 'global',
@@ -1924,33 +2218,55 @@ _MemoryStore _usedConversationStore() {
     });
 }
 
-AppController _buildController(_MemoryStore store, {AiService? ai}) =>
-    AppController(
-      preferencesService: PreferencesService(),
-      aiService: ai ?? _ImmediateAi(),
-      gameManifestService: FixtureGameManifestService(),
-      remoteAssetService: _NoNetwork(),
-      speechService: SpeechService(),
-      ttsService: _SilentTts(),
-      conversationStore: store,
-    );
+AppController _buildController(
+  MemoryConversationStore store, {
+  AiService? ai,
+  SilentTts? tts,
+}) => AppController(
+  preferencesService: PreferencesService(),
+  aiService: ai ?? _ImmediateAi(),
+  gameManifestService: FixtureGameManifestService(),
+  remoteAssetService: OfflineAssets(),
+  speechService: SpeechService(),
+  ttsService: tts ?? SilentTts(),
+  conversationStore: store,
+);
 
-class _MemoryStore extends ConversationStore {
-  String? value;
-  bool fail = false;
-  int writes = 0;
+void _answer(StreamController<BoardGameAiStreamEvent> events, String text) {
+  events.add(
+    BoardGameAiStreamEvent(
+      answer: BoardGameAiAnswer(text: text, source: AnswerSource.generalAdvice),
+      isDone: true,
+    ),
+  );
+  unawaited(events.close());
+}
+
+class _HeldTts extends SilentTts {
+  final ended = Completer<void>();
+  int stops = 0;
   @override
-  Future<String?> load() async => value;
+  bool get isAvailable => true;
   @override
-  Future<void> save(String payload) async {
-    if (fail) throw StateError('test write failure');
-    ++writes;
-    value = payload;
-    jsonDecode(payload);
+  Future<void> speak(String text) => ended.future;
+  @override
+  Future<void> stop() async {
+    stops++;
+    if (!ended.isCompleted) ended.complete();
   }
 }
 
-class _GatedStore extends _MemoryStore {
+class _RecordingTts extends SilentTts {
+  final spoken = <String>[];
+  @override
+  bool get isAvailable => true;
+  @override
+  Future<void> speak(String text) async {
+    spoken.add(text);
+  }
+}
+
+class _GatedStore extends MemoryConversationStore {
   final started = Completer<void>();
   final release = Completer<void>();
   @override
@@ -2025,39 +2341,4 @@ class _DelayedAi extends _UnusedAi {
     if (!started.isCompleted) started.complete();
     return events.stream;
   }
-}
-
-class _SilentTts extends TtsService {
-  @override
-  bool get isAvailable => false;
-  @override
-  Future<void> initialize(AppLanguage language) async {}
-  @override
-  Future<void> setLanguage(AppLanguage language) async {}
-  @override
-  Future<void> stop() async {}
-}
-
-class _NoNetwork extends RemoteAssetService {
-  @override
-  Future<List<RemoteAssetFile>> listFilesRecursively({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-    int maxDepth = 6,
-    int maxEntries = 1000,
-  }) async => [];
-  @override
-  Future<File?> cachedFileFor(String path) async => null;
-  @override
-  Future<CachedAsset?> ensureCached({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-    bool forceRefresh = false,
-    bool allowCachedFallback = true,
-  }) async => null;
-  @override
-  Future<String?> fetchRemoteText({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-  }) async => null;
 }

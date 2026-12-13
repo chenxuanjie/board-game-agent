@@ -1,7 +1,7 @@
 name: board_game_agent
 description: 一个参考 Ludomentor 风格、用于《波多黎各》的桌游助手安卓原型。
 publish_to: 'none'
-version: 5.4.8+68
+version: 5.4.9+69
 environment:
   sdk: '>=3.11.5 <4.0.0'
 
@@ -12,10 +12,12 @@ dependencies:
     sdk: flutter
   app_about:
     path: ../apps/app-foundation/packages/app_about
+  app_about_webdav:
+    path: ../apps/app-foundation/packages/app_about_webdav
   app_ai_assistant:
     path: ../apps/app-foundation/packages/app_ai_assistant
-  app_ai_client:
-    path: ../apps/app-foundation/packages/app_ai_client
+  app_ai_assistant_services:
+    path: ../apps/app-foundation/packages/app_ai_assistant_services
   app_client:
     path: ../apps/app-foundation/packages/app_client
   app_core:
@@ -24,34 +26,31 @@ dependencies:
     path: ../apps/app-foundation/packages/app_identity
   app_notifications:
     path: ../apps/app-foundation/packages/app_notifications
+  app_platform_core:
+    path: ../apps/app-foundation/packages/app_platform_core
   crypto: ^3.0.7
   flutter_secure_storage: ^9.2.4
   flutter_svg: ^2.3.0
-  flutter_tts: ^4.2.3
   http: ^1.6.0
-  openai_dart: 8.0.0
   package_info_plus: ^8.3.0
   remote_update:
     path: ../apps/app-foundation/packages/remote_update
   remote_update_webdav:
     path: ../apps/app-foundation/packages/remote_update_webdav
   share_plus: ^11.1.0
-  flutter_markdown: ^0.7.7+1
+  flutter_markdown_plus: 1.1.0
   pdfrx: ^2.3.2
   path_provider: ^2.1.5
   powersync: 2.5.0
   sqlite_async: 0.14.6
   sqlite3: 3.5.1
+  url_launcher: ^6.3.2
   uuid: 4.6.0
   shared_preferences: ^2.5.3
   web: 1.1.1
-  speech_to_text: ^7.3.0
   file_picker: ^10.3.10
   webdav_settings:
     path: ../apps/app-foundation/packages/webdav_settings
-  webdav_sync:
-    path: ../apps/app-foundation/packages/webdav_sync
-  win32_registry: ^2.1.0
   window_manager: ^0.5.2
 
 dependency_overrides:
@@ -61,6 +60,7 @@ dependency_overrides:
     path: packages/speech_to_text_windows
 
 dev_dependencies:
+  fake_async: ^1.3.3
   integration_test:
     sdk: flutter
   flutter_lints: ^6.0.0

@@ -1,3 +1,6 @@
+import 'support/asset_fakes.dart';
+import 'support/memory_conversation_store.dart';
+import 'support/voice_fakes.dart';
 import 'support/pump_local_commit.dart';
 import 'support/catalog_fixture.dart';
 import 'dart:async';
@@ -6,12 +9,11 @@ import 'dart:io';
 import 'dart:ui' show ImageByteFormat, PointerDeviceKind;
 import 'package:flutter/foundation.dart';
 
-import 'package:app_ai_client/app_ai_client.dart';
+import 'package:app_ai_assistant/model_access.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/ui/mobile/home_screen.dart';
@@ -43,7 +45,6 @@ import 'package:board_game_agent/features/library/models/desktop_library_resourc
 import 'package:board_game_agent/features/games/models/favorite_game_record.dart';
 import 'package:board_game_agent/features/games/models/game_info.dart';
 import 'package:board_game_agent/features/games/models/game_metadata_text.dart';
-import 'package:board_game_agent/features/library/models/remote_asset_file.dart';
 import 'package:board_game_agent/features/games/models/recent_game_record.dart';
 import 'package:board_game_agent/features/games/models/search_history_record.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
@@ -72,7 +73,6 @@ import 'package:board_game_agent/ui/desktop/desktop_window_frame.dart';
 import 'package:board_game_agent/ui/shared/game_cover_motion.dart';
 import 'package:board_game_agent/ui/shared/favorite_feedback.dart';
 import 'package:board_game_agent/ui/shared/account_screen.dart';
-import 'package:board_game_agent/ui/shared/assistant/answer_mode_selector.dart';
 
 part 'desktop/desktop_settings_test_cases.dart';
 part 'desktop/desktop_shell_test_cases.dart';
@@ -125,7 +125,7 @@ void main() {
     preferences = _InMemoryPreferencesService();
     controller = await _createController(
       preferencesService: preferences,
-      ttsService: _UnavailableTtsService(),
+      ttsService: UnavailableTts(),
     );
     controller.selectGame('puerto-rico');
   });
@@ -464,19 +464,14 @@ Future<AppController> _createController({
   final AppController controller = AppController(
     preferencesService: preferencesService ?? PreferencesService(),
     aiService: aiService ?? _FakeAiService(),
-    conversationStore: conversationStore ?? _WorkspaceConversationStore(),
+    conversationStore: conversationStore ?? MemoryConversationStore(),
     gameManifestService: FixtureGameManifestService(),
-    remoteAssetService: remoteAssetService ?? _NoNetworkAssetService(),
+    remoteAssetService: remoteAssetService ?? OfflineAssets(),
     speechService: SpeechService(),
     ttsService: ttsService ?? TtsService(),
   );
   await controller.reloadGames();
   return controller;
-}
-
-class _UnavailableTtsService extends TtsService {
-  @override
-  bool get isAvailable => false;
 }
 
 class _InMemoryPreferencesService extends PreferencesService {
@@ -615,44 +610,6 @@ class _InMemoryPreferencesService extends PreferencesService {
   }
 }
 
-class _NoNetworkAssetService extends RemoteAssetService {
-  _NoNetworkAssetService() : super(client: _NoopHttpClient());
-
-  @override
-  Future<File?> cachedFileFor(String remotePath) async => null;
-
-  @override
-  Future<CachedAsset?> ensureCached({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-    bool forceRefresh = false,
-    bool allowCachedFallback = true,
-  }) async => null;
-
-  @override
-  Future<String?> fetchRemoteText({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-  }) async => null;
-
-  @override
-  Future<List<RemoteAssetFile>> listFilesRecursively({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-    int maxDepth = 6,
-    int maxEntries = 1000,
-  }) async => const <RemoteAssetFile>[];
-}
-
-class _NoopHttpClient extends http.BaseClient {
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) {
-    return Future<http.StreamedResponse>.error(
-      StateError('network disabled for widget test'),
-    );
-  }
-}
-
 class _FakeAiService implements AiService {
   @override
   Future<List<AiModel>> listModels(AiApiConfig config) async {
@@ -708,16 +665,4 @@ class _FakeAiService implements AiService {
 
   @override
   void dispose() {}
-}
-
-class _WorkspaceConversationStore extends ConversationStore {
-  String? _payload;
-
-  @override
-  Future<String?> load() async => _payload;
-
-  @override
-  Future<void> save(String payload) async {
-    _payload = payload;
-  }
 }

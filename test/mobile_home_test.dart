@@ -1,3 +1,5 @@
+import 'support/asset_fakes.dart';
+import 'support/voice_fakes.dart';
 import 'support/catalog_fixture.dart';
 import 'dart:async';
 import 'dart:io';
@@ -5,7 +7,7 @@ import 'dart:ui' show ImageByteFormat;
 
 import 'package:flutter/foundation.dart'
     show kIsWeb, debugDefaultTargetPlatformOverride;
-import 'package:app_ai_client/app_ai_client.dart';
+import 'package:app_ai_assistant/model_access.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -98,7 +100,7 @@ void main() {
       tester,
     ) async {
       SharedPreferences.setMockInitialValues({});
-      final controller = _controller(ttsService: _UnavailableTtsService());
+      final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.binding.setSurfaceSize(Size(width, 844));
@@ -138,7 +140,7 @@ void main() {
     'app update notification opens its action after the sheet closes',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
-      final controller = _controller(ttsService: _UnavailableTtsService());
+      final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
       var opened = false;
       controller.recordAppUpdate(version: '9.0.0', build: 900);
@@ -168,7 +170,7 @@ void main() {
       final preferences = _ActivityPreferences();
       final controller = _controller(
         preferences: preferences,
-        ttsService: _UnavailableTtsService(),
+        ttsService: UnavailableTts(),
       );
       addTearDown(controller.dispose);
       await tester.runAsync(controller.initialize);
@@ -206,7 +208,7 @@ void main() {
       tester,
     ) async {
       SharedPreferences.setMockInitialValues({});
-      final controller = _controller(ttsService: _UnavailableTtsService());
+      final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
       addTearDown(() => tester.binding.setSurfaceSize(null));
       controller.recordAppUpdate(version: '9.0.0', build: 900);
@@ -238,7 +240,7 @@ void main() {
     'home ranking shortcut opens the shared ranking and returns from game details',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
-      final controller = _controller(ttsService: _UnavailableTtsService());
+      final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
       addTearDown(rootBundle.clear);
       await tester.runAsync(controller.reloadGames);
@@ -291,7 +293,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    final controller = _controller(ttsService: _UnavailableTtsService());
+    final controller = _controller(ttsService: UnavailableTts());
     addTearDown(controller.dispose);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     for (final width in [320.0, 390.0]) {
@@ -340,7 +342,7 @@ void main() {
   testWidgets('mobile home and settings fit phone sizes', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final controller = _controller(
-      ttsService: _UnavailableTtsService(),
+      ttsService: UnavailableTts(),
       assets: _CachedImageAssetService(),
     );
     addTearDown(controller.dispose);
@@ -605,6 +607,7 @@ void main() {
         controller.selectedConversation?.gameId,
         controller.games.first.id,
       );
+      final gameChatId = controller.selectedConversationId!;
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('返回'));
@@ -627,7 +630,11 @@ void main() {
       );
       expect(find.byIcon(Icons.delete_sweep_rounded), findsNothing);
       expect(find.text('语音已准备好'), findsNothing);
-      expect(controller.selectedConversation?.isGlobal, isTrue);
+      expect(controller.selectedConversationId, gameChatId);
+      expect(
+        controller.selectedConversation?.gameId,
+        controller.games.first.id,
+      );
       expect(find.text('打开现有 AI 助手'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.tap(find.byKey(const ValueKey('mobile-tab-mine')));
@@ -639,6 +646,7 @@ void main() {
         await controller.saveAiApiConfig(
           controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
         );
+        controller.openGlobalAssistant();
         await controller.sendPrompt('已有对话用于历史导航', useGlobalMode: true);
       });
       await tester.pumpAndSettle();
@@ -870,7 +878,7 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    final controller = _controller(ttsService: _UnavailableTtsService());
+    final controller = _controller(ttsService: UnavailableTts());
     addTearDown(controller.dispose);
     rootBundle.clear();
     await tester.runAsync(controller.reloadGames);
@@ -919,7 +927,7 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    final controller = _controller(ttsService: _UnavailableTtsService());
+    final controller = _controller(ttsService: UnavailableTts());
     addTearDown(controller.dispose);
     await tester.runAsync(controller.reloadGames);
     final game = controller.games.firstWhere(
@@ -949,7 +957,7 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    final controller = _controller(ttsService: _UnavailableTtsService());
+    final controller = _controller(ttsService: UnavailableTts());
     addTearDown(controller.dispose);
     await tester.runAsync(controller.reloadGames);
     final game = controller.games.firstWhere(
@@ -989,7 +997,7 @@ void main() {
     'missing rulebook notice closes automatically and by horizontal swipe',
     (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final controller = _controller(ttsService: _UnavailableTtsService());
+      final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
       await tester.runAsync(controller.reloadGames);
       await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -1042,7 +1050,7 @@ void main() {
     'compact cover uses the same Hero into detail and returns safely',
     (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final controller = _controller(ttsService: _UnavailableTtsService());
+      final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
       rootBundle.clear();
       await tester.runAsync(controller.reloadGames);
@@ -1092,7 +1100,7 @@ void main() {
     'mobile tabs unify product name and home polishes empty AI strip and banner indicator',
     (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final controller = _controller(ttsService: _UnavailableTtsService());
+      final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
       await tester.runAsync(controller.reloadGames);
       await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -1183,7 +1191,7 @@ void main() {
     'mobile detail unifies top icon backdrops and bottom action button shapes',
     (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final controller = _controller(ttsService: _UnavailableTtsService());
+      final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
       await tester.runAsync(controller.reloadGames);
       await controller.setColorScheme(ColorSchemeOption.warmwoodStudy);
@@ -1265,15 +1273,10 @@ AppController _controller({
   preferencesService: preferences ?? PreferencesService(),
   aiService: _UnusedAiService(),
   gameManifestService: FixtureGameManifestService(),
-  remoteAssetService: assets ?? _NoNetworkAssetService(),
+  remoteAssetService: assets ?? EmptyAssetCache(),
   speechService: SpeechService(),
   ttsService: ttsService ?? TtsService(),
 );
-
-class _UnavailableTtsService extends TtsService {
-  @override
-  bool get isAvailable => false;
-}
 
 class _ActivityPreferences extends PreferencesService {
   @override
@@ -1298,21 +1301,8 @@ class _ActivityPreferences extends PreferencesService {
 
 class _UnusedAiService extends Fake implements AiService {}
 
-class _NoNetworkAssetService extends RemoteAssetService {
-  @override
-  Future<File?> cachedFileFor(String remotePath) async => null;
-
-  @override
-  Future<CachedAsset?> ensureCached({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-    bool forceRefresh = false,
-    bool allowCachedFallback = true,
-  }) async => null;
-}
-
 /// The UI sees a verified local cache result, never a bundled game asset.
-class _CachedImageAssetService extends _NoNetworkAssetService {
+class _CachedImageAssetService extends EmptyAssetCache {
   @override
   Future<CachedAsset?> ensureCached({
     required List<AssetSourceConfig> sources,

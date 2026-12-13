@@ -1,5 +1,7 @@
 # AI 助手界面
 
+助手架构见 [当前实现与源码入口](system-architecture.md#assistant-current) 和 [助手交互与验收](system-architecture.md#assistant-target)。下文保留各阶段的界面设计与验收记录。
+
 2026-10-19：通用助手不以桌游目录为进入条件。没有可用目录或目录加载失败时，
 共用模式菜单禁用知识库选项，仅悬停/长按显示原因；紧凑上下文面板同样禁用知识库
 及当前桌游资料开关。已保存的仅知识库偏好不被覆盖，通用请求临时采用智能模式且
@@ -15,13 +17,17 @@
 - 快捷问题填入草稿并聚焦，用户确认后发送。缺少模型时保留草稿并提示选择模型。
 - 输入框下方左侧为回答模式，右侧只显示模型名与发送操作；模型使用主题字体 14 / 500，不在概要中重复强度。窄窗口和放大字体时重排，避免压缩文本。Enter 发送，Shift+Enter 换行，输入法组合输入时不截获 Enter。
 - 模型弹层复用现有 `/models` 获取、白名单及模型能力目录；模型、该模型适用的推理强度、标准/快速服务等级集中显示。界面隐藏“自动”和“无”，沿用现有配置归一化及请求映射，不宣称中转站实际执行了指定强度。
-- 点击会话标题打开历史抽屉，标题箭头随开合变化；页头新增新会话按钮。创建失败保留当前会话并提示重试，成功后切换到新的独立草稿。抽屉原有分类、切换、删除及保存错误状态继续使用。
+- 在桌面窄面板点击会话标题打开历史抽屉，标题箭头随开合变化；页头新增新会话按钮。创建失败保留当前会话并提示重试，成功后切换到新的独立草稿。抽屉原有分类、切换、删除及保存错误状态继续使用。
 - 语音转文字保留麦克风入口；紧凑界面的会话菜单保留语音模式、上下文及清空操作。实时语音尚未配置时仍显示真实不可用原因。
-- 真实 Run 阶段、部分答案、失败原因、重试、引用及停止生成使用原来的控制器和展示组件。
+- 桌面空会话自动聚焦，手机新建会话不主动唤起键盘。桌面使用独立麦克风，听写时发送键禁用。手机保留长按听写。草稿超过可见行数后，两端都能展开编辑。
+- 手动停止已发出的请求时，若尚无正文，保存可重试的“已停止生成”提示，并隐藏复制和朗读。已有正文时保留内容，只显示确实收到的来源。提交问题前取消不会请求模型，主动切换或新建会话会保留原请求，返回时显示已收到的内容。
+- 规则依据栏默认展示前三份游戏资料，可展开全部。引用按资料路径或标识匹配本地资源，PDF 沿用引用页码。网页链接可复制或通过系统打开，打开本地资料时显示加载进度。
 
 ## 代码边界
 
-`lib/ui/shared/assistant/assistant_presentation.dart` 提供欢迎区和输入框；`model_selector.dart` 从桌面目录迁入共享目录，桌面、窄屏 Web、Android 使用同一套选择逻辑。`assistant_motion.dart` 仅处理展示过渡，不创建新的请求状态或延迟网络调用。桌面和紧凑页面继续持有草稿、滚动位置及各自布局。
+`lib/ui/shared/assistant/assistant_presentation.dart` 提供欢迎区和输入框；`model_selector.dart` 给公共 `AssistantModelMenu` 提供服务、模型和皮肤按钮。服务列表勾选当前项，视口宽度小于 600 逻辑像素时，模型搜索框不会主动请求焦点。展示过渡使用 `app_ai_assistant` 的动画组件。草稿和阅读位置保存在会话状态中，桌面和紧凑页面各自负责布局。
+
+桌游和公共默认页共用 `AssistantHistoryView` 与 `showAssistantHistorySheet`。桌游通过 `presentAppModal` 管理抽屉路由，保留皮肤背景和删除确认。桌面按 Esc 优先关闭右侧浮层，再次按下可关闭历史筛选，即使焦点已回到输入框。公共默认页记住用户主动关闭资料栏的选择，切换账号时重置。
 
 所有组件继承已有主题与打包字体，没有引入图片替代控件、新字体或动画依赖。首次进入历史消息及会话切换不重播消息入场；真实新增消息只做一次淡入/轻移，流式增量立即更新。减少动画设置将展示动画时长归零。
 
@@ -50,11 +56,13 @@ flutter test --no-pub
 
 ## 回答模式与输入工具区简化
 
-桌面页头删除含义不明确的更多菜单以及对应的旧上下文面板，标题仍打开历史，新建图标仍创建会话。回答模式由共享 `answer_mode_selector.dart` 提供，弹层只有“知识库”和“智能补充”：前者沿用仅知识库回答，后者沿用知识库优先、允许智能补充的已有业务模式。弹层没有资料、上下文或权限等无关条目。模式保存时显示进度并禁止重复选择；保存异常恢复原模式、提示重试，通用和桌游模式仍独立保存。
+桌面工作台的标题徽标显示当前范围和回答模式。点击工作台或手机顶栏标题可以打开回答设置。桌面窄面板的标题保留历史抽屉入口。[回答设置菜单](../lib/ui/shared/assistant/assistant_context_menu.dart)提供“知识库”和“智能补充”两种模式，通用模式还可切换是否参考当前桌游资料。模式保存时显示进度并禁止重复选择；保存异常恢复原模式、提示重试，通用和桌游模式仍独立保存。
 
 输入区右侧只显示模型名，统一继承打包字体并使用 14 / 500；推理强度及标准/快速仍能在模型面板中设置，隐藏概要文字不改变请求配置。中文和 English 切换沿用本工程文案体系。
 
-本次直接复用 Flutter 3.41.9 [`PopupMenuButton`](https://api.flutter.dev/flutter/material/PopupMenuButton-class.html) 及 `packages/flutter/lib/src/material/popup_menu.dart` 的定位、键盘/焦点和点击外部收起行为；覆写选项容器仅用于裁剪圆角，不复制弹层管理器。动画采用已有 AppMotion 的 180 / 140 ms，遵循系统减少动画。SDK 属于现有 BSD-3-Clause 依赖，没有新增许可证或服务依赖。升级 Flutter 时回归菜单定位、键盘、125% 字体和保存异常。
+桌面和手机通过 `AssistantRecordingBanner` 展示录音状态和实时转写，可直接停止录音。会话内搜索复用 `showAssistantMessageSearchDialog`，支持清空、匹配计数、关键词高亮和回车定位第一条。桌游负责弹窗路由，在跳转前校验当前会话。
+
+顶栏与输入栏共用 `showAssistantContextMenu`。底层 `showAssistantContextPopover` 根据入口位置、键盘和安全区决定菜单朝向，保留输入框焦点，支持 Esc 和点击外部收起，并遵循系统减少动画设置。升级 Flutter 时回归菜单定位、键盘、125% 字体和保存异常。
 
 新增验收：桌面页头无更多菜单；概要模型字体与强度隐藏；320 / 736 / 1280 宽、125% 字体的菜单边界；Esc 和点击外部收起；实际偏好保存、重复选择禁止、失败回滚和重试；通用模式不会改写桌游模式。
 
@@ -97,6 +105,12 @@ Android 和紧凑 Web 使用一行工具栏：回答模式仅保留图标，名�
 交互参考 [Open WebUI v0.11.0 MessageInput.svelte](https://raw.githubusercontent.com/open-webui/open-webui/v0.11.0/src/lib/components/chat/MessageInput.svelte) 的输入、录音和活动请求状态分离。其 Svelte/TypeScript 和浏览器录音接口无法直接用于本 Flutter 工程，保留项目已有 SpeechService 与控制器，不复制源码、不新增网络服务或依赖。
 
 布局与交互测试覆盖 280/320/390/430 dp、中英文、1/1.5/2 倍字号，以及录音识别期间停止、长按录音、发送和生成时模式菜单。测试使用语音替身，未在真实 Android 麦克风上验证。主题区分度调整见 [紧凑界面对比度](compact-interface-contrast.md)。
+
+## Markdown 展示与朗读（2026-12-12）
+
+应用和公共包 `app_ai_assistant` 同步锁定 [flutter_markdown_plus 1.1.0](https://pub.dev/packages/flutter_markdown_plus/versions/1.1.0)（BSD-3-Clause）。`message_bubble.dart`、公共包的 `lib/src/assistant_markdown.dart` 及 `markdown_document_screen.dart` 复用其 `MarkdownBody` 和 `MarkdownStyleSheet`。该版本要求 Flutter ≥3.35、Dart ^3.9，依赖 Flutter、markdown、meta 和 path。升级时两仓一起验证分块复用、最终正文选择和表格布局。Web 远端构建前需从公共包已提交的源码重新生成 `packaging/ci/shared-packages.*`。
+
+公共服务 `app_ai_assistant_services` 的 `AssistantSpeechText` 使用 [markdown 7.3.1](https://pub.dev/packages/markdown/versions/7.3.1)（BSD-3-Clause，依赖 args 和 meta）的 `Document` 解析语法树，仅转换朗读文本。裸网址按中英文标点处理，避免吞掉后续规则。升级时复查表格、脚注和自动链接解析。步骤提示跟随应用语言，Windows 仍沿用现有朗读禁用策略。
 
 ## 回滚
 

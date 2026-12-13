@@ -1,11 +1,13 @@
+import 'support/asset_fakes.dart';
+import 'support/voice_fakes.dart';
 import 'support/catalog_fixture.dart';
 import 'support/failing_preferences_store.dart';
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:powersync/powersync.dart';
 
-import 'package:app_ai_client/app_ai_client.dart';
-import 'package:flutter/foundation.dart';
+import 'package:app_ai_assistant/model_access.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -25,7 +27,6 @@ import 'package:board_game_agent/features/assistant/services/ai_run_telemetry.da
 import 'package:board_game_agent/features/assistant/services/responses_rules_workflow.dart';
 import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'package:board_game_agent/features/assistant/services/tts_service.dart';
 import 'package:board_game_agent/features/games/models/daily_recommendation_record.dart';
 import 'package:board_game_agent/features/games/models/favorite_game_record.dart';
 import 'package:board_game_agent/features/games/models/game_info.dart';
@@ -33,7 +34,6 @@ import 'package:board_game_agent/features/games/models/recent_game_record.dart';
 import 'package:board_game_agent/features/games/services/game_vote_service.dart';
 import 'package:board_game_agent/features/games/services/remote_game_vote_store.dart';
 import 'package:board_game_agent/features/library/models/asset_source_config.dart';
-import 'package:board_game_agent/features/library/models/cached_asset.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/identity/services/board_personal_store.dart';
@@ -41,6 +41,44 @@ import 'package:board_game_agent/features/identity/services/board_personal_store
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  test(
+    'assistant draft survives refresh but cannot cross identity epochs',
+    () async {
+      final faults = _StoreFaults();
+      faults.snapshots['a'] = '{"conversations":{}}';
+      final app = await _app(store: _FaultStore(faults));
+      await app.switchIdentityScope('a');
+      app.openGlobalAssistant();
+      final session = app.assistantSession;
+      final view = session.current;
+      expect(view.id, 'global');
+      const draft = TextEditingValue(
+        text: '第一位用户',
+        selection: TextSelection.collapsed(offset: 2),
+      );
+      session.edit(view, draft);
+      view.reading = (
+        offset: 120,
+        fraction: .5,
+        messageId: 'x',
+        hasNewContent: true,
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(await app.reloadServicePersonalState(), isTrue);
+      expect(app.selectedConversationId, 'global');
+      expect(session.current.draft, draft);
+      expect(session.current.reading?.offset, 120);
+      for (final account in ['b', 'a']) {
+        await app.switchIdentityScope(account);
+        app.openGlobalAssistant();
+        expect(session.current.id, 'global');
+        session.edit(view, draft);
+        expect(session.current.draft, TextEditingValue.empty);
+        expect(session.current.reading, isNull);
+      }
+    },
+  );
+
   Future<AppController> failedActivityApp(FailingPreferencesStore store) async {
     store.install();
     final prefs = PreferencesService();
@@ -635,6 +673,121 @@ void main() {
   );
 
   test(
+    'rejected and stale retries preserve the question and retry entry',
+    () async {
+      final faults = _StoreFaults()..failWrites = true;
+      final ai = _SavingAi();
+      final app = await _app(store: _FaultStore(faults), ai: ai);
+      addTearDown(() => faults.failWrites = false);
+      app.openGlobalAssistant();
+      final config = app.aiApiConfig.copyWith(model: 'gpt-5.6-luna');
+      await app.saveAiApiConfig(config);
+      await app.sendPrompt('重试保留原问题', useGlobalMode: true);
+      faults.failWrites = false;
+      await app.prepareForAppUpdate();
+      final original = app.messagesForContext(useGlobalMode: true).toList();
+      Object? stored() => jsonDecode(
+        faults.snapshots[null]!,
+      )['conversations']['global']['messages'];
+      final snapshot = stored();
+      expect(original.last.canRetry, isTrue);
+      for (final invalidModel in [true, false]) {
+        await app.saveAiApiConfig(
+          invalidModel ? config.copyWith(model: '') : config,
+        );
+        faults.rejectPrompt = !invalidModel;
+        await app.retryMessage(original.last, useGlobalMode: true);
+        expect(
+          app.messagesForContext(useGlobalMode: true),
+          orderedEquals(original),
+        );
+        expect(ai.calls, 0);
+        await app.prepareForAppUpdate();
+        expect(stored(), snapshot);
+      }
+      faults.rejectPrompt = false;
+      final session = app.assistantSession;
+      session.edit(session.current, const TextEditingValue(text: '未发送的草稿'));
+      await Future.wait([
+        session.submit(retry: original.last, useGlobalMode: true),
+        session.submit(retry: original.last, useGlobalMode: true),
+      ]);
+      await app.retryMessage(original.last, useGlobalMode: true);
+      expect(session.current.draft.text, '未发送的草稿');
+      expect(ai.calls, 1);
+      final result = app.messagesForContext(useGlobalMode: true);
+      expect(result.first.id, original.first.id);
+      expect(result, hasLength(2));
+    },
+  );
+
+  test(
+    'submission guards retain a newer draft and cancel before a blocked write finishes',
+    () async {
+      final store = _HeldConversationStore();
+      final ai = _SavingAi();
+      final app = await _app(store: store, ai: ai);
+      app.openGlobalAssistant();
+      await app.saveAiApiConfig(
+        app.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      );
+      final session = app.assistantSession;
+      final view = session.current;
+      session.edit(view, const TextEditingValue(text: '只发送一次'));
+      final pending = session.submit(useGlobalMode: true);
+      await store.started.future;
+      const newer = TextEditingValue(
+        text: '下一条',
+        selection: TextSelection.collapsed(offset: 1),
+      );
+      session.edit(view, newer);
+      await session.submit(useGlobalMode: true);
+      await Future.wait([
+        session.cancel(useGlobalMode: true),
+        session.cancel(useGlobalMode: true),
+      ]);
+      store.release.complete();
+      await pending;
+      expect(ai.calls, 0);
+      expect(app.isSendingForContext(useGlobalMode: true), isFalse);
+      expect(app.messagesForContext(useGlobalMode: true).single.text, '只发送一次');
+      expect(view.draft, newer);
+      await session.submit(useGlobalMode: true);
+      expect(ai.calls, 1);
+      expect(view.draft.text, isEmpty);
+    },
+  );
+
+  test(
+    'draft rejection restores the exact selection unless a new edit wins',
+    () async {
+      final faults = _StoreFaults()..rejectPrompt = true;
+      final app = await _app(store: _FaultStore(faults));
+      app.openGlobalAssistant();
+      await app.saveAiApiConfig(
+        app.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      );
+      final session = app.assistantSession;
+      final view = session.current;
+      const draft = TextEditingValue(
+        text: '  原问题  ',
+        selection: TextSelection(baseOffset: 5, extentOffset: 2),
+      );
+      session.edit(view, draft);
+      expect(
+        await session.submit(useGlobalMode: true),
+        app.copy.aiPromptCannotSave,
+      );
+      expect(view.draft, draft);
+      final rejected = session.submit(useGlobalMode: true);
+      session.edit(view, const TextEditingValue(text: '新输入'));
+      await rejected;
+      expect(view.draft.text, '新输入');
+      expect(app.messagesForContext(useGlobalMode: true), isEmpty);
+    },
+  );
+
+  test(
     'failed user commit never starts a model and remains recoverable',
     () async {
       final faults = _StoreFaults()..failWrites = true;
@@ -999,7 +1152,7 @@ Future<AppController> _app({
     gameManifestService: FixtureGameManifestService(),
     remoteAssetService: remote ?? _NoNetwork(),
     speechService: speech ?? _Speech(),
-    ttsService: _Tts(),
+    ttsService: UnavailableTts(),
     conversationStore: store ?? const ConversationStore(browserStorage: true),
     gameVotes: votes,
     favoriteRemoteProvider: favoriteProvider,
@@ -1162,6 +1315,7 @@ class _WorkflowAi extends _UnusedAi {
 }
 
 class _StoreFaults {
+  bool rejectPrompt = false;
   bool failWrites = false;
   String? failReadScope;
   final snapshots = <String?, String>{};
@@ -1170,6 +1324,15 @@ class _StoreFaults {
 class _FaultStore extends ConversationStore {
   _FaultStore(this.faults, {super.identityUserId});
   final _StoreFaults faults;
+  @override
+  void validateUserMessage(
+    String conversationId,
+    Map<String, dynamic> message,
+  ) {
+    if (faults.rejectPrompt) throw StateError('injected validation failure');
+    super.validateUserMessage(conversationId, message);
+  }
+
   @override
   ConversationStore forIdentityScope(
     String? userId, {
@@ -1214,23 +1377,7 @@ class _Speech extends SpeechService {
   }
 }
 
-class _Tts extends TtsService {
-  @override
-  bool get isAvailable => false;
-  @override
-  Future<void> stop() async {}
-}
-
-class _NoNetwork extends RemoteAssetService {
-  @override
-  Future<File?> cachedFileFor(String path) async => null;
-  @override
-  Future<CachedAsset?> ensureCached({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-    bool forceRefresh = false,
-    bool allowCachedFallback = true,
-  }) async => null;
+class _NoNetwork extends EmptyAssetCache {
   @override
   Future<String?> fetchRemoteText({
     required List<AssetSourceConfig> sources,

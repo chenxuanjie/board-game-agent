@@ -149,29 +149,33 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ),
-      bottomNavigationBar:
-          _tab == 2 && MediaQuery.viewInsetsOf(context).bottom > 0
-          ? null
-          : _FrostedMobileBottomNav(
-              currentIndex: _tab,
-              copy: copy,
-              onTap: (index) {
-                if (index == 2 &&
-                    widget.controller.selectedConversation?.isGlobal != true) {
-                  widget.controller.openGlobalAssistant();
-                }
-                setState(() => _tab = index);
-                widget.controller.browseSession.destination = const [
-                  'home',
-                  'games',
-                  'assistant',
-                  'mine',
-                ][index];
-                if (index == 1 && widget.controller.libraryAccessAllowed) {
-                  unawaited(widget.controller.checkForLibraryUpdatesQuick());
-                }
-              },
-            ),
+      bottomNavigationBar: ClipRect(
+        key: const ValueKey('mobile-bottom-navigation'),
+        child: AnimatedAlign(
+          alignment: Alignment.bottomCenter,
+          duration: AppMotion.duration(context, AppMotion.content),
+          heightFactor: _tab == 2 && MediaQuery.viewInsetsOf(context).bottom > 0
+              ? 0
+              : 1,
+          child: _FrostedMobileBottomNav(
+            currentIndex: _tab,
+            copy: copy,
+            onTap: (index) {
+              if (index == 2) widget.controller.ensureAssistantSession();
+              setState(() => _tab = index);
+              widget.controller.browseSession.destination = const [
+                'home',
+                'games',
+                'assistant',
+                'mine',
+              ][index];
+              if (index == 1 && widget.controller.libraryAccessAllowed) {
+                unawaited(widget.controller.checkForLibraryUpdatesQuick());
+              }
+            },
+          ),
+        ),
+      ),
     );
   }
 
@@ -214,7 +218,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openConversation(AiConversation conversation) {
     if (!mounted) return;
-    widget.controller.selectConversation(conversation.id);
+    widget.controller.assistantSession.selectConversation(conversation.id);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => AssistantChatScreen(
@@ -261,9 +265,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openAi() {
-    if (widget.controller.selectedConversation?.isGlobal != true) {
-      widget.controller.openGlobalAssistant();
-    }
+    widget.controller.ensureAssistantSession();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => UniversalAiScreen(controller: widget.controller),

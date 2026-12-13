@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:powersync/powersync.dart';
 import 'package:sqlite_async/sqlite_async.dart';
 import 'package:uuid/uuid.dart';
-import '../../../core/network/app_http_client.dart';
+import 'package:app_core/http_client.dart';
 import 'board_sync_database.dart';
 
 const _fields = <String, List<String>>{

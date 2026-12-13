@@ -1,4 +1,5 @@
-import 'package:board_game_agent/ui/shared/assistant/assistant_motion.dart';
+import 'package:app_ai_assistant/app_ai_assistant.dart'
+    show AssistantConversationTransition;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

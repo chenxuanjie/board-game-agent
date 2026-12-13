@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:app_ai_client/app_ai_client.dart';
+import 'package:app_ai_assistant/model_access.dart';
 
 import '../../../core/localization/app_language.dart';
 import '../../games/models/game_info.dart';

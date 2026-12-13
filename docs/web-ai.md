@@ -1,6 +1,6 @@
 # Web AI 同源传输
 
-2026-10-18。仅修改浏览器的 HTTP 传输路径；继续使用 app_ai_client 0.1.0、openai_dart 8.0.0 的模型发现、Chat Completions、Responses、流式解析、工具事件、重试和取消。原生端仍使用现有代理感知客户端。没有另建 AI 协议、会话库、计费账户或模型配置。
+2026-10-18。仅修改浏览器的 HTTP 传输路径；继续使用 公共助手 model_access.dart 封装的 openai_dart 8.0.0 的模型发现、Chat Completions、Responses、流式解析、工具事件、重试和取消。原生端仍使用现有代理感知客户端。没有另建 AI 协议、会话库、计费账户或模型配置。
 
 ## 已确认的问题
 
