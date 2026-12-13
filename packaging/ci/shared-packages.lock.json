@@ -1,78 +1,78 @@
 {
   "schemaVersion": 1,
-  "archiveSha256": "41fd1f9bac576a20e8f45de082c8dbd2913e7172ec1a6685b8edcdc07d42ad5a",
+  "archiveSha256": "277781cb03f59830f0851ee734597fdb10aa6ee05aed32882295281ca790bd6b",
   "packages": [
     {
       "name": "app_ai_assistant",
       "version": "0.1.0",
-      "commit": "f12854e230cae41d46a47f151e27c9160c157547",
+      "commit": "de1b74450d70e38b70e2f65d1c9f2e1a23980c93",
       "path": "apps/app-foundation/packages/app_ai_assistant"
     },
     {
       "name": "app_ai_assistant_services",
       "version": "0.1.0",
-      "commit": "f12854e230cae41d46a47f151e27c9160c157547",
+      "commit": "de1b74450d70e38b70e2f65d1c9f2e1a23980c93",
       "path": "apps/app-foundation/packages/app_ai_assistant_services"
     },
     {
       "name": "app_client",
       "version": "0.4.0",
-      "commit": "f12854e230cae41d46a47f151e27c9160c157547",
+      "commit": "de1b74450d70e38b70e2f65d1c9f2e1a23980c93",
       "path": "apps/app-foundation/packages/app_client"
     },
     {
       "name": "app_core",
       "version": "0.1.0",
-      "commit": "f12854e230cae41d46a47f151e27c9160c157547",
+      "commit": "de1b74450d70e38b70e2f65d1c9f2e1a23980c93",
       "path": "apps/app-foundation/packages/app_core"
     },
     {
       "name": "app_identity",
       "version": "0.4.2",
-      "commit": "f12854e230cae41d46a47f151e27c9160c157547",
+      "commit": "de1b74450d70e38b70e2f65d1c9f2e1a23980c93",
       "path": "apps/app-foundation/packages/app_identity"
     },
     {
       "name": "app_notifications",
       "version": "0.1.0",
-      "commit": "f12854e230cae41d46a47f151e27c9160c157547",
+      "commit": "de1b74450d70e38b70e2f65d1c9f2e1a23980c93",
       "path": "apps/app-foundation/packages/app_notifications"
     },
     {
       "name": "app_update",
       "version": "0.1.0",
-      "commit": "f12854e230cae41d46a47f151e27c9160c157547",
+      "commit": "de1b74450d70e38b70e2f65d1c9f2e1a23980c93",
       "path": "apps/app-foundation/packages/app_update"
     },
     {
       "name": "app_update_webdav",
       "version": "0.1.0",
-      "commit": "f12854e230cae41d46a47f151e27c9160c157547",
+      "commit": "de1b74450d70e38b70e2f65d1c9f2e1a23980c93",
       "path": "apps/app-foundation/packages/app_update_webdav"
     },
     {
       "name": "speech_to_text_windows",
       "version": "1.0.0+beta.8",
-      "commit": "f12854e230cae41d46a47f151e27c9160c157547",
+      "commit": "de1b74450d70e38b70e2f65d1c9f2e1a23980c93",
       "path": "apps/app-foundation/packages/speech_to_text_windows"
     },
     {
       "name": "webdav_settings",
       "version": "0.1.0",
-      "commit": "f12854e230cae41d46a47f151e27c9160c157547",
+      "commit": "de1b74450d70e38b70e2f65d1c9f2e1a23980c93",
       "path": "apps/app-foundation/packages/webdav_settings"
     },
     {
       "name": "webdav_storage",
       "version": "0.3.0",
-      "commit": "f12854e230cae41d46a47f151e27c9160c157547",
+      "commit": "de1b74450d70e38b70e2f65d1c9f2e1a23980c93",
       "path": "apps/app-foundation/packages/webdav_storage"
     }
   ],
   "files": {
     "apps/app-foundation/packages/app_ai_assistant/assets/AssistantSansSC-Variable.ttf": "62255f33eb2e05f24720e3a8a76d368fb7c98affc62b113ea50950c6505a05cc",
     "apps/app-foundation/packages/app_ai_assistant/assets/OFL-NotoSansSC.txt": "7accca2f29220c9ab44e4950799b821f36ebf5bbe6b5fb5342724b32228a8daf",
-    "apps/app-foundation/packages/app_ai_assistant/lib/app_ai_assistant.dart": "47fd07362f4af0da6a1b924eb9585c45f78c371e1b7f775cb9bcb0044c7a2c7f",
+    "apps/app-foundation/packages/app_ai_assistant/lib/app_ai_assistant.dart": "2469d56a13a47ce880813d86ad26f4c2c423aafdde187e06b95d4d042bb66570",
     "apps/app-foundation/packages/app_ai_assistant/lib/logic.dart": "f4067d9f04b5233b7831877139ced961869e2b37c85636f785aa0b828ddcfba5",
     "apps/app-foundation/packages/app_ai_assistant/lib/model_access.dart": "052ad6cf3ba74324243418dc09291bd10bb462d03033adf5e9b13f10a7a45f3d",
     "apps/app-foundation/packages/app_ai_assistant/lib/src/ag_ui_client.dart": "815c484502417c86abbabf2dba21cc486ba5527bfe16a4042c4e0953c8af8377",
@@ -90,17 +90,17 @@
     "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_history.dart": "c9ee835143be3889ce8aa116f79aa39b1dd3d724aa615cad984a1dd292d03fce",
     "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_history_list.dart": "5a8fca66b59a7c43af5d32316ee17b8a44e241b2d2e26da015b3926b7df3f048",
     "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_input.dart": "0a63110a84a27d5f2ff8b47bf273793c1aaab2e220f1d7d604030e4f8d3f84e1",
-    "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_loading.dart": "a61721e0fc642ef486963121b606afb6213fa97918260f20f6a0371225a5018d",
+    "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_loading.dart": "b7e974faa37033b349112ac0ea8505f754501fdefd5ec8d468c60b6c5e716628",
     "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_localizations.dart": "21ef059eb3a187cc6df49ce9b6fb823a1e8651ea4279f2659f54f1a3152d92dd",
     "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_markdown.dart": "fa5d7cdd35b6bdb4bdf625b81e9469bbc711afa2eb72c72ef3087351aa09314d",
-    "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_menus.dart": "5c2f7d3c94277d0c3f94866a8ea3b9ea12bff197164470692c335c8c3bbfafba",
+    "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_menus.dart": "e931c66ab556d5edff74a54acd937d8befa9b1a7e0b55ced0b0c6a6d12196b61",
     "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_message_bubble.dart": "94d7b3cffe9350af7e9a9d42cbe4141ace393d172eef670d4d1477e51c6846e1",
     "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_message_search_dialog.dart": "f84c1a918ccf6efbb1a628253853341428a3f1134748c5b07b7858fd56d61206",
-    "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_model_picker.dart": "a403156818733455c5d19b4f770311b5c20dce368f322d713809a1b0b3ef69c4",
+    "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_model_picker.dart": "4b59cf2d6f92b90dea650ebc18f5c3438927b9eada8f0963c8687e86d534cd5a",
     "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_module.dart": "88050097383193b650284d53a7da7deea1a8d6deafcc09a88a2848477940d3e9",
     "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_motion_widgets.dart": "c2836c66161ff18bd57f960082503b9fe2dac1394397126c3142aef6b0bd27a8",
     "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_page.dart": "5f4db921226d0d220d8968b6f37d46d2bb34213a5415034bd58dc4162dfc7876",
-    "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_page_options.dart": "73228d85026177f335a72e48355c152570425ee8591146fcde8ac0abeb279ee0",
+    "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_page_options.dart": "a3712dc3cea10ac5a1fbf17d60e99140e6e3b9eb08f9a0c3e015bea6e53a7951",
     "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_reading_anchor.dart": "15331c783bd523fb6d2b1f4bd732262702964707df62de42fc277e236f87b1d5",
     "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_recording_banner.dart": "0876b5e887eecba9a89f218f31dc8bd6a96c50453ecbe9aee170202d3d40e7d8",
     "apps/app-foundation/packages/app_ai_assistant/lib/src/assistant_reference_panel.dart": "4223475127e0dcc4619ec8023282f9e9d3a65af2a5b78b03699f89e1aa7646a8",
