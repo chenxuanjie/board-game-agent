@@ -542,12 +542,14 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
       final nickname =
           (await refresh.store.preferences())['nickname'] as String;
       if (!_personalRefreshActive(refresh)) return;
-      _nickname = nickname;
       if (!refreshed) {
         refresh.pending = true;
         refresh.conversationsPending |= reloadConversations;
       }
-      notifyListeners();
+      if (_nickname != nickname) {
+        _nickname = nickname;
+        notifyListeners();
+      }
     } catch (_) {
       if (_personalRefreshActive(refresh)) {
         refresh.pending = true;

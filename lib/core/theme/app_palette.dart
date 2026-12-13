@@ -74,6 +74,73 @@ class AppPalette {
   final Color disabledBackground;
   final Color shadow;
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AppPalette &&
+          scheme == other.scheme &&
+          nameZh == other.nameZh &&
+          nameEn == other.nameEn &&
+          pageBackground == other.pageBackground &&
+          surface == other.surface &&
+          surfaceContainer == other.surfaceContainer &&
+          surfaceVariant == other.surfaceVariant &&
+          inputSurface == other.inputSurface &&
+          textPrimary == other.textPrimary &&
+          textSecondary == other.textSecondary &&
+          outline == other.outline &&
+          primary == other.primary &&
+          primaryContainer == other.primaryContainer &&
+          onPrimary == other.onPrimary &&
+          onPrimaryContainer == other.onPrimaryContainer &&
+          secondary == other.secondary &&
+          secondaryContainer == other.secondaryContainer &&
+          onSecondary == other.onSecondary &&
+          onSecondaryContainer == other.onSecondaryContainer &&
+          success == other.success &&
+          onSuccess == other.onSuccess &&
+          warning == other.warning &&
+          onWarning == other.onWarning &&
+          error == other.error &&
+          onError == other.onError &&
+          focusRing == other.focusRing &&
+          disabledForeground == other.disabledForeground &&
+          disabledBackground == other.disabledBackground &&
+          shadow == other.shadow;
+
+  @override
+  int get hashCode => Object.hashAll([
+    scheme,
+    nameZh,
+    nameEn,
+    pageBackground,
+    surface,
+    surfaceContainer,
+    surfaceVariant,
+    inputSurface,
+    textPrimary,
+    textSecondary,
+    outline,
+    primary,
+    primaryContainer,
+    onPrimary,
+    onPrimaryContainer,
+    secondary,
+    secondaryContainer,
+    onSecondary,
+    onSecondaryContainer,
+    success,
+    onSuccess,
+    warning,
+    onWarning,
+    error,
+    onError,
+    focusRing,
+    disabledForeground,
+    disabledBackground,
+    shadow,
+  ]);
+
   /// Reads the active palette from the inherited application theme.
   ///
   /// Pages should use this accessor instead of reading a controller snapshot.
@@ -99,6 +166,14 @@ class AppPaletteThemeExtension
   const AppPaletteThemeExtension(this.palette);
 
   final AppPalette palette;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AppPaletteThemeExtension && palette == other.palette;
+
+  @override
+  int get hashCode => palette.hashCode;
 
   @override
   AppPaletteThemeExtension copyWith({AppPalette? palette}) {

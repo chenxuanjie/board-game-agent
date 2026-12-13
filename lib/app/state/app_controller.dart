@@ -151,8 +151,7 @@ class AppController extends ChangeNotifier {
     ..localSelectionVisibility = (() =>
         !_requirePersonalAccount || identityUserId != null)
     ..canMutate = (() =>
-        !_switchingIdentityScope &&
-        !_personalReloadCommit &&
+        !_personalMutationsBlocked &&
         (!_requirePersonalAccount || identityUserId != null))
     ..cachedCountVisibility = (() =>
         identityUserId != null ||
@@ -200,18 +199,20 @@ class AppController extends ChangeNotifier {
   int _identityScopeRequests = 0;
   Future<void>? _personalReloadWork;
   bool _personalReloadCommit = false;
+  bool get _personalMutationsBlocked =>
+      _switchingIdentityScope || _personalReloadCommit;
   bool _controllerDisposed = false;
   bool get personalDataIdle =>
       !_controllerDisposed &&
-      !_switchingIdentityScope &&
-      !_personalReloadCommit &&
+      !_personalMutationsBlocked &&
       !_conversationDirty &&
       _conversationWriteOperations == 0 &&
       !_selectedConversationDirty &&
       !_gameVotes.saving &&
       !(_nationalDayList?.saving ?? false) &&
       !_generationStates.values.any((state) => state.isSending) &&
-      !_isListening;
+      !_isListening &&
+      !_startingListening;
   Future<void>? _initializationFuture;
   bool _startupDataRestored = false;
   bool _startupSpeechInitialized = false;
@@ -303,7 +304,7 @@ class AppController extends ChangeNotifier {
           defaultSlugs: () =>
               defaultNationalDayGames.map((game) => game.slug).toList(),
         )
-        ..canMutate = (() => !_switchingIdentityScope)
+        ..canMutate = (() => !_personalMutationsBlocked)
         ..onSaved = _notifyListeners;
   final AiService _aiService;
   ConversationStore get _conversationStore => _historyStorage.store;
@@ -328,7 +329,7 @@ class AppController extends ChangeNotifier {
   int _listeningSession = 0;
   bool _startingListening = false;
   Future<void>? _listeningStopFuture;
-  double _speechLevel = 0;
+  final _speechLevelNotifier = ValueNotifier<double>(0);
   String _selectedGameId = 'puerto-rico';
   Map<String, String> _gameGallerySelections = {};
   AiAnswerMode _gameAnswerMode = AiAnswerMode.knowledgeOnly;
@@ -437,7 +438,8 @@ class AppController extends ChangeNotifier {
   bool get checkForUpdates => _checkForUpdates;
   bool get speechAvailable => _speechAvailable;
   bool get isListening => _isListening;
-  double get speechLevel => _speechLevel;
+  ValueListenable<double> get speechLevelListenable => _speechLevelNotifier;
+  double get speechLevel => _speechLevelNotifier.value;
   String? get speechError => _speechService.lastError;
   bool get isSending => isSendingForContext(useGlobalMode: false);
   bool isSendingForContext({required bool useGlobalMode}) =>
@@ -461,7 +463,7 @@ class AppController extends ChangeNotifier {
     required bool useGlobalMode,
     required bool expanded,
   }) {
-    if (_switchingIdentityScope) return;
+    if (_personalMutationsBlocked) return;
     final String key = _conversationKeyForContext(useGlobalMode: useGlobalMode);
     if (_runExpandedByContext[key] == expanded) return;
     _runExpandedByContext[key] = expanded;
@@ -543,7 +545,8 @@ class AppController extends ChangeNotifier {
       recentlyViewed: _recentGameRecords,
     );
     final current = next.where((record) => record.date == today).firstOrNull;
-    if (current != null &&
+    if (!_personalMutationsBlocked &&
+        current != null &&
         (before == null || !listEquals(before.gameIds, current.gameIds))) {
       _dailyRecommendationHistory = next;
       _dailyRecommendationsDirty = true;
@@ -667,7 +670,7 @@ class AppController extends ChangeNotifier {
     String? messageId,
     int? identityEpoch,
   }) {
-    if (_switchingIdentityScope ||
+    if (_personalMutationsBlocked ||
         (identityEpoch != null && identityEpoch != _identityScopeEpoch)) {
       return;
     }
@@ -734,7 +737,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> markActivitiesRead() async {
-    if (_switchingIdentityScope) return;
+    if (_personalMutationsBlocked) return;
     final bool hasUnread = _activities.any(
       (AppActivity activity) => !activity.isRead,
     );
@@ -751,7 +754,7 @@ class AppController extends ChangeNotifier {
   /// Marks one notification as read without changing the rest of the center.
   /// This is used when a user follows a notification into its target session.
   Future<void> markActivityRead(String activityId) async {
-    if (_switchingIdentityScope) return;
+    if (_personalMutationsBlocked) return;
     final AppActivity? target = _activities
         .where((AppActivity activity) => activity.id == activityId)
         .cast<AppActivity?>()
@@ -1097,6 +1100,7 @@ class AppController extends ChangeNotifier {
     _modelCatalog.reset();
     assistantSession.dispose();
     assistantContentChanges.dispose();
+    _speechLevelNotifier.dispose();
     _cancelGameCatalogRequest();
     _invalidateAssetAccessStatus();
     _favoriteStatistics?.dispose();

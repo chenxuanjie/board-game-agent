@@ -1,3 +1,5 @@
+import 'package:board_game_agent/ui/desktop/theme.dart';
+import 'package:board_game_agent/ui/shared/assistant/desktop_assistant_colors.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +13,58 @@ import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/core/theme/palette_registry.dart';
 
 void main() {
+  testWidgets(
+    'main and assistant themes stay equal for every palette and contrast',
+    (tester) async {
+      for (final scheme in ColorSchemeOption.values) {
+        final palette = PaletteRegistry.of(scheme);
+        expect(
+          AppTheme.buildTheme(palette),
+          same(AppTheme.buildTheme(palette)),
+        );
+        final theme = buildDesktopTheme(activePalette: palette);
+        expect(theme, same(buildDesktopTheme(activePalette: palette)));
+        for (final highContrast in [false, true]) {
+          await tester.pumpWidget(
+            Theme(
+              data: theme,
+              child: MediaQuery(
+                data: MediaQueryData(highContrast: highContrast),
+                child: Builder(
+                  builder: (context) {
+                    final first = DesktopAssistantColors.palette(context);
+                    final second = DesktopAssistantColors.palette(context);
+                    expect(identical(first, second), isFalse);
+                    expect(first, second);
+                    expect(first.hashCode, second.hashCode);
+                    expect(
+                      AppPaletteThemeExtension(first),
+                      AppPaletteThemeExtension(second),
+                    );
+                    expect(
+                      AppPaletteThemeExtension(first).hashCode,
+                      AppPaletteThemeExtension(second).hashCode,
+                    );
+                    expect(
+                      AppTheme.buildTheme(first),
+                      same(AppTheme.buildTheme(second)),
+                    );
+                    expect(
+                      DesktopAssistantColors.theme(context),
+                      DesktopAssistantColors.theme(context),
+                    );
+                    return const SizedBox.shrink();
+                  },
+                ),
+              ),
+            ),
+          );
+          expect(tester.takeException(), isNull);
+        }
+      }
+    },
+  );
+
   test(
     'only the two supported themes are persisted and unknown codes use the default',
     () async {

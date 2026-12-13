@@ -20,11 +20,17 @@ abstract final class DesktopColors {
   static const soft = Color(0xFFF8F3EC);
 }
 
+final _warmwoodDesktopTheme = _buildWarmwoodDesktopTheme();
+
 /// Desktop presentation for the persisted Warmwood Study theme.
 ThemeData buildDesktopTheme({AppPalette? activePalette}) {
   if (activePalette?.scheme == ColorSchemeOption.spatialCinema) {
     return AppTheme.buildTheme(activePalette!);
   }
+  return _warmwoodDesktopTheme;
+}
+
+ThemeData _buildWarmwoodDesktopTheme() {
   final colorScheme = ColorScheme.fromSeed(
     seedColor: DesktopColors.orange,
     brightness: Brightness.light,

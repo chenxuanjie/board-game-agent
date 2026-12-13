@@ -52,6 +52,7 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
 
 part 'assistant/assistant_accessibility_cases.dart';
 part 'assistant/assistant_session_flow_cases.dart';
+part 'assistant/personal_refresh_frame_cases.dart';
 
 void _uiTest(String name, WidgetTesterCallback body, {Timeout? timeout}) {
   testWidgets(name, (tester) async {
@@ -82,6 +83,7 @@ void main() {
 
   _assistantAccessibilityTests();
   _assistantSessionFlowTests();
+  _personalRefreshFrameTests();
 
   _uiTest('conversation search remains usable with keyboard and large text', (
     tester,

@@ -4,7 +4,12 @@ import 'app_palette.dart';
 import 'ui_tokens.dart';
 
 class AppTheme {
-  static ThemeData buildTheme(AppPalette palette) {
+  static final _themes = <AppPalette, ThemeData>{};
+
+  static ThemeData buildTheme(AppPalette palette) =>
+      _themes.putIfAbsent(palette, () => _buildTheme(palette));
+
+  static ThemeData _buildTheme(AppPalette palette) {
     final Brightness brightness = ThemeData.estimateBrightnessForColor(
       palette.pageBackground,
     );

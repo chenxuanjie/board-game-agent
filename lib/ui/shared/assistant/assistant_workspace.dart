@@ -241,14 +241,17 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   Widget recordingBanner(BuildContext context, {required bool desktop}) =>
       ValueListenableBuilder<TextEditingValue>(
         valueListenable: draftController,
-        builder: (context, value, _) => AssistantRecordingBanner(
-          desktop: desktop,
-          level: controller.speechLevel,
-          copy: controller.copy.assistantCopy,
-          appearance: AppPalette.of(context).assistantAppearance,
-          hint: controller.copy.assistantRecordingHint,
-          transcript: value.text,
-          onStop: toggleListening,
+        builder: (context, value, _) => ValueListenableBuilder<double>(
+          valueListenable: controller.speechLevelListenable,
+          builder: (context, level, _) => AssistantRecordingBanner(
+            desktop: desktop,
+            level: level,
+            copy: controller.copy.assistantCopy,
+            appearance: AppPalette.of(context).assistantAppearance,
+            hint: controller.copy.assistantRecordingHint,
+            transcript: value.text,
+            onStop: toggleListening,
+          ),
         ),
       );
 

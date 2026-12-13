@@ -43,35 +43,11 @@ extension AppSkinShopController on AppController {
     DateTime? now,
     bool notify = true,
   }) async {
-    final DateTime clock = now ?? DateTime.now();
-    bool changed = false;
-    final Map<SkinSlot, String> nextEquipped = <SkinSlot, String>{
-      ..._skinShopState.equippedBySlot,
-    };
-    final Set<String> nextAutoKeys = <String>{
-      ..._skinShopState.autoAppliedSeasonalKeys,
-    };
-
-    for (final SkinDefinition skin in SkinShopCatalog.all) {
-      if (!skin.autoEquipOnFirstSeasonalVisit) continue;
-      final String? autoKey = skin.seasonalAutoKeyFor(clock);
-      if (autoKey == null || nextAutoKeys.contains(autoKey)) continue;
-      nextAutoKeys.add(autoKey);
-      changed = true;
-      final String currentId = _skinShopState.equippedIdFor(
-        skin.slot,
-        now: clock,
-      );
-      if (currentId == skin.slot.defaultSkinId) {
-        nextEquipped[skin.slot] = skin.id;
-      }
-    }
-
-    if (!changed) return false;
-    final SkinShopState next = _skinShopState.copyWith(
-      equippedBySlot: nextEquipped,
-      autoAppliedSeasonalKeys: nextAutoKeys,
+    final next = _withSeasonalSkinAutoEquip(
+      _skinShopState,
+      now ?? DateTime.now(),
     );
+    if (identical(next, _skinShopState)) return false;
     _skinShopState = next;
     if (notify) _notifyListeners();
     try {
@@ -80,6 +56,32 @@ extension AppSkinShopController on AppController {
       // Keep the seasonal auto-equip in memory even if storage is momentarily unavailable.
     }
     return true;
+  }
+
+  SkinShopState _withSeasonalSkinAutoEquip(SkinShopState state, DateTime now) {
+    bool changed = false;
+    final Map<SkinSlot, String> nextEquipped = <SkinSlot, String>{
+      ...state.equippedBySlot,
+    };
+    final Set<String> nextAutoKeys = <String>{...state.autoAppliedSeasonalKeys};
+
+    for (final SkinDefinition skin in SkinShopCatalog.all) {
+      if (!skin.autoEquipOnFirstSeasonalVisit) continue;
+      final String? autoKey = skin.seasonalAutoKeyFor(now);
+      if (autoKey == null || nextAutoKeys.contains(autoKey)) continue;
+      nextAutoKeys.add(autoKey);
+      changed = true;
+      final String currentId = state.equippedIdFor(skin.slot, now: now);
+      if (currentId == skin.slot.defaultSkinId) {
+        nextEquipped[skin.slot] = skin.id;
+      }
+    }
+
+    if (!changed) return state;
+    return state.copyWith(
+      equippedBySlot: nextEquipped,
+      autoAppliedSeasonalKeys: nextAutoKeys,
+    );
   }
 
   Future<SkinCheckInResult> checkInForSkinCoins({DateTime? now}) async {

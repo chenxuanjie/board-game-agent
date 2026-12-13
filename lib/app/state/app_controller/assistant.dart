@@ -4,7 +4,9 @@ extension AppAssistantController on AppController {
   /// Commit deletion through the same snapshot queue as streaming/new topics.
   /// A failed write keeps the record and selection available for retry.
   Future<void> deleteConversation(String conversationId) async {
-    if (_switchingIdentityScope) {
+    if (_controllerDisposed ||
+        (_personalMutationsBlocked &&
+            !await _awaitPersonalReloadBeforeMutation())) {
       throw StateError('Account transition in progress');
     }
     final id = conversationId.trim();
@@ -88,7 +90,9 @@ extension AppAssistantController on AppController {
   /// Opens one unsent workspace per assistant context. Only a submitted user
   /// message turns it into a durable topic.
   Future<String> createConversation({required bool useGlobalMode}) async {
-    if (_switchingIdentityScope) {
+    if (_controllerDisposed ||
+        (_personalMutationsBlocked &&
+            !await _awaitPersonalReloadBeforeMutation())) {
       throw StateError('Account transition in progress');
     }
     final gameId = useGlobalMode ? null : assistantGame.id;
@@ -122,14 +126,14 @@ extension AppAssistantController on AppController {
   }
 
   void selectGame(String gameId) {
-    if (_switchingIdentityScope || _selectedGameId == gameId) return;
+    if (_personalMutationsBlocked || _selectedGameId == gameId) return;
     _selectedGameId = gameId;
     _notifyListeners();
   }
 
   /// Returning to the workspace is not an explicit conversation switch.
   void ensureAssistantSession() {
-    if (_controllerDisposed || _switchingIdentityScope) return;
+    if (_controllerDisposed || _personalMutationsBlocked) return;
     final current = _conversations[_selectedConversationId];
     if (current != null && _isConversationAvailable(current)) return;
     openGlobalAssistant();
@@ -137,7 +141,7 @@ extension AppAssistantController on AppController {
 
   /// Opens the game-scoped assistant, using an unsent workspace when needed.
   bool openGameAssistant(String gameId) {
-    if (_switchingIdentityScope) return false;
+    if (_personalMutationsBlocked) return false;
     final GameInfo? game = _games
         .where((GameInfo item) => item.id == gameId)
         .cast<GameInfo?>()
@@ -158,7 +162,7 @@ extension AppAssistantController on AppController {
 
   /// Opens the cross-game assistant without persisting an empty conversation.
   void openGlobalAssistant() {
-    if (_switchingIdentityScope) return;
+    if (_personalMutationsBlocked) return;
     final AiConversation conversation = _ensureConversationForContext(
       useGlobalMode: true,
     );
@@ -199,7 +203,7 @@ extension AppAssistantController on AppController {
     final destination = _selectedConversationId;
     return () {
       if (_controllerDisposed ||
-          _switchingIdentityScope ||
+          _personalMutationsBlocked ||
           epoch != _identityScopeEpoch ||
           _selectedConversationId != destination ||
           !_conversations.containsKey(source.id) ||
@@ -218,7 +222,7 @@ extension AppAssistantController on AppController {
   /// independent IDs. Unknown IDs are ignored so stale preferences cannot point
   /// the UI at a conversation that no longer exists.
   void selectConversation(String conversationId) {
-    if (_switchingIdentityScope) return;
+    if (_personalMutationsBlocked) return;
     final String normalized = conversationId.trim();
     if (!_conversations.containsKey(normalized) ||
         !_isConversationAvailable(_conversations[normalized]!)) {
@@ -249,7 +253,7 @@ extension AppAssistantController on AppController {
   }
 
   Future<void> setVoiceReplyEnabled(bool enabled) async {
-    if (_switchingIdentityScope) return;
+    if (_personalMutationsBlocked) return;
     if (!voiceReplyAvailable) {
       if (_voiceReplyEnabled) {
         _voiceReplyEnabled = false;
@@ -266,7 +270,7 @@ extension AppAssistantController on AppController {
   }
 
   Future<bool> setAssistantMode(AssistantMode mode) async {
-    if (_switchingIdentityScope) return false;
+    if (_personalMutationsBlocked) return false;
     final epoch = _identityScopeEpoch;
     if (_assistantMode == mode) {
       return true;
@@ -278,7 +282,7 @@ extension AppAssistantController on AppController {
       await stopListening();
     }
     await stopSpeaking();
-    if (epoch != _identityScopeEpoch || _switchingIdentityScope) return false;
+    if (epoch != _identityScopeEpoch || _personalMutationsBlocked) return false;
     _assistantMode = mode;
     await _preferencesService.saveAssistantMode(mode);
     _notifyListeners();
@@ -289,7 +293,7 @@ extension AppAssistantController on AppController {
     bool enabled, {
     required bool useGlobalMode,
   }) async {
-    if (_switchingIdentityScope) return;
+    if (_personalMutationsBlocked) return;
     if (!enabled && !assistantKnowledgeAvailable) {
       throw StateError('Knowledge sources unavailable');
     }
@@ -327,7 +331,7 @@ extension AppAssistantController on AppController {
   }
 
   Future<void> setGlobalUseCurrentGameKnowledge(bool enabled) async {
-    if (_switchingIdentityScope) return;
+    if (_personalMutationsBlocked) return;
     if (enabled && !assistantKnowledgeAvailable) return;
     if (_globalUseCurrentGameKnowledge == enabled) return;
     _globalUseCurrentGameKnowledge = enabled;
@@ -337,7 +341,7 @@ extension AppAssistantController on AppController {
 
   bool isConversationRunning(String conversationId) =>
       !_controllerDisposed &&
-      !_switchingIdentityScope &&
+      !_personalMutationsBlocked &&
       _generationStates[conversationId]?.isSending == true;
 
   bool isSpeakingMessage(String id) => _playingVoice && _spokenMessageId == id;
@@ -349,7 +353,7 @@ extension AppAssistantController on AppController {
 
   Future<void> speakMessage(String text, {String? messageId}) {
     if (_controllerDisposed ||
-        _switchingIdentityScope ||
+        _personalMutationsBlocked ||
         !voiceReplyAvailable) {
       return Future<void>.value();
     }
@@ -373,7 +377,7 @@ extension AppAssistantController on AppController {
       await _ttsService.setLanguage(_language);
       if (token != _playbackToken ||
           epoch != _identityScopeEpoch ||
-          _switchingIdentityScope ||
+          _personalMutationsBlocked ||
           _controllerDisposed) {
         return;
       }
@@ -410,7 +414,7 @@ extension AppAssistantController on AppController {
   Future<void> startListening({
     required ValueChanged<String> onRecognizedText,
   }) {
-    if (_switchingIdentityScope || _startingListening || _isListening) {
+    if (_personalMutationsBlocked || _startingListening || _isListening) {
       return Future<void>.value();
     }
     final session = ++_listeningSession;
@@ -437,7 +441,7 @@ extension AppAssistantController on AppController {
     bool current() =>
         epoch == _identityScopeEpoch &&
         session == _listeningSession &&
-        !_switchingIdentityScope &&
+        !_personalMutationsBlocked &&
         !_controllerDisposed;
     void stopped() {
       if (current()) _handleListeningStopped();
@@ -463,7 +467,7 @@ extension AppAssistantController on AppController {
 
     if (!current()) return;
     _isListening = true;
-    _speechLevel = 0;
+    _speechLevelNotifier.value = 0;
     _notifyListeners();
 
     final bool started = await _speechService.startListening(
@@ -480,7 +484,7 @@ extension AppAssistantController on AppController {
     }
     if (!started) {
       _isListening = false;
-      _speechLevel = 0;
+      _speechLevelNotifier.value = 0;
       _notifyListeners();
     }
   }
@@ -517,7 +521,7 @@ extension AppAssistantController on AppController {
   }
 
   Future<void> resetConversation({bool useGlobalMode = false}) async {
-    if (_switchingIdentityScope) return;
+    if (_personalMutationsBlocked) return;
     final _ChatGenerationState generation = _generationStateForContext(
       useGlobalMode: useGlobalMode,
     );
@@ -533,7 +537,7 @@ extension AppAssistantController on AppController {
     final providerId = _providerConversationId(conversationId);
     generation.stop();
     if (conversationId == _selectedConversationId) await stopSpeaking();
-    if (epoch != _identityScopeEpoch || _switchingIdentityScope) return;
+    if (epoch != _identityScopeEpoch || _personalMutationsBlocked) return;
     messages.clear();
     _conversations[conversationId]?.rotateAgentThread();
     if (_aiService is AiConversationContextReset) {
@@ -543,7 +547,7 @@ extension AppAssistantController on AppController {
         useGlobalMode: useGlobalMode,
       );
     }
-    if (epoch != _identityScopeEpoch || _switchingIdentityScope) return;
+    if (epoch != _identityScopeEpoch || _personalMutationsBlocked) return;
     final AiConversation? existingConversation = _conversations[conversationId];
     if (existingConversation != null && existingConversation.lastRun != null) {
       existingConversation.lastRun = null;
@@ -561,7 +565,15 @@ extension AppAssistantController on AppController {
     required bool useGlobalMode,
     String? retryTargetId,
   }) async {
-    if (_switchingIdentityScope) return false;
+    if (_controllerDisposed || _switchingIdentityScope) return false;
+    if (_personalReloadWork != null) {
+      final selected = _selectedConversationId;
+      if (!await _awaitPersonalReloadBeforeMutation() ||
+          _personalMutationsBlocked ||
+          selected != _selectedConversationId) {
+        return false;
+      }
+    }
     final trimmed = prompt.trim();
     final _ChatGenerationState generation = _generationStateForContext(
       useGlobalMode: useGlobalMode,

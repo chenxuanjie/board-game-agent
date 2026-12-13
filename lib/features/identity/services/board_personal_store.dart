@@ -142,14 +142,21 @@ class BoardPersonalStore extends ChangeNotifier {
       if (!isCurrent()) return;
       _status = database.statusStream.listen((status) {
         if (!isCurrent()) return;
-        syncError = status.anyError == null ? null : '个人数据已保存在本机，同步未完成';
-        notifyListeners();
+        acceptSyncStatus(status);
       });
       await database.connect(
         connector: connector.forConnection(isCurrent),
         options: SyncOptions(httpClient: httpClient ?? createAppHttpClient),
       );
     }, isCurrent: () => !_closed && connector.active());
+  }
+
+  @visibleForTesting
+  void acceptSyncStatus(SyncStatus status) {
+    final nextError = status.anyError == null ? null : '个人数据已保存在本机，同步未完成';
+    if (syncError == nextError) return;
+    syncError = nextError;
+    notifyListeners();
   }
 
   Future<void> close() => _closing ??= _close();
