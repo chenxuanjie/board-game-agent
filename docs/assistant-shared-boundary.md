@@ -2,7 +2,7 @@
 
 > **文档性质**：本文件为**由 AI 持续维护的专项架构边界文档**，从属于 [桌游助手开发规范与标准](development-standards.md)（冲突时以开发规范为准），并与 [系统架构](system-architecture.md#assistant-current)、[AG-UI 接入说明](assistant-ag-ui.md#shared-agent) 及 `../apps/app-foundation/packages/app_ai_assistant/MODULE.md` 配套使用。  
 > **维护触发条件**：每次修改 AI 助手 UI、交互、会话状态或公共包接口时，执行 AI **必须先读本文件确认归属，改完后同步更新第 3 节现状矩阵**，避免文档与代码漂移。  
-> **最后核对日期**：2026-12-13（桌游阶段 2 改造完成后基线）。
+> **最后核对日期**：2026-12-13（桌游阶段 3 改造完成后基线）。
 
 ---
 
@@ -96,12 +96,12 @@
 | `assistant_workspace.dart` 内会话搜索 | — | ✅ | `showAssistantMessageSearchDialog` | 已删除本地弹窗，宿主保留消息映射、弹窗路由与会话校验 |
 | `lib/ui/shared/assistant/assistant_context_menu.dart` | 63 | ✅ | `showAssistantContextMenu` | 桌游提供知识库可用性、设置选项与保存回调 |
 | `assistant_workspace.dart` 内录音条 | — | ✅ | `AssistantRecordingBanner` | 桌面和移动共用，桌游提供转写预览、音量和停止回调 |
-| `assistant_pane.dart` 与 `assistant_chat_screen.dart` 顶栏 | — | ✅ | `AssistantHeaderTitle` | 工作台与手机标题打开回答设置，桌面窄面板的历史入口随抽屉在阶段 3 处理 |
-| `lib/ui/shared/assistant/model_selector.dart` | 980 | 🟡 | `AssistantModelMenu`（未导出） | 公共包导出并支持样式插槽/修手机焦点/补服务勾选后，本文件缩为 ~150 行薄适配 |
-| `lib/ui/shared/assistant/desktop_conversation_sidebar.dart` + `conversation_drawer.dart` | 954 | 🟡 | `AssistantHistoryPanel`（强绑 `AssistantWorkspace`） | 公共包抽出数据驱动的 `AssistantHistoryView` / `showAssistantHistorySheet` 后，两文件精简至 ~220 行（仅留游戏/日期分组与删前确认） |
+| `assistant_pane.dart` 与 `assistant_chat_screen.dart` 顶栏 | — | ✅ | `AssistantHeaderTitle` | 工作台与手机标题打开回答设置，桌面窄面板通过公共 `AssistantHistoryButton` 打开历史 |
+| `lib/ui/shared/assistant/model_selector.dart` | 380 | ✅ | `AssistantModelMenu` / `AssistantModelSetting` | 桌游保留模型白名单、服务预设校验、推理与速度映射和皮肤按钮。公共包负责弹层、搜索、切换与保存反馈 |
+| `lib/ui/shared/assistant/conversation_drawer.dart` | 347 | ✅ | `AssistantHistoryView` / `showAssistantHistorySheet` | 已删除独立桌面侧栏。桌游提供分组、皮肤、删除确认、保存错误和会话操作，公共包负责抽屉动效、筛选与折叠 |
 | `lib/ui/shared/assistant/assistant_presentation.dart` | 889 | 🟡 | `AssistantComposer` / `AssistantInputState` | 保留皮肤外壳挂载与欢迎语；将动作按钮状态解析（防双 Stop/禁桌面长按）和桌面展开编辑下沉公共包共享 |
 | `lib/ui/desktop/assistant/rule_sources_panel.dart` | 415 | 🟡/🔒 | `AssistantReferencePanel` | 通用面板壳、加载条、链接卡片可复用公共组件；游戏资料库与 PDF 跳页保留在桌游 |
-| `lib/ui/desktop/assistant/assistant_pane.dart`、`lib/ui/mobile/assistant_chat_screen.dart` | 1345 | 🔒 | 组合使用公共布局与组件 | 桌游多壳层装配页（阶段 1 已删除废弃 `_DesktopAssistantEmptyPane`） |
+| `lib/ui/desktop/assistant/assistant_pane.dart`、`lib/ui/mobile/assistant_chat_screen.dart` | 1350 | 🔒 | 组合使用公共布局与组件 | 桌游多壳层装配页（阶段 1 已删除废弃 `_DesktopAssistantEmptyPane`） |
 
 ### 3.2 状态、协议与服务层（`lib/app/state/`、`lib/features/assistant/`）
 

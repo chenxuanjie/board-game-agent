@@ -1318,6 +1318,8 @@ void main() {
         find.byKey(ValueKey('assistant-conversation-$globalChat')),
         findsNothing,
       );
+      await tester.tap(draft);
+      await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(search, findsNothing);

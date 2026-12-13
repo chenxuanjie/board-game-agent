@@ -35,6 +35,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
   final _inspectorCloseFocus = FocusNode();
   final _historyToggleFocus = FocusNode();
   final _historyCloseFocus = FocusNode();
+  final _historySearch = AssistantHistorySearchController();
 
   @override
   AppController get controller => widget.controller;
@@ -136,7 +137,9 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
               },
               if (overlay)
                 const SingleActivator(LogicalKeyboardKey.escape): () =>
-                    _closeInspector(restoreFocus: true),
+                    _closeInspector(restoreFocus: true)
+              else if (showHistory)
+                _historySearch.escape: _historySearch.closeSearch,
             },
             child: Focus(
               autofocus: true,
@@ -171,6 +174,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                                 )
                               : null,
                           closeFocusNode: _historyCloseFocus,
+                          searchController: _historySearch,
                           onNewConversation: session.creating
                               ? null
                               : createConversation,
@@ -412,7 +416,8 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                   ),
                 ] else ...[
                   Expanded(
-                    child: ConversationTitleButton(
+                    child: AssistantHistoryButton(
+                      appearance: palette.assistantAppearance,
                       title: conversation.title,
                       tooltip: controller.copy.openConversations,
                       onPressed: () => showConversationDrawer(

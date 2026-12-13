@@ -72,7 +72,8 @@ SSE 解析通过公共助手的 `AgUiClient` 调用锁定的 `openai_dart`，中
 | --- | --- | --- |
 | 消息 | `AssistantMessageBubble` 渲染 Markdown、时间和操作区，支持停止后的部分回答同时显示复制、朗读和重试。消息入场、搜索高亮和减少动画共用一套逻辑 | [消息适配](../lib/ui/shared/assistant/message_bubble.dart)决定哪些操作可用，提供来源徽标、证据和 PDF 定位回调 |
 | 输入 | `AssistantInputState` 管理焦点、输入法组词、回车发送、换行、高度和长文编辑器。编辑器确认时核对会话和原文 | [输入栏](../lib/ui/shared/assistant/assistant_presentation.dart)提供模型选择、听写入口、四套皮肤和游戏快捷提问。草稿仍属于会话 |
-| 历史 | `AssistantHistoryList` 和 `AssistantHistoryRow` 按宿主提供的分组展示会话。搜索匹配标题或组名，临时展开匹配组，清空搜索后恢复折叠状态 | [桌面侧栏](../lib/ui/shared/assistant/desktop_conversation_sidebar.dart)按游戏和全局会话分组，[手机抽屉](../lib/ui/shared/assistant/conversation_drawer.dart)按日期分组。应用负责切换、确认删除和保存 |
+| 模型弹层 | `AssistantModelMenu` 处理搜索、服务选中提示、刷新和设置交互 | [模型适配](../lib/ui/shared/assistant/model_selector.dart)提供皮肤按钮、服务预设保护、模型范围、推理强度和服务等级 |
+| 历史 | `AssistantHistoryView` 复用 `AssistantHistoryList` 和 `AssistantHistoryRow`，`showAssistantHistorySheet` 处理弹出动效。搜索匹配标题或组名，清空后恢复折叠状态 | [桌游历史适配](../lib/ui/shared/assistant/conversation_drawer.dart)在桌面按游戏和通用会话分组，在抽屉按日期分组，负责切换、确认删除和保存 |
 | 布局 | `AssistantChatBody` 将标题、滚动消息区和底部输入区分开。桌面布局达到 980 逻辑像素可停靠历史栏，达到 1280 可停靠资料栏。收起历史栏时保留搜索内容并移除键盘焦点 | 桌游决定何时进入宽屏模式，管理规则依据侧栏、浮层、空间影院背景和返回焦点。配色与语言由[宿主适配](../lib/ui/shared/assistant/assistant_theme.dart)提供 |
 
 复验时先在宽屏搜索游戏名，收起再打开历史栏，然后清空搜索。切换到窄屏，检查快捷提问、输入法换行、停止生成后的操作和来源跳页。公共组件的边界用例见 `app_ai_assistant/test/assistant_shared_ui_test.dart`。桌游回归覆盖[会话菜单](../test/conversation_drawer_test.dart)、[滚动跟随](../test/assistant_scroll_follow_test.dart)与[皮肤切换](../test/skin_shop_test.dart)。

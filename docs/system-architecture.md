@@ -102,7 +102,8 @@ flowchart TD
 | 场景 | 责任与行为 |
 | --- | --- |
 | 提交与取消 | 同一会话阻止重复提交。发送后可输入下一条，旧请求失败时不会覆盖新草稿。重试成功复用配对问题的 ID，保留输入栏中尚未发送的内容。 |
-| 会话操作 | [历史抽屉](../lib/ui/shared/assistant/conversation_drawer.dart)、[桌面侧栏](../lib/ui/shared/assistant/desktop_conversation_sidebar.dart)和顶栏操作区共用会话管理逻辑。删除确认仍由界面展示，保存失败保留会话。用户主动切换时停止原生成并保留已有输出。 |
+| 模型选择 | [桌游适配器](../lib/ui/shared/assistant/model_selector.dart)将账号服务、自带密钥预设及支持的模型能力传给公共 `AssistantModelMenu`。服务保存和请求配置仍由宿主管理。 |
+| 会话操作 | [历史抽屉和桌面侧栏](../lib/ui/shared/assistant/conversation_drawer.dart)共用公共 `AssistantHistoryView`，通过桌游会话控制器操作会话。删除确认仍由界面展示，保存失败保留会话。用户主动切换时停止原生成并保留已有输出。 |
 | 听写 | 识别结果替换原选区。宽窄屏交接时沿用同一次听写，手动编辑、切换会话或退出助手后，旧结果失效。切账号仍由[原有流程](../lib/app/state/app_controller/identity_scope.dart)排空语音与写入任务。 |
 | 查找与通知 | [桌面](../lib/ui/desktop/workspace.dart)和[空间影院](../lib/ui/shared/spatial/spatial_workspace.dart)直接向会话控制器传递目标消息 ID。当前布局负责滚动，定位成功后高亮 3 秒。旧定位回调无法清除更新的高亮。 |
 | 皮肤 | 壁炉、霜雪、晴空与阿马尔菲海岸复用同一个输入框。皮肤只消费焦点、动画信号等呈现信息，不持有草稿或输入控制器。 |
