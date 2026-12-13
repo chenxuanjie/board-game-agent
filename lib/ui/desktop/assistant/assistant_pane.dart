@@ -54,7 +54,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
   @override
   Widget build(BuildContext context) {
     final conversation = controller.selectedConversation;
-    if (conversation == null) {
+    if (controller.isSwitchingIdentityScope || conversation == null) {
       return LayoutBuilder(
         builder: (context, constraints) {
           final width = widget.viewportWidth ?? constraints.maxWidth;
@@ -62,8 +62,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
           if (!workbench) {
             return AssistantBackdrop(
               controller: controller,
-              builder: (_) =>
-                  _DesktopAssistantEmptyPane(controller: controller),
+              builder: (_) => assistantLoading(),
             );
           }
           final palette = DesktopAssistantColors.palette(context);
@@ -73,8 +72,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
               color: palette.pageBackground,
               child: AssistantBackdrop(
                 controller: controller,
-                builder: (_) =>
-                    _DesktopAssistantEmptyPane(controller: controller),
+                builder: (_) => assistantLoading(),
               ),
             ),
           );
@@ -723,45 +721,3 @@ ButtonStyle _workbenchButtonStyle({Color? selectedBackground}) =>
       backgroundColor: selectedBackground,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     );
-
-class _DesktopAssistantEmptyPane extends StatelessWidget {
-  const _DesktopAssistantEmptyPane({required this.controller});
-
-  final AppController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final AppPalette palette = AppPalette.of(context);
-    final AppCopy copy = controller.copy;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(Icons.forum_outlined, size: 42, color: palette.primary),
-            const SizedBox(height: 14),
-            Text(
-              copy.desktopNoSession,
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              copy.desktopNoSessionHint,
-              textAlign: TextAlign.center,
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: palette.textSecondary),
-            ),
-            const SizedBox(height: 18),
-            FilledButton.icon(
-              onPressed: () => controller.openGlobalAssistant(),
-              icon: const Icon(Icons.auto_awesome_rounded),
-              label: Text(copy.desktopOpenGlobalAssistant),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}

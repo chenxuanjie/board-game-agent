@@ -648,7 +648,7 @@ class AppController extends ChangeNotifier {
 
   bool usesIndexedRulesForContext({required bool useGlobalMode}) =>
       usesIndexedRuleEvidence(
-        gameId: featuredGame.id,
+        gameId: (useGlobalMode ? selectedGame : assistantGame).id,
         answerMode: chatAnswerMode(useGlobalMode: useGlobalMode),
         useGlobalMode: useGlobalMode,
         useCurrentGameKnowledge: globalUseCurrentGameKnowledge,

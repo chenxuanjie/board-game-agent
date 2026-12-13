@@ -281,11 +281,17 @@ extension AppConversationController on AppController {
     return _messagesForContext(useGlobalMode: false);
   }
 
+  /// Browsing another title must not retarget a game chat or its next turn.
+  GameInfo get assistantGame {
+    final id = _conversations[_selectedConversationId]?.gameId;
+    if (id == null) return selectedGame;
+    return _games.where((game) => game.id == id).firstOrNull ??
+        GameInfo.empty();
+  }
+
   String _conversationIdForContext({required bool useGlobalMode}) {
     final selected = _conversations[_selectedConversationId];
-    if (selected != null &&
-        selected.isGlobal == useGlobalMode &&
-        (useGlobalMode || selected.gameId == selectedGame.id)) {
+    if (selected != null && selected.isGlobal == useGlobalMode) {
       return selected.id;
     }
     return useGlobalMode

@@ -18,7 +18,9 @@ import 'conversation_search_dialog.dart';
 /// the next layout can already be mounted by then.
 mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   AppController get controller;
-  bool get useGlobalMode => controller.selectedConversationIsGlobal;
+  bool get useGlobalMode =>
+      controller.selectedConversationId == null ||
+      controller.selectedConversationIsGlobal;
   String? get initialDraft => null;
   void onConversationChanged() {}
   void onSubmitting() {}
@@ -27,6 +29,28 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   String? get searchHighlight => session.highlight?.id;
   ({String id, int serial})? _shown;
   bool _changing = false;
+  bool _ensureScheduled = false;
+
+  // Also handles restored destinations and the first frame after an account
+  // switch. The workspace can be disposed or rebound before the callback.
+  Widget assistantLoading() {
+    final owner = controller;
+    final switching = owner.isSwitchingIdentityScope;
+    if (!switching && !_ensureScheduled) {
+      _ensureScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _ensureScheduled = false;
+        if (mounted) controller.ensureAssistantSession();
+      });
+    }
+    return Center(
+      child: CircularProgressIndicator(
+        semanticsLabel: switching
+            ? owner.copy.localized('正在切换账号会话', 'Switching accounts')
+            : owner.copy.localized('正在打开助手', 'Opening assistant'),
+      ),
+    );
+  }
 
   final draftController = TextEditingController();
   final scrollController = ScrollController(keepScrollOffset: false);

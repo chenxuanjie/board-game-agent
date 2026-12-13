@@ -75,6 +75,11 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
       AssistantBackdrop(controller: widget.controller, builder: _chat);
 
   Widget _chat(BuildContext context) {
+    if (widget.controller.isSwitchingIdentityScope ||
+        (widget.useGlobalMode &&
+            widget.controller.selectedConversation == null)) {
+      return assistantLoading();
+    }
     final backdrop = AssistantBackdrop.active(context);
     final controller = widget.controller;
     final copy = controller.copy;
@@ -352,7 +357,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
 
   String get _conversationContextKey =>
       widget.controller.selectedConversationId ??
-      (useGlobalMode ? 'global' : 'game:${widget.controller.selectedGame.id}');
+      (useGlobalMode ? 'global' : 'game:${widget.controller.assistantGame.id}');
 
   Future<void> _copyAssistantAnswer(String text) async {
     final String value = text.trim();
@@ -544,7 +549,7 @@ class _MessageList extends StatelessWidget {
                 compact: constraints.maxHeight - headerInset < 320,
                 gameTitle:
                     !useGlobalMode || controller.globalUseCurrentGameKnowledge
-                    ? controller.selectedGame.title
+                    ? controller.assistantGame.title
                     : null,
                 onPrompt: (prompt) => onQuickPrompt(prompt),
               ),

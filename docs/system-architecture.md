@@ -40,7 +40,7 @@ flowchart TD
 
 本节的 `AssistantWorkspace` 是桌游应用内的界面逻辑。小车使用的同名类来自公共包。两端共用协议层、会话交互状态和聊天界面组件。桌游控制器继承公共包的 `AssistantSessionState`，小车的公共工作区持有这个类的实例。两端还共用[可选服务](assistant-ag-ui.md#shared-services)，保留自己的数据库和业务规则。详见[阶段 2 的边界和验收](assistant-ag-ui.md#session-state)。
 
-[AppController](../lib/app/state/app_controller.dart) 持有 [AssistantSessionController](../lib/app/state/assistant_session_controller.dart)，与 [BrowseSession](../lib/app/state/browse_session.dart) 同级。切换宽窄屏时，原会话和生成任务继续存在。主动切换会话时，助手停止原会话的生成，保留已收到的回答，并为可重试的回答显示重试按钮。
+[AppController](../lib/app/state/app_controller.dart) 持有 [AssistantSessionController](../lib/app/state/assistant_session_controller.dart)，与 [BrowseSession](../lib/app/state/browse_session.dart) 同级。桌面、空间影院和手机通过 [ensureAssistantSession](../lib/app/state/app_controller/assistant.dart) 返回当前会话。没有可用会话时，助手在账号切换完成后创建未保存的通用草稿。切换宽窄屏、返回首页或浏览其他桌游时，原会话和生成任务继续存在。桌游会话按绑定的游戏回答，通用会话开启“参考当前桌游资料”后，下一轮提问才使用新浏览的桌游。主动切换会话时，助手停止原会话的生成，保留已收到的回答，并为可重试的回答显示重试按钮。
 
 ```mermaid
 flowchart TD

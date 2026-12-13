@@ -90,7 +90,7 @@ extension AppAssistantController on AppController {
     if (_switchingIdentityScope) {
       throw StateError('Account transition in progress');
     }
-    final gameId = useGlobalMode ? null : selectedGame.id;
+    final gameId = useGlobalMode ? null : assistantGame.id;
     if (!useGlobalMode && !hasGames) throw StateError('No game selected');
     final pending = _conversations.values
         .where(
@@ -121,15 +121,17 @@ extension AppAssistantController on AppController {
   }
 
   void selectGame(String gameId) {
-    if (_switchingIdentityScope) return;
-    final bool gameChanged = _selectedGameId != gameId;
-    final String previousConversationId = _selectedConversationId ?? '';
-    if (gameChanged) _stopGenerationForKey(previousConversationId);
+    if (_switchingIdentityScope || _selectedGameId == gameId) return;
     _selectedGameId = gameId;
-    _selectConversationInternal(_conversationKeyForGameId(gameId));
-    if (gameChanged || previousConversationId != _selectedConversationId) {
-      _notifyListeners();
-    }
+    _notifyListeners();
+  }
+
+  /// Returning to the workspace is not an explicit conversation switch.
+  void ensureAssistantSession() {
+    if (_controllerDisposed || _switchingIdentityScope) return;
+    final current = _conversations[_selectedConversationId];
+    if (current != null && _isConversationAvailable(current)) return;
+    _openGlobalAssistant(preserveCurrentRun: true);
   }
 
   /// Opens the game-scoped assistant, using an unsent workspace when needed.
@@ -497,7 +499,7 @@ extension AppAssistantController on AppController {
     final List<ChatMessage> messages = _messagesForContext(
       useGlobalMode: useGlobalMode,
     );
-    final GameInfo contextGame = selectedGame;
+    final GameInfo contextGame = useGlobalMode ? selectedGame : assistantGame;
     final epoch = _identityScopeEpoch;
     final providerId = _providerConversationId(conversationId);
     await stopGenerating(useGlobalMode: useGlobalMode);
@@ -540,7 +542,7 @@ extension AppAssistantController on AppController {
     }
     _lastPromptSaveError = null;
     final AiApiConfig requestConfig = _aiApiConfig;
-    final GameInfo game = featuredGame;
+    final GameInfo game = useGlobalMode ? selectedGame : assistantGame;
     final bool useCurrentGameKnowledge = useGlobalMode
         ? globalUseCurrentGameKnowledge
         : assistantKnowledgeAvailable;

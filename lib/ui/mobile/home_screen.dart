@@ -156,10 +156,7 @@ class _HomeScreenState extends State<HomeScreen> {
               currentIndex: _tab,
               copy: copy,
               onTap: (index) {
-                if (index == 2 &&
-                    widget.controller.selectedConversation?.isGlobal != true) {
-                  widget.controller.openGlobalAssistant();
-                }
+                if (index == 2) widget.controller.ensureAssistantSession();
                 setState(() => _tab = index);
                 widget.controller.browseSession.destination = const [
                   'home',
@@ -261,9 +258,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openAi() {
-    if (widget.controller.selectedConversation?.isGlobal != true) {
-      widget.controller.openGlobalAssistant();
-    }
+    widget.controller.ensureAssistantSession();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => UniversalAiScreen(controller: widget.controller),

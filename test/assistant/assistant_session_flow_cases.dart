@@ -43,7 +43,169 @@ Future<void> _mountResponsiveAssistant(
   }
 }
 
+class _AccountDraftStore extends MemoryConversationStore {
+  @override
+  ConversationStore forIdentityScope(
+    String? userId, {
+    BoardPersonalStore? store,
+  }) => MemoryConversationStore();
+}
+
 void _assistantSessionFlowTests() {
+  _uiTest('global knowledge follows browsing on the next turn only', (
+    tester,
+  ) async {
+    final ai = _SessionStreams();
+    final controller = await _controller(MemoryConversationStore(), ai: ai);
+    addTearDown(controller.dispose);
+    await controller.saveAiApiConfig(
+      controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+    );
+    controller.ensureAssistantSession();
+    final id = controller.selectedConversationId;
+    await controller.setGlobalUseCurrentGameKnowledge(true);
+    final original = controller.selectedGame.id;
+    final other = controller.games.firstWhere((g) => g.id != original);
+    for (final game in [original, other.id]) {
+      final run = controller.sendPrompt('about $game', useGlobalMode: true);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(ai.gameIds.last, game);
+      expect(ai.usesGameKnowledge.last, isTrue);
+      controller.selectGame(other.id);
+      controller.ensureAssistantSession();
+      expect(controller.selectedConversationId, id);
+      expect(controller.isSendingForContext(useGlobalMode: true), isTrue);
+      final stream = ai.requests.last.events;
+      stream.add(
+        BoardGameAiStreamEvent(
+          answer: BoardGameAiAnswer(
+            text: game,
+            source: AnswerSource.generalAdvice,
+          ),
+          isDone: true,
+        ),
+      );
+      await stream.close();
+      await tester.pump(const Duration(milliseconds: 300));
+      await run;
+    }
+    expect(ai.gameIds, [original, other.id]);
+  });
+
+  _uiTest(
+    'restored desktop assistant creates a draft again after account change',
+    (tester) async {
+      final store = _AccountDraftStore();
+      final controller = await _controller(store);
+      addTearDown(controller.dispose);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      controller.browseSession.destination = 'assistant';
+      expect(controller.selectedConversation, isNull);
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          home: DesktopWorkspace(controller: controller, onOpenAbout: () {}),
+        ),
+      );
+      await _settleAssistant(tester);
+      final field = find.byKey(const ValueKey('assistant-draft'));
+      expect(field, findsOneWidget);
+      expect(controller.selectedConversation?.isDraft, isTrue);
+      expect(controller.selectedConversationIsGlobal, isTrue);
+      expect(store.writes, 0);
+      await tester.enterText(field, 'private draft');
+      final change = controller.switchIdentityScope('next');
+      controller.ensureAssistantSession();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(controller.isSwitchingIdentityScope, isFalse);
+      await change;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(controller.identityUserId, 'next');
+      expect(controller.selectedConversation?.isDraft, isTrue);
+      expect(controller.selectedConversationIsGlobal, isTrue);
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  for (final spatial in [false, true]) {
+    _uiTest('home and game browsing preserve streaming chat spatial=$spatial', (
+      tester,
+    ) async {
+      final ai = _SessionStreams();
+      final controller = await _controller(MemoryConversationStore(), ai: ai);
+      addTearDown(controller.dispose);
+      await _mountResponsiveAssistant(tester, controller, spatial: spatial);
+      if (!spatial) {
+        await tester.binding.setSurfaceSize(const Size(390, 844));
+        await _settleAssistant(tester);
+      }
+      controller.openGameAssistant('puerto-rico');
+      await _settleAssistant(tester);
+      final id = controller.selectedConversationId;
+      final field = find.byKey(const ValueKey('assistant-draft'));
+      final run = controller.sendPrompt('question');
+      await tester.pump(const Duration(milliseconds: 250));
+      final stream = ai.requests.single.events;
+      stream.add(const BoardGameAiStreamEvent(delta: 'first'));
+      await tester.pump(const Duration(milliseconds: 100));
+      tester.widget<TextField>(field).controller!.text = 'draft';
+      Future<void> navigate(String target) async {
+        final button = find.byKey(
+          ValueKey(spatial ? 'spatial-menu-$target' : 'mobile-tab-$target'),
+        );
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+
+      await navigate('home');
+      expect(field, findsNothing);
+      final other = controller.games.firstWhere((g) => g.id != 'puerto-rico');
+      controller.selectGame(other.id);
+      expect(controller.selectedGame.id, other.id);
+      expect(controller.selectedConversationId, id);
+      expect(controller.isSendingForContext(useGlobalMode: false), isTrue);
+      stream.add(const BoardGameAiStreamEvent(delta: ' second'));
+      await navigate(spatial ? 'assistant' : 'ai');
+      expect(controller.selectedConversationId, id);
+      expect(controller.isSendingForContext(useGlobalMode: false), isTrue);
+      expect(tester.widget<TextField>(field).controller!.text, 'draft');
+      expect(
+        controller.messagesForContext(useGlobalMode: false).last.text,
+        'first second',
+      );
+      BoardGameAiStreamEvent finish(String text) => BoardGameAiStreamEvent(
+        answer: BoardGameAiAnswer(
+          text: text,
+          source: AnswerSource.generalAdvice,
+        ),
+        isDone: true,
+      );
+      stream.add(finish('first second'));
+      await stream.close();
+      await tester.pump(const Duration(milliseconds: 300));
+      await run;
+      expect(
+        controller.messagesForContext(useGlobalMode: false).last.text,
+        'first second',
+      );
+      final next = controller.sendPrompt('next');
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(ai.gameIds.last, 'puerto-rico');
+      expect(ai.requests, hasLength(2));
+      ai.requests.last.events.add(finish('done'));
+      await ai.requests.last.events.close();
+      await tester.pump(const Duration(milliseconds: 300));
+      await next;
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   for (final spatial in [false, true]) {
     _uiTest(
       'stream across breakpoints and switch via drawer and sidebar spatial=$spatial',
@@ -165,6 +327,8 @@ void _assistantSessionFlowTests() {
 }
 
 class _SessionStreams extends _UnusedAi {
+  final gameIds = <String>[];
+  final usesGameKnowledge = <bool>[];
   final requests =
       <({String prompt, StreamController<BoardGameAiStreamEvent> events})>[];
 
@@ -184,6 +348,8 @@ class _SessionStreams extends _UnusedAi {
     Future<void>? abortTrigger,
   }) {
     final events = StreamController<BoardGameAiStreamEvent>();
+    gameIds.add(game.id);
+    usesGameKnowledge.add(useCurrentGameKnowledge);
     requests.add((prompt: prompt, events: events));
     return events.stream;
   }

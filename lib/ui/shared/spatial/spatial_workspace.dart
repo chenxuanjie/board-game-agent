@@ -134,7 +134,7 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
       if (menu == 'games') _restoreLibrarySearch();
     });
     if (menu == 'games') unawaited(c.checkForLibraryUpdatesQuick());
-    if (menu == 'assistant') c.openGlobalAssistant();
+    if (menu == 'assistant') c.ensureAssistantSession();
   }
 
   void _openGame(GameInfo game) {

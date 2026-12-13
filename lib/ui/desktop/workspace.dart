@@ -159,11 +159,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     _coverGeneration++;
     _coverFlight = null;
     _dismissSearch(clearQuery: true);
-    if (page == 'assistant' &&
-        (widget.controller.selectedConversation == null ||
-            !widget.controller.hasGames)) {
-      widget.controller.openGlobalAssistant();
-    }
+    if (page == 'assistant') widget.controller.ensureAssistantSession();
     setState(() {
       _page = page;
       _initialDetailGame = null;

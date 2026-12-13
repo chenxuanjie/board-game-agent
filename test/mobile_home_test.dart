@@ -607,6 +607,7 @@ void main() {
         controller.selectedConversation?.gameId,
         controller.games.first.id,
       );
+      final gameChatId = controller.selectedConversationId!;
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('返回'));
@@ -629,7 +630,11 @@ void main() {
       );
       expect(find.byIcon(Icons.delete_sweep_rounded), findsNothing);
       expect(find.text('语音已准备好'), findsNothing);
-      expect(controller.selectedConversation?.isGlobal, isTrue);
+      expect(controller.selectedConversationId, gameChatId);
+      expect(
+        controller.selectedConversation?.gameId,
+        controller.games.first.id,
+      );
       expect(find.text('打开现有 AI 助手'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.tap(find.byKey(const ValueKey('mobile-tab-mine')));
@@ -641,6 +646,7 @@ void main() {
         await controller.saveAiApiConfig(
           controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
         );
+        controller.openGlobalAssistant();
         await controller.sendPrompt('已有对话用于历史导航', useGlobalMode: true);
       });
       await tester.pumpAndSettle();
