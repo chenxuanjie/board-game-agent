@@ -17,9 +17,9 @@ class _ContentDesignController extends AppController {
         preferencesService: _ContentDesignPreferences(),
         aiService: _UnusedAiService(),
         gameManifestService: FixtureGameManifestService(),
-        remoteAssetService: _NoNetworkAssetService(),
+        remoteAssetService: EmptyAssetCache(),
         speechService: SpeechService(),
-        ttsService: _UnavailableTtsService(),
+        ttsService: UnavailableTts(),
       );
 
   @override

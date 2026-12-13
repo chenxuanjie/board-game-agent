@@ -1,3 +1,4 @@
+import 'support/memory_conversation_store.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -7,7 +8,6 @@ import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
 import 'package:board_game_agent/features/assistant/models/ai_conversation.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
 import 'package:board_game_agent/features/assistant/services/board_history_storage.dart';
-import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -67,7 +67,7 @@ void main() {
   test(
     'guest v4 preserves untouched threads and ignores a failed delete and draft selection',
     () async {
-      final store = _Snapshots();
+      final store = MemoryConversationStore();
       final history = BoardHistoryStorage(store);
       final now = DateTime.utc(2026);
       AiConversation chat(String id, {bool draft = false}) => AiConversation(
@@ -92,7 +92,7 @@ void main() {
         'draft': chat('draft', draft: true),
       };
       await history.persist(chats, selectedId: 'a');
-      expect(jsonDecode(store.data!)['version'], 4);
+      expect(jsonDecode(store.value!)['version'], 4);
       final first = (await history.readProjection())!;
       expect(first.selection, 'a');
       expect(first.updated.keys, unorderedEquals(['a', 'b']));
@@ -116,16 +116,4 @@ void main() {
       expect((await history.readProjection())!.updated.keys, ['b']);
     },
   );
-}
-
-class _Snapshots extends ConversationStore {
-  String? data;
-  bool fail = false;
-  @override
-  Future<String?> load() async => data;
-  @override
-  Future<void> save(String payload) async {
-    if (fail) throw StateError('write failed');
-    data = payload;
-  }
 }

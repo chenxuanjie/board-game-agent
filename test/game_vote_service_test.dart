@@ -1,17 +1,17 @@
+import 'support/memory_vote_preferences.dart';
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:board_game_agent/features/games/models/game_vote_record.dart';
 import 'package:board_game_agent/features/games/services/game_vote_service.dart';
 import 'package:board_game_agent/features/games/services/remote_game_vote_store.dart';
-import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
     'explicit votes leave the durable ballot unchanged on replay or cancellation',
     () async {
-      final prefs = _Preferences();
+      final prefs = MemoryVotePreferences();
       final votes = GameVoteService(preferences: prefs);
       addTearDown(votes.dispose);
       await votes.load();
@@ -39,7 +39,7 @@ void main() {
   test(
     'public aggregate cannot overwrite an unreadable ballot cache',
     () async {
-      final prefs = _Preferences()..data = '{';
+      final prefs = MemoryVotePreferences()..data = '{';
       final votes = GameVoteService(preferences: prefs);
       addTearDown(votes.dispose);
       await expectLater(
@@ -52,7 +52,7 @@ void main() {
     },
   );
   test('offline vote and cancellation persist across restarts', () async {
-    final prefs = _Preferences();
+    final prefs = MemoryVotePreferences();
     final votes = _service(prefs);
     await votes.load();
     final installationId = jsonDecode(prefs.data!)['ballot']['deviceId'];
@@ -71,7 +71,7 @@ void main() {
   });
 
   test('local write failure does not change vote or upload', () async {
-    final prefs = _Preferences();
+    final prefs = MemoryVotePreferences();
     final cloud = _Cloud();
     final votes = _service(prefs, () => _Remote(cloud));
     await votes.load();
@@ -86,7 +86,7 @@ void main() {
   });
 
   test('corrupt local data remains intact and can be retried', () async {
-    final prefs = _Preferences()..data = '{broken';
+    final prefs = MemoryVotePreferences()..data = '{broken';
     final votes = _service(prefs);
     await votes.load();
     expect(votes.ready, isFalse);
@@ -101,8 +101,8 @@ void main() {
     'two devices merge votes, retries are idempotent, cancellation propagates',
     () async {
       final cloud = _Cloud();
-      final first = _service(_Preferences(), () => _Remote(cloud));
-      final second = _service(_Preferences(), () => _Remote(cloud));
+      final first = _service(MemoryVotePreferences(), () => _Remote(cloud));
+      final second = _service(MemoryVotePreferences(), () => _Remote(cloud));
       await first.load();
       await second.load();
       await first.toggle('splendor');
@@ -125,7 +125,7 @@ void main() {
 
   test('offline cancellation keeps cached votes from other devices', () async {
     final cloud = _Cloud();
-    final prefs = _Preferences();
+    final prefs = MemoryVotePreferences();
     final votes = _service(prefs, () => _Remote(cloud));
     cloud.ballots['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'] = GameVoteBallot(
       deviceId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
@@ -156,7 +156,7 @@ void main() {
     'vote during an in-flight sync is not overwritten and gets uploaded',
     () async {
       final cloud = _Cloud()..gate = Completer<void>();
-      final votes = _service(_Preferences(), () => _Remote(cloud));
+      final votes = _service(MemoryVotePreferences(), () => _Remote(cloud));
       await votes.load();
       final sync = votes.sync();
       await Future<void>.delayed(Duration.zero);
@@ -181,7 +181,7 @@ void main() {
     var endpoint = firstCloud;
     var scope = 'first';
     final votes = _service(
-      _Preferences(),
+      MemoryVotePreferences(),
       () => _Remote(endpoint, scope: scope),
     );
     await votes.sync();
@@ -198,7 +198,7 @@ void main() {
 
   test('disposing cancels retries and ignores late remote results', () async {
     final cloud = _Cloud()..gate = Completer<void>();
-    final votes = _service(_Preferences(), () => _Remote(cloud));
+    final votes = _service(MemoryVotePreferences(), () => _Remote(cloud));
     await votes.load();
     final sync = votes.sync();
     await Future<void>.delayed(Duration.zero);
@@ -246,7 +246,7 @@ void main() {
       final newCloud = _Cloud();
       var useOld = true;
       final votes = _service(
-        _Preferences(),
+        MemoryVotePreferences(),
         () => _Remote(
           useOld ? oldCloud : newCloud,
           scope: useOld ? 'old' : 'new',
@@ -267,7 +267,7 @@ void main() {
 }
 
 GameVoteService _service(
-  _Preferences prefs, [
+  MemoryVotePreferences prefs, [
   RemoteGameVoteStore? Function()? remote,
 ]) {
   late final GameVoteService service;
@@ -283,18 +283,6 @@ GameVoteService _service(
   );
   addTearDown(service.dispose);
   return service;
-}
-
-class _Preferences extends PreferencesService {
-  String? data;
-  bool failWrite = false;
-  @override
-  Future<String?> loadGameVoteCache() async => data;
-  @override
-  Future<void> saveGameVoteCache(String value) async {
-    if (failWrite) throw StateError('Local storage unavailable');
-    data = value;
-  }
 }
 
 class _Cloud {

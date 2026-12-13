@@ -1,3 +1,4 @@
+import 'support/voice_fakes.dart';
 import 'support/pump_local_commit.dart';
 import 'support/catalog_fixture.dart';
 import 'dart:async';
@@ -576,7 +577,7 @@ AppController _controller(
   gameManifestService: manifests,
   remoteAssetService: remote ?? RemoteAssetService(),
   speechService: speech ?? _Speech(),
-  ttsService: tts ?? _Tts(),
+  ttsService: tts ?? SilentTts(),
   conversationStore: const ConversationStore(browserStorage: true),
 );
 
@@ -654,7 +655,7 @@ class _CountingSpeech extends _Speech {
   }
 }
 
-class _RetryTts extends _Tts {
+class _RetryTts extends SilentTts {
   int calls = 0;
   @override
   Future<void> initialize(AppLanguage language) async {
@@ -707,22 +708,9 @@ class _ReplyAi extends _Ai {
   }
 }
 
-class _Speech extends SpeechService {
+class _Speech extends NoopCancelSpeech {
   @override
   Future<bool> initialize({VoidCallback? onListeningStopped}) async => false;
-  @override
-  Future<void> cancelListening() async {}
-}
-
-class _Tts extends TtsService {
-  @override
-  bool get isAvailable => false;
-  @override
-  Future<void> initialize(AppLanguage language) async {}
-  @override
-  Future<void> setLanguage(AppLanguage language) async {}
-  @override
-  Future<void> stop() async {}
 }
 
 class _Store implements WebDavSettingsStore {

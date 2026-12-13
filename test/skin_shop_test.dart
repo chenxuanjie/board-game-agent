@@ -1,3 +1,5 @@
+import 'support/asset_fakes.dart';
+import 'support/voice_fakes.dart';
 import 'dart:io';
 import 'dart:ui' show FragmentProgram, ImageByteFormat, PointerDeviceKind;
 
@@ -6,10 +8,6 @@ import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/core/theme/color_scheme_option.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'package:board_game_agent/features/assistant/services/tts_service.dart';
-import 'package:board_game_agent/features/library/models/asset_source_config.dart';
-import 'package:board_game_agent/features/library/models/cached_asset.dart';
-import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/skins/models/skin_shop_models.dart';
 import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
@@ -40,30 +38,12 @@ AppController _createController() => AppController(
   preferencesService: PreferencesService(),
   aiService: _UnusedAiService(),
   gameManifestService: FixtureGameManifestService(),
-  remoteAssetService: _NoNetworkAssetService(),
+  remoteAssetService: EmptyAssetCache(),
   speechService: SpeechService(),
-  ttsService: _UnavailableTtsService(),
+  ttsService: UnavailableTts(),
 );
 
 class _UnusedAiService extends Fake implements AiService {}
-
-class _UnavailableTtsService extends TtsService {
-  @override
-  bool get isAvailable => false;
-}
-
-class _NoNetworkAssetService extends RemoteAssetService {
-  @override
-  Future<File?> cachedFileFor(String remotePath) async => null;
-
-  @override
-  Future<CachedAsset?> ensureCached({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-    bool forceRefresh = false,
-    bool allowCachedFallback = true,
-  }) async => null;
-}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

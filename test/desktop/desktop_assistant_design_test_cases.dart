@@ -5,8 +5,8 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
     _assistantDesignTest(
       'long history is lazy and reaches both ends (mobile=$mobile)',
       (tester) async {
-        final store = _WorkspaceConversationStore()
-          .._payload = jsonEncode({
+        final store = MemoryConversationStore()
+          ..value = jsonEncode({
             'version': 4,
             'selectedConversationId': 'global',
             'conversations': {
@@ -33,7 +33,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         final controller = (await tester.runAsync(() async {
           final controller = await _createController(
             conversationStore: store,
-            ttsService: _UnavailableTtsService(),
+            ttsService: UnavailableTts(),
           );
           await controller.initialize();
           return controller;
@@ -106,7 +106,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         () => _createController(
           aiService: ai,
           preferencesService: _InMemoryPreferencesService(),
-          ttsService: _UnavailableTtsService(),
+          ttsService: UnavailableTts(),
         ),
       );
       addTearDown(controller!.dispose);
@@ -314,7 +314,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         () => _createController(
           aiService: ai,
           preferencesService: _InMemoryPreferencesService(),
-          ttsService: _UnavailableTtsService(),
+          ttsService: UnavailableTts(),
         ),
       );
       addTearDown(controller!.dispose);
@@ -713,11 +713,11 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       final controller = AppController(
         preferencesService: preferences,
         aiService: _FakeAiService(),
-        conversationStore: _WorkspaceConversationStore(),
+        conversationStore: MemoryConversationStore(),
         gameManifestService: FixtureGameManifestService(),
-        remoteAssetService: _NoNetworkAssetService(),
+        remoteAssetService: OfflineAssets(),
         speechService: SpeechService(),
-        ttsService: _UnavailableTtsService(),
+        ttsService: UnavailableTts(),
       );
       addTearDown(controller.dispose);
       await tester.runAsync(controller.reloadGames);
@@ -803,11 +803,11 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       final controller = AppController(
         preferencesService: preferences,
         aiService: _FakeAiService(),
-        conversationStore: _WorkspaceConversationStore(),
+        conversationStore: MemoryConversationStore(),
         gameManifestService: FixtureGameManifestService(),
-        remoteAssetService: _NoNetworkAssetService(),
+        remoteAssetService: OfflineAssets(),
         speechService: SpeechService(),
-        ttsService: _UnavailableTtsService(),
+        ttsService: UnavailableTts(),
       );
       await tester.runAsync(controller.reloadGames);
       addTearDown(controller.dispose);
@@ -996,11 +996,11 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
     final controller = AppController(
       preferencesService: _InMemoryPreferencesService(),
       aiService: _FakeAiService(),
-      conversationStore: _WorkspaceConversationStore(),
+      conversationStore: MemoryConversationStore(),
       gameManifestService: FixtureGameManifestService(),
-      remoteAssetService: _NoNetworkAssetService(),
+      remoteAssetService: OfflineAssets(),
       speechService: SpeechService(),
-      ttsService: _UnavailableTtsService(),
+      ttsService: UnavailableTts(),
     );
     await tester.runAsync(controller.reloadGames);
     addTearDown(controller.dispose);
@@ -1172,8 +1172,8 @@ class _SourcePreviewController extends AppController {
         aiService: _FakeAiService(),
         gameManifestService: FixtureGameManifestService(),
         speechService: SpeechService(),
-        ttsService: _UnavailableTtsService(),
-        remoteAssetService: _NoNetworkAssetService(),
+        ttsService: UnavailableTts(),
+        remoteAssetService: OfflineAssets(),
       ) {
     configureApplicationLibrary(Uri.parse('https://catalog.example'));
   }

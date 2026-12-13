@@ -1,3 +1,4 @@
+import 'support/voice_fakes.dart';
 import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
@@ -12,7 +13,6 @@ import 'package:board_game_agent/features/assistant/models/rule_citation.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'package:board_game_agent/features/assistant/services/tts_service.dart';
 import 'package:board_game_agent/features/library/models/asset_source_config.dart';
 import 'package:board_game_agent/features/library/models/cached_asset.dart';
 import 'package:board_game_agent/features/library/models/desktop_library_resource.dart';
@@ -411,7 +411,7 @@ class _Controller extends AppController {
         gameManifestService: FixtureGameManifestService(),
         remoteAssetService: _Assets(),
         speechService: speech,
-        ttsService: _Tts(),
+        ttsService: NoopStopTts(),
         conversationStore: _Store(),
       );
   List<ChatMessage>? history;
@@ -472,11 +472,6 @@ class _Store extends ConversationStore {
 class _Ai extends Fake implements AiService {
   @override
   void dispose() {}
-}
-
-class _Tts extends TtsService {
-  @override
-  Future<void> stop() async {}
 }
 
 class _Assets extends RemoteAssetService {

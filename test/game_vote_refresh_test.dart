@@ -1,9 +1,9 @@
+import 'support/memory_vote_preferences.dart';
 import 'dart:async';
 
 import 'package:board_game_agent/features/games/models/game_vote_record.dart';
 import 'package:board_game_agent/features/games/services/game_vote_service.dart';
 import 'package:board_game_agent/features/games/services/remote_game_vote_store.dart';
-import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -12,7 +12,7 @@ void main() {
     () async {
       final remote = _HeldCoordinator();
       final votes = GameVoteService(
-        preferences: _MemoryPreferences(),
+        preferences: MemoryVotePreferences(),
         remoteProvider: () => remote,
       );
       addTearDown(votes.dispose);
@@ -25,16 +25,6 @@ void main() {
       expect(remote.uploads, 0);
     },
   );
-}
-
-class _MemoryPreferences extends PreferencesService {
-  String? data;
-  @override
-  Future<String?> loadGameVoteCache() async => data;
-  @override
-  Future<void> saveGameVoteCache(String value) async {
-    data = value;
-  }
 }
 
 class _HeldCoordinator implements RemoteGameVoteStore {

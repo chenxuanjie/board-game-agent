@@ -9,7 +9,7 @@ void _assistantAccessibilityTests() {
           (tester) async {
             final semantics = tester.ensureSemantics();
             try {
-              final controller = await _controller(_MemoryStore());
+              final controller = await _controller(MemoryConversationStore());
               addTearDown(controller.dispose);
               controller.openGlobalAssistant();
               await controller.saveAiApiConfig(
@@ -64,7 +64,7 @@ void _assistantAccessibilityTests() {
     final semantics = tester.ensureSemantics();
     try {
       final ai = _SessionStreams();
-      final controller = await _controller(_MemoryStore(), ai: ai);
+      final controller = await _controller(MemoryConversationStore(), ai: ai);
       addTearDown(controller.dispose);
       await controller.setColorScheme(ColorSchemeOption.spatialCinema);
       controller.openGlobalAssistant();

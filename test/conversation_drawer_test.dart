@@ -1,3 +1,6 @@
+import 'support/asset_fakes.dart';
+import 'support/memory_conversation_store.dart';
+import 'support/voice_fakes.dart';
 import 'support/catalog_fixture.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -27,11 +30,8 @@ import 'package:board_game_agent/features/assistant/models/board_game_ai_answer.
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'package:board_game_agent/features/assistant/services/tts_service.dart';
 import 'package:board_game_agent/features/games/models/game_info.dart';
 import 'package:board_game_agent/features/library/models/asset_source_config.dart';
-import 'package:board_game_agent/features/library/models/cached_asset.dart';
-import 'package:board_game_agent/features/library/models/remote_asset_file.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/skins/models/skin_shop_models.dart';
@@ -201,7 +201,7 @@ void main() {
     _uiTest(
       'new action reuses an unsent draft and first send preserves the input desktop=$desktop',
       (tester) async {
-        final store = _MemoryStore();
+        final store = MemoryConversationStore();
         final controller = await _controller(store);
         addTearDown(controller.dispose);
         controller.openGlobalAssistant();
@@ -286,7 +286,7 @@ void main() {
             ),
           ),
         );
-        final store = _MemoryStore()
+        final store = MemoryConversationStore()
           ..value = jsonEncode({
             'version': 4,
             'selectedConversationId': 'global',
@@ -383,7 +383,7 @@ void main() {
       tester,
     ) async {
       final ai = _DelayedAi(honorAbort: true);
-      final controller = await _controller(_MemoryStore(), ai: ai);
+      final controller = await _controller(MemoryConversationStore(), ai: ai);
       addTearDown(controller.dispose);
       await _mountResponsiveAssistant(tester, controller, spatial: spatial);
       final field = find.byKey(const ValueKey('assistant-draft'));
@@ -446,7 +446,7 @@ void main() {
   _uiTest('game assistant opened as a page has a working back button', (
     tester,
   ) async {
-    final controller = await _controller(_MemoryStore());
+    final controller = await _controller(MemoryConversationStore());
     addTearDown(controller.dispose);
     controller.openGameAssistant('puerto-rico');
     await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -481,7 +481,7 @@ void main() {
   _uiTest(
     'compact assistant remains usable with large text and a short viewport',
     (tester) async {
-      final controller = await _controller(_MemoryStore());
+      final controller = await _controller(MemoryConversationStore());
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
       await _mount(tester, controller, const Size(320, 600), textScale: 1.5);
@@ -529,7 +529,7 @@ void main() {
   _uiTest('header buttons respond to press and return to their original size', (
     tester,
   ) async {
-    final controller = await _controller(_MemoryStore());
+    final controller = await _controller(MemoryConversationStore());
     addTearDown(controller.dispose);
     controller.openGlobalAssistant();
     await _mount(tester, controller, const Size(320, 700));
@@ -606,7 +606,7 @@ void main() {
   test(
     'new topics isolate messages and restore alongside v4 conversations',
     () async {
-      final store = _MemoryStore();
+      final store = MemoryConversationStore();
       final ai = _DelayedAi();
       final controller = await _controller(store, ai: ai);
       controller.openGameAssistant('puerto-rico');
@@ -662,7 +662,7 @@ void main() {
   test(
     'repeated new actions remain transient until a valid nonempty send',
     () async {
-      final store = _MemoryStore();
+      final store = MemoryConversationStore();
       final controller = await _controller(store);
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
@@ -736,7 +736,9 @@ void main() {
       () async {
         final ai = _DelayedAi();
         final controller = await _controller(
-          change == 'select' ? _usedConversationStore() : _MemoryStore(),
+          change == 'select'
+              ? _usedConversationStore()
+              : MemoryConversationStore(),
           ai: ai,
         );
         if (change == 'select') await controller.initialize();
@@ -836,7 +838,7 @@ void main() {
     _uiTest('unsaved chat warning retries on both layouts desktop=$desktop', (
       tester,
     ) async {
-      final store = _MemoryStore();
+      final store = MemoryConversationStore();
       final ai = _DelayedAi();
       final controller = await _controller(store, ai: ai);
       addTearDown(controller.dispose);
@@ -880,7 +882,7 @@ void main() {
     _uiTest(
       'delete entry confirms, retries and clears deleted drafts desktop=$desktop',
       (tester) async {
-        final store = _MemoryStore();
+        final store = MemoryConversationStore();
         final controller = await _controller(store);
         addTearDown(controller.dispose);
         controller.openGlobalAssistant();
@@ -960,7 +962,7 @@ void main() {
     'desktop answer copies to clipboard and hides unavailable speech',
     (tester) async {
       final ai = _DelayedAi(honorAbort: true);
-      final controller = await _controller(_MemoryStore(), ai: ai);
+      final controller = await _controller(MemoryConversationStore(), ai: ai);
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
       await controller.saveAiApiConfig(
@@ -1012,7 +1014,7 @@ void main() {
           return cleanup.future;
         },
       );
-      final controller = await _controller(_MemoryStore(), ai: ai);
+      final controller = await _controller(MemoryConversationStore(), ai: ai);
       addTearDown(controller.dispose);
       await controller.saveAiApiConfig(
         controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
@@ -1055,7 +1057,7 @@ void main() {
           cancellations++;
         },
       );
-      final controller = await _controller(_MemoryStore(), ai: ai);
+      final controller = await _controller(MemoryConversationStore(), ai: ai);
       addTearDown(controller.dispose);
       await controller.saveAiApiConfig(
         controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
@@ -1089,7 +1091,7 @@ void main() {
   _uiTest('phone drawer switches scope and restores drafts at 320px', (
     tester,
   ) async {
-    final store = _MemoryStore();
+    final store = MemoryConversationStore();
     final controller = await _controller(store);
     addTearDown(controller.dispose);
     controller.openGameAssistant('puerto-rico');
@@ -1147,7 +1149,7 @@ void main() {
   _uiTest(
     'unsent workspace needs no record write and escape restores the page',
     (tester) async {
-      final store = _MemoryStore();
+      final store = MemoryConversationStore();
       final controller = await _controller(store);
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
@@ -1199,7 +1201,7 @@ void main() {
     _uiTest('desktop history fits scaled English text at $size', (
       tester,
     ) async {
-      final controller = await _controller(_MemoryStore());
+      final controller = await _controller(MemoryConversationStore());
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
       controller.openGameAssistant('puerto-rico');
@@ -1247,7 +1249,7 @@ void main() {
   _uiTest(
     'workbench keeps the editor through panels, filters and window breakpoints',
     (tester) async {
-      final controller = await _controller(_MemoryStore());
+      final controller = await _controller(MemoryConversationStore());
       addTearDown(controller.dispose);
       controller.openGameAssistant('puerto-rico');
       await _submitQuestion(controller);
@@ -1424,7 +1426,7 @@ void main() {
           ),
         ],
       );
-      final store = _MemoryStore()
+      final store = MemoryConversationStore()
         ..value = jsonEncode({
           'version': 4,
           'selectedConversationId': chat.id,
@@ -1566,7 +1568,7 @@ void main() {
           ),
         ],
       );
-      final store = _MemoryStore()
+      final store = MemoryConversationStore()
         ..value = jsonEncode({
           'version': 4,
           'selectedConversationId': chat.id,
@@ -1737,7 +1739,7 @@ void main() {
     _uiTest('compact assistant draft and picker adapt in $language', (
       tester,
     ) async {
-      final controller = await _controller(_MemoryStore());
+      final controller = await _controller(MemoryConversationStore());
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
       await controller.setLanguage(language);
@@ -1815,7 +1817,7 @@ void main() {
     'shared composer stops a real pending stream and keeps partial text',
     (tester) async {
       final ai = _DelayedAi(honorAbort: true);
-      final controller = await _controller(_MemoryStore(), ai: ai);
+      final controller = await _controller(MemoryConversationStore(), ai: ai);
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
       await controller.saveAiApiConfig(
@@ -1850,7 +1852,7 @@ void main() {
   _uiTest(
     'compact header anchor opens context menu and renders cleanly across widths and high contrast',
     (tester) async {
-      final controller = await _controller(_MemoryStore());
+      final controller = await _controller(MemoryConversationStore());
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
       await _submitQuestion(controller, useGlobalMode: true);
@@ -1962,7 +1964,10 @@ Future<void> _capture(WidgetTester tester, String name) async {
   });
 }
 
-Future<AppController> _controller(_MemoryStore store, {AiService? ai}) async {
+Future<AppController> _controller(
+  MemoryConversationStore store, {
+  AiService? ai,
+}) async {
   final controller = _buildController(store, ai: ai);
   await controller.reloadGames();
   return controller;
@@ -1978,7 +1983,7 @@ Future<void> _submitQuestion(
   await controller.sendPrompt('已发送的问题', useGlobalMode: useGlobalMode);
 }
 
-_MemoryStore _usedConversationStore() {
+MemoryConversationStore _usedConversationStore() {
   final now = DateTime.utc(2026);
   final conversation = AiConversation(
     id: 'global',
@@ -1995,7 +2000,7 @@ _MemoryStore _usedConversationStore() {
       ),
     ],
   );
-  return _MemoryStore()
+  return MemoryConversationStore()
     ..value = jsonEncode({
       'version': 4,
       'selectedConversationId': 'global',
@@ -2003,33 +2008,20 @@ _MemoryStore _usedConversationStore() {
     });
 }
 
-AppController _buildController(_MemoryStore store, {AiService? ai}) =>
-    AppController(
-      preferencesService: PreferencesService(),
-      aiService: ai ?? _ImmediateAi(),
-      gameManifestService: FixtureGameManifestService(),
-      remoteAssetService: _NoNetwork(),
-      speechService: SpeechService(),
-      ttsService: _SilentTts(),
-      conversationStore: store,
-    );
+AppController _buildController(
+  MemoryConversationStore store, {
+  AiService? ai,
+}) => AppController(
+  preferencesService: PreferencesService(),
+  aiService: ai ?? _ImmediateAi(),
+  gameManifestService: FixtureGameManifestService(),
+  remoteAssetService: OfflineAssets(),
+  speechService: SpeechService(),
+  ttsService: SilentTts(),
+  conversationStore: store,
+);
 
-class _MemoryStore extends ConversationStore {
-  String? value;
-  bool fail = false;
-  int writes = 0;
-  @override
-  Future<String?> load() async => value;
-  @override
-  Future<void> save(String payload) async {
-    if (fail) throw StateError('test write failure');
-    ++writes;
-    value = payload;
-    jsonDecode(payload);
-  }
-}
-
-class _GatedStore extends _MemoryStore {
+class _GatedStore extends MemoryConversationStore {
   final started = Completer<void>();
   final release = Completer<void>();
   @override
@@ -2104,39 +2096,4 @@ class _DelayedAi extends _UnusedAi {
     if (!started.isCompleted) started.complete();
     return events.stream;
   }
-}
-
-class _SilentTts extends TtsService {
-  @override
-  bool get isAvailable => false;
-  @override
-  Future<void> initialize(AppLanguage language) async {}
-  @override
-  Future<void> setLanguage(AppLanguage language) async {}
-  @override
-  Future<void> stop() async {}
-}
-
-class _NoNetwork extends RemoteAssetService {
-  @override
-  Future<List<RemoteAssetFile>> listFilesRecursively({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-    int maxDepth = 6,
-    int maxEntries = 1000,
-  }) async => [];
-  @override
-  Future<File?> cachedFileFor(String path) async => null;
-  @override
-  Future<CachedAsset?> ensureCached({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-    bool forceRefresh = false,
-    bool allowCachedFallback = true,
-  }) async => null;
-  @override
-  Future<String?> fetchRemoteText({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-  }) async => null;
 }

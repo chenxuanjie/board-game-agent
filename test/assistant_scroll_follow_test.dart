@@ -1,3 +1,4 @@
+import 'support/voice_fakes.dart';
 import 'dart:collection';
 
 import 'package:board_game_agent/app/state/app_controller.dart';
@@ -5,7 +6,6 @@ import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'package:board_game_agent/features/assistant/services/tts_service.dart';
 import 'package:board_game_agent/features/games/services/game_manifest_service.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
@@ -248,7 +248,7 @@ class _HistoryController extends AppController {
         gameManifestService: GameManifestService(),
         remoteAssetService: RemoteAssetService(),
         speechService: SpeechService(),
-        ttsService: _SilentTts(),
+        ttsService: NoopStopTts(),
       );
   bool _sending = false;
   final _history = <ChatMessage>[
@@ -281,8 +281,3 @@ class _HistoryController extends AppController {
 }
 
 class _UnusedAi extends Fake implements AiService {}
-
-class _SilentTts extends TtsService {
-  @override
-  Future<void> stop() async {}
-}

@@ -1,11 +1,10 @@
+import 'support/asset_fakes.dart';
 import 'support/catalog_fixture.dart';
-import 'dart:io';
 
 import 'package:app_ai_assistant/model_access.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:board_game_agent/features/assistant/models/ai_answer_mode.dart';
@@ -14,10 +13,8 @@ import 'package:board_game_agent/features/assistant/models/answer_source.dart';
 import 'package:board_game_agent/features/library/models/asset_source_config.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/features/assistant/models/board_game_ai_answer.dart';
-import 'package:board_game_agent/features/library/models/cached_asset.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
 import 'package:board_game_agent/features/games/models/game_info.dart';
-import 'package:board_game_agent/features/library/models/remote_asset_file.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
@@ -113,50 +110,12 @@ Future<AppController> _createController() async {
     preferencesService: PreferencesService(),
     aiService: _FakeAiService(),
     gameManifestService: FixtureGameManifestService(),
-    remoteAssetService: _NoNetworkAssetService(),
+    remoteAssetService: OfflineAssets(),
     speechService: SpeechService(),
     ttsService: TtsService(),
   );
   await controller.reloadGames();
   return controller;
-}
-
-class _NoNetworkAssetService extends RemoteAssetService {
-  _NoNetworkAssetService() : super(client: _NoopHttpClient());
-
-  @override
-  Future<File?> cachedFileFor(String remotePath) async => null;
-
-  @override
-  Future<CachedAsset?> ensureCached({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-    bool forceRefresh = false,
-    bool allowCachedFallback = true,
-  }) async => null;
-
-  @override
-  Future<String?> fetchRemoteText({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-  }) async => null;
-
-  @override
-  Future<List<RemoteAssetFile>> listFilesRecursively({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-    int maxDepth = 6,
-    int maxEntries = 1000,
-  }) async => const <RemoteAssetFile>[];
-}
-
-class _NoopHttpClient extends http.BaseClient {
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) {
-    return Future<http.StreamedResponse>.error(
-      StateError('network disabled for widget test'),
-    );
-  }
 }
 
 class _FakeAiService implements AiService {

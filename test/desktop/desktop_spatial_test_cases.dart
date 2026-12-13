@@ -687,7 +687,7 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
         SharedPreferences.setMockInitialValues({});
         final c = await tester.runAsync(
           () => _createController(
-            ttsService: _UnavailableTtsService(),
+            ttsService: UnavailableTts(),
             remoteAssetService: _LocalSpatialAssets(),
           ),
         );

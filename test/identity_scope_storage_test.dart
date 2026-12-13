@@ -1,3 +1,5 @@
+import 'support/asset_fakes.dart';
+import 'support/voice_fakes.dart';
 import 'support/catalog_fixture.dart';
 import 'support/failing_preferences_store.dart';
 import 'dart:async';
@@ -25,7 +27,6 @@ import 'package:board_game_agent/features/assistant/services/ai_run_telemetry.da
 import 'package:board_game_agent/features/assistant/services/responses_rules_workflow.dart';
 import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'package:board_game_agent/features/assistant/services/tts_service.dart';
 import 'package:board_game_agent/features/games/models/daily_recommendation_record.dart';
 import 'package:board_game_agent/features/games/models/favorite_game_record.dart';
 import 'package:board_game_agent/features/games/models/game_info.dart';
@@ -33,7 +34,6 @@ import 'package:board_game_agent/features/games/models/recent_game_record.dart';
 import 'package:board_game_agent/features/games/services/game_vote_service.dart';
 import 'package:board_game_agent/features/games/services/remote_game_vote_store.dart';
 import 'package:board_game_agent/features/library/models/asset_source_config.dart';
-import 'package:board_game_agent/features/library/models/cached_asset.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/identity/services/board_personal_store.dart';
@@ -1152,7 +1152,7 @@ Future<AppController> _app({
     gameManifestService: FixtureGameManifestService(),
     remoteAssetService: remote ?? _NoNetwork(),
     speechService: speech ?? _Speech(),
-    ttsService: _Tts(),
+    ttsService: UnavailableTts(),
     conversationStore: store ?? const ConversationStore(browserStorage: true),
     gameVotes: votes,
     favoriteRemoteProvider: favoriteProvider,
@@ -1377,23 +1377,7 @@ class _Speech extends SpeechService {
   }
 }
 
-class _Tts extends TtsService {
-  @override
-  bool get isAvailable => false;
-  @override
-  Future<void> stop() async {}
-}
-
-class _NoNetwork extends RemoteAssetService {
-  @override
-  Future<File?> cachedFileFor(String path) async => null;
-  @override
-  Future<CachedAsset?> ensureCached({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-    bool forceRefresh = false,
-    bool allowCachedFallback = true,
-  }) async => null;
+class _NoNetwork extends EmptyAssetCache {
   @override
   Future<String?> fetchRemoteText({
     required List<AssetSourceConfig> sources,

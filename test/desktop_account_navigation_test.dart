@@ -1,3 +1,4 @@
+import 'support/voice_fakes.dart';
 import 'support/catalog_fixture.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
@@ -6,8 +7,6 @@ import 'dart:async';
 import 'package:app_identity/app_identity.dart';
 import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
-import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'package:board_game_agent/features/assistant/services/tts_service.dart';
 import 'package:board_game_agent/features/identity/services/account_service.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/library/models/asset_source_config.dart';
@@ -309,8 +308,8 @@ class _Controller extends AppController {
         aiService: _Ai(),
         gameManifestService: FixtureGameManifestService(),
         remoteAssetService: remote ?? RemoteAssetService(),
-        speechService: _Speech(),
-        ttsService: _Tts(),
+        speechService: NoopCancelSpeech(),
+        ttsService: NoopStopTts(),
       );
   @override
   Future<void> initialize() async {}
@@ -349,16 +348,6 @@ class _ProbeRemote extends RemoteAssetService {
 class _Ai extends Fake implements AiService {
   @override
   void dispose() {}
-}
-
-class _Speech extends SpeechService {
-  @override
-  Future<void> cancelListening() async {}
-}
-
-class _Tts extends TtsService {
-  @override
-  Future<void> stop() async {}
 }
 
 class _Store implements WebDavSettingsStore {

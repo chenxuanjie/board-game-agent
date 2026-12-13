@@ -1,5 +1,5 @@
+import 'support/asset_fakes.dart';
 import 'support/catalog_fixture.dart';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,9 +9,6 @@ import 'package:board_game_agent/features/settings/services/preferences_service.
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
 import 'package:board_game_agent/features/assistant/services/tts_service.dart';
-import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
-import 'package:board_game_agent/features/library/models/asset_source_config.dart';
-import 'package:board_game_agent/features/library/models/cached_asset.dart';
 import 'package:board_game_agent/ui/mobile/home_screen.dart';
 import 'package:board_game_agent/ui/shared/game_ranking_screen.dart';
 
@@ -64,21 +61,9 @@ AppController _controller() => AppController(
   preferencesService: PreferencesService(),
   aiService: _Ai(),
   gameManifestService: FixtureGameManifestService(),
-  remoteAssetService: _Assets(),
+  remoteAssetService: EmptyAssetCache(),
   speechService: SpeechService(),
   ttsService: TtsService(),
 );
 
 class _Ai extends Fake implements AiService {}
-
-class _Assets extends RemoteAssetService {
-  @override
-  Future<File?> cachedFileFor(String path) async => null;
-  @override
-  Future<CachedAsset?> ensureCached({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-    bool forceRefresh = false,
-    bool allowCachedFallback = true,
-  }) async => null;
-}

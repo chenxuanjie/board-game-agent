@@ -30,7 +30,7 @@ Future<void> _warmSpatialPictures(WidgetTester tester, AppController c) async {
   });
 }
 
-class _LocalSpatialAssets extends _NoNetworkAssetService {
+class _LocalSpatialAssets extends OfflineAssets {
   @override
   Future<CachedAsset?> ensureCached({
     required List<AssetSourceConfig> sources,

@@ -49,7 +49,7 @@ void _assistantSessionFlowTests() {
       'stream across breakpoints and switch via drawer and sidebar spatial=$spatial',
       (tester) async {
         final ai = _SessionStreams();
-        final controller = await _controller(_MemoryStore(), ai: ai);
+        final controller = await _controller(MemoryConversationStore(), ai: ai);
         addTearDown(controller.dispose);
         await _mountResponsiveAssistant(tester, controller, spatial: spatial);
 
