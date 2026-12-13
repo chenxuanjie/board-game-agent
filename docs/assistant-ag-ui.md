@@ -102,7 +102,7 @@ SSE 解析通过公共助手的 `AgUiClient` 调用锁定的 `openai_dart`，中
 | 功能 | 统一维护位置 | 宿主保留 |
 | --- | --- | --- |
 | 流式跟随、阅读锚点、未读标记和搜索跳转 | `app_ai_assistant` 的 `AssistantScrollFollowController` | 页面传入滚动控制器、消息键和当前会话。切换会话后，旧定位任务失效 |
-| 回答设置与过渡动画 | `app_ai_assistant` 的 `showAssistantContextPopover` 和动画组件 | [桌游菜单](../lib/ui/shared/assistant/assistant_context_menu.dart)处理知识库可用性、当前桌游资料开关、保存失败和重试 |
+| 回答设置与过渡动画 | `app_ai_assistant` 的 `showAssistantContextMenu` 负责保存锁、失败反馈与重试交互，公共动画组件负责过渡 | [桌游菜单](../lib/ui/shared/assistant/assistant_context_menu.dart)处理知识库可用性、当前桌游资料开关和保存回调 |
 | 朗读文本 | `app_ai_assistant_services` 的 `AssistantSpeechText` | 应用决定朗读时机、语言和平台限制 |
 | 默认 HTTP 客户端 | `package:app_core/http_client.dart` 的 `createAppHttpClient` | 桌游和公共模型客户端共用默认实现。小车保留设备网络的代理例外，账号认证仍由宿主注入 |
 

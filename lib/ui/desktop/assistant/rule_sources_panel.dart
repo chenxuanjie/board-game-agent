@@ -121,7 +121,7 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
               .toList();
     final citations = widget.message?.citations ?? const <RuleCitation>[];
     final evidence = widget.message?.evidence;
-    final headerHeight = DesktopAssistantColors.headerHeight(context);
+    final headerHeight = assistantDesktopHeaderHeight(context);
     return Material(
       key: const ValueKey('desktop-assistant-inspector'),
       color: DesktopAssistantColors.inspector(context),
@@ -155,7 +155,7 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
                     focusNode: widget.closeFocus,
                     tooltip: copy.localized('关闭规则依据', 'Close rule sources'),
                     onPressed: widget.onClose,
-                    style: _workbenchButtonStyle(),
+                    style: assistantDesktopToolbarStyle(context),
                     icon: Icon(
                       Icons.close_rounded,
                       size: 20,

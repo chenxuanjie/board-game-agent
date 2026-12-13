@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:app_ai_assistant/app_ai_assistant.dart'
     show
         AssistantConversationActions,
+        AssistantHeaderTitle,
         AssistantScrollToBottomButton,
         AssistantScrollFollowController,
         AssistantVectorIcon,
@@ -158,12 +159,13 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
           ),
         ),
         title: Builder(
-          builder: (anchorContext) => _AssistantHeaderAnchor(
+          builder: (anchorContext) => AssistantHeaderTitle(
+            appearance: palette.assistantAppearance,
             title: headerTitle,
             badge: headerBadge,
             compact: screenWidth < 360 || canGoBack,
             tooltip: copy.assistantContextTitle,
-            onTap: () => showAssistantContextMenu(
+            onTap: () => showBoardAnswerSettings(
               anchorContext,
               controller,
               useGlobalMode: useGlobalMode,
@@ -335,16 +337,23 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
                     screenWidth >= 720 ? 28 : 16,
                     12,
                   ),
-                  child: _Composer(
-                    controller: controller,
-                    textController: draftController,
-                    composerKey: composerKey,
-                    useGlobalMode: useGlobalMode,
-                    onSend: send,
-                    onMicTap: toggleListening,
-                    keyboardVisible:
-                        widget.keyboardVisible ??
-                        MediaQuery.viewInsetsOf(context).bottom > 0,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (controller.isListening)
+                        recordingBanner(context, desktop: false),
+                      AssistantComposer(
+                        controller: controller,
+                        textController: draftController,
+                        key: composerKey,
+                        useGlobalMode: useGlobalMode,
+                        onSend: send,
+                        onMicTap: toggleListening,
+                        keyboardVisible:
+                            widget.keyboardVisible ??
+                            MediaQuery.viewInsetsOf(context).bottom > 0,
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -633,271 +642,6 @@ class _MessageList extends StatelessWidget {
             ],
           );
         },
-      ),
-    );
-  }
-}
-
-class _Composer extends StatelessWidget {
-  const _Composer({
-    required this.controller,
-    required this.textController,
-    required this.composerKey,
-    required this.useGlobalMode,
-    required this.onSend,
-    required this.onMicTap,
-    required this.keyboardVisible,
-  });
-  final AppController controller;
-  final TextEditingController textController;
-  final GlobalKey<AssistantComposerState> composerKey;
-  final bool useGlobalMode;
-  final Future<void> Function() onSend;
-  final Future<void> Function() onMicTap;
-  final bool keyboardVisible;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      if (controller.isListening)
-        _RecordingBanner(
-          controller: controller,
-          transcript: textController.text,
-          onStop: onMicTap,
-        ),
-      AssistantComposer(
-        key: composerKey,
-        controller: controller,
-        textController: textController,
-        useGlobalMode: useGlobalMode,
-        onSend: onSend,
-        onMicTap: onMicTap,
-        keyboardVisible: keyboardVisible,
-      ),
-    ],
-  );
-}
-
-class _RecordingBanner extends StatelessWidget {
-  const _RecordingBanner({
-    required this.controller,
-    required this.transcript,
-    required this.onStop,
-  });
-
-  final AppController controller;
-  final String transcript;
-  final Future<void> Function() onStop;
-
-  @override
-  Widget build(BuildContext context) {
-    final copy = controller.copy;
-    final palette = AppPalette.of(context);
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-      decoration: BoxDecoration(
-        color: palette.primary,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        children: <Widget>[
-          Icon(Icons.mic_rounded, color: palette.onPrimary),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 70,
-            height: 28,
-            child: _SpeechWaveform(
-              level: controller.speechLevel,
-              color: palette.onPrimary,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  copy.assistantRecordingTitle,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleSmall?.copyWith(color: palette.onPrimary),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  transcript.trim().isEmpty
-                      ? copy.assistantRecordingHint
-                      : transcript,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: palette.onPrimary.withValues(alpha: 0.82),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          TextButton(
-            onPressed: () {
-              onStop();
-            },
-            style: TextButton.styleFrom(foregroundColor: palette.onPrimary),
-            child: Text(copy.tapToStop),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SpeechWaveform extends StatelessWidget {
-  const _SpeechWaveform({required this.level, required this.color});
-
-  final double level;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return CustomPaint(
-      painter: _SpeechWaveformPainter(level: level, color: color),
-      child: const SizedBox.expand(),
-    );
-  }
-}
-
-class _SpeechWaveformPainter extends CustomPainter {
-  const _SpeechWaveformPainter({required this.level, required this.color});
-
-  final double level;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Paint paint = Paint()
-      ..color = color.withValues(alpha: 0.9)
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-    const List<double> profile = <double>[
-      0.34,
-      0.56,
-      0.82,
-      1,
-      0.68,
-      0.45,
-      0.78,
-      0.54,
-      0.32,
-    ];
-    final double center = size.height / 2;
-    final double spacing = size.width / (profile.length - 1);
-    for (int index = 0; index < profile.length; index += 1) {
-      final double height = 5 + (size.height * 0.42 * profile[index] * level);
-      final double x = spacing * index;
-      canvas.drawLine(
-        Offset(x, center - height / 2),
-        Offset(x, center + height / 2),
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_SpeechWaveformPainter oldDelegate) =>
-      (oldDelegate.level - level).abs() > 0.01 || oldDelegate.color != color;
-}
-
-class _AssistantHeaderAnchor extends StatelessWidget {
-  const _AssistantHeaderAnchor({
-    required this.title,
-    required this.badge,
-    required this.compact,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final String title;
-  final String? badge;
-  final bool compact;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final AppPalette palette = AppPalette.of(context);
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    final double textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    final bool showBadge = badge != null && !compact && textScale <= 1.25;
-    final Color badgeBg = isDark
-        ? palette.surfaceVariant
-        : Color.lerp(palette.pageBackground, palette.surfaceVariant, 0.78)!;
-
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(999),
-        child: InkWell(
-          key: const ValueKey('assistant-header-scope-anchor'),
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(999),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Flexible(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: -0.15,
-                      color: palette.textPrimary,
-                    ),
-                  ),
-                ),
-                if (showBadge) ...<Widget>[
-                  const SizedBox(width: 6),
-                  Flexible(
-                    flex: 0,
-                    child: Container(
-                      constraints: const BoxConstraints(maxWidth: 72),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: badgeBg,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        badge!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w500,
-                          color: palette.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(width: 3),
-                Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 16,
-                  color: palette.textSecondary,
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

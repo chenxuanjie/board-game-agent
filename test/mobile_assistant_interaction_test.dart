@@ -4,6 +4,8 @@ import 'dart:collection';
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
 
+import 'package:app_ai_assistant/app_ai_assistant.dart'
+    show AssistantRecordingBanner;
 import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
@@ -112,6 +114,15 @@ void main() {
         firstResult('语音补全');
         await tester.pumpAndSettle();
         expect(draft.text, '甲语音补全丁');
+        final banner = find.byType(AssistantRecordingBanner);
+        expect(
+          tester.widget<AssistantRecordingBanner>(banner).desktop,
+          desktop,
+        );
+        expect(
+          find.descendant(of: banner, matching: find.text('甲语音补全丁')),
+          findsOneWidget,
+        );
 
         speech.stopped!();
         await tester.pumpAndSettle();

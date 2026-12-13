@@ -724,7 +724,10 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       controller.openGlobalAssistant();
       await _mount(tester, controller, const Size(1280, 800));
       await _navigate(tester, 'AI助手');
-      await tester.tap(find.byKey(const ValueKey('assistant-context-button')));
+      expect(find.text('通用 · 智能补充'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('assistant-header-scope-anchor')),
+      );
       await tester.pumpAndSettle();
       final knowledge = find.byKey(
         const ValueKey('assistant-context-knowledge'),
@@ -740,6 +743,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       preferences.completion.complete();
       await tester.pumpAndSettle();
       expect(preferences.saved, AiAnswerMode.knowledgeOnly);
+      expect(find.text('通用 · 仅知识库'), findsOneWidget);
       expect(controller.globalAnswerMode, AiAnswerMode.knowledgeOnly);
       expect(controller.gameAnswerMode, AiAnswerMode.knowledgeOnly);
       preferences.completion = Completer<void>();

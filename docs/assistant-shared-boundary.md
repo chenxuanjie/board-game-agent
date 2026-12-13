@@ -2,7 +2,7 @@
 
 > **文档性质**：本文件为**由 AI 持续维护的专项架构边界文档**，从属于 [桌游助手开发规范与标准](development-standards.md)（冲突时以开发规范为准），并与 [系统架构](system-architecture.md#assistant-current)、[AG-UI 接入说明](assistant-ag-ui.md#shared-agent) 及 `../apps/app-foundation/packages/app_ai_assistant/MODULE.md` 配套使用。  
 > **维护触发条件**：每次修改 AI 助手 UI、交互、会话状态或公共包接口时，执行 AI **必须先读本文件确认归属，改完后同步更新第 3 节现状矩阵**，避免文档与代码漂移。  
-> **最后核对日期**：2026-12-13（桌游阶段 1 改造完成后基线）。
+> **最后核对日期**：2026-12-13（桌游阶段 2 改造完成后基线）。
 
 ---
 
@@ -86,22 +86,22 @@
 | --- | ---: | :---: | --- | --- |
 | `lib/ui/shared/assistant/message_bubble.dart` | 503 | ✅ | `AssistantMessageBubble` / `AssistantMarkdown` | 薄业务适配：仅做来源徽标、证据/引用卡片与 PDF 跳转 |
 | `lib/ui/shared/assistant/assistant_theme.dart` | 33 | ✅ | `AssistantAppearance` / `AssistantLocalizations` | 主题与文案桥接，长期保留 |
-| `lib/ui/shared/assistant/assistant_workspace.dart` | 380 | ✅ | `AssistantScrollFollowController` / `AssistantSessionState` | 宽窄屏共用页面混入；迁移公共搜索弹窗后继续简化 |
+| `lib/ui/shared/assistant/assistant_workspace.dart` | 408 | ✅ | `AssistantScrollFollowController` / `AssistantSessionState` | 宽窄屏共用页面混入，负责搜索结果定位和录音数据绑定 |
 | `lib/ui/shared/assistant/conversation_save_notice.dart` | 77 | 🔒 | — | 桌游离线/保存失败重试提示，保留 |
 | `lib/ui/shared/assistant/agent_write_confirmation.dart` | 74 | 🔒 | — | 桌游删除评论二次确认弹窗，保留 |
 | `lib/ui/shared/assistant/ai_run_activity.dart` | 1444 | 🔒 | — | 桌游多阶段检索/工具时间轴映射，保留 |
 | `lib/ui/shared/assistant/assistant_reference.dart`、`rule_source_location.dart` | 39 | 🔒 | — | 桌游规则书资源定位，保留 |
-| `lib/ui/shared/assistant/desktop_assistant_colors.dart` | 123 | 🔒 | — | 暖木书房桌面主题色，保留 |
+| `lib/ui/shared/assistant/desktop_assistant_colors.dart` | 115 | 🔒 | — | 暖木书房桌面主题色，保留 |
 | 皮肤资产（`fireside_*` / `frost_snow_*` / `amalfi_*` / `sky_*` / `sunlit_pool.dart`） | ~4677 | 🔒 | — | 桌游专属皮肤插画/Shader/背景，保留 |
-| `lib/ui/shared/assistant/conversation_search_dialog.dart` | 117 | 🟡 | `assistant_page.dart` 内联搜索弹窗 | 抽出并导出公共 `showAssistantMessageSearchDialog` 后删除本文件或缩为单行转发 |
-| `lib/ui/shared/assistant/assistant_context_menu.dart` | 160 | 🟡 | `showAssistantContextMenu`（未导出） | 公共包补齐异步保存进度/禁用原因后，本文件缩为 ~45 行选项适配 |
-| `lib/ui/mobile/assistant_chat_screen.dart` 内 `_RecordingBanner` | ~85 | 🟡 | `assistant_page.dart` 内私有 `_RecordingBanner` | 公共包导出桌面/移动通用 `AssistantRecordingBanner` 后删除私有副本并接入桌面 |
-| `lib/ui/desktop/assistant/assistant_pane.dart` 内手写顶栏标题/徽标与样式 | ~60 | 🟡 | `AssistantHeaderTitle`（未导出） | 公共包解耦 `desktop` 与 `onTap` 并导出后，桌面/移动统一复用 |
+| `assistant_workspace.dart` 内会话搜索 | — | ✅ | `showAssistantMessageSearchDialog` | 已删除本地弹窗，宿主保留消息映射、弹窗路由与会话校验 |
+| `lib/ui/shared/assistant/assistant_context_menu.dart` | 63 | ✅ | `showAssistantContextMenu` | 桌游提供知识库可用性、设置选项与保存回调 |
+| `assistant_workspace.dart` 内录音条 | — | ✅ | `AssistantRecordingBanner` | 桌面和移动共用，桌游提供转写预览、音量和停止回调 |
+| `assistant_pane.dart` 与 `assistant_chat_screen.dart` 顶栏 | — | ✅ | `AssistantHeaderTitle` | 工作台与手机标题打开回答设置，桌面窄面板的历史入口随抽屉在阶段 3 处理 |
 | `lib/ui/shared/assistant/model_selector.dart` | 980 | 🟡 | `AssistantModelMenu`（未导出） | 公共包导出并支持样式插槽/修手机焦点/补服务勾选后，本文件缩为 ~150 行薄适配 |
 | `lib/ui/shared/assistant/desktop_conversation_sidebar.dart` + `conversation_drawer.dart` | 954 | 🟡 | `AssistantHistoryPanel`（强绑 `AssistantWorkspace`） | 公共包抽出数据驱动的 `AssistantHistoryView` / `showAssistantHistorySheet` 后，两文件精简至 ~220 行（仅留游戏/日期分组与删前确认） |
 | `lib/ui/shared/assistant/assistant_presentation.dart` | 889 | 🟡 | `AssistantComposer` / `AssistantInputState` | 保留皮肤外壳挂载与欢迎语；将动作按钮状态解析（防双 Stop/禁桌面长按）和桌面展开编辑下沉公共包共享 |
 | `lib/ui/desktop/assistant/rule_sources_panel.dart` | 415 | 🟡/🔒 | `AssistantReferencePanel` | 通用面板壳、加载条、链接卡片可复用公共组件；游戏资料库与 PDF 跳页保留在桌游 |
-| `lib/ui/desktop/assistant/assistant_pane.dart`、`lib/ui/mobile/assistant_chat_screen.dart` | ~1620 | 🔒 | 组合使用公共布局与组件 | 桌游多壳层装配页（阶段 1 已删除废弃 `_DesktopAssistantEmptyPane`） |
+| `lib/ui/desktop/assistant/assistant_pane.dart`、`lib/ui/mobile/assistant_chat_screen.dart` | 1345 | 🔒 | 组合使用公共布局与组件 | 桌游多壳层装配页（阶段 1 已删除废弃 `_DesktopAssistantEmptyPane`） |
 
 ### 3.2 状态、协议与服务层（`lib/app/state/`、`lib/features/assistant/`）
 
@@ -122,4 +122,4 @@
 2. **违规依赖检查**：在 `../apps/app-foundation` 根目录运行 `python tool/check_ai_consumers.py --local`，确认桌游助手与小车均无 `src/` 越界导入或路径漂移。
 3. **桌游助手回归**：在 `board-game-agent` 执行 `flutter analyze --no-pub` 与 `flutter test --no-pub`。
 4. **其他消费者回归**：若改了公共包公开签名或 `AssistantPage` 默认行为，同步检查小车工程（不擅自改动其无关业务文件；仅做签名兼容或回归验证并如实记录结果）。
-5. **Web 构建前置提示**：若后续正式交付 Web 镜像，须按 [assistant-workspace-design.md](assistant-workspace-design.md#L105) 提醒从已提交的公共包源码重新生成 `packaging/ci/shared-packages.*`（日常开发阶段默认不构建）。
+5. **Web 构建前置提示**：若后续正式交付 Web 镜像，须按 [assistant-workspace-design.md](assistant-workspace-design.md) 提醒从已提交的公共包源码重新生成 `packaging/ci/shared-packages.*`（日常开发阶段默认不构建）。

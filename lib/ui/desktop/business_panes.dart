@@ -4,6 +4,9 @@ import 'dart:math' as math;
 import 'package:app_ai_assistant/app_ai_assistant.dart'
     show
         AssistantConversationActions,
+        AssistantHeaderTitle,
+        assistantDesktopHeaderHeight,
+        assistantDesktopToolbarStyle,
         AssistantScrollToBottomButton,
         AssistantVectorIcon,
         AssistantVectorGlyph;
@@ -12,6 +15,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../shared/assistant/assistant_theme.dart';
+import '../shared/assistant/assistant_context_menu.dart';
 import '../shared/assistant/conversation_save_notice.dart';
 import '../../core/theme/app_motion.dart';
 

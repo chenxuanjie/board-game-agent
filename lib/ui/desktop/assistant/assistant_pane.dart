@@ -312,7 +312,17 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
           ? null
           : () => unawaited(deleteConversation()),
     );
-    final headerHeight = DesktopAssistantColors.headerHeight(context);
+    final headerHeight = assistantDesktopHeaderHeight(context);
+    final copy = controller.copy;
+    final scope =
+        game?.title ??
+        (useGlobalMode
+            ? copy.conversationGeneral
+            : copy.localized('桌游', 'Game'));
+    final mode = controller.allowSmartSupplement(useGlobalMode: useGlobalMode)
+        ? copy.smartSupplementLabel
+        : copy.knowledgeOnlyLabel;
+    final badge = '$scope · $mode';
     return AssistantChatBody(
       header: [
         TextFieldTapRegion(
@@ -332,7 +342,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                     IconButton(
                       key: const ValueKey('assistant-conversations-trigger'),
                       focusNode: _historyToggleFocus,
-                      style: _workbenchButtonStyle(),
+                      style: assistantDesktopToolbarStyle(context),
                       tooltip: controller.copy.openConversations,
                       onPressed: pinnedHistory
                           ? () => setState(() => _historyCollapsed = false)
@@ -349,53 +359,20 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                     const SizedBox(width: 8),
                   ],
                   Expanded(
-                    child: Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            conversation.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
+                    child: Builder(
+                      builder: (anchor) => AssistantHeaderTitle(
+                        desktop: true,
+                        title: conversation.title,
+                        badge: badge,
+                        compact: width < 420,
+                        tooltip: '${copy.assistantContextTitle} · $badge',
+                        appearance: palette.assistantAppearance,
+                        onTap: () => showBoardAnswerSettings(
+                          anchor,
+                          controller,
+                          useGlobalMode: useGlobalMode,
                         ),
-                        if (width >= 420) ...[
-                          const SizedBox(width: 9),
-                          Flexible(
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 3.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: palette.primaryContainer,
-                                borderRadius: BorderRadius.circular(11),
-                              ),
-                              child: Text(
-                                game?.title ??
-                                    (useGlobalMode
-                                        ? controller.copy.localized(
-                                            '通用',
-                                            'General',
-                                          )
-                                        : controller.copy.localized(
-                                            '桌游',
-                                            'Game',
-                                          )),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: palette.textSecondary,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -413,7 +390,8 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                             'Open rule sources',
                           ),
                     isSelected: showInspector,
-                    style: _workbenchButtonStyle(
+                    style: assistantDesktopToolbarStyle(
+                      context,
                       selectedBackground: showInspector
                           ? palette.primaryContainer
                           : null,
@@ -624,6 +602,11 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
       ],
       footer: [
         ConversationSaveNotice(controller: controller),
+        if (controller.isListening)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: contentInset),
+            child: recordingBanner(context, desktop: true),
+          ),
         Padding(
           padding: EdgeInsets.fromLTRB(contentInset, 9, contentInset, 18),
           child: AssistantComposer(
@@ -712,12 +695,3 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
     }
   }
 }
-
-ButtonStyle _workbenchButtonStyle({Color? selectedBackground}) =>
-    IconButton.styleFrom(
-      minimumSize: const Size.square(36),
-      padding: EdgeInsets.zero,
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      backgroundColor: selectedBackground,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-    );

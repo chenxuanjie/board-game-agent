@@ -19,7 +19,7 @@ import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/core/theme/app_palette.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/core/theme/color_scheme_option.dart';
-import 'package:board_game_agent/ui/shared/assistant/desktop_assistant_colors.dart';
+
 import 'package:board_game_agent/features/assistant/models/ai_answer_mode.dart';
 import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
@@ -44,9 +44,11 @@ import 'package:board_game_agent/ui/shared/spatial/spatial_workspace.dart';
 import 'package:board_game_agent/ui/desktop/theme.dart';
 import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
 import 'package:app_ai_assistant/app_ai_assistant.dart'
-    show AssistantMessageEntrance;
-import 'package:board_game_agent/ui/shared/assistant/conversation_search_dialog.dart';
-import 'package:board_game_agent/core/localization/app_copy.dart';
+    show
+        AssistantMessageEntrance,
+        AssistantMessageSearchDialog,
+        AssistantSearchEntry,
+        assistantDesktopHeaderHeight;
 
 part 'assistant/assistant_accessibility_cases.dart';
 part 'assistant/assistant_session_flow_cases.dart';
@@ -98,16 +100,10 @@ void main() {
           ).copyWith(textScaler: const TextScaler.linear(1.5)),
           child: child!,
         ),
-        home: ConversationSearchDialog(
-          messages: [
-            ChatMessage(
-              id: 'one',
-              role: ChatRole.user,
-              text: '战争之匣的规则',
-              timestamp: DateTime.utc(2026),
-            ),
+        home: const AssistantMessageSearchDialog(
+          entries: [
+            AssistantSearchEntry(id: 'one', excerpt: '战争之匣的规则', label: '我'),
           ],
-          copy: AppCopy(AppLanguage.zhHans),
         ),
       ),
     );
@@ -1628,9 +1624,7 @@ void main() {
       expect(lightTheme.colorScheme.primary, lightPalette.primary);
 
       // Verify 3-column header seam alignment under 2.0x text scaling.
-      final expectedHeader = DesktopAssistantColors.headerHeight(
-        composerElement,
-      );
+      final expectedHeader = assistantDesktopHeaderHeight(composerElement);
       expect(expectedHeader, greaterThan(52));
       final sidebarHeader = tester
           .widgetList<Container>(

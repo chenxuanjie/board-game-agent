@@ -2,7 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:app_ai_assistant/app_ai_assistant.dart'
-    show AssistantScrollFollowController;
+    show
+        AssistantScrollFollowController,
+        AssistantRecordingBanner,
+        AssistantSearchEntry,
+        showAssistantMessageSearchDialog;
 
 import '../../../app/state/app_controller.dart';
 import '../../../app/state/assistant_session_controller.dart';
@@ -11,7 +15,7 @@ import '../../../core/theme/app_palette.dart';
 import '../../../features/assistant/models/chat_message.dart';
 import '../app_modals.dart';
 import 'assistant_presentation.dart';
-import 'conversation_search_dialog.dart';
+import 'assistant_theme.dart';
 
 /// Shared binding for desktop, mobile and both spatial layouts. Only handles
 /// that belong to a mounted widget live here. Never save state on disposal:
@@ -231,6 +235,20 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
     }
   }
 
+  Widget recordingBanner(BuildContext context, {required bool desktop}) =>
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: draftController,
+        builder: (context, value, _) => AssistantRecordingBanner(
+          desktop: desktop,
+          level: controller.speechLevel,
+          copy: controller.copy.assistantCopy,
+          appearance: AppPalette.of(context).assistantAppearance,
+          hint: controller.copy.assistantRecordingHint,
+          transcript: value.text,
+          onStop: toggleListening,
+        ),
+      );
+
   Future<void> toggleListening() async {
     final owner = session;
     final version = owner.selectionVersion;
@@ -267,12 +285,22 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
       useGlobalMode: useGlobalMode,
     );
     if (messages.isEmpty) return;
-    final target = await showAppDialog<String>(
-      context: context,
-      builder: (_) => ConversationSearchDialog(
-        messages: List.of(messages),
-        copy: controller.copy,
-      ),
+    final copy = controller.copy;
+    final target = await showAssistantMessageSearchDialog(
+      context,
+      copy: copy.assistantCopy,
+      present: (builder) =>
+          showAppDialog<String>(context: context, builder: builder),
+      entries: [
+        for (final message in messages)
+          AssistantSearchEntry(
+            id: message.id,
+            excerpt: message.text,
+            label: message.role == ChatRole.user
+                ? copy.localized('我', 'You')
+                : copy.localized('助手', 'Assistant'),
+          ),
+      ],
     );
     if (mounted && session == owner && owner.isCurrent(version)) {
       owner.revealMessage(target);

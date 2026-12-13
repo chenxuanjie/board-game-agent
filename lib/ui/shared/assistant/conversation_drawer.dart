@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:app_ai_assistant/app_ai_assistant.dart'
     show
+        assistantDesktopHeaderHeight,
         AssistantHistoryList,
         AssistantHistoryRemoval,
         AssistantHistoryRow,
@@ -19,7 +20,6 @@ import '../../../core/theme/app_palette.dart';
 import '../../../features/assistant/models/ai_conversation.dart';
 import 'assistant_theme.dart';
 import 'sky_scene.dart';
-import 'desktop_assistant_colors.dart';
 
 part 'desktop_conversation_sidebar.dart';
 

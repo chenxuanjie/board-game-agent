@@ -75,7 +75,7 @@ flowchart TD
 
 [AssistantModelCatalog](../lib/app/state/assistant_model_catalog.dart) 负责桌游模型列表、过滤与错误状态。[BoardHistoryStorage](../lib/features/assistant/services/board_history_storage.dart) 将会话变更交给原有存储，切换账号后使用新的实例。桌游和小车从 `app_ai_assistant_services` 复用模型请求去重、语音、账号请求转发和历史增量接口。具体分工与复验方法见[阶段 4](assistant-ag-ui.md#shared-services)。
 
-两端的消息滚动、阅读锚点和搜索定位由公共 `AssistantScrollFollowController` 处理，回答菜单通过 `showAssistantContextPopover` 定位。桌游与公共模型客户端通过 `app_core/http_client.dart` 创建默认 HTTP 客户端。各应用保留的业务差异和本地包路径检查见[阶段 5](assistant-ag-ui.md#cleanup)。
+两端的消息滚动、阅读锚点和搜索定位由公共 `AssistantScrollFollowController` 处理，顶栏、录音条、回答设置与会话内搜索由公共 `AssistantHeaderTitle`、`AssistantRecordingBanner`、`showAssistantContextMenu` 和 `showAssistantMessageSearchDialog` 提供。桌游与公共模型客户端通过 `app_core/http_client.dart` 创建默认 HTTP 客户端。各应用保留的业务差异和本地包路径检查见[阶段 5](assistant-ag-ui.md#cleanup)。
 
 ### 一条问题如何变成回答
 
@@ -102,7 +102,7 @@ flowchart TD
 | 场景 | 责任与行为 |
 | --- | --- |
 | 提交与取消 | 同一会话阻止重复提交。发送后可输入下一条，旧请求失败时不会覆盖新草稿。重试成功复用配对问题的 ID，保留输入栏中尚未发送的内容。 |
-| 会话操作 | [历史抽屉](../lib/ui/shared/assistant/conversation_drawer.dart)、[桌面侧栏](../lib/ui/shared/assistant/desktop_conversation_sidebar.dart)和标题菜单共用新建、选择或删除入口。删除确认仍由界面展示，保存失败保留会话。用户主动切换时停止原生成并保留已有输出。 |
+| 会话操作 | [历史抽屉](../lib/ui/shared/assistant/conversation_drawer.dart)、[桌面侧栏](../lib/ui/shared/assistant/desktop_conversation_sidebar.dart)和顶栏操作区共用会话管理逻辑。删除确认仍由界面展示，保存失败保留会话。用户主动切换时停止原生成并保留已有输出。 |
 | 听写 | 识别结果替换原选区。宽窄屏交接时沿用同一次听写，手动编辑、切换会话或退出助手后，旧结果失效。切账号仍由[原有流程](../lib/app/state/app_controller/identity_scope.dart)排空语音与写入任务。 |
 | 查找与通知 | [桌面](../lib/ui/desktop/workspace.dart)和[空间影院](../lib/ui/shared/spatial/spatial_workspace.dart)直接向会话控制器传递目标消息 ID。当前布局负责滚动，定位成功后高亮 3 秒。旧定位回调无法清除更新的高亮。 |
 | 皮肤 | 壁炉、霜雪、晴空与阿马尔菲海岸复用同一个输入框。皮肤只消费焦点、动画信号等呈现信息，不持有草稿或输入控制器。 |

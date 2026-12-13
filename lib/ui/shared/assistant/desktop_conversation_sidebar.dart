@@ -17,7 +17,7 @@ extension _DesktopConversationSidebar on _ConversationHistoryPanelState {
     final copy = controller.copy;
     final palette = AppPalette.of(context);
     final sky = SkyScene.active(context);
-    final headerHeight = DesktopAssistantColors.headerHeight(context);
+    final headerHeight = assistantDesktopHeaderHeight(context);
     final showShortcut = MediaQuery.textScalerOf(context).scale(12) <= 16.5;
     final gameNames = {
       for (final game in controller.games) game.id: game.title,

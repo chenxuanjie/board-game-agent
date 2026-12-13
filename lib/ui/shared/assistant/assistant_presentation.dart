@@ -385,7 +385,7 @@ class AssistantComposerState
                 ),
                 color: toolColor,
                 tooltip: copy.assistantContextTitle,
-                onPressed: () => showAssistantContextMenu(
+                onPressed: () => showBoardAnswerSettings(
                   buttonContext,
                   widget.controller,
                   useGlobalMode: widget.useGlobalMode,
