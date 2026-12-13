@@ -126,7 +126,7 @@ extension AppAssistantController on AppController {
   }
 
   void selectGame(String gameId) {
-    if (_personalMutationsBlocked || _selectedGameId == gameId) return;
+    if (_switchingIdentityScope || _selectedGameId == gameId) return;
     _selectedGameId = gameId;
     _notifyListeners();
   }

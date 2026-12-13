@@ -266,6 +266,7 @@ extension AppIdentityScopeController on AppController {
     if (reloadConversations) _refreshConversationMetadata();
     _selectedConversationId = _resolveSelectedConversationId(
       selection ?? history?.selection ?? _selectedConversationId,
+      syncSelectedGame: !_personalReloadCommit,
     );
 
     if (adoptSkin && !identical(skin, savedSkin)) {

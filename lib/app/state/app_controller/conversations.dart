@@ -644,7 +644,10 @@ extension AppConversationController on AppController {
     );
   }
 
-  String? _resolveSelectedConversationId(String? preferredId) {
+  String? _resolveSelectedConversationId(
+    String? preferredId, {
+    bool syncSelectedGame = true,
+  }) {
     // The saved selection excludes drafts. Keep the active one during a
     // same-account refresh, but never resurrect a deleted conversation.
     final active = assistantSession.current.id;
@@ -660,7 +663,8 @@ extension AppConversationController on AppController {
                   _games.any(
                     (GameInfo game) => game.id == conversation.gameId,
                   )))) {
-        if (conversation.scope == AiConversationScope.game &&
+        if (syncSelectedGame &&
+            conversation.scope == AiConversationScope.game &&
             conversation.gameId != null) {
           _selectedGameId = conversation.gameId!;
         }

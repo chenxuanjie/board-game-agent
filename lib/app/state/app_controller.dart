@@ -993,6 +993,7 @@ class AppController extends ChangeNotifier {
     _refreshConversationMetadata();
     _selectedConversationId = _resolveSelectedConversationId(
       _selectedConversationId,
+      syncSelectedGame: false,
     );
     await _persistSelectedConversationId();
     await _preferencesService.saveLanguage(next);
@@ -1007,6 +1008,7 @@ class AppController extends ChangeNotifier {
     _refreshConversationMetadata();
     _selectedConversationId = _resolveSelectedConversationId(
       _selectedConversationId,
+      syncSelectedGame: false,
     );
     await _persistSelectedConversationId();
     notifyListeners();
