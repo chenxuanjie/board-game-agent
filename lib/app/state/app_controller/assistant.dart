@@ -131,13 +131,11 @@ extension AppAssistantController on AppController {
     if (_controllerDisposed || _switchingIdentityScope) return;
     final current = _conversations[_selectedConversationId];
     if (current != null && _isConversationAvailable(current)) return;
-    _openGlobalAssistant(preserveCurrentRun: true);
+    openGlobalAssistant();
   }
 
   /// Opens the game-scoped assistant, using an unsent workspace when needed.
-  bool openGameAssistant(String gameId) => _openGameAssistant(gameId);
-
-  bool _openGameAssistant(String gameId, {bool preserveCurrentRun = false}) {
+  bool openGameAssistant(String gameId) {
     if (_switchingIdentityScope) return false;
     final GameInfo? game = _games
         .where((GameInfo item) => item.id == gameId)
@@ -147,11 +145,6 @@ extension AppAssistantController on AppController {
       return false;
     }
 
-    final String previousConversationId = _selectedConversationId ?? '';
-    final String nextConversationId = _conversationKeyForGameId(game.id);
-    if (!preserveCurrentRun && previousConversationId != nextConversationId) {
-      _stopGenerationForKey(previousConversationId);
-    }
     _selectedGameId = game.id;
     final AiConversation conversation = _ensureConversationForContext(
       useGlobalMode: false,
@@ -163,16 +156,8 @@ extension AppAssistantController on AppController {
   }
 
   /// Opens the cross-game assistant without persisting an empty conversation.
-  void openGlobalAssistant() => _openGlobalAssistant();
-
-  void _openGlobalAssistant({bool preserveCurrentRun = false}) {
+  void openGlobalAssistant() {
     if (_switchingIdentityScope) return;
-    final String previousConversationId = _selectedConversationId ?? '';
-    if (!preserveCurrentRun &&
-        previousConversationId !=
-            AppConversationController._globalConversationKey) {
-      _stopGenerationForKey(previousConversationId);
-    }
     final AiConversation conversation = _ensureConversationForContext(
       useGlobalMode: true,
     );
@@ -206,8 +191,8 @@ extension AppAssistantController on AppController {
     final epoch = _identityScopeEpoch;
     final sourceGame = _selectedGameId;
     if (gameId == null) {
-      _openGlobalAssistant(preserveCurrentRun: true);
-    } else if (!_openGameAssistant(gameId, preserveCurrentRun: true)) {
+      openGlobalAssistant();
+    } else if (!openGameAssistant(gameId)) {
       return null;
     }
     final destination = _selectedConversationId;
@@ -239,9 +224,6 @@ extension AppAssistantController on AppController {
       return;
     }
     final AiConversation conversation = _conversations[normalized]!;
-    if (_selectedConversationId != normalized) {
-      _stopGenerationForKey(_selectedConversationId ?? '');
-    }
     if (conversation.scope == AiConversationScope.game &&
         conversation.gameId != null &&
         _games.any((GameInfo game) => game.id == conversation.gameId)) {
@@ -352,18 +334,32 @@ extension AppAssistantController on AppController {
     _notifyListeners();
   }
 
+  bool isConversationRunning(String conversationId) =>
+      !_controllerDisposed &&
+      !_switchingIdentityScope &&
+      _generationStates[conversationId]?.isSending == true;
+
   Future<void> speakMessage(String text) {
     if (_switchingIdentityScope) return Future<void>.value();
     return _trackVoiceOperation(() => _speakMessageNow(text));
   }
 
-  Future<void> _speakMessageNow(String text) async {
+  Future<void> _speakMessageNow(
+    String text, {
+    String? autoConversationId,
+  }) async {
     final epoch = _identityScopeEpoch;
     if (!voiceReplyAvailable) {
       return;
     }
     await _ttsService.setLanguage(_language);
     if (epoch != _identityScopeEpoch || _switchingIdentityScope) return;
+    if (autoConversationId != null &&
+        (!_voiceReplyEnabled ||
+            autoConversationId != _selectedConversationId ||
+            !isConversationRunning(autoConversationId))) {
+      return;
+    }
     await _ttsService.speak(text);
   }
 
@@ -788,8 +784,13 @@ extension AppAssistantController on AppController {
           conversationId: conversationId,
           messageId: draftId,
         );
-        if (_voiceReplyEnabled) {
-          await speakMessage(answer.text);
+        if (_voiceReplyEnabled && conversationId == _selectedConversationId) {
+          await _trackVoiceOperation(
+            () => _speakMessageNow(
+              answer.text,
+              autoConversationId: conversationId,
+            ),
+          );
         }
       } else if (terminalEvent != null) {
         _finishRunPresentation(

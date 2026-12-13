@@ -275,6 +275,7 @@ void _assistantSessionFlowTests() {
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 450));
+        expect(find.textContaining('生成中'), findsWidgets);
         game.add(const BoardGameAiStreamEvent(delta: '未刷新的末尾'));
         await tester.pump();
         await tester.tap(
@@ -285,17 +286,31 @@ void _assistantSessionFlowTests() {
         await _settleAssistant(tester);
         expect(editor().value, globalDraft);
         expect(controller.selectedConversation!.messages.last.text, '通用回答');
-        game.add(const BoardGameAiStreamEvent(delta: '已取消的迟到内容'));
-        unawaited(game.close());
+        expect(controller.isConversationRunning(gameId), isTrue);
+        game.add(const BoardGameAiStreamEvent(delta: '后台继续'));
         await resize(wide);
         expect(find.byType(DesktopAssistantPane), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey('desktop-chat-row-$gameId')),
+            matching: find.byType(CircularProgressIndicator),
+          ),
+          findsOneWidget,
+        );
         await tester.tap(
           find.byKey(ValueKey('assistant-conversation-$gameId')),
         );
-        await _settleAssistant(tester);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
         expect(editor().value, gameDraft);
+        final live = controller.selectedConversation!.messages.last;
+        expect(live.text, '开头未刷新的末尾后台继续');
+        expect(live.isStreaming, isTrue);
+        await tester.tap(find.byKey(const ValueKey('desktop-composer-send')));
+        await _settleAssistant(tester);
+        unawaited(game.close());
         final partial = controller.selectedConversation!.messages.last;
-        expect(partial.text, '开头未刷新的末尾');
+        expect(partial.text, live.text);
         expect(partial.canRetry, isTrue);
         expect(partial.isStreaming, isFalse);
         expect(

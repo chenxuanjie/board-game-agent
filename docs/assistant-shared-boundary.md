@@ -2,7 +2,7 @@
 
 > **文档性质**：本文件为**由 AI 持续维护的专项架构边界文档**，从属于 [桌游助手开发规范与标准](development-standards.md)（冲突时以开发规范为准），并与 [系统架构](system-architecture.md#assistant-current)、[AG-UI 接入说明](assistant-ag-ui.md#shared-agent) 及 `../apps/app-foundation/packages/app_ai_assistant/MODULE.md` 配套使用。  
 > **维护触发条件**：每次修改 AI 助手 UI、交互、会话状态或公共包接口时，执行 AI **必须先读本文件确认归属，改完后同步更新第 3 节现状矩阵**，避免文档与代码漂移。  
-> **最后核对日期**：2026-12-13（桌游阶段 4 改造完成后基线）。
+> **最后核对日期**：2026-12-13（桌游阶段 5 改造完成后基线）。
 
 ---
 
@@ -110,7 +110,7 @@
 | `lib/app/state/assistant_session_controller.dart` | ✅ | 继承公共 `AssistantSessionState`，保留桌游模型校验与语音生命周期 |
 | `lib/app/state/assistant_model_catalog.dart`、`lib/features/assistant/services/board_history_storage.dart`、`speech_service.dart`、`tts_service.dart`、`account_ai_http_client.dart` | ✅ | 已通过适配器对接 `app_ai_assistant_services` |
 | `lib/features/assistant/services/ag_ui_conversation.dart`、`responses_request_budget.dart` | ✅ | 已复用 `app_ai_assistant/logic.dart` 与 `model_access.dart` |
-| `lib/app/state/app_controller/assistant.dart`、`assistant_generation.dart` | 🔒 | 桌游负责请求、流式批处理和停止收尾。手动停止与会话切换分别记录，主动切会话仍取消原请求，未启用阶段 5 |
+| `lib/app/state/app_controller/assistant.dart`、`assistant_generation.dart` | 🔒 | 桌游负责请求、流式批处理和停止收尾。会话切换保留原请求，历史行按会话 ID 显示运行状态，后台回答完成时不触发朗读 |
 
 ---
 

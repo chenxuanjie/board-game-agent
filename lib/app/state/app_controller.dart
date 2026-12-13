@@ -1047,9 +1047,7 @@ class AppController extends ChangeNotifier {
     gameVotes.dispose();
     _favoriteStatistics?.dispose();
     _nationalDayList?.dispose();
-    for (final _ChatGenerationState generation in _generationStates.values) {
-      generation.stop();
-    }
+    _stopAllGenerations();
     Object? saveFailure;
     StackTrace? saveStack;
     try {
@@ -1083,9 +1081,16 @@ class AppController extends ChangeNotifier {
     if (!_controllerDisposed) assistantContentChanges.notifyListeners();
   }
 
+  void _stopAllGenerations() {
+    for (final generation in _generationStates.values) {
+      generation.stop();
+    }
+  }
+
   @override
   void dispose() {
     _controllerDisposed = true;
+    _stopAllGenerations();
     _modelCatalog.reset();
     assistantSession.dispose();
     assistantContentChanges.dispose();

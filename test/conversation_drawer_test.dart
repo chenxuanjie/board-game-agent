@@ -428,10 +428,13 @@ void main() {
       ai.events.add(const BoardGameAiStreamEvent(delta: '第二段'));
       await tester.pump(const Duration(milliseconds: 100));
       controller.openGlobalAssistant();
+      await tester.pump();
+      expect(controller.isConversationRunning(id!), isTrue);
+      _answer(ai.events, '第一段第二段');
       await tester.pumpAndSettle();
       await pending;
       expect(editor().text, '全局草稿');
-      controller.selectConversation(id!);
+      controller.selectConversation(id);
       await tester.pumpAndSettle();
       expect(controller.selectedConversation!.messages.last.text, '第一段第二段');
       expect(editor().text, '继续提问 ${sizes.last}');
@@ -618,8 +621,8 @@ void main() {
       ai.events.add(const BoardGameAiStreamEvent(delta: '部分答案'));
       await Future<void>.delayed(const Duration(milliseconds: 30));
       final second = await controller.createConversation(useGlobalMode: false);
-      ai.events.add(const BoardGameAiStreamEvent(delta: '旧请求迟到的内容'));
-      await ai.events.close();
+      expect(controller.isConversationRunning(first), isTrue);
+      _answer(ai.events, '部分答案和后台补充');
       await response;
       expect(controller.messagesForContext(useGlobalMode: false), isEmpty);
       controller.selectConversation(first);
@@ -628,12 +631,10 @@ void main() {
         '建筑如何计分？',
       );
       expect(controller.conversations, hasLength(1));
+      expect(controller.selectedConversation!.messages.last.text, '部分答案和后台补充');
       expect(
-        controller
-            .messagesForContext(useGlobalMode: false)
-            .map((m) => m.text)
-            .join(),
-        isNot(contains('迟到')),
+        controller.selectedConversation!.lastRun!.status.name,
+        'completed',
       );
       controller.selectConversation(second);
       expect(controller.messagesForContext(useGlobalMode: false), isEmpty);
@@ -645,12 +646,12 @@ void main() {
       await restored.initialize();
       // Let the startup warm-up finish before disposing its controller.
       await Future<void>.delayed(const Duration(milliseconds: 100));
-      // The selected workspace was unsent. Cancellation persists the retained
-      // answer without restoring that transient selection on the next launch.
+      // Restore the completed background response but not the unsent workspace.
       expect(restored.selectedConversationId, isNull);
       expect(restored.conversations.map((c) => c.id), [first]);
       restored.selectConversation(first);
       expect(restored.selectedConversation!.messages.first.text, '建筑如何计分？');
+      expect(restored.selectedConversation!.messages.last.text, '部分答案和后台补充');
       await restored.disposeServices();
       restored.dispose();
     },
@@ -696,13 +697,12 @@ void main() {
   );
 
   test(
-    'navigation before prompt commit closes the run without a model request',
+    'navigation before prompt commit preserves the original request',
     () async {
       final store = _GatedStore();
       final ai = _DelayedAi();
       final controller = await _controller(store, ai: ai);
       addTearDown(controller.dispose);
-      // No provider request means this single-subscription stream is unlistened.
       addTearDown(() {
         unawaited(ai.events.close());
       });
@@ -714,14 +714,20 @@ void main() {
       final run = controller.sendPrompt('保存期间切换', useGlobalMode: true);
       await store.started.future.timeout(const Duration(seconds: 5));
       controller.openGameAssistant(controller.games.last.id);
-      store.release.complete();
-      await run.timeout(const Duration(seconds: 5));
-      controller.selectConversation(source);
+      final destination = controller.selectedConversationId;
       expect(ai.started.isCompleted, isFalse);
-      expect(controller.messagesForContext(useGlobalMode: true), hasLength(1));
+      expect(controller.isConversationRunning(source), isTrue);
+      store.release.complete();
+      await ai.started.future.timeout(const Duration(seconds: 5));
+      _answer(ai.events, '后台回答');
+      await run.timeout(const Duration(seconds: 5));
+      expect(controller.selectedConversationId, destination);
+      expect(controller.isConversationRunning(source), isFalse);
+      controller.selectConversation(source);
+      expect(controller.selectedConversation!.messages.last.text, '后台回答');
       expect(
         controller.selectedConversation!.lastRun!.status.name,
-        'cancelled',
+        'completed',
       );
       expect(controller.isSendingForContext(useGlobalMode: true), isFalse);
     },
@@ -729,7 +735,7 @@ void main() {
 
   for (final change in ['new', 'select', 'game']) {
     test(
-      'navigation settles partial response and allows retry change=$change',
+      'navigation keeps streaming into the original conversation change=$change',
       () async {
         final ai = _DelayedAi();
         final controller = await _controller(
@@ -754,7 +760,7 @@ void main() {
         final pending = controller.sendPrompt('测试切换会话', useGlobalMode: true);
         await ai.started.future.timeout(const Duration(seconds: 5));
         ai.events.add(const BoardGameAiStreamEvent(delta: '已经生成的部分回答'));
-        // Cancel before the 40ms text batch is painted, preserving buffered text.
+        // Navigate before the 40ms text batch is painted, preserving buffered text.
         await Future<void>.delayed(Duration.zero);
         if (change == 'new') {
           await controller.createConversation(useGlobalMode: true);
@@ -763,27 +769,100 @@ void main() {
         } else {
           controller.openGameAssistant(controller.games.last.id);
         }
+        final destination = controller.selectedConversationId!;
+        expect(destination, isNot(source));
+        expect(controller.isConversationRunning(source), isTrue);
+        expect(controller.isConversationRunning(destination), isFalse);
+        _answer(ai.events, '已经生成的部分回答和后续内容');
         await pending.timeout(const Duration(seconds: 5));
+        expect(controller.selectedConversationId, destination);
+        expect(controller.selectedConversation!.messages, isEmpty);
+        expect(controller.isConversationRunning(source), isFalse);
         controller.selectConversation(source);
-        final message = controller.messagesForContext(useGlobalMode: true).last;
-        expect(message.text, '已经生成的部分回答');
+        final message = controller.selectedConversation!.messages.last;
+        expect(message.text, '已经生成的部分回答和后续内容');
         expect(message.isStreaming, isFalse);
-        expect(message.canRetry, isTrue);
-        expect(message.retryPrompt, '测试切换会话');
-        expect(controller.isSendingForContext(useGlobalMode: true), isFalse);
+        expect(message.canRetry, isFalse);
         expect(
           controller.selectedConversation!.lastRun!.status.name,
-          'cancelled',
-        );
-        ai.events.add(const BoardGameAiStreamEvent(delta: '迟到内容'));
-        await Future<void>.delayed(const Duration(milliseconds: 60));
-        expect(
-          controller.messagesForContext(useGlobalMode: true).last.text,
-          message.text,
+          'completed',
         );
       },
     );
   }
+
+  testWidgets('concurrent chats isolate stop, history and automatic speech', (
+    tester,
+  ) async {
+    final ai = _SessionStreams();
+    final tts = _RecordingTts();
+    final store = MemoryConversationStore();
+    final controller = await _controller(store, ai: ai, tts: tts);
+    addTearDown(controller.dispose);
+    controller.openGlobalAssistant();
+    await controller.saveAiApiConfig(
+      controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+    );
+    final first = controller.selectedConversationId!;
+    final a = controller.sendPrompt('问题一', useGlobalMode: true);
+    await tester.pump();
+    final second = await controller.createConversation(useGlobalMode: true);
+    final b = controller.sendPrompt('问题二', useGlobalMode: true);
+    await tester.pump();
+    expect(controller.isConversationRunning(first), isTrue);
+    expect(controller.isConversationRunning(second), isTrue);
+    controller.selectConversation(first);
+    expect(await controller.sendPrompt('重复', useGlobalMode: true), isFalse);
+    expect(ai.requests.map((r) => r.prompt), ['问题一', '问题二']);
+    controller.selectConversation(second);
+    await controller.stopGenerating(useGlobalMode: true);
+    await tester.pump();
+    await b;
+    expect(controller.isConversationRunning(second), isFalse);
+    expect(controller.isConversationRunning(first), isTrue);
+    _answer(ai.requests.first.events, '后台完成');
+    await tester.pump();
+    await a;
+    expect(tts.spoken, isEmpty);
+    expect(controller.selectedConversationId, second);
+    expect(controller.selectedConversation!.lastRun!.status.name, 'cancelled');
+    expect(controller.selectedConversation!.messages.last.canRetry, isTrue);
+    controller.openGlobalAssistant();
+    expect(controller.selectedConversationId, first);
+    expect(controller.selectedConversation!.messages.last.text, '后台完成');
+    final c = controller.sendPrompt('问题三', useGlobalMode: true);
+    await tester.pump();
+    _answer(ai.requests.last.events, '前台完成');
+    await tester.pump();
+    await c;
+    expect(tts.spoken, ['前台完成']);
+    await tester.pump(const Duration(seconds: 1));
+    expect(store.value, contains('后台完成'));
+    expect(store.value, contains('问题二'));
+  });
+
+  testWidgets('disposing cancels foreground and background streams', (
+    tester,
+  ) async {
+    final ai = _SessionStreams();
+    final controller = await _controller(MemoryConversationStore(), ai: ai);
+    controller.openGlobalAssistant();
+    await controller.saveAiApiConfig(
+      controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+    );
+    final first = controller.sendPrompt('后台问题', useGlobalMode: true);
+    await tester.pump();
+    await controller.createConversation(useGlobalMode: true);
+    final second = controller.sendPrompt('前台问题', useGlobalMode: true);
+    await tester.pump();
+    expect(ai.requests, hasLength(2));
+    expect(ai.requests.every((r) => r.events.hasListener), isTrue);
+    controller.dispose();
+    await tester.pump();
+    expect(ai.requests.any((r) => r.events.hasListener), isFalse);
+    await Future.wait([first, second]);
+    ai.dispose();
+  });
 
   test(
     'deletion is durable, keeps failed writes retryable and isolates late deltas',
@@ -2021,8 +2100,9 @@ Future<void> _capture(WidgetTester tester, String name) async {
 Future<AppController> _controller(
   MemoryConversationStore store, {
   AiService? ai,
+  SilentTts? tts,
 }) async {
-  final controller = _buildController(store, ai: ai);
+  final controller = _buildController(store, ai: ai, tts: tts);
   await controller.reloadGames();
   return controller;
 }
@@ -2065,15 +2145,36 @@ MemoryConversationStore _usedConversationStore() {
 AppController _buildController(
   MemoryConversationStore store, {
   AiService? ai,
+  SilentTts? tts,
 }) => AppController(
   preferencesService: PreferencesService(),
   aiService: ai ?? _ImmediateAi(),
   gameManifestService: FixtureGameManifestService(),
   remoteAssetService: OfflineAssets(),
   speechService: SpeechService(),
-  ttsService: SilentTts(),
+  ttsService: tts ?? SilentTts(),
   conversationStore: store,
 );
+
+void _answer(StreamController<BoardGameAiStreamEvent> events, String text) {
+  events.add(
+    BoardGameAiStreamEvent(
+      answer: BoardGameAiAnswer(text: text, source: AnswerSource.generalAdvice),
+      isDone: true,
+    ),
+  );
+  unawaited(events.close());
+}
+
+class _RecordingTts extends SilentTts {
+  final spoken = <String>[];
+  @override
+  bool get isAvailable => true;
+  @override
+  Future<void> speak(String text) async {
+    spoken.add(text);
+  }
+}
 
 class _GatedStore extends MemoryConversationStore {
   final started = Completer<void>();

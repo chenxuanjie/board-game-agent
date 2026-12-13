@@ -120,8 +120,7 @@ extension AppConversationController on AppController {
         : copy.gameAiTitle(game.title);
     final AiConversation? existing = _conversations[id];
     if (existing != null) {
-      if (existing.title != title ||
-          existing.scope !=
+      if (existing.scope !=
               (useGlobalMode
                   ? AiConversationScope.global
                   : AiConversationScope.game) ||
@@ -136,6 +135,11 @@ extension AppConversationController on AppController {
         _conversations[id] = updated;
         if (!updated.isDraft) _queueConversationSave(conversationId: id);
         return updated;
+      }
+      // Keep the message list attached to any in-flight stream.
+      if (existing.title != title) {
+        existing.title = title;
+        if (!existing.isDraft) _queueConversationSave(conversationId: id);
       }
       return existing;
     }
@@ -167,13 +171,7 @@ extension AppConversationController on AppController {
         continue;
       }
       if (conversation.isGlobal) {
-        if (conversation.title != copy.globalAiTitle) {
-          _conversations[entry.key] = conversation.copyWith(
-            title: copy.globalAiTitle,
-            scope: AiConversationScope.global,
-            gameId: null,
-          );
-        }
+        conversation.title = copy.globalAiTitle;
         continue;
       }
       final String? gameId = conversation.gameId;
@@ -189,7 +187,7 @@ extension AppConversationController on AppController {
       }
       final String title = copy.gameAiTitle(game.title);
       if (conversation.title != title) {
-        _conversations[entry.key] = conversation.copyWith(title: title);
+        conversation.title = title;
       }
     }
   }
@@ -260,13 +258,7 @@ extension AppConversationController on AppController {
     final _ChatGenerationState? generation = _generationStates[key];
     if (generation == null) return;
     generation.contextEpoch += 1;
-    _stopGenerationForKey(key);
-  }
-
-  // Navigation cancels the provider while allowing the live response to finish
-  // its cancellation state. Deleted/reset contexts still invalidate the epoch.
-  void _stopGenerationForKey(String key) {
-    _generationStates[key]?.stop();
+    generation.stop();
   }
 
   List<ChatMessage> _messagesForCurrentContext() {

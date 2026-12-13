@@ -40,7 +40,7 @@ flowchart TD
 
 本节的 `AssistantWorkspace` 是桌游应用内的界面逻辑。小车使用的同名类来自公共包。两端共用协议层、会话交互状态和聊天界面组件。桌游控制器继承公共包的 `AssistantSessionState`，小车的公共工作区持有这个类的实例。两端还共用[可选服务](assistant-ag-ui.md#shared-services)，保留自己的数据库和业务规则。详见[阶段 2 的边界和验收](assistant-ag-ui.md#session-state)。
 
-[AppController](../lib/app/state/app_controller.dart) 持有 [AssistantSessionController](../lib/app/state/assistant_session_controller.dart)，与 [BrowseSession](../lib/app/state/browse_session.dart) 同级。桌面、空间影院和手机通过 [ensureAssistantSession](../lib/app/state/app_controller/assistant.dart) 返回当前会话。没有可用会话时，助手在账号切换完成后创建未保存的通用草稿。切换宽窄屏、返回首页或浏览其他桌游时，原会话和生成任务继续存在。桌游会话按绑定的游戏回答，通用会话开启“参考当前桌游资料”后，下一轮提问才使用新浏览的桌游。主动切换会话时，助手停止原会话的生成，保留已收到的回答，并为可重试的回答显示重试按钮。
+[AppController](../lib/app/state/app_controller.dart) 持有 [AssistantSessionController](../lib/app/state/assistant_session_controller.dart)，与 [BrowseSession](../lib/app/state/browse_session.dart) 同级。桌面、空间影院和手机通过 [ensureAssistantSession](../lib/app/state/app_controller/assistant.dart) 返回当前会话。没有可用会话时，助手在账号切换完成后创建未保存的通用草稿。切换宽窄屏、返回首页或浏览其他桌游时，原会话和生成任务继续存在。桌游会话按绑定的游戏回答，通用会话开启“参考当前桌游资料”后，下一轮提问才使用新浏览的桌游。切换或新建会话后，原会话在应用内继续生成。不同会话可以同时提问，同一会话一次只生成一条回复。每次请求按发出时的会话 ID 保存回答，只有当前选中的会话可以触发自动朗读。退出应用或切换账号会终止仍在运行的请求。
 
 ```mermaid
 flowchart TD
@@ -105,20 +105,20 @@ flowchart TD
 | 规则依据 | [规则面板](../lib/ui/desktop/assistant/rule_sources_panel.dart)复用公共 `AssistantReferenceFrame` 和 `AssistantCitationLink`，宿主负责游戏资料、文档打开和 PDF 定位。 |
 | 提交与取消 | [生成状态](../lib/app/state/app_controller/assistant_generation.dart)记录首个停止原因。手动停止已发出的请求时，保留部分正文或显示可重试提示。发送后可输入下一条，旧请求失败时不会覆盖新草稿。重试成功复用配对问题的 ID，保留输入栏中尚未发送的内容。 |
 | 模型选择 | [桌游适配器](../lib/ui/shared/assistant/model_selector.dart)将账号服务、自带密钥预设及支持的模型能力传给公共 `AssistantModelMenu`。服务保存和请求配置仍由宿主管理。 |
-| 会话操作 | [历史抽屉和桌面侧栏](../lib/ui/shared/assistant/conversation_drawer.dart)共用公共 `AssistantHistoryView`，通过桌游会话控制器操作会话。删除确认仍由界面展示，保存失败保留会话。用户主动切换时停止原生成并保留已有输出。 |
+| 会话操作 | [历史抽屉和桌面侧栏](../lib/ui/shared/assistant/conversation_drawer.dart)共用公共 `AssistantHistoryView`，通过桌游会话控制器操作会话。删除确认仍由界面展示，保存失败保留会话。侧栏用进度圈、抽屉用“生成中”标识运行中的会话。手动停止只影响当前会话。 |
 | 听写 | 识别结果替换原选区。宽窄屏交接时沿用同一次听写，手动编辑、切换会话或退出助手后，旧结果失效。切账号仍由[原有流程](../lib/app/state/app_controller/identity_scope.dart)排空语音与写入任务。 |
 | 查找与通知 | [桌面](../lib/ui/desktop/workspace.dart)和[空间影院](../lib/ui/shared/spatial/spatial_workspace.dart)直接向会话控制器传递目标消息 ID。当前布局负责滚动，定位成功后高亮 3 秒。旧定位回调无法清除更新的高亮。 |
 | 皮肤 | 壁炉、霜雪、晴空与阿马尔菲海岸复用同一个输入框。皮肤只消费焦点、动画信号等呈现信息，不持有草稿或输入控制器。 |
 
 ### 如何验证改造
 
-第一阶段的[会话切换测试](../test/conversation_drawer_test.dart)覆盖普通布局和空间影院反复跨断点、生成中保留草稿与反向选区，以及主动切换后保留部分回答。[滚动测试](../test/assistant_scroll_follow_test.dart)覆盖宽窄屏互换后的阅读位置与跟随状态。[账号测试](../test/identity_scope_storage_test.dart)覆盖同账号刷新和跨账号隔离。
+[会话切换测试](../test/conversation_drawer_test.dart)覆盖普通布局和空间影院反复跨断点、生成中保留草稿与反向选区，以及并发时独立停止、保存和朗读。[滚动测试](../test/assistant_scroll_follow_test.dart)覆盖宽窄屏互换后的阅读位置与跟随状态。[账号测试](../test/identity_scope_storage_test.dart)覆盖同账号刷新和跨账号隔离。
 
 第二阶段新增[重试与并发操作测试](../test/identity_scope_storage_test.dart)、[跨布局听写测试](../test/mobile_assistant_interaction_test.dart)、[四套皮肤共用输入框测试](../test/skin_shop_test.dart)和[长列表定位测试](../test/desktop/desktop_assistant_design_test_cases.dart)。可在编辑草稿时切换皮肤，检查选区和焦点，也可在已有下一条草稿时重试失败的回答。
 
 第三阶段增加两组 Flutter 组件测试。运行 `flutter test --no-pub test/conversation_drawer_test.dart` 可复查。
 
-- [流式回答与布局切换](../test/assistant/assistant_session_flow_cases.dart)在普通布局和空间影院中模拟模型逐段返回回答。先缩窄窗口，从抽屉切到全局会话，再放宽窗口，从侧栏返回桌游会话。测试检查两份草稿、光标和反向选区，确认切换前收到的最后一段得到保留、迟到的内容被忽略，再跨布局重试和取消。
+- [流式回答与布局切换](../test/assistant/assistant_session_flow_cases.dart)在普通布局和空间影院中模拟模型逐段返回回答。先缩窄窗口，从抽屉切到全局会话，再放宽窗口，从侧栏返回桌游会话。测试检查两份草稿、光标和反向选区，确认切走前后的流式内容连续，再手动停止、跨布局重试和取消。
 - [无障碍测试](../test/assistant/assistant_accessibility_cases.dart)覆盖空会话和历史消息、默认和 1.5 倍字号。用 `meetsGuideline` 检查操作标签和点击区域。手机按 Android 48、iOS 44 逻辑像素检查，桌面紧凑控件按 32 逻辑像素检查。另在 320 逻辑像素宽的窗口检查生成、取消与重试操作。
 - 两种字号都按关键文字和背景的实际配色检查至少 4.5:1 的对比度。小号中文的抗锯齿边缘可能干扰 Flutter 的取色判断，因此只在 1.5 倍字号下额外运行 `textContrastGuideline`。这些检查不替代真机读屏验收。
 

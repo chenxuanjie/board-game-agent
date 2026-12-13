@@ -299,15 +299,18 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
         ? palette.surfaceVariant
         : Color.lerp(palette.pageBackground, palette.surfaceVariant, 0.8)!;
     final disabled = !enabled || (!docked && _creating) || _deletingId != null;
+    final running = controller.isConversationRunning(conversation.id);
     return AssistantHistoryRow(
       key: ValueKey('desktop-chat-row-${conversation.id}'),
       id: conversation.id,
       title: conversation.title,
-      scope: scope,
+      scope: !docked && running
+          ? [controller.copy.localized('生成中', 'Generating'), ?scope].join(' · ')
+          : scope,
       timestamp: conversation.updatedAt,
       active: selected,
       docked: docked,
-      isRunning: false,
+      isRunning: running,
       deleting: _deletingId == conversation.id,
       appearance: palette.assistantAppearance,
       selectedBackground: docked ? palette.primaryContainer : selectedFill,
