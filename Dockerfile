@@ -28,6 +28,7 @@ COPY board-game-agent/pubspec.yaml board-game-agent/pubspec.lock ./
 COPY board-game-agent/lib ./lib
 COPY board-game-agent/web ./web
 COPY board-game-agent/assets ./assets
+COPY board-game-agent/shaders ./shaders
 COPY board-game-agent/branding ./branding
 COPY board-game-agent/packages ./packages
 COPY board-game-agent/scripts/prepare-web-assets.py ./scripts/

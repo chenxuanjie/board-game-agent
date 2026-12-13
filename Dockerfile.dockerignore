@@ -13,6 +13,8 @@
 !board-game-agent/web/**
 !board-game-agent/assets/
 !board-game-agent/assets/**
+!board-game-agent/shaders/
+!board-game-agent/shaders/*.frag
 !board-game-agent/branding/
 !board-game-agent/branding/**
 !board-game-agent/packages/
