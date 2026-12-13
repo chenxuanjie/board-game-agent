@@ -17,8 +17,6 @@
 !board-game-agent/shaders/*.frag
 !board-game-agent/branding/
 !board-game-agent/branding/**
-!board-game-agent/packages/
-!board-game-agent/packages/**
 !board-game-agent/packaging/
 !board-game-agent/packaging/docker/
 !board-game-agent/packaging/docker/**

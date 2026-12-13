@@ -30,7 +30,6 @@ COPY board-game-agent/web ./web
 COPY board-game-agent/assets ./assets
 COPY board-game-agent/shaders ./shaders
 COPY board-game-agent/branding ./branding
-COPY board-game-agent/packages ./packages
 COPY board-game-agent/scripts/prepare-web-assets.py ./scripts/
 RUN python3 scripts/prepare-web-assets.py pubspec.yaml --apply \
     && flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --no-pub --base-href=/
