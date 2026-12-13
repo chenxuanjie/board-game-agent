@@ -154,9 +154,9 @@ void main() {
         desktop: desktop,
         textScale: 1,
       );
-      final list = desktop
-          ? find.byKey(const ValueKey('assistant-message-list'))
-          : find.byType(ListView).first;
+      final list = find.byKey(
+        ValueKey('assistant-message-list-${controller.selectedConversationId}'),
+      );
       ScrollPosition position() =>
           tester.widget<ListView>(list).controller!.position;
       expect(position().extentAfter, closeTo(0, 1));
@@ -602,6 +602,82 @@ void main() {
     await browser.save('{"version":4}');
     expect(await browser.load(), '{"version":4}');
   });
+
+  testWidgets('mobile navigation shrinks with keyboard and returns smoothly', (
+    tester,
+  ) async {
+    final controller = await _controller(MemoryConversationStore());
+    addTearDown(controller.dispose);
+    addTearDown(tester.view.resetViewInsets);
+    await _mountResponsiveAssistant(tester, controller, spatial: false);
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    await _settleAssistant(tester);
+    final bar = find.byKey(const ValueKey('mobile-bottom-navigation'));
+    double height() => tester.getSize(bar).height;
+    final full = height();
+    expect(full, greaterThan(0));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 500);
+    await tester.pump();
+    expect(height(), full);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(height(), inExclusiveRange(0, full));
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(height(), 0);
+    tester.view.resetViewInsets();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(height(), inExclusiveRange(0, full));
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(height(), full);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('speech action switches to stop until playback finishes', (
+    tester,
+  ) async {
+    final voice = _HeldTts();
+    final controller = await _controller(MemoryConversationStore(), tts: voice);
+    addTearDown(controller.dispose);
+    await _mountResponsiveAssistant(tester, controller, spatial: false);
+    final run = controller.sendPrompt('朗读回答', useGlobalMode: true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final stop = find.byTooltip('停止朗读');
+    expect(stop, findsOneWidget);
+    await tester.tap(stop);
+    await tester.pump();
+    expect(voice.stops, 1);
+    await run;
+    expect(find.byTooltip(controller.copy.speakAgain), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'speech survives layout changes and stops on a conversation switch',
+    (tester) async {
+      final voice = _HeldTts();
+      final controller = await _controller(
+        MemoryConversationStore(),
+        tts: voice,
+      );
+      addTearDown(controller.dispose);
+      await _mountResponsiveAssistant(tester, controller, spatial: true);
+      final run = controller.speakMessage('持续朗读', messageId: 'voice');
+      for (final width in [759.0, 760.0, 1280.0]) {
+        await tester.binding.setSurfaceSize(Size(width, 800));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(controller.isSpeakingMessage('voice'), isTrue);
+        expect(voice.stops, 0);
+      }
+      controller.openGameAssistant(controller.games.first.id);
+      await tester.pump();
+      expect(controller.isSpeakingMessage('voice'), isFalse);
+      expect(voice.stops, 1);
+      await run;
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   test(
     'new topics isolate messages and restore alongside v4 conversations',
@@ -2164,6 +2240,20 @@ void _answer(StreamController<BoardGameAiStreamEvent> events, String text) {
     ),
   );
   unawaited(events.close());
+}
+
+class _HeldTts extends SilentTts {
+  final ended = Completer<void>();
+  int stops = 0;
+  @override
+  bool get isAvailable => true;
+  @override
+  Future<void> speak(String text) => ended.future;
+  @override
+  Future<void> stop() async {
+    stops++;
+    if (!ended.isCompleted) ended.complete();
+  }
 }
 
 class _RecordingTts extends SilentTts {

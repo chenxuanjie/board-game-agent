@@ -17,6 +17,7 @@ class MessageBubble extends StatelessWidget {
     required this.message,
     required this.onSpeak,
     required this.palette,
+    this.speaking = false,
     this.speakTooltip = 'Speak',
     this.onCopy,
     this.copyTooltip = 'Copy',
@@ -38,6 +39,7 @@ class MessageBubble extends StatelessWidget {
   final ChatMessage message;
   final VoidCallback? onSpeak;
   final AppPalette palette;
+  final bool speaking;
   final String speakTooltip;
   final VoidCallback? onCopy;
   final String copyTooltip;
@@ -94,6 +96,7 @@ class MessageBubble extends StatelessWidget {
       onCopy: _canCopy ? onCopy : null,
       copyTooltip: copyTooltip,
       onSpeak: _canSpeak ? onSpeak : null,
+      speaking: speaking,
       speakTooltip: speakTooltip,
       onRetry: _canRetry ? onRetry : null,
       retryTooltip: retryTooltip,

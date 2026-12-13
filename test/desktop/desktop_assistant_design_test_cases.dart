@@ -68,9 +68,11 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
           isTrue,
         );
         final scrollable = find.descendant(
-          of: mobile
-              ? find.byType(ListView).first
-              : find.byKey(const ValueKey('assistant-message-list')),
+          of: find.byKey(
+            ValueKey(
+              'assistant-message-list-${controller.selectedConversationId}',
+            ),
+          ),
           matching: find.byType(Scrollable),
         );
         tester.state<ScrollableState>(scrollable.first).position.jumpTo(0);

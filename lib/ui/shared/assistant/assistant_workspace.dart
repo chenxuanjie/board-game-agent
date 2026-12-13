@@ -16,6 +16,8 @@ import '../../../features/assistant/models/chat_message.dart';
 import '../app_modals.dart';
 import 'assistant_presentation.dart';
 import 'assistant_theme.dart';
+import 'assistant_reference.dart';
+import '../documents/document_viewer_launcher.dart';
 
 /// Shared binding for desktop, mobile and both spatial layouts. Only handles
 /// that belong to a mounted widget live here. Never save state on disposal:
@@ -347,6 +349,69 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
           ),
         ),
       );
+    }
+  }
+
+  bool openingReference = false;
+  Future<void> openAssistantReference(ChatMessage message, int index) async {
+    if (openingReference ||
+        index < 0 ||
+        index >= message.citations.length + message.evidence.length) {
+      return;
+    }
+    final owner = controller;
+    final conversation = controller.selectedConversationId;
+    final identity = controller.identityUserId;
+    bool current() =>
+        mounted &&
+        owner == controller &&
+        controller.selectedConversationId == conversation &&
+        controller.identityUserId == identity &&
+        !controller.isSwitchingIdentityScope;
+    final citation = index < message.citations.length
+        ? message.citations[index]
+        : null;
+    final evidence = citation == null
+        ? message.evidence[index - message.citations.length]
+        : null;
+    setState(() => openingReference = true);
+    try {
+      await session.stopDictation();
+      if (!mounted || !current()) return;
+      final resource = findAssistantReferenceResource(
+        controller.libraryResources,
+        path: citation?.path ?? evidence?.sourcePath,
+        sourceId: citation?.sourceId,
+      );
+      if (resource == null) throw StateError('Source unavailable');
+      final document = await controller.resolveLibraryResource(resource);
+      if (!mounted || !current()) return;
+      if (document == null) throw StateError('Source unavailable');
+      setState(() => openingReference = false);
+      await DocumentViewerLauncher.open(
+        context,
+        controller: controller,
+        document: document,
+        title: resource.title,
+        page: (citation?.page ?? 1) > 0 ? citation?.page ?? 1 : 1,
+      );
+    } catch (_) {
+      if (mounted && current()) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              controller.copy.localized(
+                '无法打开规则资料，请重试。',
+                'Could not open the source. Try again.',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted && openingReference) {
+        setState(() => openingReference = false);
+      }
     }
   }
 

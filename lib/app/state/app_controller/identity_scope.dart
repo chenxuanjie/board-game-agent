@@ -105,7 +105,7 @@ extension AppIdentityScopeController on AppController {
       for (final state in _generationStates.values)
         if (state.finished != null) state.finished!.future,
       _speechService.cancelListening(),
-      _ttsService.stop(),
+      stopSpeaking(),
     ]).timeout(const Duration(seconds: 15));
     // Cancellation starts before the forwarding stream finishes. Drain its
     // acknowledgement after every run's finished future has settled.
@@ -115,7 +115,7 @@ extension AppIdentityScopeController on AppController {
     // A voice start/speak may have been pending when cancellation began.
     await Future.wait<void>([
       _speechService.cancelListening(),
-      _ttsService.stop(),
+      stopSpeaking(),
     ]).timeout(const Duration(seconds: 8));
     await _commitConversationState();
     if (_dailyRecommendationsDirty) {

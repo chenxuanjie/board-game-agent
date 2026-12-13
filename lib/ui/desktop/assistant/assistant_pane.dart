@@ -490,6 +490,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
               (m) => m.role == ChatRole.assistant,
             );
             return AssistantConversationTransition(
+              positioning: scrollFollow.isPositioning,
               identity: conversation.id,
               onMetricsNotification: scrollFollow.handleMetricsNotification,
               onScrollNotification: scrollFollow.handleScrollNotification,
@@ -517,7 +518,9 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                 ),
               ),
               messages: ListView.builder(
-                key: const ValueKey('assistant-message-list'),
+                key: ValueKey('assistant-message-list-${conversation.id}'),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 controller: scrollController,
                 padding: EdgeInsets.fromLTRB(
                   contentInset,
@@ -598,15 +601,23 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                                 : null,
                             onReferenceTap: workbench
                                 ? (source) => _openInspector(message, source)
-                                : null,
+                                : (source) =>
+                                      openAssistantReference(message, source),
                             maxWidth: workbench ? 760 : 780,
                             desktopLayout: true,
                             onSpeak:
                                 message.role == ChatRole.assistant &&
                                     controller.voiceReplyAvailable
-                                ? () => controller.speakMessage(message.text)
+                                ? () => controller.toggleSpeech(message)
                                 : null,
-                            speakTooltip: controller.copy.speakAgain,
+                            speaking: controller.isSpeakingMessage(message.id),
+                            speakTooltip:
+                                controller.isSpeakingMessage(message.id)
+                                ? controller.copy.localized(
+                                    '停止朗读',
+                                    'Stop speaking',
+                                  )
+                                : controller.copy.speakAgain,
                             onCopy: () => _copyAnswer(message.text),
                             copyTooltip: controller.copy.copyAnswer,
                             onRetry: message.canRetry
@@ -624,6 +635,19 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
             );
           },
         ),
+        if (openingReference)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: LinearProgressIndicator(
+              minHeight: 2,
+              semanticsLabel: controller.copy.localized(
+                '正在打开规则资料',
+                'Opening source',
+              ),
+            ),
+          ),
         Positioned(
           left: 0,
           right: 0,

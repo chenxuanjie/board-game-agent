@@ -6,7 +6,7 @@ import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'package:board_game_agent/features/games/services/game_manifest_service.dart';
+import 'support/catalog_fixture.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/ui/desktop/business_panes.dart';
@@ -30,6 +30,33 @@ void main() {
   });
 
   for (final desktop in [false, true]) {
+    testWidgets(
+      'drag hides keyboard and a new conversation drops inertia desktop=$desktop',
+      (tester) async {
+        final controller = await _mount(tester, desktop: desktop);
+        await tester.runAsync(controller.reloadGames);
+        await tester.pump();
+        final field = find.byKey(const ValueKey('assistant-draft'));
+        await tester.tap(field);
+        await tester.pump();
+        final focus = tester.widget<TextField>(field).focusNode!;
+        expect(focus.hasFocus, isTrue);
+        final old = _position(tester, desktop);
+        final key = tester.widget<ListView>(_messageList(desktop)).key;
+        await tester.fling(_messageList(desktop), const Offset(0, 260), 1800);
+        await tester.pump();
+        expect(focus.hasFocus, isFalse);
+        expect(old.isScrollingNotifier.value, isTrue);
+        expect(controller.openGameAssistant(controller.games.first.id), isTrue);
+        await tester.pump();
+        expect(tester.widget<ListView>(_messageList(desktop)).key, isNot(key));
+        expect(_position(tester, desktop), isNot(same(old)));
+        await _frames(tester);
+        expect(_position(tester, desktop).extentAfter, lessThanOrEqualTo(1));
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
     testWidgets(
       'reading anchor survives reflow and new content desktop=$desktop',
       (tester) async {
@@ -218,7 +245,14 @@ Future<_HistoryController> _mount(
 }
 
 Finder _messageList(bool desktop) => desktop
-    ? find.byKey(const ValueKey('assistant-message-list'))
+    ? find.byWidgetPredicate(
+        (w) =>
+            w is ListView &&
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.startsWith(
+              'assistant-message-list-',
+            ),
+      )
     : find.byType(ListView).first;
 
 ScrollPosition _position(WidgetTester tester, bool desktop) =>
@@ -245,7 +279,7 @@ class _HistoryController extends AppController {
     : super(
         preferencesService: PreferencesService(),
         aiService: _UnusedAi(),
-        gameManifestService: GameManifestService(),
+        gameManifestService: FixtureGameManifestService(),
         remoteAssetService: RemoteAssetService(),
         speechService: SpeechService(),
         ttsService: NoopStopTts(),

@@ -24,8 +24,7 @@ import '../shared/assistant/sky_scene.dart';
 import '../shared/assistant/assistant_workspace.dart';
 import '../shared/assistant/conversation_drawer.dart';
 import '../shared/assistant/message_bubble.dart';
-import '../shared/assistant/assistant_reference.dart';
-import '../shared/documents/document_viewer_launcher.dart';
+
 import '../shared/assistant/conversation_save_notice.dart';
 
 class AssistantChatScreen extends StatefulWidget {
@@ -52,7 +51,6 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
     with AssistantWorkspace<AssistantChatScreen> {
   bool _showMessageTimes = false;
   Timer? _messageTimeVisibilityTimer;
-  bool _openingReference = false;
 
   @override
   AppController get controller => widget.controller;
@@ -66,7 +64,6 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
 
   @override
   void dispose() {
-    widget.controller.stopSpeaking();
     _messageTimeVisibilityTimer?.cancel();
     super.dispose();
   }
@@ -100,11 +97,13 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
         : null;
     final String headerTitle =
         scopedGameTitle ?? copy.localized('桌游助手', 'Assistant');
-    final String? headerBadge = useGlobalMode
+    final String headerBadge = useGlobalMode
         ? (controller.globalUseCurrentGameKnowledge && controller.hasGames
               ? controller.selectedGame.title
               : copy.conversationGeneral)
-        : null;
+        : controller.allowSmartSupplement(useGlobalMode: false)
+        ? copy.smartSupplementLabel
+        : copy.knowledgeOnlyLabel;
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final Widget conversationsTrigger = AssistantHeaderPressFeedback(
       child: IconButton(
@@ -163,7 +162,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
             appearance: palette.assistantAppearance,
             title: headerTitle,
             badge: headerBadge,
-            compact: screenWidth < 360 || canGoBack,
+            compact: screenWidth < 360 || (canGoBack && useGlobalMode),
             tooltip: copy.assistantContextTitle,
             onTap: () => showBoardAnswerSettings(
               anchorContext,
@@ -252,7 +251,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
                       highlightedId: searchHighlight,
                       headerInset: showRuleSearchNotice ? 12 : headerInset + 6,
                       scrollFollow: scrollFollow,
-                      onReferenceTap: _openReference,
+                      onReferenceTap: openAssistantReference,
                     );
                   },
                 ),
@@ -317,7 +316,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
                     ),
                   ),
                 ),
-                if (_openingReference)
+                if (openingReference)
                   Positioned(
                     left: 18,
                     right: 18,
@@ -425,67 +424,6 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
       });
     });
   }
-
-  Future<void> _openReference(ChatMessage message, int index) async {
-    if (_openingReference ||
-        index < 0 ||
-        index >= message.citations.length + message.evidence.length) {
-      return;
-    }
-    final controller = widget.controller;
-    final conversation = controller.selectedConversationId;
-    final identity = controller.identityUserId;
-    bool current() =>
-        mounted &&
-        controller.selectedConversationId == conversation &&
-        controller.identityUserId == identity &&
-        !controller.isSwitchingIdentityScope;
-    final citation = index < message.citations.length
-        ? message.citations[index]
-        : null;
-    final evidence = citation == null
-        ? message.evidence[index - message.citations.length]
-        : null;
-    setState(() => _openingReference = true);
-    try {
-      await session.stopDictation();
-      if (!mounted || !current()) return;
-      final resource = findAssistantReferenceResource(
-        controller.libraryResources,
-        path: citation?.path ?? evidence?.sourcePath,
-        sourceId: citation?.sourceId,
-      );
-      if (resource == null) throw StateError('Source unavailable');
-      final document = await controller.resolveLibraryResource(resource);
-      if (!mounted || !current()) return;
-      if (document == null) throw StateError('Source unavailable');
-      setState(() => _openingReference = false);
-      await DocumentViewerLauncher.open(
-        context,
-        controller: controller,
-        document: document,
-        title: resource.title,
-        page: (citation?.page ?? 1) > 0 ? citation?.page ?? 1 : 1,
-      );
-    } catch (_) {
-      if (mounted && current()) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              controller.copy.localized(
-                '无法打开规则资料，请重试。',
-                'Could not open the source. Try again.',
-              ),
-            ),
-          ),
-        );
-      }
-    } finally {
-      if (mounted && _openingReference) {
-        setState(() => _openingReference = false);
-      }
-    }
-  }
 }
 
 class _MessageList extends StatelessWidget {
@@ -542,6 +480,7 @@ class _MessageList extends StatelessWidget {
       (ChatMessage message) => message.role == ChatRole.assistant,
     );
     return AssistantConversationTransition(
+      positioning: scrollFollow.isPositioning,
       identity: runContextKey,
       onMetricsNotification: scrollFollow.handleMetricsNotification,
       onScrollNotification: scrollFollow.handleScrollNotification,
@@ -567,6 +506,8 @@ class _MessageList extends StatelessWidget {
         ),
       ),
       messages: ListView.builder(
+        key: ValueKey('assistant-message-list-$runContextKey'),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         controller: scrollController,
         padding: EdgeInsets.fromLTRB(18, headerInset + 4, 18, 16),
         itemCount:
@@ -623,9 +564,12 @@ class _MessageList extends StatelessWidget {
                     onSpeak:
                         message.role == ChatRole.assistant &&
                             controller.voiceReplyAvailable
-                        ? () => controller.speakMessage(message.text)
+                        ? () => controller.toggleSpeech(message)
                         : null,
-                    speakTooltip: copy.speakAgain,
+                    speaking: controller.isSpeakingMessage(message.id),
+                    speakTooltip: controller.isSpeakingMessage(message.id)
+                        ? controller.copy.localized('停止朗读', 'Stop speaking')
+                        : controller.copy.speakAgain,
                     onCopy:
                         message.role == ChatRole.assistant &&
                             !message.isStreaming &&

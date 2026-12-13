@@ -12,6 +12,7 @@ extension AppAssistantController on AppController {
     final write = _conversationSaveQueue.then((_) async {
       final deleted = _conversations[id];
       if (deleted == null) return;
+      if (_selectedConversationId == id) _stopConversationVoice();
       _invalidateGenerationForKey(id);
       if (_aiService is AiConversationContextReset) {
         final game =
@@ -232,8 +233,7 @@ extension AppAssistantController on AppController {
     if (_selectedConversationId == normalized) {
       return;
     }
-    _selectedConversationId = normalized;
-    _queueSelectedConversationSave(normalized);
+    _selectConversationInternal(normalized);
     _notifyListeners();
   }
 
@@ -244,6 +244,7 @@ extension AppAssistantController on AppController {
       return;
     }
     _selectedConversationId = conversationId;
+    _stopConversationVoice();
     _queueSelectedConversationSave(conversationId);
   }
 
@@ -259,7 +260,7 @@ extension AppAssistantController on AppController {
     _voiceReplyEnabled = enabled;
     await _preferencesService.saveVoiceReplyEnabled(enabled);
     if (!enabled) {
-      await _ttsService.stop();
+      await stopSpeaking();
     }
     _notifyListeners();
   }
@@ -339,32 +340,71 @@ extension AppAssistantController on AppController {
       !_switchingIdentityScope &&
       _generationStates[conversationId]?.isSending == true;
 
-  Future<void> speakMessage(String text) {
-    if (_switchingIdentityScope) return Future<void>.value();
-    return _trackVoiceOperation(() => _speakMessageNow(text));
+  bool isSpeakingMessage(String id) => _playingVoice && _spokenMessageId == id;
+
+  Future<void> toggleSpeech(ChatMessage message) =>
+      isSpeakingMessage(message.id)
+      ? stopSpeaking()
+      : speakMessage(message.text, messageId: message.id);
+
+  Future<void> speakMessage(String text, {String? messageId}) {
+    if (_controllerDisposed ||
+        _switchingIdentityScope ||
+        !voiceReplyAvailable) {
+      return Future<void>.value();
+    }
+    return _trackVoiceOperation(
+      () => _speakMessageNow(text, messageId: messageId),
+    );
   }
 
   Future<void> _speakMessageNow(
     String text, {
+    String? messageId,
     String? autoConversationId,
   }) async {
+    if (!voiceReplyAvailable) return;
     final epoch = _identityScopeEpoch;
-    if (!voiceReplyAvailable) {
-      return;
+    final token = ++_playbackToken;
+    _playingVoice = true;
+    _spokenMessageId = messageId;
+    _notifyListeners();
+    try {
+      await _ttsService.setLanguage(_language);
+      if (token != _playbackToken ||
+          epoch != _identityScopeEpoch ||
+          _switchingIdentityScope ||
+          _controllerDisposed) {
+        return;
+      }
+      if (autoConversationId != null &&
+          (!_voiceReplyEnabled ||
+              autoConversationId != _selectedConversationId ||
+              !isConversationRunning(autoConversationId))) {
+        return;
+      }
+      await _ttsService.speak(text);
+    } finally {
+      if (token == _playbackToken) {
+        _playingVoice = false;
+        _spokenMessageId = null;
+        _notifyListeners();
+      }
     }
-    await _ttsService.setLanguage(_language);
-    if (epoch != _identityScopeEpoch || _switchingIdentityScope) return;
-    if (autoConversationId != null &&
-        (!_voiceReplyEnabled ||
-            autoConversationId != _selectedConversationId ||
-            !isConversationRunning(autoConversationId))) {
-      return;
-    }
-    await _ttsService.speak(text);
   }
 
-  Future<void> stopSpeaking() async {
-    await _ttsService.stop();
+  void _stopConversationVoice() {
+    if (_playingVoice) unawaited(_trackVoiceOperation(stopSpeaking));
+  }
+
+  Future<void> stopSpeaking() {
+    _playbackToken++;
+    final notify = _playingVoice;
+    _playingVoice = false;
+    _spokenMessageId = null;
+    final stopped = _ttsService.stop();
+    if (notify) _notifyListeners();
+    return stopped;
   }
 
   Future<void> startListening({
@@ -492,6 +532,8 @@ extension AppAssistantController on AppController {
     final epoch = _identityScopeEpoch;
     final providerId = _providerConversationId(conversationId);
     generation.stop();
+    if (conversationId == _selectedConversationId) await stopSpeaking();
+    if (epoch != _identityScopeEpoch || _switchingIdentityScope) return;
     messages.clear();
     _conversations[conversationId]?.rotateAgentThread();
     if (_aiService is AiConversationContextReset) {
@@ -506,8 +548,6 @@ extension AppAssistantController on AppController {
     if (existingConversation != null && existingConversation.lastRun != null) {
       existingConversation.lastRun = null;
     }
-    await _ttsService.stop();
-    if (epoch != _identityScopeEpoch || _switchingIdentityScope) return;
     _trimConversationMessages(messages);
     _queueConversationSave(conversationId: conversationId);
     _notifyListeners();
@@ -788,6 +828,7 @@ extension AppAssistantController on AppController {
           await _trackVoiceOperation(
             () => _speakMessageNow(
               answer.text,
+              messageId: draftId,
               autoConversationId: conversationId,
             ),
           );

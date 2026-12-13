@@ -316,6 +316,9 @@ class AppController extends ChangeNotifier {
   AppLanguage _language = AppLanguage.zhHans;
   ColorSchemeOption _colorScheme;
   SkinShopState _skinShopState = SkinShopState.initial();
+  int _playbackToken = 0;
+  String? _spokenMessageId;
+  bool _playingVoice = false;
   bool _voiceReplyEnabled = true;
   AssistantMode _assistantMode = AssistantMode.textAndDictation;
   bool _checkForUpdates = true;

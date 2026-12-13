@@ -419,73 +419,103 @@ void main() {
       );
     },
   );
-  testWidgets('phone citations open PDF page and evidence opens Markdown', (
-    tester,
-  ) async {
+  testWidgets('game mode appears in phone header', (tester) async {
     final controller = _Controller(_Speech());
-    controller.references = [
-      _resource('rules', 'docs/rules.pdf', DesktopLibraryResourceFormat.pdf),
-      _resource(
-        'notes',
-        'docs/notes.md',
-        DesktopLibraryResourceFormat.markdown,
-      ),
-    ];
-    controller.history = [
-      ChatMessage(
-        id: 'cited',
-        role: ChatRole.assistant,
-        text: '回答及规则依据',
-        timestamp: DateTime(2026),
-        citations: const [
-          RuleCitation(
-            sourceType: 'file',
-            sourceId: 'rules',
-            title: '规则原文',
-            page: 7,
-          ),
-          RuleCitation(sourceType: 'file', sourceId: 'missing', title: '不可用资料'),
-        ],
-        evidence: const [
-          EvidenceChunk(sourcePath: r'\docs\notes.md', content: '说明'),
-        ],
-      ),
-    ];
     await _mount(tester, controller);
-    await tester.tap(find.text('规则原文'));
-    await tester.pumpAndSettle();
-    final pdf = tester.widget<PdfDocumentScreen>(
-      find.byType(PdfDocumentScreen),
-    );
-    expect(pdf.remotePath, 'docs/rules.pdf');
-    expect(pdf.initialPage, 7);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ActionChip, 'notes.md'));
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<MarkdownDocumentScreen>(find.byType(MarkdownDocumentScreen))
-          .remotePath,
-      'docs/notes.md',
-    );
-    await tester.tap(find.text(controller.copy.retry));
-    await tester.pumpAndSettle();
-    expect(find.byType(Table), findsOneWidget);
-    expect(
-      find.byWidgetPredicate(
-        (w) => w is SelectableText && w.textSpan?.toPlainText() == '抽取 2 张牌。',
-      ),
-      findsOneWidget,
-    );
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('不可用资料'));
-    await tester.pumpAndSettle();
-    expect(find.text('无法打开规则资料，请重试。'), findsOneWidget);
-    expect(find.byType(PdfDocumentScreen), findsNothing);
-    expect(tester.takeException(), isNull);
+    controller.openGameAssistant(controller.games.first.id);
+    await tester.pump();
+    final label = controller.allowSmartSupplement(useGlobalMode: false)
+        ? controller.copy.smartSupplementLabel
+        : controller.copy.knowledgeOnlyLabel;
+    expect(find.text(label), findsWidgets);
   });
+
+  for (final narrowDesktop in [false, true]) {
+    testWidgets(
+      'citations open PDF page and evidence opens Markdown desktop=$narrowDesktop',
+      (tester) async {
+        final controller = _Controller(_Speech());
+        controller.references = [
+          _resource(
+            'rules',
+            'docs/rules.pdf',
+            DesktopLibraryResourceFormat.pdf,
+          ),
+          _resource(
+            'notes',
+            'docs/notes.md',
+            DesktopLibraryResourceFormat.markdown,
+          ),
+        ];
+        controller.history = [
+          ChatMessage(
+            id: 'cited',
+            role: ChatRole.assistant,
+            text: '回答及规则依据',
+            timestamp: DateTime(2026),
+            citations: const [
+              RuleCitation(
+                sourceType: 'file',
+                sourceId: 'rules',
+                title: '规则原文',
+                page: 7,
+              ),
+              RuleCitation(
+                sourceType: 'file',
+                sourceId: 'missing',
+                title: '不可用资料',
+              ),
+            ],
+            evidence: const [
+              EvidenceChunk(sourcePath: r'\docs\notes.md', content: '说明'),
+            ],
+          ),
+        ];
+        await _mount(
+          tester,
+          controller,
+          desktop: narrowDesktop,
+          size: narrowDesktop ? const Size(700, 800) : null,
+        );
+        await tester.tap(find.text('规则原文'));
+        await tester.pumpAndSettle();
+        final pdf = tester.widget<PdfDocumentScreen>(
+          find.byType(PdfDocumentScreen),
+        );
+        expect(pdf.remotePath, 'docs/rules.pdf');
+        expect(pdf.initialPage, 7);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ActionChip, 'notes.md'));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<MarkdownDocumentScreen>(
+                find.byType(MarkdownDocumentScreen),
+              )
+              .remotePath,
+          'docs/notes.md',
+        );
+        await tester.tap(find.text(controller.copy.retry));
+        await tester.pumpAndSettle();
+        expect(find.byType(Table), findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is SelectableText && w.textSpan?.toPlainText() == '抽取 2 张牌。',
+          ),
+          findsOneWidget,
+        );
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('不可用资料'));
+        await tester.pumpAndSettle();
+        expect(find.text('无法打开规则资料，请重试。'), findsOneWidget);
+        expect(find.byType(PdfDocumentScreen), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 }
 
 Future<void> _mount(

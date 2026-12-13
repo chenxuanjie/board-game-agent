@@ -2,7 +2,7 @@
 
 > **文档性质**：本文件为**由 AI 持续维护的专项架构边界文档**，从属于 [桌游助手开发规范与标准](development-standards.md)（冲突时以开发规范为准），并与 [系统架构](system-architecture.md#assistant-current)、[AG-UI 接入说明](assistant-ag-ui.md#shared-agent) 及 `../apps/app-foundation/packages/app_ai_assistant/MODULE.md` 配套使用。  
 > **维护触发条件**：每次修改 AI 助手 UI、交互、会话状态或公共包接口时，执行 AI **必须先读本文件确认归属，改完后同步更新第 3 节现状矩阵**，避免文档与代码漂移。  
-> **最后核对日期**：2026-12-13（桌游阶段 5 改造完成后基线）。
+> **最后核对日期**：2026-12-13（桌游阶段 5 与助手微交互专项）。
 
 ---
 
@@ -84,9 +84,9 @@
 
 | 桌游助手文件 | 当前行数 | 状态 | 对应公共包模块 | 边界说明与精简方向 |
 | --- | ---: | :---: | --- | --- |
-| `lib/ui/shared/assistant/message_bubble.dart` | 503 | ✅ | `AssistantMessageBubble` / `AssistantMarkdown` | 薄业务适配：仅做来源徽标、证据/引用卡片与 PDF 跳转 |
+| `lib/ui/shared/assistant/message_bubble.dart` | 506 | ✅ | `AssistantMessageBubble` / `AssistantMarkdown` | 公共气泡处理时间戳、触控操作栏与流式段落复用。桌游传入朗读状态、来源徽标和引用卡片 |
 | `lib/ui/shared/assistant/assistant_theme.dart` | 33 | ✅ | `AssistantAppearance` / `AssistantLocalizations` | 主题与文案桥接，长期保留 |
-| `lib/ui/shared/assistant/assistant_workspace.dart` | 409 | ✅ | `AssistantScrollFollowController` / `AssistantSessionState` | 宽窄屏共用页面混入，负责搜索结果定位和录音数据绑定 |
+| `lib/ui/shared/assistant/assistant_workspace.dart` | 474 | ✅ | `AssistantScrollFollowController` / `AssistantSessionState` | 公共控制器负责首帧与搜索定位，页面传入定位状态。手机与窄桌面共用资料解析、身份校验和 PDF 跳页 |
 | `lib/ui/shared/assistant/conversation_save_notice.dart` | 77 | 🔒 | — | 桌游离线/保存失败重试提示，保留 |
 | `lib/ui/shared/assistant/agent_write_confirmation.dart` | 74 | 🔒 | — | 桌游删除评论二次确认弹窗，保留 |
 | `lib/ui/shared/assistant/ai_run_activity.dart` | 1444 | 🔒 | — | 桌游多阶段检索/工具时间轴映射，保留 |
@@ -99,9 +99,9 @@
 | `assistant_pane.dart` 与 `assistant_chat_screen.dart` 顶栏 | — | ✅ | `AssistantHeaderTitle` | 工作台与手机标题打开回答设置，桌面窄面板通过公共 `AssistantHistoryButton` 打开历史 |
 | `lib/ui/shared/assistant/model_selector.dart` | 380 | ✅ | `AssistantModelMenu` / `AssistantModelSetting` | 桌游保留模型白名单、服务预设校验、推理与速度映射和皮肤按钮。公共包负责弹层、搜索、切换与保存反馈 |
 | `lib/ui/shared/assistant/conversation_drawer.dart` | 347 | ✅ | `AssistantHistoryView` / `showAssistantHistorySheet` | 已删除独立桌面侧栏。桌游提供分组、皮肤、删除确认、保存错误和会话操作，公共包负责抽屉动效、筛选与折叠 |
-| `lib/ui/shared/assistant/assistant_presentation.dart` | 893 | ✅ | `AssistantComposerActionSpec` / `AssistantInputState` | 共用动作判定、长文测量与编辑器。桌游保留皮肤、欢迎语和输入栏布局 |
+| `lib/ui/shared/assistant/assistant_presentation.dart` | 901 | ✅ | `AssistantComposerActionSpec` / `AssistantInputState` | 共用动作判定、长文测量与编辑器。桌游保留皮肤、欢迎语和输入栏布局 |
 | `lib/ui/desktop/assistant/rule_sources_panel.dart` | 413 | ✅ / 🔒 | `AssistantReferenceFrame` / `AssistantCitationLink` | 共用页头、加载条、链接校验和复制。桌游负责资料匹配、展开、打开浏览器和 PDF 跳页 |
-| `lib/ui/desktop/assistant/assistant_pane.dart`、`lib/ui/mobile/assistant_chat_screen.dart` | 1390 | 🔒 | 组合使用公共布局与组件 | 桌游多壳层装配页（阶段 1 已删除废弃 `_DesktopAssistantEmptyPane`） |
+| `lib/ui/desktop/assistant/assistant_pane.dart`、`lib/ui/mobile/assistant_chat_screen.dart` | 1358 | 🔒 | 组合使用公共布局与组件 | 按会话隔离列表惯性，拖动收键盘，跨布局保留朗读 |
 
 ### 3.2 状态、协议与服务层（`lib/app/state/`、`lib/features/assistant/`）
 
@@ -110,7 +110,7 @@
 | `lib/app/state/assistant_session_controller.dart` | ✅ | 继承公共 `AssistantSessionState`，保留桌游模型校验与语音生命周期 |
 | `lib/app/state/assistant_model_catalog.dart`、`lib/features/assistant/services/board_history_storage.dart`、`speech_service.dart`、`tts_service.dart`、`account_ai_http_client.dart` | ✅ | 已通过适配器对接 `app_ai_assistant_services` |
 | `lib/features/assistant/services/ag_ui_conversation.dart`、`responses_request_budget.dart` | ✅ | 已复用 `app_ai_assistant/logic.dart` 与 `model_access.dart` |
-| `lib/app/state/app_controller/assistant.dart`、`assistant_generation.dart` | 🔒 | 桌游负责请求、流式批处理和停止收尾。会话切换保留原请求，历史行按会话 ID 显示运行状态，后台回答完成时不触发朗读 |
+| `lib/app/state/app_controller/assistant.dart`、`assistant_generation.dart` | 🔒 | 桌游负责请求、流式批处理和停止收尾。会话切换保留原请求，历史行按会话 ID 显示运行状态，后台回答完成时不触发朗读。朗读跟随会话，切换、清空、删除该会话或切换账号时停止 |
 
 ---
 

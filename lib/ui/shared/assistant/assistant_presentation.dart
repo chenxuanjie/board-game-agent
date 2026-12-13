@@ -283,12 +283,20 @@ class AssistantComposerState
                 : compactDecorated
                 ? 8
                 : 5;
+            // Focus may reveal a picker, but must not reflow a compact draft.
+            final reserveModel =
+                showModel ||
+                (!workbench &&
+                    (widget.desktop ||
+                        kIsWeb ||
+                        (defaultTargetPlatform != TargetPlatform.android &&
+                            defaultTargetPlatform != TargetPlatform.iOS)));
             final textWidth =
                 (constraints.maxWidth -
                         (horizontalPad * 2 + 8) -
                         48 -
                         48 -
-                        (showModel ? 48 : 0))
+                        (reserveModel ? 48 : 0))
                     .clamp(32.0, double.infinity);
             final textStyle =
                 (Theme.of(context).textTheme.bodyLarge ?? const TextStyle())
@@ -744,7 +752,7 @@ class AssistantComposerState
                             duration: motion,
                             curve: AppMotion.curve,
                             left: expanded ? 8 : 48,
-                            right: expanded ? 8 : (showModel ? 96 : 48),
+                            right: expanded ? 8 : (reserveModel ? 96 : 48),
                             top: 0,
                             height: expanded ? fieldHeight : contentHeight,
                             child: Align(
