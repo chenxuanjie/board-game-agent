@@ -9,7 +9,7 @@ import 'package:app_ai_assistant/model_access.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import 'package:flutter/painting.dart' show PaintingBinding;
-import 'package:app_platform_core/app_platform_core.dart' show canonicalJson;
+import 'package:app_core/canonical_json.dart' show canonicalJson;
 import '../../features/identity/services/board_personal_store.dart';
 
 import '../../features/assistant/models/ai_api_config.dart';

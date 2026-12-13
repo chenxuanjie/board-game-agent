@@ -36,24 +36,10 @@ packages:
       relative: true
     source: path
     version: "0.4.2"
-  app_module_api:
-    dependency: transitive
-    description:
-      path: "../apps/app-foundation/packages/app_module_api"
-      relative: true
-    source: path
-    version: "0.1.0"
   app_notifications:
     dependency: "direct main"
     description:
       path: "../apps/app-foundation/packages/app_notifications"
-      relative: true
-    source: path
-    version: "0.1.0"
-  app_platform_core:
-    dependency: "direct main"
-    description:
-      path: "../apps/app-foundation/packages/app_platform_core"
       relative: true
     source: path
     version: "0.1.0"
@@ -898,7 +884,7 @@ packages:
   speech_to_text_windows:
     dependency: "direct overridden"
     description:
-      path: "packages/speech_to_text_windows"
+      path: "../apps/app-foundation/packages/speech_to_text_windows"
       relative: true
     source: path
     version: "1.0.0+beta.8"

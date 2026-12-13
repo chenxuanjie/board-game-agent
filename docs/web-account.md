@@ -10,7 +10,7 @@
 
 浏览器 → 同源 `/api/account/` → Nginx → `web-account:8000` → 固定配置的 DSM HTTPS API。网关不开放宿主机端口，没有任意 URL 代理或任意文件写入接口；仅评论写接口允许当前账号按固定快照协议写自己的记录、受控初始化自己的 UID 目录。公开资料校验与内部文件转发见专项文档。前端在 `web_account_gateway.dart` 实现现有 `IdentityGateway`，继续复用 `app_identity` 的 `IdentityController`、已验证身份状态与 `AccountService` 的账号作用域，不修改共享包。
 
-共享 `SynologyIdentityGateway` 明确拒绝 Web，依赖原生安全存储，不能直接用于浏览器；Python 网关也不能导入 Flutter 包。因此仅将它的 API 发现 → Auth v6 → FileStation.Info v2 验证 UID 流程适配到 HTTPX，HTTP/ASGI、Cookie 和路由复用 Starlette，不实现第二套用户数据库。协议依据：[DSM 官方登录流程](https://kb.synology.com/en-global/DG/DSM_Login_Web_API_Guide/2)。
+当时共享的原生 DSM 直连适配器依赖原生安全存储，不能直接用于浏览器；Python 网关也不能导入 Flutter 包。因此仅将它的 API 发现 → Auth v6 → FileStation.Info v2 验证 UID 流程适配到 HTTPX，HTTP/ASGI、Cookie 和路由复用 Starlette，不实现第二套用户数据库。协议依据：[DSM 官方登录流程](https://kb.synology.com/en-global/DG/DSM_Login_Web_API_Guide/2)。
 
 身份 ID 仍为 SHA-256(`synology-direct-v1|<canonical origin>|<DSM UID>`)，账号名只作显示。必须将 `SYNOLOGY_IDENTITY_ORIGIN` 配成原生端既有 canonical origin，才能保持身份相同；浏览器本机数据和原生设备本机数据不会因此自动复制，云同步仍是独立能力。
 
