@@ -3,7 +3,7 @@ import 'package:app_about/app_about.dart';
 import 'package:app_about_webdav/app_about_webdav.dart';
 import 'package:app_client/app_client.dart';
 import 'package:app_client/updates.dart';
-import 'package:remote_update/remote_update.dart' show WindowsUpdateInstaller;
+import 'package:app_update/installer.dart' show WindowsUpdateInstaller;
 import 'package:app_core/http_client.dart';
 import 'package:webdav_settings/webdav_settings.dart';
 import '../../library/services/board_game_remote_layout.dart';

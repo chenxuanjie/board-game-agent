@@ -72,7 +72,7 @@ packages:
     source: path
     version: "0.1.0"
   app_update:
-    dependency: transitive
+    dependency: "direct main"
     description:
       path: "../apps/app-foundation/packages/app_update"
       relative: true
@@ -753,13 +753,6 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "0.6.0"
-  remote_update:
-    dependency: "direct main"
-    description:
-      path: "../apps/app-foundation/packages/remote_update"
-      relative: true
-    source: path
-    version: "0.1.0"
   remote_update_webdav:
     dependency: "direct main"
     description:

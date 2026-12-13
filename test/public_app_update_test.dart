@@ -6,7 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:remote_update/remote_update.dart';
+import 'package:app_update/installer.dart';
 
 class _Installer implements UpdateInstaller {
   bool launched = false;

@@ -33,8 +33,8 @@ dependencies:
   flutter_svg: ^2.3.0
   http: ^1.6.0
   package_info_plus: ^8.3.0
-  remote_update:
-    path: ../apps/app-foundation/packages/remote_update
+  app_update:
+    path: ../apps/app-foundation/packages/app_update
   remote_update_webdav:
     path: ../apps/app-foundation/packages/remote_update_webdav
   share_plus: ^11.1.0
