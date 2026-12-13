@@ -1,3 +1,5 @@
+import '../../../features/assistant/models/rule_document_title.dart';
+import 'assistant_reference.dart';
 import 'package:app_ai_assistant/app_ai_assistant.dart' as shared;
 import 'package:flutter/material.dart';
 
@@ -64,7 +66,10 @@ class MessageBubble extends StatelessWidget {
     final isUser = message.role == ChatRole.user;
     final appearance = palette.assistantAppearance;
     final bool hasAssistantAction = _hasAssistantAction;
-    final referenceCount = message.citations.length + message.evidence.length;
+    final referenceCount = assistantReferenceEntries(
+      message.citations,
+      message.evidence,
+    ).length;
     final bool inlineSourceInActions =
         !message.isStreaming &&
         (message.source != null ||
@@ -178,6 +183,7 @@ class _AssistantReferenceSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final entries = assistantReferenceEntries(citations, evidence);
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Column(
@@ -185,51 +191,10 @@ class _AssistantReferenceSection extends StatelessWidget {
         children: <Widget>[
           if (source != null)
             _SourceLabel(source: source!, palette: palette, copy: copy),
-          if (evidence.isNotEmpty) ...<Widget>[
+          if (entries.isNotEmpty) ...[
             if (source != null) const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final (index, item) in evidence.indexed)
-                  if (onReferenceTap case final onTap?)
-                    ActionChip(
-                      avatar: Icon(
-                        Icons.menu_book_rounded,
-                        size: 15,
-                        color: palette.primary,
-                      ),
-                      label: Text(
-                        item.sourceName,
-                        style: TextStyle(color: palette.textPrimary),
-                      ),
-                      onPressed: () => onTap(citations.length + index),
-                      visualDensity: VisualDensity.compact,
-                      side: BorderSide(color: palette.outline),
-                      backgroundColor: palette.surfaceContainer,
-                    )
-                  else
-                    Chip(
-                      avatar: Icon(
-                        Icons.menu_book_rounded,
-                        size: 15,
-                        color: palette.primary,
-                      ),
-                      label: Text(item.sourceName),
-                      visualDensity: VisualDensity.compact,
-                      side: BorderSide.none,
-                      backgroundColor: palette.primaryContainer.withValues(
-                        alpha: 0.18,
-                      ),
-                    ),
-              ],
-            ),
-          ],
-          if (citations.isNotEmpty) ...<Widget>[
-            if (source != null || evidence.isNotEmpty)
-              const SizedBox(height: 6),
             _CitationList(
-              citations: citations,
+              citations: entries,
               palette: palette,
               copy: copy,
               onCitationTap: onReferenceTap,
@@ -249,7 +214,7 @@ class _CitationList extends StatelessWidget {
     this.onCitationTap,
   });
 
-  final List<RuleCitation> citations;
+  final List<({int index, RuleCitation citation})> citations;
   final AppPalette palette;
   final AppCopy copy;
   final ValueChanged<int>? onCitationTap;
@@ -268,14 +233,16 @@ class _CitationList extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        for (final (index, citation) in citations.indexed)
+        for (final entry in citations)
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
             child: _CitationItem(
-              citation: citation,
+              citation: entry.citation,
               palette: palette,
               copy: copy,
-              onTap: onCitationTap == null ? null : () => onCitationTap!(index),
+              onTap: onCitationTap == null
+                  ? null
+                  : () => onCitationTap!(entry.index),
             ),
           ),
       ],
@@ -299,14 +266,22 @@ class _CitationItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool isWeb = citation.sourceType == 'web';
-    final String title = citation.title?.trim().isNotEmpty == true
-        ? citation.title!.trim()
-        : isWeb
-        ? copy.localized('联网网页', 'Web page')
-        : _fileName(citation.path) ?? copy.localized('规则资料', 'Rule document');
-    final String? detail = isWeb
-        ? citation.url
-        : formatRuleSourceLocation(citation, copy) ?? _fileName(citation.path);
+    final path = citation.path ?? citation.sourceId;
+    final rawName = path.replaceAll('\\', '/').split('/').last;
+    final title = isWeb
+        ? citation.title ?? copy.localized('联网网页', 'Web page')
+        : ruleDocumentTitle(
+            path,
+            title: citation.title,
+            language: copy.language,
+          );
+    final quote = citation.quote?.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final detail = isWeb
+        ? shared.AssistantCitationLink.parse(citation.url)?.host
+        : formatRuleSourceLocation(citation, copy) ??
+              (quote == null
+                  ? null
+                  : String.fromCharCodes(quote.runes.take(60)));
     final item = Container(
       width: double.infinity,
       padding: onTap != null
@@ -339,7 +314,10 @@ class _CitationItem extends StatelessWidget {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                if (detail != null && detail.trim().isNotEmpty)
+                if (detail != null &&
+                    detail.trim().isNotEmpty &&
+                    detail.toLowerCase() != title.toLowerCase() &&
+                    detail.toLowerCase() != rawName.toLowerCase())
                   Text(
                     detail,
                     maxLines: 2,
@@ -365,12 +343,6 @@ class _CitationItem extends StatelessWidget {
               child: item,
             ),
           );
-  }
-
-  String? _fileName(String? path) {
-    final String value = path?.trim() ?? '';
-    if (value.isEmpty) return null;
-    return value.split(RegExp(r'[\\/]')).last;
   }
 }
 

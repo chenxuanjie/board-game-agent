@@ -353,8 +353,11 @@ class BoardPersonalStore extends ChangeNotifier {
     ...preferenceDefaults,
     ...(await records('preferences')).firstOrNull ?? {},
   };
-  Future<void> setPreference(String key, Object value) async {
-    if (!_fields['preferences']!.contains(key)) {
+  Future<void> setPreference(String key, Object value) =>
+      setPreferences({key: value});
+
+  Future<void> setPreferences(Map<String, Object> values) async {
+    if (!values.keys.every(_fields['preferences']!.contains)) {
       throw ArgumentError('Not a cloud preference');
     }
     await database.writeTransaction((tx) async {
@@ -364,9 +367,9 @@ class BoardPersonalStore extends ChangeNotifier {
       final r = {
         ...preferenceDefaults,
         if (old != null) ..._record('preferences', old),
-        key: value,
+        ...values,
       };
-      await _put(tx, 'preferences', r, changedFields: [key]);
+      await _put(tx, 'preferences', r, changedFields: values.keys.toList());
     });
   }
 

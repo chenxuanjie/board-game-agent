@@ -24,6 +24,8 @@ final class AssistantModelCatalog {
   List<AiModel> get models => _models;
   AiModelLoadState _state = AiModelLoadState.idle;
   AiModelLoadState get state => _state;
+  bool _catalogLoaded = false;
+  bool get hasLoadedCatalog => _catalogLoaded;
   String? _error;
   String? get error => _error;
 
@@ -43,6 +45,7 @@ final class AssistantModelCatalog {
     _models = loomex
         ? const [AiModel(id: AiApiConfig.defaultLoomexModel, ownedBy: 'loomex')]
         : const [];
+    _catalogLoaded = false;
     _state = AiModelLoadState.idle;
     _error = null;
   }
@@ -58,6 +61,7 @@ final class AssistantModelCatalog {
           _models = List.unmodifiable(
             result.where((item) => AiModelPolicy.allowsModel(item.id)),
           );
+          _catalogLoaded = true;
           _state = _models.isEmpty
               ? AiModelLoadState.empty
               : AiModelLoadState.success;
@@ -65,7 +69,7 @@ final class AssistantModelCatalog {
           return _models;
         } catch (error) {
           if (current()) {
-            _models = const [];
+            if (!config.accountService && !_catalogLoaded) _models = const [];
             _state =
                 error is AiProtocolException &&
                     error.message.toLowerCase().contains('empty model list')

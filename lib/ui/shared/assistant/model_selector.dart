@@ -148,12 +148,14 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
           widget.onOpenChanged?.call(open);
           if (open &&
               config.isConfigured &&
-              !loading &&
-              controller.availableAiModels.isEmpty) {
+              (controller.aiModelLoadState == AiModelLoadState.idle ||
+                  controller.aiModelLoadState == AiModelLoadState.failure)) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted &&
                   controller.aiApiConfig == config &&
-                  controller.aiModelLoadState != AiModelLoadState.loading) {
+                  (controller.aiModelLoadState == AiModelLoadState.idle ||
+                      controller.aiModelLoadState ==
+                          AiModelLoadState.failure)) {
                 unawaited(_refresh());
               }
             });
@@ -173,6 +175,7 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
           saveModel: controller.setAiModel,
           refreshModels: config.isConfigured ? _refresh : null,
           modelsLoading: loading,
+          modelsPlaceholderOnly: !controller.hasLoadedAiModelCatalog,
           modelsError: controller.aiModelLoadState == AiModelLoadState.failure
               ? copy.aiApiModelsFailed
               : null,
@@ -261,6 +264,9 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
     final AppPalette palette = AppPalette.of(context);
     final AppCopy copy = widget.controller.copy;
     final String model = widget.controller.aiApiConfig.model.trim();
+    final loading =
+        widget.controller.aiModelLoadState == AiModelLoadState.loading &&
+        !widget.controller.hasLoadedAiModelCatalog;
     final AiReasoningEffort effort =
         widget.controller.aiApiConfig.reasoningEffort;
     final String effortLabel =
@@ -273,7 +279,8 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
       enabled: widget.enabled,
       label:
           '${copy.desktopModel}: $modelLabel, '
-          '${copy.aiApiReasoningEffortLabel}: $effortLabel',
+          '${copy.aiApiReasoningEffortLabel}: $effortLabel'
+          '${loading ? copy.localized(', 正在加载模型', ', Loading models') : ''}',
       child: Tooltip(
         message: widget.workbench ? modelLabel : '',
         excludeFromSemantics: true,
@@ -333,7 +340,13 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  if (widget.iconOnly)
+                  if (widget.iconOnly && loading)
+                    const AssistantSkeletonBar(
+                      width: 20,
+                      height: 20,
+                      radius: 10,
+                    )
+                  else if (widget.iconOnly)
                     Icon(
                       Icons.tune_rounded,
                       size: 22,
@@ -344,20 +357,29 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
                       widget.leading!,
                       const SizedBox(width: 6),
                     ],
-                    Flexible(
-                      child: Text(
-                        modelLabel,
-                        maxLines: widget.compact ? 1 : 2,
-                        overflow: widget.compact
-                            ? TextOverflow.ellipsis
-                            : TextOverflow.clip,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          fontSize: widget.workbench ? 13.5 : 14,
-                          color: widget.iconColor ?? palette.textPrimary,
-                          fontWeight: FontWeight.w500,
+                    if (loading)
+                      Flexible(
+                        child: AssistantModelTriggerSkeleton(
+                          label: model.isEmpty ? null : modelLabel,
+                          height: 18,
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: Text(
+                          modelLabel,
+                          maxLines: widget.compact ? 1 : 2,
+                          overflow: widget.compact
+                              ? TextOverflow.ellipsis
+                              : TextOverflow.clip,
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(
+                                fontSize: widget.workbench ? 13.5 : 14,
+                                color: widget.iconColor ?? palette.textPrimary,
+                                fontWeight: FontWeight.w500,
+                              ),
                         ),
                       ),
-                    ),
                     const SizedBox(width: 5),
                     AnimatedRotation(
                       turns: isOpen ? 0.5 : 0,

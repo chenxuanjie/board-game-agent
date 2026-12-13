@@ -302,27 +302,22 @@ extension AppAssistantController on AppController {
         ? AiAnswerMode.knowledgeThenDirect
         : AiAnswerMode.knowledgeOnly;
     final previous = useGlobalMode ? _globalAnswerMode : _gameAnswerMode;
-    if (previous == next) return;
+    final bindContext =
+        useGlobalMode && !enabled && !_globalUseCurrentGameKnowledge;
+    if (previous == next && !bindContext) return;
     if (useGlobalMode) {
-      _globalAnswerMode = next;
-    } else {
-      _gameAnswerMode = next;
-    }
-    try {
-      if (useGlobalMode) {
-        await _preferencesService.saveGlobalAnswerMode(next);
+      if (bindContext) {
+        await _preferencesService.saveGlobalAnswerSettings(next, true);
       } else {
-        await _preferencesService.saveGameAnswerMode(next);
+        await _preferencesService.saveGlobalAnswerMode(next);
       }
-    } catch (_) {
-      if (epoch != _identityScopeEpoch) rethrow;
-      if (useGlobalMode && _globalAnswerMode == next) {
-        _globalAnswerMode = previous;
-      } else if (!useGlobalMode && _gameAnswerMode == next) {
-        _gameAnswerMode = previous;
-      }
-      _notifyListeners();
-      rethrow;
+      if (epoch != _identityScopeEpoch) return;
+      _globalAnswerMode = next;
+      if (bindContext) _globalUseCurrentGameKnowledge = true;
+    } else {
+      await _preferencesService.saveGameAnswerMode(next);
+      if (epoch != _identityScopeEpoch) return;
+      _gameAnswerMode = next;
     }
     debugPrint(
       '[chat] answer mode updated: global=$useGlobalMode mode=${next.code}',
@@ -333,9 +328,21 @@ extension AppAssistantController on AppController {
   Future<void> setGlobalUseCurrentGameKnowledge(bool enabled) async {
     if (_personalMutationsBlocked) return;
     if (enabled && !assistantKnowledgeAvailable) return;
-    if (_globalUseCurrentGameKnowledge == enabled) return;
+    final loosenMode =
+        !enabled && _globalAnswerMode == AiAnswerMode.knowledgeOnly;
+    if (_globalUseCurrentGameKnowledge == enabled && !loosenMode) return;
+    final epoch = _identityScopeEpoch;
+    if (loosenMode) {
+      await _preferencesService.saveGlobalAnswerSettings(
+        AiAnswerMode.knowledgeThenDirect,
+        false,
+      );
+    } else {
+      await _preferencesService.saveGlobalUseCurrentGameKnowledge(enabled);
+    }
+    if (epoch != _identityScopeEpoch) return;
     _globalUseCurrentGameKnowledge = enabled;
-    await _preferencesService.saveGlobalUseCurrentGameKnowledge(enabled);
+    if (loosenMode) _globalAnswerMode = AiAnswerMode.knowledgeThenDirect;
     _notifyListeners();
   }
 

@@ -184,6 +184,7 @@ extension AppIdentityScopeController on AppController {
     await _reloadIdentityPersonalState();
     _switchingIdentityScope = _identityScopeRequests > 1;
     _notifyListeners();
+    unawaited(ensureAiModelsLoaded());
   }
 
   Future<void> _reloadIdentityPersonalState({

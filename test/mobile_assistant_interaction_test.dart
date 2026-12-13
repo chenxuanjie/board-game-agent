@@ -1,3 +1,6 @@
+import 'package:board_game_agent/ui/shared/assistant/message_bubble.dart';
+import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
+import 'package:app_ai_assistant/model_access.dart';
 import 'support/voice_fakes.dart';
 import 'dart:async';
 import 'dart:collection';
@@ -430,6 +433,163 @@ void main() {
     expect(find.text(label), findsWidgets);
   });
 
+  testWidgets(
+    'wide Markdown citation keeps the composer mounted and clears on session change',
+    (tester) async {
+      final controller = _Controller(_Speech());
+      const path = 'docs/rulebook_cn.md';
+      controller.references = [
+        _resource(
+          'rulebook_cn.md',
+          path,
+          DesktopLibraryResourceFormat.markdown,
+        ),
+      ];
+      controller.history = [
+        ChatMessage(
+          id: 'inline-reference',
+          role: ChatRole.assistant,
+          text: '有依据的回答',
+          timestamp: DateTime(2026),
+          citations: const [
+            RuleCitation(
+              sourceType: 'file',
+              sourceId: 'rulebook_cn.md',
+              path: path,
+              title: 'rulebook_cn.md',
+              lineStart: 2,
+              lineEnd: 2,
+            ),
+          ],
+          evidence: const [
+            EvidenceChunk(
+              sourcePath: path,
+              content: '规则说明',
+              lineStart: 2,
+              lineEnd: 2,
+            ),
+          ],
+        ),
+      ];
+      await _mount(tester, controller, desktop: true);
+      final composer = find.byKey(const ValueKey('assistant-draft'));
+      final original = tester.element(composer);
+      final citation = find.descendant(
+        of: find.byType(MessageBubble),
+        matching: find.text('中文规则书'),
+      );
+      expect(citation, findsOneWidget);
+      expect(find.text('rulebook_cn.md'), findsNothing);
+      await tester.tap(citation);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('assistant-rule-document-preview')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('markdown-highlight-1')),
+        findsOneWidget,
+      );
+      expect(find.byType(MarkdownDocumentScreen), findsNothing);
+      expect(tester.element(composer), same(original));
+      await tester.enterText(composer, '阅读时也能继续追问');
+      await tester.pump();
+      await tester.tap(find.text('全屏打开'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MarkdownDocumentScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(controller.openGameAssistant(controller.games.first.id), isTrue);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('assistant-rule-document-preview')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets('Loomex loads once and retries when its model menu opens', (
+    tester,
+  ) async {
+    final ai = _ModelDiscoveryAi();
+    final controller = _Controller(_Speech(), ai: ai);
+    controller.configureAccountAi('user-a');
+    expect(ai.requests, hasLength(1));
+    await _mount(tester, controller, desktop: true);
+    expect(ai.requests, hasLength(1));
+    ai.requests.single.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+    expect(controller.availableAiModels, hasLength(1));
+    await tester.tap(find.byKey(const ValueKey('desktop-model-selector')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(ai.requests, hasLength(2));
+    ai.requests.last.complete(const [
+      AiModel(id: 'gpt-5.6'),
+      AiModel(id: 'gpt-6.1-sol'),
+    ]);
+    await tester.pumpAndSettle();
+    expect(controller.hasLoadedAiModelCatalog, isTrue);
+    expect(
+      find.byKey(const ValueKey('desktop-model-option-gpt-5.6')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('web citation opens the validated external URL', (tester) async {
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    String? opened;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'launch') {
+        opened = (call.arguments as Map)['url'] as String?;
+      }
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final controller = _Controller(_Speech());
+    controller.history = [
+      ChatMessage(
+        id: 'web-citation',
+        role: ChatRole.assistant,
+        text: '来自网页的回答',
+        timestamp: DateTime(2026),
+        citations: const [
+          RuleCitation(
+            sourceType: 'web',
+            sourceId: 'external-guide',
+            title: '官方游戏指南',
+            url: 'https://example.test/rules',
+          ),
+        ],
+      ),
+    ];
+    await _mount(tester, controller);
+    await tester.tap(find.text('官方游戏指南'));
+    await tester.pump();
+    expect(opened, 'https://example.test/rules');
+    expect(find.text('无法打开规则资料，请重试。'), findsNothing);
+  });
+
+  testWidgets(
+    'knowledge-only mode binds the current game and switching it off restores smart mode',
+    (tester) async {
+      final controller = _Controller(_Speech());
+      await _mount(tester, controller);
+      expect(controller.assistantKnowledgeAvailable, isTrue);
+      await controller.setAllowSmartSupplement(false, useGlobalMode: true);
+      expect(controller.globalUseCurrentGameKnowledge, isTrue);
+      expect(
+        await PreferencesService().loadGlobalUseCurrentGameKnowledge(),
+        isTrue,
+      );
+      await controller.setGlobalUseCurrentGameKnowledge(false);
+      expect(controller.globalUseCurrentGameKnowledge, isFalse);
+      expect(controller.allowSmartSupplement(useGlobalMode: true), isTrue);
+    },
+  );
+
   for (final narrowDesktop in [false, true]) {
     testWidgets(
       'citations open PDF page and evidence opens Markdown desktop=$narrowDesktop',
@@ -467,7 +627,11 @@ void main() {
               ),
             ],
             evidence: const [
-              EvidenceChunk(sourcePath: r'\docs\notes.md', content: '说明'),
+              EvidenceChunk(
+                sourcePath: r'\docs\notes.md',
+                content: '说明',
+                lineStart: 1,
+              ),
             ],
           ),
         ];
@@ -486,7 +650,7 @@ void main() {
         expect(pdf.initialPage, 7);
         await tester.pageBack();
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(ActionChip, 'notes.md'));
+        await tester.tap(find.text('notes'));
         await tester.pumpAndSettle();
         expect(
           tester
@@ -499,6 +663,10 @@ void main() {
         await tester.tap(find.text(controller.copy.retry));
         await tester.pumpAndSettle();
         expect(find.byType(Table), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('markdown-highlight-1')),
+          findsOneWidget,
+        );
         expect(
           find.byWidgetPredicate(
             (w) =>
@@ -588,10 +756,10 @@ DesktopLibraryResource _resource(
 );
 
 class _Controller extends AppController {
-  _Controller(_Speech speech)
+  _Controller(_Speech speech, {AiService? ai})
     : super(
         preferencesService: PreferencesService(),
-        aiService: _Ai(),
+        aiService: ai ?? _Ai(),
         gameManifestService: FixtureGameManifestService(),
         remoteAssetService: _Assets(),
         speechService: speech,
@@ -679,5 +847,15 @@ class _Assets extends RemoteAssetService {
     if (remotePath != 'docs/notes.md') return '# 原文\n规则说明';
     if (++_notesAttempts == 1) return null;
     return '## 原文\n\n抽取 **2 张牌**。\n\n人数 | 手牌\n---|---\n2 | 3';
+  }
+}
+
+class _ModelDiscoveryAi extends _Ai {
+  final requests = <Completer<List<AiModel>>>[];
+  @override
+  Future<List<AiModel>> listModels(AiApiConfig config) {
+    final response = Completer<List<AiModel>>();
+    requests.add(response);
+    return response.future;
   }
 }

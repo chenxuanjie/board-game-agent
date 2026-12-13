@@ -26,6 +26,9 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
   Timer? _messageTimesTimer;
   bool _historyCollapsed = false;
   bool? _inspectorOverride;
+  AssistantDocumentReference? _preview;
+  String? _previewGameId;
+  int _previewRequest = 0;
   String? _inspectorOwner;
   @override
   void initState() {
@@ -138,20 +141,32 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
         final layout = AssistantChatLayout(width, desktop: workbench);
         final pinnedHistory = layout.canDockHistory;
         final showHistory = pinnedHistory && !_historyCollapsed;
-        final pinnedInspector = layout.canDockReferences;
+        final canPreview = workbench && constraints.maxWidth >= 960;
+        if (_preview != null && _previewGameId != controller.selectedGame.id) {
+          _preview = null;
+          _previewRequest++;
+        }
+        final preview =
+            canPreview && _previewGameId == controller.selectedGame.id
+            ? _preview
+            : null;
+        final pinnedInspector = layout.canDockReferences || preview != null;
         final showInspector =
             workbench &&
-            (_inspectorOverride ??
-                (pinnedInspector &&
-                    (game != null ||
-                        messages.any(
-                          (message) =>
-                              message.citations.isNotEmpty ||
-                              message.evidence.isNotEmpty,
-                        ))));
+            (preview != null ||
+                (_inspectorOverride ??
+                    (pinnedInspector &&
+                        (game != null ||
+                            messages.any(
+                              (message) =>
+                                  message.citations.isNotEmpty ||
+                                  message.evidence.isNotEmpty,
+                            )))));
         final overlay = showInspector && !pinnedInspector;
         final inspectorWidth = math.min(
-          AssistantChatLayout.referenceWidth,
+          preview == null
+              ? AssistantChatLayout.referenceWidth
+              : math.min(460.0, constraints.maxWidth * .38),
           constraints.maxWidth,
         );
         final palette = workbench
@@ -170,7 +185,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                 const SingleActivator(LogicalKeyboardKey.keyN, meta: true):
                     createConversation,
               },
-              if (overlay)
+              if (overlay || preview != null)
                 const SingleActivator(LogicalKeyboardKey.escape): () =>
                     _closeInspector(restoreFocus: true)
               else if (showHistory)
@@ -233,6 +248,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                             hasMessages: messages.isNotEmpty,
                             width: chatBox.maxWidth,
                             workbench: workbench,
+                            canPreview: canPreview,
                             pinnedHistory: pinnedHistory,
                             showHistory: showHistory,
                             showInspector: showInspector,
@@ -292,19 +308,25 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                                 child: FocusScope.withExternalFocusNode(
                                   focusScopeNode: _inspectorFocus,
                                   child: TextFieldTapRegion(
-                                    child: _DesktopRuleSourcesPanel(
-                                      closeFocus: _inspectorCloseFocus,
-                                      controller: controller,
-                                      game: game,
-                                      message: inspected,
-                                      scroll: _inspectorScroll,
-                                      sourceIndex: _inspectedSourceIndex,
-                                      sourceRequest: _sourceRequest,
-                                      onClose: () =>
-                                          _closeInspector(restoreFocus: true),
-                                      onOpenRules: widget.onOpenRules,
-                                      onOpenGame: widget.onOpenGame,
-                                    ),
+                                    child: preview != null
+                                        ? _buildDocumentPreview(
+                                            context,
+                                            preview,
+                                          )
+                                        : _DesktopRuleSourcesPanel(
+                                            closeFocus: _inspectorCloseFocus,
+                                            controller: controller,
+                                            game: game,
+                                            message: inspected,
+                                            scroll: _inspectorScroll,
+                                            sourceIndex: _inspectedSourceIndex,
+                                            sourceRequest: _sourceRequest,
+                                            onClose: () => _closeInspector(
+                                              restoreFocus: true,
+                                            ),
+                                            onOpenRules: widget.onOpenRules,
+                                            onOpenGame: widget.onOpenGame,
+                                          ),
                                   ),
                                 ),
                               ),
@@ -329,6 +351,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
     required bool hasMessages,
     required double width,
     required bool workbench,
+    required bool canPreview,
     required bool pinnedHistory,
     required bool showHistory,
     required bool showInspector,
@@ -599,10 +622,11 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                             onSourceTap: workbench
                                 ? () => _openInspector(message)
                                 : null,
-                            onReferenceTap: workbench
-                                ? (source) => _openInspector(message, source)
-                                : (source) =>
-                                      openAssistantReference(message, source),
+                            onReferenceTap: (source) => _openReference(
+                              message,
+                              source,
+                              canPreview: canPreview,
+                            ),
                             maxWidth: workbench ? 760 : 780,
                             desktopLayout: true,
                             onSpeak:
@@ -697,14 +721,108 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
         message.citations.isNotEmpty || message.evidence.isNotEmpty;
     setState(() {
       _inspectorOverride = true;
+      _preview = null;
+      _previewRequest++;
       _inspectedMessageId = message.id;
       _inspectedSourceIndex = hasSources ? (index ?? 0) : null;
       _sourceRequest++;
     });
   }
 
+  void _openReference(
+    ChatMessage message,
+    int index, {
+    required bool canPreview,
+  }) {
+    if (openingReference) return;
+    final game = controller.selectedGame.id;
+    final request = ++_previewRequest;
+    unawaited(
+      openAssistantReference(
+        message,
+        index,
+        preview: canPreview
+            ? (reference) {
+                if (request != _previewRequest ||
+                    game != controller.selectedGame.id) {
+                  return true;
+                }
+                if (reference.document.renderType !=
+                        DocumentRenderType.markdown ||
+                    (context.size?.width ?? 0) < 960) {
+                  return false;
+                }
+                setState(() {
+                  _preview = reference;
+                  _previewGameId = game;
+                  _inspectorOverride = true;
+                  _inspectedMessageId = message.id;
+                });
+                return true;
+              }
+            : null,
+      ),
+    );
+  }
+
+  Widget _buildDocumentPreview(
+    BuildContext context,
+    AssistantDocumentReference reference,
+  ) {
+    final copy = controller.copy;
+    return AssistantReferenceFrame(
+      surfaceKey: const ValueKey('assistant-rule-document-preview'),
+      title: reference.title,
+      closeLabel: copy.localized('关闭规则依据', 'Close rule sources'),
+      closeFocus: _inspectorCloseFocus,
+      onClose: () => _closeInspector(restoreFocus: true),
+      appearance: AppPalette.of(context).assistantAppearance,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.end,
+            children: [
+              TextButton(
+                onPressed: () => setState(() {
+                  _preview = null;
+                  _previewRequest++;
+                }),
+                child: Text(copy.localized('全部依据', 'All sources')),
+              ),
+              TextButton(
+                onPressed: () => DocumentViewerLauncher.open(
+                  context,
+                  controller: controller,
+                  document: reference.document,
+                  title: reference.title,
+                  target: reference.target,
+                ),
+                child: Text(copy.localized('全屏打开', 'Open full screen')),
+              ),
+            ],
+          ),
+          Expanded(
+            child: MarkdownDocumentBody(
+              controller: controller,
+              remotePath: reference.document.remotePath,
+              title: reference.title,
+              target: reference.target,
+              inline: true,
+              onBack: () => setState(() => _preview = null),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _closeInspector({bool restoreFocus = false}) {
-    setState(() => _inspectorOverride = false);
+    setState(() {
+      _preview = null;
+      _previewRequest++;
+      _inspectorOverride = false;
+    });
     if (restoreFocus && _inspectorFocus.hasFocus) {
       _inspectorToggleFocus.requestFocus();
     }
@@ -712,6 +830,8 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
 
   @override
   void onConversationChanged() {
+    _preview = null;
+    _previewRequest++;
     _lastConversation = null;
     if (_inspectorOwner != controller.identityUserId ||
         _inspectorOverride != false) {

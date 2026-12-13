@@ -66,7 +66,10 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
     });
   }
 
-  Future<void> _open(DesktopLibraryResource resource, {int? page}) async {
+  Future<void> _open(
+    DesktopLibraryResource resource, {
+    DocumentHighlightTarget? target,
+  }) async {
     if (_opening) return;
     final controller = widget.controller;
     final conversation = controller.selectedConversationId;
@@ -85,8 +88,12 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
         context,
         controller: controller,
         document: document,
-        title: resource.title,
-        page: page != null && page > 0 ? page : 1,
+        title: ruleDocumentTitle(
+          resource.remotePath,
+          title: resource.title,
+          language: controller.language,
+        ),
+        target: target,
       );
     } catch (_) {
       if (mounted && current()) {
@@ -123,6 +130,10 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
               .toList();
     final citations = widget.message?.citations ?? const <RuleCitation>[];
     final evidence = widget.message?.evidence;
+    final references = assistantReferenceEntries(
+      citations,
+      evidence ?? const [],
+    );
 
     return AssistantReferenceFrame(
       surfaceKey: const ValueKey('desktop-assistant-inspector'),
@@ -188,30 +199,18 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
               ),
             const SizedBox(height: 17),
             _section(context, copy.localized('回答引用', 'Answer sources')),
-            if (citations.isEmpty && (evidence?.isEmpty ?? true))
+            if (references.isEmpty)
               _muted(
                 context,
                 copy.localized('这条回答暂无引用', 'No sources for this answer yet.'),
               ),
-            for (final (index, citation) in citations.indexed)
-              _citationCard(context, citation, index, resources),
-            if (evidence != null)
-              for (final (index, item) in evidence.indexed)
-                _sourceCard(
-                  context,
-                  index: citations.length + index,
-                  title: item.title ?? item.sourceName,
-                  details: item.sourcePath,
-                  quote: item.content,
-                  link: _documentLink(
-                    context,
-                    findAssistantReferenceResource(
-                      resources,
-                      path: item.sourcePath,
-                      sourceId: item.sourcePath,
-                    ),
-                  ),
-                ),
+            for (final reference in references)
+              _citationCard(
+                context,
+                reference.citation,
+                reference.index,
+                resources,
+              ),
             if (game != null &&
                 (widget.onOpenRules != null || widget.onOpenGame != null)) ...[
               const SizedBox(height: 14),
@@ -257,7 +256,7 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
   Widget? _documentLink(
     BuildContext context,
     DesktopLibraryResource? resource, {
-    int? page,
+    DocumentHighlightTarget? target,
   }) {
     if (resource == null) return null;
     final copy = widget.controller.copy;
@@ -267,7 +266,7 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
           ? copy.localized('打开 PDF', 'Open PDF')
           : copy.localized('打开资料', 'Open document'),
       Icons.open_in_new_rounded,
-      _opening ? null : () => _open(resource, page: page),
+      _opening ? null : () => _open(resource, target: target),
     );
   }
 
@@ -284,22 +283,31 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
       path: rawPath,
       sourceId: citation.sourceId,
     );
-    final page = citation.page;
-    final title = citation.title?.trim();
+    final title = citation.sourceType == 'web'
+        ? citation.title ?? copy.localized('联网网页', 'Web page')
+        : ruleDocumentTitle(
+            rawPath ?? resource?.remotePath ?? citation.sourceId,
+            title: resource?.title ?? citation.title,
+            language: copy.language,
+          );
     return _sourceCard(
       context,
       index: index,
-      title: title != null && title.isNotEmpty
-          ? title
-          : resource?.title ??
-                (rawPath?.isNotEmpty == true
-                    ? rawPath!.split('/').last
-                    : null) ??
-                copy.localized('引用来源', 'Source'),
-      details: formatRuleSourceLocation(citation, copy) ?? rawPath,
+      title: title,
+      details: formatRuleSourceLocation(citation, copy),
       quote: citation.quote,
       url: citation.url,
-      link: _documentLink(context, resource, page: page),
+      link: _documentLink(
+        context,
+        resource,
+        target: DocumentHighlightTarget(
+          page: citation.page,
+          section: citation.section,
+          lineStart: citation.lineStart,
+          lineEnd: citation.lineEnd,
+          quote: citation.quote,
+        ),
+      ),
     );
   }
 

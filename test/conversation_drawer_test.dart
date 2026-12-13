@@ -1590,7 +1590,7 @@ void main() {
   );
 
   _uiTest(
-    'historical answer reveals actions and opens its cited source in the overlay',
+    'historical answer exposes the source overview and handles unavailable documents',
     (tester) async {
       final now = DateTime.utc(2026);
       final chat = AiConversation(
@@ -1707,6 +1707,15 @@ void main() {
       expect(inspector, findsNothing);
       await tester.tap(find.text('Turn order'));
       await tester.pumpAndSettle();
+      expect(inspector, findsNothing);
+      expect(
+        find.text('Could not open the source. Try again.'),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('desktop-message-source-cited')),
+      );
+      await tester.pumpAndSettle();
       final source = find.byKey(const ValueKey('desktop-rule-source-1'));
       expect(
         find.descendant(
@@ -1725,7 +1734,7 @@ void main() {
       final cardSemantics = tester.widget<Semantics>(
         find.ancestor(of: source, matching: find.byType(Semantics)).first,
       );
-      expect(cardSemantics.properties.selected, isTrue);
+      expect(cardSemantics.properties.selected, isFalse);
       await _capture(tester, 'desktop-rule-source-overlay');
       await tester.tapAt(const Offset(100, 100));
       await tester.pumpAndSettle();

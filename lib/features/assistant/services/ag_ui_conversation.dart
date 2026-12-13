@@ -102,24 +102,40 @@ final class AgUiConversation {
     final output = StringBuffer();
     final localized = language == AppLanguage.zhHans;
     var receivedEvidence = false;
-    var rulesetUnavailable = false;
+    String? evidenceError;
+    bool rulesetUnavailable() => evidenceError == 'ruleset_unavailable';
     void recordCitations(Object? entries) {
       if (entries is! List) return;
       for (final item in entries) {
         if (item is! Map<String, dynamic>) continue;
         final citation = RuleCitation.fromMap(item);
-        citations['${citation.sourceId}:${citation.page}'] = citation;
+        citations['${citation.sourceId}:${citation.page}:${citation.lineStart}:${citation.section}'] =
+            citation;
       }
     }
 
     void recordEvidence(Object? payload) {
+      if (payload is String) {
+        try {
+          payload = jsonDecode(payload);
+        } on FormatException {
+          return;
+        }
+      }
       if (payload is! Map) return;
-      rulesetUnavailable |= payload['code'] == 'ruleset_unavailable';
+      final code = payload['code'];
+      if (code == 'ruleset_unavailable' ||
+          (!receivedEvidence &&
+              (code == 'game_not_found_or_ambiguous' ||
+                  code == 'no_rule_evidence'))) {
+        evidenceError = code as String;
+      }
       if (payload['code'] != 'rule_evidence' ||
           payload['status'] != 'succeeded') {
         return;
       }
       receivedEvidence = true;
+      evidenceError = null;
       final data = payload['data'];
       if (data is Map && data['matches'] is List) {
         for (final match in data['matches'] as List) {
@@ -208,7 +224,7 @@ final class AgUiConversation {
             final text = unavailable
                 ? _unavailableEdition(language)
                 : only && citations.isEmpty
-                ? _insufficientText(language)
+                ? _insufficientText(language, state['evidenceError'] as String?)
                 : state['text'] as String;
             yield BoardGameAiStreamEvent(
               delta: text,
@@ -228,7 +244,7 @@ final class AgUiConversation {
           case AgUiResuming(:final payload):
             recordEvidence(payload);
           case AgUiDelta(:final text):
-            if ((only && !receivedEvidence) || rulesetUnavailable) continue;
+            if ((only && !receivedEvidence) || rulesetUnavailable()) continue;
             if (!answering) {
               answering = true;
               yield activity(AiRunEventType.stageStarted);
@@ -250,13 +266,13 @@ final class AgUiConversation {
                       : null),
             );
           case AgUiFinished():
-            final text = rulesetUnavailable
+            final text = rulesetUnavailable()
                 ? _unavailableEdition(language)
                 : only && !receivedEvidence
-                ? _insufficientText(language)
+                ? _insufficientText(language, evidenceError)
                 : output.toString().trim();
             if (text.isEmpty) throw const FormatException('agent_protocol');
-            if (rulesetUnavailable || (only && !receivedEvidence)) {
+            if (rulesetUnavailable() || (only && !receivedEvidence)) {
               yield BoardGameAiStreamEvent(delta: text);
             }
             yield activity(AiRunEventType.stageCompleted);
@@ -265,7 +281,7 @@ final class AgUiConversation {
                 text: text,
                 source: receivedEvidence
                     ? AnswerSource.rulebook
-                    : (only || rulesetUnavailable
+                    : (only || rulesetUnavailable()
                           ? AnswerSource.insufficient
                           : AnswerSource.generalAdvice),
                 citations: citations.values.toList(),
@@ -325,9 +341,21 @@ final class _BoardReceipts implements AgUiReceiptStore {
       storage.write(key: _key(thread), value: value);
 }
 
-String _insufficientText(AppLanguage language) => language == AppLanguage.zhHans
-    ? '现有规则资料不足，无法确认。'
-    : 'The available rules do not establish an answer.';
+String _insufficientText(AppLanguage language, [String? code]) {
+  if (code == 'game_not_found_or_ambiguous') {
+    return language == AppLanguage.zhHans
+        ? '未识别到目标桌游。请在问题中写明桌游名，或先选择桌游。'
+        : 'Name the game in your question or select it first.';
+  }
+  if (code == 'no_rule_evidence') {
+    return language == AppLanguage.zhHans
+        ? '当前规则资料未覆盖这个问题。可以 补充问题细节，或切换为智能补充。'
+        : 'The current rules do not cover this question. Try a more specific question or allow AI supplementation.';
+  }
+  return language == AppLanguage.zhHans
+      ? '现有规则资料不足，无法确认。'
+      : 'The available rules do not establish an answer.';
+}
 
 String _unavailableEdition(AppLanguage language) =>
     language == AppLanguage.zhHans

@@ -15,7 +15,6 @@ import '../../games/models/game_info.dart';
 import '../../identity/services/account_service.dart';
 import '../../library/services/remote_asset_service.dart';
 import '../models/chat_message.dart';
-import '../models/rule_citation.dart';
 import 'ag_ui_conversation.dart';
 import 'app_navigation_intent.dart';
 import 'app_query_tools.dart';
@@ -72,7 +71,10 @@ AgentToolDispatcher bindAppAgentTools({
     final resolved =
         id ??
         (name == null
-            ? navigation.gameId ?? controller.selectedConversation?.gameId
+            ? controller.selectedConversation?.gameId ??
+                  (controller.globalUseCurrentGameKnowledge
+                      ? controller.selectedGame.id
+                      : navigation.gameId)
             : AppNavigationIntent.resolveGameId(name, controller.games));
     return controller.games.where((game) => game.id == resolved).firstOrNull;
   }
@@ -184,7 +186,11 @@ AgentToolDispatcher bindAppAgentTools({
       );
     }),
     bind('get_current_page', {}, (_, _) async {
-      final id = navigation.gameId ?? controller.selectedConversation?.gameId;
+      final id =
+          controller.selectedConversation?.gameId ??
+          (controller.globalUseCurrentGameKnowledge
+              ? controller.selectedGame.id
+              : navigation.gameId);
       final game = controller.games.where((item) => item.id == id).firstOrNull;
       return AgentToolResult.success(
         'data_read',
@@ -263,43 +269,21 @@ AgentToolDispatcher bindAppAgentTools({
           return const AgentToolResult.failure('game_not_found_or_ambiguous');
         }
         if (game.id != explodingKittensEvidenceGameId) {
-          final chunks = await const RuleKnowledgeRetriever().retrieve(
+          const retriever = RuleKnowledgeRetriever();
+          final chunks = await retriever.retrieveForQuery(
             game: game,
+            query: args['query'] as String,
             assetSourceConfigs: controller.assetSourceConfigs,
             remoteAssetService: remoteAssets,
           );
           if (!current()) return const AgentToolResult.failure('cancelled');
-          if (chunks.isEmpty) {
-            return const AgentToolResult.failure('no_rule_evidence');
-          }
-          return AgentToolResult.success(
-            'rule_evidence',
-            data: {
-              'matches': [
-                for (final chunk in chunks.take(4))
-                  {
-                    'excerpt': AppQueryTools.excerpt(chunk.content, 5000),
-                    'citations': [
-                      RuleCitation(
-                        sourceType:
-                            game.resources
-                                .where(
-                                  (resource) =>
-                                      resource.assetPathFor(game.slug) ==
-                                      chunk.sourcePath,
-                                )
-                                .firstOrNull
-                                ?.sourceClass ??
-                            'rulebook',
-                        sourceId: chunk.sourcePath,
-                        title: chunk.sourceName,
-                        path: chunk.sourcePath,
-                      ).toMap(),
-                    ],
-                  },
-              ],
-            },
-          );
+          return buildRuleEvidenceToolResult([
+            for (final chunk in chunks)
+              {
+                'excerpt': chunk.content,
+                'citations': [retriever.citationFor(game, chunk).toMap()],
+              },
+          ]);
         }
         try {
           final matches = await searchRuleEvidence(
@@ -311,21 +295,16 @@ AgentToolDispatcher bindAppAgentTools({
           if (matches.isEmpty) {
             return const AgentToolResult.failure('no_rule_evidence');
           }
-          return AgentToolResult.success(
-            'rule_evidence',
-            data: {
-              'matches': [
-                for (final match in matches.values)
-                  {
-                    'excerpt': AppQueryTools.excerpt(match.chunk.content, 1500),
-                    'citations': match.citations
-                        .take(6)
-                        .map((citation) => citation.toMap(includeQuote: false))
-                        .toList(),
-                  },
-              ],
-            },
-          );
+          return buildRuleEvidenceToolResult([
+            for (final match in matches.values)
+              {
+                'excerpt': AppQueryTools.excerpt(match.chunk.content, 1500),
+                'citations': match.citations
+                    .take(6)
+                    .map((citation) => citation.toMap(includeQuote: false))
+                    .toList(),
+              },
+          ]);
         } on RuleEvidenceRevisionUnavailable {
           return const AgentToolResult.failure('ruleset_unavailable');
         }
@@ -515,4 +494,24 @@ AgentToolDispatcher bindAppAgentTools({
   }
 
   return AgentToolDispatcher(tools);
+}
+
+/// Keep the complete tool envelope within the AG-UI transport budget.
+AgentToolResult buildRuleEvidenceToolResult(
+  List<Map<String, Object?>> candidates,
+) {
+  final matches = <Map<String, Object?>>[];
+  final result = AgentToolResult.success(
+    'rule_evidence',
+    data: {'matches': matches},
+  );
+  for (final candidate in candidates) {
+    matches.add(candidate);
+    if (utf8.encode(jsonEncode(result.toJson())).length > 72 * 1024) {
+      matches.removeLast();
+    }
+  }
+  return matches.isEmpty
+      ? const AgentToolResult.failure('no_rule_evidence')
+      : result;
 }

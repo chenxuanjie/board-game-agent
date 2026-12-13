@@ -2,7 +2,7 @@
 
 > **文档性质**：本文件为**由 AI 持续维护的专项架构边界文档**，从属于 [桌游助手开发规范与标准](development-standards.md)（冲突时以开发规范为准），并与 [系统架构](system-architecture.md#assistant-current)、[AG-UI 接入说明](assistant-ag-ui.md#shared-agent) 及 `../apps/app-foundation/packages/app_ai_assistant/MODULE.md` 配套使用。  
 > **维护触发条件**：每次修改 AI 助手 UI、交互、会话状态或公共包接口时，执行 AI **必须先读本文件确认归属，改完后同步更新第 3 节现状矩阵**，避免文档与代码漂移。  
-> **最后核对日期**：2026-12-13（桌游阶段 5 与助手微交互专项）。
+> **最后核对日期**：2026-12-13（模型加载、知识库检索与引用预览）。
 
 ---
 
@@ -84,24 +84,24 @@
 
 | 桌游助手文件 | 当前行数 | 状态 | 对应公共包模块 | 边界说明与精简方向 |
 | --- | ---: | :---: | --- | --- |
-| `lib/ui/shared/assistant/message_bubble.dart` | 506 | ✅ | `AssistantMessageBubble` / `AssistantMarkdown` | 公共气泡处理时间戳、触控操作栏与流式段落复用。桌游传入朗读状态、来源徽标和引用卡片 |
+| `lib/ui/shared/assistant/message_bubble.dart` | 478 | ✅ | `AssistantMessageBubble` / `AssistantMarkdown` | 公共气泡处理时间戳、触控操作栏与流式段落复用。桌游传入朗读状态、来源徽标和引用卡片 |
 | `lib/ui/shared/assistant/assistant_theme.dart` | 33 | ✅ | `AssistantAppearance` / `AssistantLocalizations` | 主题与文案桥接，长期保留 |
-| `lib/ui/shared/assistant/assistant_workspace.dart` | 474 | ✅ | `AssistantScrollFollowController` / `AssistantSessionState` | 公共控制器负责首帧与搜索定位，页面传入定位状态。手机与窄桌面共用资料解析、身份校验和 PDF 跳页 |
+| `lib/ui/shared/assistant/assistant_workspace.dart` | 538 | ✅ | `AssistantScrollFollowController` / `AssistantSessionState` | 公共控制器负责首帧与搜索定位，页面传入定位状态。手机与窄桌面共用资料解析、身份校验和 PDF 跳页 |
 | `lib/ui/shared/assistant/conversation_save_notice.dart` | 77 | 🔒 | — | 桌游离线/保存失败重试提示，保留 |
 | `lib/ui/shared/assistant/agent_write_confirmation.dart` | 74 | 🔒 | — | 桌游删除评论二次确认弹窗，保留 |
-| `lib/ui/shared/assistant/ai_run_activity.dart` | 1444 | 🔒 | — | 桌游多阶段检索/工具时间轴映射，保留 |
+| `lib/ui/shared/assistant/ai_run_activity.dart` | 1473 | 🔒 | — | 桌游检索和工具时间轴。显示规则检索状态与召回数量 |
 | `lib/ui/shared/assistant/assistant_reference.dart`、`rule_source_location.dart` | 39 | 🔒 | — | 桌游规则书资源定位，保留 |
 | `lib/ui/shared/assistant/desktop_assistant_colors.dart` | 115 | 🔒 | — | 暖木书房桌面主题色，保留 |
 | 皮肤资产（`fireside_*` / `frost_snow_*` / `amalfi_*` / `sky_*` / `sunlit_pool.dart`） | ~4677 | 🔒 | — | 桌游专属皮肤插画/Shader/背景，保留 |
 | `assistant_workspace.dart` 内会话搜索 | — | ✅ | `showAssistantMessageSearchDialog` | 已删除本地弹窗，宿主保留消息映射、弹窗路由与会话校验 |
-| `lib/ui/shared/assistant/assistant_context_menu.dart` | 63 | ✅ | `showAssistantContextMenu` | 桌游提供知识库可用性、设置选项与保存回调 |
+| `lib/ui/shared/assistant/assistant_context_menu.dart` | 70 | ✅ | `showAssistantContextMenu` | 桌游提供知识库可用性、设置选项与保存回调。通用会话开启仅知识库时同步绑定当前桌游 |
 | `assistant_workspace.dart` 内录音条 | — | ✅ | `AssistantRecordingBanner` | 桌面和移动共用，桌游提供转写预览、音量和停止回调 |
 | `assistant_pane.dart` 与 `assistant_chat_screen.dart` 顶栏 | — | ✅ | `AssistantHeaderTitle` | 工作台与手机标题打开回答设置，桌面窄面板通过公共 `AssistantHistoryButton` 打开历史 |
-| `lib/ui/shared/assistant/model_selector.dart` | 380 | ✅ | `AssistantModelMenu` / `AssistantModelSetting` | 桌游保留模型白名单、服务预设校验、推理与速度映射和皮肤按钮。公共包负责弹层、搜索、切换与保存反馈 |
+| `lib/ui/shared/assistant/model_selector.dart` | 402 | ✅ | `AssistantModelMenu` / `AssistantModelSetting` | 桌游保留模型白名单、服务预设校验、推理与速度映射和皮肤按钮。公共包负责模型触发器与列表骨架屏、减少动效、搜索、切换与重试，桌游负责自动拉取和目录状态 |
 | `lib/ui/shared/assistant/conversation_drawer.dart` | 347 | ✅ | `AssistantHistoryView` / `showAssistantHistorySheet` | 已删除独立桌面侧栏。桌游提供分组、皮肤、删除确认、保存错误和会话操作，公共包负责抽屉动效、筛选与折叠 |
-| `lib/ui/shared/assistant/assistant_presentation.dart` | 901 | ✅ | `AssistantComposerActionSpec` / `AssistantInputState` | 共用动作判定、长文测量与编辑器。桌游保留皮肤、欢迎语和输入栏布局 |
-| `lib/ui/desktop/assistant/rule_sources_panel.dart` | 413 | ✅ / 🔒 | `AssistantReferenceFrame` / `AssistantCitationLink` | 共用页头、加载条、链接校验和复制。桌游负责资料匹配、展开、打开浏览器和 PDF 跳页 |
-| `lib/ui/desktop/assistant/assistant_pane.dart`、`lib/ui/mobile/assistant_chat_screen.dart` | 1358 | 🔒 | 组合使用公共布局与组件 | 按会话隔离列表惯性，拖动收键盘，跨布局保留朗读 |
+| `lib/ui/shared/assistant/assistant_presentation.dart` | 961 | ✅ | `AssistantComposerActionSpec` / `AssistantInputState` | 共用动作判定、长文测量与编辑器。桌游保留皮肤、欢迎语和输入栏布局 |
+| `lib/ui/desktop/assistant/rule_sources_panel.dart` | 421 | ✅ / 🔒 | `AssistantReferenceFrame` / `AssistantCitationLink` | 共用页头、加载条、链接校验和复制。桌游负责引用去重、资源匹配、外链、PDF 跳页和 Markdown 行号高亮 |
+| `lib/ui/desktop/assistant/assistant_pane.dart`、`lib/ui/mobile/assistant_chat_screen.dart` | 1476 | 🔒 | 组合使用公共布局与组件 | 按会话隔离列表惯性，拖动收键盘，跨布局保留朗读。桌面宽屏在右栏打开 Markdown，窄屏和 PDF 使用全屏阅读器 |
 
 ### 3.2 状态、协议与服务层（`lib/app/state/`、`lib/features/assistant/`）
 

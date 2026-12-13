@@ -127,12 +127,15 @@ class AppController extends ChangeNotifier {
   }
 
   void configureAccountAi(String? scope) {
+    final previousScope = _accountAiScope;
     _accountAiScope = scope;
     if (scope != null && !_aiApiConfig.isConfigured) {
       // Supply the login default without overwriting a saved BYOK selection.
       _aiApiConfig = AiApiConfig.defaultLoomex;
     }
-    if (_aiApiConfig.accountService) {
+    if (_aiApiConfig.accountService &&
+        (previousScope != scope ||
+            _aiApiConfig.accountContext != (scope ?? ''))) {
       _aiApiConfig = _aiApiConfig.copyWith(accountContext: scope ?? '');
       _modelCatalog.reset(loomex: scope != null);
       _aiConnectivityStatus = ConnectivityStatus.unknown(
@@ -140,6 +143,9 @@ class AppController extends ChangeNotifier {
       );
     }
     _notifyListeners();
+    if (scope != null && _aiApiConfig.accountService) {
+      unawaited(ensureAiModelsLoaded());
+    }
   }
 
   PreferencesService _preferencesService;
@@ -476,7 +482,9 @@ class AppController extends ChangeNotifier {
   AiAnswerMode get gameAnswerMode => _gameAnswerMode;
   AiAnswerMode get globalAnswerMode => _globalAnswerMode;
   bool get globalUseCurrentGameKnowledge =>
-      _globalUseCurrentGameKnowledge && assistantKnowledgeAvailable;
+      (_globalUseCurrentGameKnowledge ||
+          _globalAnswerMode == AiAnswerMode.knowledgeOnly) &&
+      assistantKnowledgeAvailable;
   AiApiConfig get aiApiConfig => _aiApiConfig;
   bool get accountAiAvailable =>
       _accountAiScope != null && !_switchingIdentityScope;
@@ -484,6 +492,7 @@ class AppController extends ChangeNotifier {
       List<AiApiConfig>.unmodifiable(_customAiPresets);
   List<AiModel> get availableAiModels => _modelCatalog.models;
   AiModelLoadState get aiModelLoadState => _modelCatalog.state;
+  bool get hasLoadedAiModelCatalog => _modelCatalog.hasLoadedCatalog;
   String? get aiModelLoadError => _modelCatalog.error;
   List<AssetSourceConfig> get assetSourceConfigs =>
       List<AssetSourceConfig>.unmodifiable(_assetSourceConfigs);

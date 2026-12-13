@@ -368,6 +368,33 @@ class PreferencesService {
     });
   }
 
+  Future<void> saveGlobalAnswerSettings(AiAnswerMode mode, bool useContext) {
+    if (personalStore case final store?) {
+      return _trackPersonalWrite(
+        () => store.setPreferences({
+          'global_answer_mode': mode.code,
+          'use_game_knowledge': useContext,
+        }),
+      );
+    }
+    return _trackPersonalWrite(() async {
+      final prefs = await _prefs;
+      Future<void> saveMode() => _requirePersonalWrite(
+        prefs.setString(_personalKey(_globalAnswerModeKey), mode.code),
+      );
+      // Persist in the order that keeps the previously saved mode usable if
+      // either of the two guest preference writes fails.
+      if (!useContext) await saveMode();
+      await _requirePersonalWrite(
+        prefs.setBool(
+          _personalKey(_globalUseCurrentGameKnowledgeKey),
+          useContext,
+        ),
+      );
+      if (useContext) await saveMode();
+    });
+  }
+
   Future<bool> loadGlobalUseCurrentGameKnowledge() async {
     if (personalStore case final store?) {
       return (await store.preferences())['use_game_knowledge'] as bool;

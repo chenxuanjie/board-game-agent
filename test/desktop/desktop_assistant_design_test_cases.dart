@@ -745,7 +745,12 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       preferences.completion.complete();
       await tester.pumpAndSettle();
       expect(preferences.saved, AiAnswerMode.knowledgeOnly);
-      expect(find.text('通用 · 仅知识库'), findsOneWidget);
+      expect(
+        find.text('${controller.selectedGame.title} · 仅知识库'),
+        findsOneWidget,
+      );
+      expect(controller.globalUseCurrentGameKnowledge, isTrue);
+      expect(preferences.savedUseContext, isTrue);
       expect(controller.globalAnswerMode, AiAnswerMode.knowledgeOnly);
       expect(controller.gameAnswerMode, AiAnswerMode.knowledgeOnly);
       preferences.completion = Completer<void>();
@@ -1106,6 +1111,16 @@ class _ControlledAnswerPreferences extends _InMemoryPreferencesService {
   bool fail = false;
   int calls = 0;
   AiAnswerMode? saved;
+  bool? savedUseContext;
+  @override
+  Future<void> saveGlobalAnswerSettings(
+    AiAnswerMode mode,
+    bool useContext,
+  ) async {
+    await saveGlobalAnswerMode(mode);
+    savedUseContext = useContext;
+  }
+
   @override
   Future<void> saveGlobalAnswerMode(AiAnswerMode mode) async {
     calls++;
