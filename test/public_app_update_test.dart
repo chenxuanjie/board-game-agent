@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:app_about/app_about.dart';
+import 'package:app_update/app_update.dart';
 import 'package:app_client/updates.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';

@@ -1,6 +1,6 @@
 import 'dart:io';
-import 'package:app_about/app_about.dart';
-import 'package:app_about_webdav/app_about_webdav.dart';
+import 'package:app_update/service.dart';
+import 'package:app_update_webdav/app_update_webdav.dart';
 import 'package:app_core/http_client.dart';
 import 'package:http/http.dart' as http;
 import 'package:app_update/installer.dart';

@@ -1,4 +1,4 @@
-import 'package:app_about/app_about.dart';
+import 'package:app_update/service.dart';
 import '../../community/services/public_publication.dart';
 
 /// Checks committed, relevant release signals; never downloads or installs.

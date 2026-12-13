@@ -3,7 +3,7 @@ import 'dart:async';
 import 'core/platform/native_window_surface.dart';
 import 'ui/shared/spatial/spatial_workspace.dart';
 
-import 'package:app_about/app_about.dart';
+import 'package:app_update/app_update.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';

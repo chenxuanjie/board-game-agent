@@ -1,4 +1,4 @@
-import 'package:app_about/app_about.dart';
+import 'package:app_update/service.dart';
 import 'package:webdav_settings/webdav_settings.dart';
 
 AppUpdateService createWindowsUpdateService({

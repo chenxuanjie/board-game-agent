@@ -1,5 +1,5 @@
-import 'package:app_about/app_about.dart';
-import 'package:app_about_webdav/app_about_webdav.dart';
+import 'package:app_update/service.dart';
+import 'package:app_update_webdav/app_update_webdav.dart';
 import 'package:webdav_settings/webdav_settings.dart';
 
 AppUpdateTarget? get boardGameUpdateTarget => null;

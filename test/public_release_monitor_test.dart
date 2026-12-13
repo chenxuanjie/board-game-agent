@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:app_about/app_about.dart';
+import 'package:app_update/app_update.dart';
 import 'package:board_game_agent/features/community/services/public_publication.dart';
 import 'package:board_game_agent/features/settings/services/public_release_monitor.dart';
 import 'package:flutter_test/flutter_test.dart';

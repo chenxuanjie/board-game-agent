@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:app_about/app_about.dart';
+import 'package:app_update/service.dart';
 import '../../../core/platform/background_transfer_notifications.dart';
 
 /// Decorates the shared updater, preserving its size/SHA-256/install checks.
