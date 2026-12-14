@@ -1,34 +1,37 @@
-import 'package:board_game_agent/features/library/models/published_catalog.dart';
-import 'package:board_game_agent/core/models/connectivity_status.dart';
-import 'package:board_game_agent/features/games/state/catalog_provider.dart';
-import 'package:board_game_agent/features/library/state/library_source_provider.dart';
-import 'package:board_game_agent/features/library/state/library_updates_provider.dart';
-import 'package:board_game_agent/core/models/app_activity.dart';
-import 'package:board_game_agent/features/library/models/asset_source_config.dart';
-import 'package:board_game_agent/features/library/models/cached_asset.dart';
-import 'support/riverpod_test_harness.dart';
-import 'package:board_game_agent/features/identity/state/service_connection_provider.dart';
 import 'dart:async';
 import 'dart:io';
-import 'package:flutter/material.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:board_game_agent/app/state/app_controller.dart';
+
+import 'package:board_game_agent/core/models/app_activity.dart';
+import 'package:board_game_agent/core/models/connectivity_status.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
-import 'support/voice_fakes.dart';
 import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
 import 'package:board_game_agent/features/games/services/game_manifest_service.dart';
+import 'package:board_game_agent/features/games/state/catalog_provider.dart';
+import 'package:board_game_agent/features/identity/state/service_connection_provider.dart';
+import 'package:board_game_agent/features/library/models/asset_source_config.dart';
+import 'package:board_game_agent/features/library/models/cached_asset.dart';
+import 'package:board_game_agent/features/library/models/published_catalog.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
+import 'package:board_game_agent/features/library/state/library_source_provider.dart';
+import 'package:board_game_agent/features/library/state/library_updates_provider.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/ui/shared/library_update_review.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'support/catalog_http_fixture.dart';
+import 'support/riverpod_test_harness.dart';
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory directory;
   late CatalogHttpFixture fixture;
   late RemoteAssetService remote;
-  late AppController controller;
+  late ProviderContainer controller;
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     directory = await Directory.systemTemp.createTemp('board-library-flow-');
@@ -189,16 +192,13 @@ void main() {
         await controller.workspaceTransition.switchIdentityScope('another');
         expect(controller.games, same(games));
         expect(controller.catalog.gameCatalogRequestRevision, revision);
-        expect(
-          controller.providers.read(remoteAssetServiceProvider),
-          same(remote),
-        );
+        expect(controller.read(remoteAssetServiceProvider), same(remote));
       } finally {
         fixture.gate!.complete();
       }
       await update;
       expect(controller.games.single.title, 'Shared');
-      expect(controller.providers.read(selectedGameProvider).title, 'Shared');
+      expect(controller.read(selectedGameProvider).title, 'Shared');
       expect(controller.resources.libraryResources.first.gameTitle, 'Shared');
       expect(
         controller.activityLog.activities.where(
@@ -325,13 +325,16 @@ void main() {
       fixture.put('cabo', title: '新的卡波', bump: true);
       await tester.runAsync(() => controller.updates.checkForLibraryUpdates());
       await tester.pumpWidget(
-        MaterialApp(
-          home: MediaQuery(
-            data: const MediaQueryData(
-              size: Size(320, 640),
-              textScaler: TextScaler.linear(2),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(320, 640),
+                textScaler: TextScaler.linear(2),
+              ),
+              child: LibraryUpdateReview(fullPage: true),
             ),
-            child: LibraryUpdateReview(controller: controller, fullPage: true),
           ),
         ),
       );
@@ -345,22 +348,21 @@ void main() {
   );
 }
 
-AppController createController(RemoteAssetService remote) => AppController(
-  preferencesService: PreferencesService(),
-  aiService: _NoAi(),
-  gameManifestService: GameManifestService(),
-  remoteAssetService: remote,
-  conversationStore: const ConversationStore(browserStorage: true),
-  speechService: NoopCancelSpeech(),
-  ttsService: NoopStopTts(),
-);
+ProviderContainer createController(RemoteAssetService remote) =>
+    createTestWorkspace(
+      preferencesService: PreferencesService(),
+      aiService: _NoAi(),
+      gameManifestService: GameManifestService(),
+      remoteAssetService: remote,
+      conversationStore: const ConversationStore(browserStorage: true),
+      speechService: NoopCancelSpeech(),
+      ttsService: NoopStopTts(),
+    );
 
 class _NoAi extends Fake implements AiService {}
 
-Future<void> _changeOrigin(AppController controller, String origin) async {
-  final connection = controller.providers.read(
-    serviceConnectionProvider.notifier,
-  );
+Future<void> _changeOrigin(ProviderContainer controller, String origin) async {
+  final connection = controller.read(serviceConnectionProvider.notifier);
   connection.bind(
     web: true,
     canChange: () => true,

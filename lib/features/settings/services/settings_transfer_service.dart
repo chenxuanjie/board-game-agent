@@ -3,11 +3,11 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:webdav_settings/webdav_settings.dart';
 
-import '../../assistant/state/ai_config_provider.dart';
 import '../../assistant/models/ai_api_config.dart';
+import '../../assistant/state/ai_config_provider.dart';
+import '../../identity/state/account_runtime.dart';
 import '../../library/services/board_game_remote_layout.dart';
 import '../models/configuration_transfer.dart';
-import '../../identity/services/account_service.dart';
 
 abstract interface class ConfigurationTransferJournal {
   Future<Map<String, dynamic>?> read();
@@ -50,7 +50,7 @@ class SettingsTransferService {
     this.account,
     ConfigurationTransferJournal? journal,
   }) : journal = journal ?? const SecureConfigurationTransferJournal();
-  final AccountService? account;
+  final AccountRuntime? account;
   final AiConfig aiSettings;
   final WebDavSettingsController? webDav;
   final ConfigurationTransferJournal journal;

@@ -1,14 +1,18 @@
 import 'dart:io';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:board_game_agent/app/state/app_controller.dart';
+
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
 import 'package:board_game_agent/features/assistant/services/tts_service.dart';
 import 'package:board_game_agent/features/games/services/game_manifest_service.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
+import 'package:board_game_agent/features/library/state/library_source_provider.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'support/catalog_http_fixture.dart';
+import 'support/workspace_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -62,10 +66,10 @@ void main() {
   );
 }
 
-AppController createController(
+ProviderContainer createController(
   CatalogHttpFixture fixture,
   Directory directory,
-) => AppController(
+) => createTestWorkspace(
   preferencesService: PreferencesService(),
   aiService: _NoAi(),
   gameManifestService: GameManifestService(),

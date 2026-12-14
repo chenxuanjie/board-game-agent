@@ -8,49 +8,46 @@ class _ComposerModels extends _UnusedAiService {
   ];
 }
 
-class _CompactComposerController extends AppController {
-  _CompactComposerController()
-    : super(
-        preferencesService: PreferencesService(),
-        aiService: _ComposerModels(),
-        gameManifestService: FixtureGameManifestService(),
-        remoteAssetService: EmptyAssetCache(),
-        speechService: SpeechService(),
-        ttsService: UnavailableTts(),
-        providerOverrides: [
-          voiceControllerProvider.overrideWith(
-            (ref) => _ComposerVoice(
-              ref,
-              ref.watch(activeAccountScopeProvider),
-              ref.watch(assistantServicesProvider),
-            ),
-          ),
-          aiRunControllerProvider.overrideWith(
-            (ref) => _ComposerRuns(
-              ref,
-              ref.watch(activeAccountScopeProvider),
-              ref.watch(assistantServicesProvider),
-            ),
-          ),
-          conversationListProvider.overrideWith(
-            (ref) => _ComposerHistory(
-              ref,
-              ref.watch(activeAccountScopeProvider),
-              ref.watch(assistantServicesProvider),
-            ),
-          ),
-        ],
-      );
+ProviderContainer _createCompactComposerWorkspace() => createTestWorkspace(
+  preferencesService: PreferencesService(),
+  aiService: _ComposerModels(),
+  gameManifestService: FixtureGameManifestService(),
+  remoteAssetService: EmptyAssetCache(),
+  speechService: SpeechService(),
+  ttsService: UnavailableTts(),
+  providerOverrides: [
+    voiceControllerProvider.overrideWith(
+      (ref) => _ComposerVoice(
+        ref,
+        ref.watch(activeAccountScopeProvider),
+        ref.watch(assistantServicesProvider),
+      ),
+    ),
+    aiRunControllerProvider.overrideWith(
+      (ref) => _ComposerRuns(
+        ref,
+        ref.watch(activeAccountScopeProvider),
+        ref.watch(assistantServicesProvider),
+      ),
+    ),
+    conversationListProvider.overrideWith(
+      (ref) => _ComposerHistory(
+        ref,
+        ref.watch(activeAccountScopeProvider),
+        ref.watch(assistantServicesProvider),
+      ),
+    ),
+  ],
+);
 
+extension _CompactComposerControllerFixture on ProviderContainer {
   bool get listening => (voice as _ComposerVoice).listening;
   bool get sending => (runs as _ComposerRuns).sending;
-  AppLanguage testLanguage = AppLanguage.zhHans;
-  @override
-  AppCopy get copy => AppCopy(testLanguage);
   void update({bool? recording, bool? generating}) {
     (voice as _ComposerVoice).listening = recording ?? listening;
     (runs as _ComposerRuns).sending = generating ?? sending;
-    notifyListeners();
+    voice.publish();
+    runs.publish();
   }
 }
 
@@ -62,7 +59,7 @@ void _registerCompactComposerTests() {
         debugDefaultTargetPlatformOverride = platform;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
         SharedPreferences.setMockInitialValues({});
-        final controller = _CompactComposerController();
+        final controller = _createCompactComposerWorkspace();
         final draft = TextEditingController(text: '规则问题');
         final inset = ValueNotifier(0.0);
         addTearDown(controller.dispose);
@@ -81,27 +78,29 @@ void _registerCompactComposerTests() {
         addTearDown(() => tester.binding.setSurfaceSize(null));
         String? sentModel;
         await tester.pumpWidget(
-          MaterialApp(
-            theme: AppTheme.buildTheme(controller.palette),
-            builder: (context, child) => ValueListenableBuilder<double>(
-              valueListenable: inset,
-              builder: (context, value, _) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(viewInsets: EdgeInsets.only(bottom: value)),
-                child: child!,
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              theme: AppTheme.buildTheme(controller.palette),
+              builder: (context, child) => ValueListenableBuilder<double>(
+                valueListenable: inset,
+                builder: (context, value, _) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(viewInsets: EdgeInsets.only(bottom: value)),
+                  child: child!,
+                ),
               ),
-            ),
-            home: Scaffold(
-              body: Align(
-                alignment: Alignment.bottomCenter,
-                child: AssistantComposer(
-                  controller: controller,
-                  textController: draft,
-                  useGlobalMode: true,
-                  onSend: () async {
-                    sentModel = controller.ai.aiApiConfig.model;
-                  },
+              home: Scaffold(
+                body: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: AssistantComposer(
+                    textController: draft,
+                    useGlobalMode: true,
+                    onSend: () async {
+                      sentModel = controller.ai.aiApiConfig.model;
+                    },
+                  ),
                 ),
               ),
             ),
@@ -174,7 +173,7 @@ void _registerCompactComposerTests() {
     'keyboard closing starts a continuous collapse and keeps the editable state',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
-      final controller = _CompactComposerController();
+      final controller = _createCompactComposerWorkspace();
       final draft = TextEditingController(text: '短问题');
       final inset = ValueNotifier(300.0);
       tester.view.viewInsets = FakeViewPadding(
@@ -187,25 +186,27 @@ void _registerCompactComposerTests() {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          builder: (context, child) => ValueListenableBuilder<double>(
-            valueListenable: inset,
-            builder: (context, value, _) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(viewInsets: EdgeInsets.only(bottom: value)),
-              child: child!,
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            builder: (context, child) => ValueListenableBuilder<double>(
+              valueListenable: inset,
+              builder: (context, value, _) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(viewInsets: EdgeInsets.only(bottom: value)),
+                child: child!,
+              ),
             ),
-          ),
-          home: Scaffold(
-            body: Align(
-              alignment: Alignment.bottomCenter,
-              child: AssistantComposer(
-                controller: controller,
-                textController: draft,
-                useGlobalMode: true,
-                onSend: () async {},
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: AssistantComposer(
+                  textController: draft,
+                  useGlobalMode: true,
+                  onSend: () async {},
+                ),
               ),
             ),
           ),
@@ -247,23 +248,25 @@ void _registerCompactComposerTests() {
     'plus opens an anchored menu that stays in view and can be dismissed',
     (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final controller = _CompactComposerController();
+      final controller = _createCompactComposerWorkspace();
       final draft = TextEditingController();
       addTearDown(controller.dispose);
       addTearDown(draft.dispose);
       await tester.binding.setSurfaceSize(const Size(320, 700));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: Scaffold(
-            body: Align(
-              alignment: Alignment.bottomCenter,
-              child: AssistantComposer(
-                controller: controller,
-                textController: draft,
-                useGlobalMode: true,
-                onSend: () async {},
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: AssistantComposer(
+                  textController: draft,
+                  useGlobalMode: true,
+                  onSend: () async {},
+                ),
               ),
             ),
           ),
@@ -291,22 +294,24 @@ void _registerCompactComposerTests() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    final controller = _CompactComposerController();
+    final controller = _createCompactComposerWorkspace();
     final draft = TextEditingController();
     var sends = 0;
     addTearDown(controller.dispose);
     addTearDown(draft.dispose);
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.buildTheme(controller.palette),
-        home: Scaffold(
-          body: AssistantComposer(
-            controller: controller,
-            textController: draft,
-            useGlobalMode: true,
-            onSend: () async {
-              sends++;
-            },
+      UncontrolledProviderScope(
+        container: controller,
+        child: MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          home: Scaffold(
+            body: AssistantComposer(
+              textController: draft,
+              useGlobalMode: true,
+              onSend: () async {
+                sends++;
+              },
+            ),
           ),
         ),
       ),
@@ -338,30 +343,32 @@ void _registerCompactComposerTests() {
     'android keyboard expands the composer and exposes the model selector',
     (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final controller = _CompactComposerController();
+      final controller = _createCompactComposerWorkspace();
       final draft = TextEditingController();
       addTearDown(controller.dispose);
       addTearDown(draft.dispose);
       await tester.binding.setSurfaceSize(const Size(390, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      Widget page(double inset) => MaterialApp(
-        theme: AppTheme.buildTheme(controller.palette),
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(viewInsets: EdgeInsets.only(bottom: inset)),
-          child: child!,
-        ),
-        home: Scaffold(
-          body: Align(
-            alignment: Alignment.bottomCenter,
-            child: AssistantComposer(
-              controller: controller,
-              textController: draft,
-              useGlobalMode: true,
-              keyboardVisible: inset > 0,
-              onSend: () async {},
-              onMicTap: () async {},
+      Widget page(double inset) => UncontrolledProviderScope(
+        container: controller,
+        child: MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(viewInsets: EdgeInsets.only(bottom: inset)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: AssistantComposer(
+                textController: draft,
+                useGlobalMode: true,
+                keyboardVisible: inset > 0,
+                onSend: () async {},
+                onMicTap: () async {},
+              ),
             ),
           ),
         ),
@@ -407,24 +414,26 @@ void _registerCompactComposerTests() {
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final controller = _CompactComposerController();
+      final controller = _createCompactComposerWorkspace();
       final draft = TextEditingController();
       addTearDown(controller.dispose);
       addTearDown(draft.dispose);
       await tester.binding.setSurfaceSize(const Size(390, 700));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: Scaffold(
-            body: Align(
-              alignment: Alignment.bottomCenter,
-              child: AssistantComposer(
-                controller: controller,
-                textController: draft,
-                useGlobalMode: true,
-                onSend: () async {},
-                onMicTap: () async {},
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: AssistantComposer(
+                  textController: draft,
+                  useGlobalMode: true,
+                  onSend: () async {},
+                  onMicTap: () async {},
+                ),
               ),
             ),
           ),
@@ -467,7 +476,7 @@ void _registerCompactComposerTests() {
     'compact composer exposes controls at narrow widths and large text',
     (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final controller = _CompactComposerController();
+      final controller = _createCompactComposerWorkspace();
       final draft = TextEditingController();
       addTearDown(controller.dispose);
       addTearDown(draft.dispose);
@@ -475,29 +484,31 @@ void _registerCompactComposerTests() {
       for (final width in [280.0, 320.0, 390.0, 430.0]) {
         await tester.binding.setSurfaceSize(Size(width, 700));
         for (final language in [AppLanguage.zhHans, AppLanguage.en]) {
-          controller.testLanguage = language;
+          await controller.settings.setLanguage(language);
           for (final scale in [1.0, 1.5, 2.0]) {
             await tester.pumpWidget(
-              MaterialApp(
-                key: UniqueKey(),
-                theme: AppTheme.buildTheme(controller.palette),
-                builder: (context, child) => MediaQuery(
-                  data: MediaQuery.of(
-                    context,
-                  ).copyWith(textScaler: TextScaler.linear(scale)),
-                  child: child!,
-                ),
-                home: Scaffold(
-                  body: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
-                      child: AssistantComposer(
-                        controller: controller,
-                        textController: draft,
-                        useGlobalMode: true,
-                        onSend: () async {},
-                        onMicTap: () async {},
+              UncontrolledProviderScope(
+                container: controller,
+                child: MaterialApp(
+                  key: UniqueKey(),
+                  theme: AppTheme.buildTheme(controller.palette),
+                  builder: (context, child) => MediaQuery(
+                    data: MediaQuery.of(
+                      context,
+                    ).copyWith(textScaler: TextScaler.linear(scale)),
+                    child: child!,
+                  ),
+                  home: Scaffold(
+                    body: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: AssistantComposer(
+                          textController: draft,
+                          useGlobalMode: true,
+                          onSend: () async {},
+                          onMicTap: () async {},
+                        ),
                       ),
                     ),
                   ),
@@ -542,7 +553,7 @@ void _registerCompactComposerTests() {
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final controller = _CompactComposerController();
+      final controller = _createCompactComposerWorkspace();
       final draft = TextEditingController();
       addTearDown(controller.dispose);
       addTearDown(draft.dispose);
@@ -550,20 +561,22 @@ void _registerCompactComposerTests() {
       for (final width in [320.0, 390.0]) {
         await tester.binding.setSurfaceSize(Size(width, 700));
         await tester.pumpWidget(
-          MaterialApp(
-            key: UniqueKey(),
-            theme: AppTheme.buildTheme(controller.palette),
-            home: Scaffold(
-              body: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: AssistantComposer(
-                    controller: controller,
-                    textController: draft,
-                    useGlobalMode: true,
-                    onSend: () async {},
-                    onMicTap: () async {},
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              key: UniqueKey(),
+              theme: AppTheme.buildTheme(controller.palette),
+              home: Scaffold(
+                body: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: AssistantComposer(
+                      textController: draft,
+                      useGlobalMode: true,
+                      onSend: () async {},
+                      onMicTap: () async {},
+                    ),
                   ),
                 ),
               ),
@@ -594,7 +607,7 @@ void _registerCompactComposerTests() {
     'combined action records, stops recording, sends and exposes generation stop',
     (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final controller = _CompactComposerController();
+      final controller = _createCompactComposerWorkspace();
       final draft = TextEditingController();
       var micTaps = 0;
       var sends = 0;
@@ -603,21 +616,23 @@ void _registerCompactComposerTests() {
       await tester.binding.setSurfaceSize(const Size(320, 700));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: Scaffold(
-            body: AssistantComposer(
-              controller: controller,
-              textController: draft,
-              useGlobalMode: true,
-              onMicTap: () async {
-                micTaps++;
-                controller.update(recording: !controller.listening);
-              },
-              onSend: () async {
-                sends++;
-                controller.update(generating: true);
-              },
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: Scaffold(
+              body: AssistantComposer(
+                textController: draft,
+                useGlobalMode: true,
+                onMicTap: () async {
+                  micTaps++;
+                  controller.update(recording: !controller.listening);
+                },
+                onSend: () async {
+                  sends++;
+                  controller.update(generating: true);
+                },
+              ),
             ),
           ),
         ),

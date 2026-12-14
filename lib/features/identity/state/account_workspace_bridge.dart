@@ -1,28 +1,29 @@
 import 'dart:async';
+
+import 'package:app_client/app_client.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../app/state/workspace_lifecycle.dart';
-import 'package:app_client/app_client.dart';
-import '../services/board_personal_store.dart';
 import '../../assistant/services/conversation_store.dart';
-import '../../settings/services/preferences_service.dart';
-import '../../games/state/browsing_history_provider.dart';
-import '../../games/state/rankings_provider.dart';
-import '../../games/services/service_game_statistics.dart';
-import '../../games/models/game_vote_record.dart';
 import '../../community/state/game_comments_provider.dart';
 import '../../community/state/public_sync_provider.dart';
+import '../../games/models/game_vote_record.dart';
+import '../../games/services/service_game_statistics.dart';
+import '../../games/state/browsing_history_provider.dart';
+import '../../games/state/rankings_provider.dart';
+import '../../settings/services/preferences_service.dart';
+import '../services/board_personal_store.dart';
 import 'auth_session_provider.dart';
-import 'user_profile_provider.dart';
 import 'personal_sync_provider.dart';
 import 'service_connection_provider.dart';
+import 'user_profile_provider.dart';
 
-/// Narrow ports to the catalog and assistant domains until phases 3 and 4.
+/// Explicit dependencies for switching the active account.
 typedef WorkspacePorts = ({
   PreferencesService preferences,
   ConversationStore conversations,
   Future<void> Function(ActiveAccountScope) activate,
-  VoidCallback changed,
   void Function(String?) accountChanged,
 });
 final workspacePortsProvider = Provider<WorkspacePorts?>((ref) => null);
@@ -50,47 +51,41 @@ final class WorkspaceTransition {
         identical(personalStore, previous.scope.personalStore)) {
       return;
     }
-    try {
-      await workspace.switchScope(
-        targetUserId: userId ?? scopeKey,
-        targetScopeKey: scopeKey,
-        targetDatasetId: datasetId ?? personalStore?.datasetId,
-        openNextScope: (epoch) async {
-          final store = openStore == null ? personalStore : await openStore();
-          try {
-            return ActiveAccountScope(
-              epoch: epoch,
-              userId: userId ?? scopeKey,
-              scopeKey: scopeKey,
-              preferences: (ports?.preferences ?? initial.preferences)
-                  .forIdentityScope(scopeKey, store: store),
-              conversationStore:
-                  (ports?.conversations ?? initial.conversationStore)
-                      .forIdentityScope(scopeKey, store: store),
-              personalStore: store,
-            );
-          } catch (_) {
-            if (!identical(store, previous.scope.personalStore)) {
-              await store?.close();
-            }
-            rethrow;
+    await workspace.switchScope(
+      targetUserId: userId ?? scopeKey,
+      targetScopeKey: scopeKey,
+      targetDatasetId: datasetId ?? personalStore?.datasetId,
+      openNextScope: (epoch) async {
+        final store = openStore == null ? personalStore : await openStore();
+        try {
+          return ActiveAccountScope(
+            epoch: epoch,
+            userId: userId ?? scopeKey,
+            scopeKey: scopeKey,
+            preferences: (ports?.preferences ?? initial.preferences)
+                .forIdentityScope(scopeKey, store: store),
+            conversationStore:
+                (ports?.conversations ?? initial.conversationStore)
+                    .forIdentityScope(scopeKey, store: store),
+            personalStore: store,
+          );
+        } catch (_) {
+          if (!identical(store, previous.scope.personalStore)) {
+            await store?.close();
           }
-        },
-        isCurrent: isCurrent,
-        activateScope: (scope) async {
-          await ports?.activate(scope);
-          if (ref.mounted &&
-              ref.read(activeAccountScopeProvider) == scope &&
-              ref.read(workspaceLifecycleProvider).isSwitching) {
-            await ref
-                .read(userProfileProvider.notifier)
-                .restore(required: true);
-          }
-        },
-      );
-    } finally {
-      ports?.changed();
-    }
+          rethrow;
+        }
+      },
+      isCurrent: isCurrent,
+      activateScope: (scope) async {
+        await ports?.activate(scope);
+        if (ref.mounted &&
+            ref.read(activeAccountScopeProvider) == scope &&
+            ref.read(workspaceLifecycleProvider).isSwitching) {
+          await ref.read(userProfileProvider.notifier).restore(required: true);
+        }
+      },
+    );
 
     if (ref.mounted && ref.read(workspaceLifecycleProvider).isReady) {
       await ref.read(dailyRecommendationsProvider.notifier).generate();

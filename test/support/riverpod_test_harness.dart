@@ -9,12 +9,13 @@ import 'package:flutter_test/flutter_test.dart';
 ProviderContainer createTestProviderContainer({
   List<Override> overrides = const <Override>[],
   List<ProviderObserver>? observers,
+  bool autoDispose = true,
 }) {
   final container = createAppProviderContainer(
     overrides: overrides,
     observers: observers,
   );
-  addTearDown(container.dispose);
+  if (autoDispose) addTearDown(container.dispose);
   return container;
 }
 
@@ -24,6 +25,7 @@ Widget wrapWithTestProviderScope({
   required Widget child,
   List<Override> overrides = const <Override>[],
   List<ProviderObserver>? observers,
+  bool autoDispose = true,
 }) => ProviderScope(
   retry: disableImplicitProviderRetry,
   overrides: overrides,

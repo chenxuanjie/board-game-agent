@@ -1,15 +1,11 @@
-import 'package:board_game_agent/features/assistant/state/ai_run_provider.dart';
-import 'package:board_game_agent/features/assistant/state/streaming_reply_provider.dart';
-import 'package:board_game_agent/features/assistant/state/assistant_domain.dart';
 import 'package:board_game_agent/app/state/workspace_lifecycle.dart';
-import 'support/voice_fakes.dart';
-
-import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'support/catalog_fixture.dart';
+import 'package:board_game_agent/features/assistant/state/ai_run_provider.dart';
+import 'package:board_game_agent/features/assistant/state/assistant_domain.dart';
+import 'package:board_game_agent/features/assistant/state/streaming_reply_provider.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/ui/desktop/business_panes.dart';
@@ -18,8 +14,13 @@ import 'package:board_game_agent/ui/shared/assistant/message_bubble.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/catalog_fixture.dart';
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -67,7 +68,7 @@ void main() {
     testWidgets(
       'reading anchor survives reflow and new content desktop=$desktop',
       (tester) async {
-        final controller = _HistoryController()
+        final controller = _createHistoryWorkspace()
           ..history.openGlobalAssistant()
           ..seed();
         addTearDown(controller.dispose);
@@ -223,14 +224,14 @@ void main() {
   }
 }
 
-Future<_HistoryController> _mount(
+Future<ProviderContainer> _mount(
   WidgetTester tester, {
   required bool desktop,
-  _HistoryController? existing,
+  ProviderContainer? existing,
 }) async {
   final controller =
       existing ??
-      (_HistoryController()
+      (_createHistoryWorkspace()
         ..history.openGlobalAssistant()
         ..seed());
   if (existing == null) addTearDown(controller.dispose);
@@ -239,15 +240,18 @@ Future<_HistoryController> _mount(
   );
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
-    MaterialApp(
-      theme: AppTheme.buildTheme(controller.palette),
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(disableAnimations: true),
-        child: child!,
+    UncontrolledProviderScope(
+      container: controller,
+      child: MaterialApp(
+        theme: AppTheme.buildTheme(controller.palette),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: desktop
+            ? Scaffold(body: DesktopAssistantPane())
+            : AssistantChatScreen(useGlobalMode: true),
       ),
-      home: desktop
-          ? Scaffold(body: DesktopAssistantPane(controller: controller))
-          : AssistantChatScreen(controller: controller, useGlobalMode: true),
     ),
   );
   await tester.pumpAndSettle();
@@ -287,25 +291,25 @@ Future<void> _frames(WidgetTester tester) async {
   }
 }
 
-class _HistoryController extends AppController {
-  _HistoryController()
-    : super(
-        preferencesService: PreferencesService(),
-        aiService: _UnusedAi(),
-        gameManifestService: FixtureGameManifestService(),
-        remoteAssetService: RemoteAssetService(),
-        speechService: SpeechService(),
-        ttsService: NoopStopTts(),
-        providerOverrides: [
-          aiRunControllerProvider.overrideWith(
-            (ref) => _HistoryRuns(
-              ref,
-              ref.watch(activeAccountScopeProvider),
-              ref.watch(assistantServicesProvider),
-            ),
-          ),
-        ],
-      );
+ProviderContainer _createHistoryWorkspace() => createTestWorkspace(
+  preferencesService: PreferencesService(),
+  aiService: _UnusedAi(),
+  gameManifestService: FixtureGameManifestService(),
+  remoteAssetService: RemoteAssetService(),
+  speechService: SpeechService(),
+  ttsService: NoopStopTts(),
+  providerOverrides: [
+    aiRunControllerProvider.overrideWith(
+      (ref) => _HistoryRuns(
+        ref,
+        ref.watch(activeAccountScopeProvider),
+        ref.watch(assistantServicesProvider),
+      ),
+    ),
+  ],
+);
+
+extension _HistoryControllerFixture on ProviderContainer {
   List<ChatMessage> get _history =>
       history.editableMessages(useGlobalMode: true);
   void seed({bool global = true}) {
@@ -330,14 +334,14 @@ class _HistoryController extends AppController {
     runs.publish();
   }
 
-  void unrelatedChange() => notifyListeners();
+  void unrelatedChange() => history.publish();
   void appendDelta() {
     _history[_history.length - 1] = _history.last.copyWith(
       text: '${_history.last.text}追加内容',
     );
     final provider = streamingReplyProvider(history.selectedConversationId!);
-    if (providers.exists(provider)) {
-      providers.read(provider.notifier).replace(_history.last);
+    if (exists(provider)) {
+      read(provider.notifier).replace(_history.last);
     }
   }
 }

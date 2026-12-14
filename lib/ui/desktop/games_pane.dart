@@ -1,23 +1,27 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../app/state/browse_session_provider.dart';
+import '../../features/games/state/catalog_provider.dart';
+import '../../features/settings/state/app_settings_provider.dart';
+
 // Body layout adapted directly from the read-only Desktop reference.
 import 'package:flutter/material.dart';
-import '../shared/content_entrance.dart';
-import '../shared/library_catalog_status.dart';
-import '../shared/catalog_empty_state.dart';
-import '../shared/library_viewport.dart';
-import '../shared/app_modals.dart';
 
 import '../../app/state/browse_session.dart';
 import '../../core/theme/app_motion.dart';
 import '../../features/games/models/game_info.dart';
-import '../../app/state/app_controller.dart';
-import 'poster_card.dart';
+import '../shared/app_modals.dart';
+import '../shared/catalog_empty_state.dart';
+import '../shared/content_entrance.dart';
+import '../shared/library_catalog_status.dart';
+import '../shared/library_viewport.dart';
 import 'content_primitives.dart';
+import 'poster_card.dart';
 import 'theme.dart';
 
-class DesktopGamesPane extends StatefulWidget {
+class DesktopGamesPane extends ConsumerStatefulWidget {
   const DesktopGamesPane({
     super.key,
-    required this.controller,
     required this.onNavigate,
     required this.onOpenGame,
     required this.onToggleFavorite,
@@ -28,7 +32,7 @@ class DesktopGamesPane extends StatefulWidget {
     this.posterBuilder,
     this.posterAspectRatio,
   });
-  final AppController controller;
+
   final ValueChanged<String> onNavigate;
   final ValueChanged<GameInfo> onOpenGame;
   final ValueChanged<GameInfo> onToggleFavorite;
@@ -39,15 +43,15 @@ class DesktopGamesPane extends StatefulWidget {
   final Widget Function(GameInfo game, VoidCallback onOpen)? posterBuilder;
   final double? posterAspectRatio;
   @override
-  State<DesktopGamesPane> createState() => _DesktopGamesPaneState();
+  ConsumerState<DesktopGamesPane> createState() => _DesktopGamesPaneState();
 }
 
-class _DesktopGamesPaneState extends State<DesktopGamesPane> {
+class _DesktopGamesPaneState extends ConsumerState<DesktopGamesPane> {
   final _favoriteBrowse = LibraryBrowseState();
   LibraryBrowseState get _browse =>
       widget.browseState ??
       (widget.sourceGames == null
-          ? widget.controller.browseSession.library
+          ? ref.read(browseSessionProvider).library
           : _favoriteBrowse);
   int get _category => _browse.category;
   set _category(int value) {
@@ -84,56 +88,54 @@ class _DesktopGamesPaneState extends State<DesktopGamesPane> {
       _minScore != null;
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.controller,
-    builder: (context, _) {
-      final games = _browse
-          .filter(widget.sourceGames ?? widget.controller.games)
-          .map((game) => DesktopContentGame(game, widget.controller))
-          .toList();
+  Widget build(BuildContext context) {
+    ref.watch(appLanguageProvider);
+    ref.watch(catalogSnapshotProvider);
+    final games = _browse
+        .filter(widget.sourceGames ?? ref.read(catalogSnapshotProvider))
+        .map((game) => DesktopContentGame(game, ref.read(appPaletteProvider)))
+        .toList();
 
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          LibraryCatalogStatus(controller: widget.controller),
-          if (!widget.controller.hasGames)
-            CatalogEmptyState(
-              controller: widget.controller,
-              emptyMessage: widget.controller.copy.localized(
-                '暂无桌游',
-                'No games yet',
-              ),
-            ),
-          DesktopContentStatus(controller: widget.controller),
-          LibraryViewport(
-            state: _browse,
-            ids: games.map((g) => g.data.id).toList(),
-            controller: widget.scrollController,
-            layout: (
-              MediaQuery.sizeOf(context),
-              MediaQuery.textScalerOf(context).scale(16),
-            ),
-            builder: (keys) => _LibraryMain(
-              itemKeys: keys,
-              browse: _browse,
-              games: games,
-              posterBuilder: widget.posterBuilder,
-              posterAspectRatio: widget.posterAspectRatio,
-              selectedCategory: _category,
-              onSelectGame: (i) => widget.onOpenGame(games[i].data),
-              onCategory: (i) => setState(() => _category = i),
-              sortLabel: _sort.label,
-              hasFilter: _hasFilter,
-              sortMenuOpen: _sortMenuOpen,
-              filterMenuOpen: _filterMenuOpen,
-              onSort: _chooseSort,
-              onFilter: _chooseFilter,
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LibraryCatalogStatus(),
+        if (ref.read(catalogSnapshotProvider).isEmpty)
+          CatalogEmptyState(
+            emptyMessage: ref
+                .read(appSettingsProvider.notifier)
+                .copy
+                .localized('暂无桌游', 'No games yet'),
           ),
-        ],
-      );
-    },
-  );
+        DesktopContentStatus(),
+        LibraryViewport(
+          state: _browse,
+          ids: games.map((g) => g.data.id).toList(),
+          controller: widget.scrollController,
+          layout: (
+            MediaQuery.sizeOf(context),
+            MediaQuery.textScalerOf(context).scale(16),
+          ),
+          builder: (keys) => _LibraryMain(
+            itemKeys: keys,
+            browse: _browse,
+            games: games,
+            posterBuilder: widget.posterBuilder,
+            posterAspectRatio: widget.posterAspectRatio,
+            selectedCategory: _category,
+            onSelectGame: (i) => widget.onOpenGame(games[i].data),
+            onCategory: (i) => setState(() => _category = i),
+            sortLabel: _sort.label,
+            hasFilter: _hasFilter,
+            sortMenuOpen: _sortMenuOpen,
+            filterMenuOpen: _filterMenuOpen,
+            onSort: _chooseSort,
+            onFilter: _chooseFilter,
+          ),
+        ),
+      ],
+    );
+  }
 
   Future<void> _chooseSort(BuildContext anchorContext) async {
     if (_sortMenuOpen || _filterMenuOpen) return;
@@ -1092,7 +1094,7 @@ class _LibraryGameCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return DesktopLibraryPosterCard(
       key: ValueKey<String>('desktop-game-card-${game.data.id}'),
-      controller: game.controller,
+
       game: game.data,
       onTap: onTap,
     );

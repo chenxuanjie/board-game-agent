@@ -1,12 +1,13 @@
-import 'support/riverpod_test_harness.dart';
 import 'dart:convert';
 
-import 'support/memory_login_storage.dart';
-import 'package:board_game_agent/features/identity/services/account_service.dart';
 import 'package:board_game_agent/features/identity/services/saved_login_store.dart';
+import 'package:board_game_agent/features/identity/state/account_runtime.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'account_service_test.dart' show FixtureGateway;
+import 'support/memory_login_storage.dart';
+import 'support/riverpod_test_harness.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -156,7 +157,7 @@ void main() {
     () async {
       final container = createTestProviderContainer(),
           memory = MemoryLoginStorage();
-      AccountService create() => AccountService(
+      AccountRuntime create() => bindAccount(
         providers: container,
         savedLoginStorage: memory,
         gatewayFactory: (_) async => FixtureGateway(),
@@ -173,7 +174,7 @@ void main() {
       await service.signOut();
 
       expect(service.auth.savedLogins.single.username, 'reader');
-      service.dispose();
+      service.close();
       service = create();
       await service.initialize();
       await service.auth.loadSavedLogins();
@@ -183,7 +184,7 @@ void main() {
         'https://separate.example.test',
       );
       expect(service.auth.savedLogins, isEmpty);
-      service.dispose();
+      service.close();
     },
   );
 
@@ -191,7 +192,7 @@ void main() {
     final container = createTestProviderContainer(),
         memory = MemoryLoginStorage();
     final gateway = FixtureGateway()..otpRequired = true;
-    final service = AccountService(
+    final service = bindAccount(
       providers: container,
       savedLoginStorage: memory,
       gatewayFactory: (_) async => gateway,
@@ -207,7 +208,7 @@ void main() {
     expect(memory.value, isNull);
     await service.cancelSignIn();
     expect(memory.value, isNull);
-    service.dispose();
+    service.close();
   });
 
   test(
@@ -215,7 +216,7 @@ void main() {
     () async {
       final container = createTestProviderContainer(),
           memory = MemoryLoginStorage()..failWrite = true;
-      final service = AccountService(
+      final service = bindAccount(
         providers: container,
         savedLoginStorage: memory,
         gatewayFactory: (_) async => FixtureGateway(),
@@ -231,7 +232,7 @@ void main() {
       expect(service.auth.savedLoginError, contains('未保存'));
       expect(service.auth.savedLogins, isEmpty);
       expect(service.error, isNull);
-      service.dispose();
+      service.close();
     },
   );
 }

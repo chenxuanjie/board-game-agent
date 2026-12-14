@@ -1,21 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/state/app_controller.dart';
 import '../../features/games/models/game_info.dart';
 import '../shared/content_cards.dart';
 import 'game_cover.dart';
 
-class GameContentCard extends StatelessWidget {
+class GameContentCard extends ConsumerWidget {
   const GameContentCard({
     super.key,
-    required this.controller,
     required this.game,
     required this.metrics,
     required this.onTap,
     this.description,
     this.attributesKey,
   });
-  final AppController controller;
+
   final GameInfo game;
   final ContentCardMetrics metrics;
   final VoidCallback onTap;
@@ -23,7 +22,7 @@ class GameContentCard extends StatelessWidget {
   final Key? attributesKey;
 
   @override
-  Widget build(BuildContext context) => ContentCardSurface(
+  Widget build(BuildContext context, WidgetRef ref) => ContentCardSurface(
     onTap: onTap,
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -33,13 +32,9 @@ class GameContentCard extends StatelessWidget {
           child: ColoredBox(
             color: Theme.of(context).colorScheme.surfaceContainerLow,
             child: metrics.recommendation
-                ? MobileGameCover(controller: controller, game: game)
+                ? MobileGameCover(game: game)
                 : Center(
-                    child: MobileGameCover(
-                      controller: controller,
-                      game: game,
-                      fit: BoxFit.contain,
-                    ),
+                    child: MobileGameCover(game: game, fit: BoxFit.contain),
                   ),
           ),
         ),

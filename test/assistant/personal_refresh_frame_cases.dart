@@ -21,16 +21,16 @@ void _personalRefreshFrameTests() {
         );
         addTearDown(() => tester.binding.setSurfaceSize(null));
         await tester.pumpWidget(
-          MaterialApp(
-            theme: desktop
-                ? buildDesktopTheme()
-                : AppTheme.buildTheme(controller.palette),
-            home: desktop
-                ? Scaffold(body: DesktopAssistantPane(controller: controller))
-                : AssistantChatScreen(
-                    controller: controller,
-                    useGlobalMode: true,
-                  ),
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              theme: desktop
+                  ? buildDesktopTheme()
+                  : AppTheme.buildTheme(controller.palette),
+              home: desktop
+                  ? Scaffold(body: DesktopAssistantPane())
+                  : AssistantChatScreen(useGlobalMode: true),
+            ),
           ),
         );
         await tester.pump(const Duration(milliseconds: 400));
@@ -75,7 +75,7 @@ void _personalRefreshFrameTests() {
 
         for (var frame = 0; frame < 6; frame++) {
           // Force the actual workbench to build while its storage read is pending.
-          controller.notifyListeners();
+          controller.history.publish();
           await tester.pump(const Duration(milliseconds: 16));
           expectStableFrame();
         }

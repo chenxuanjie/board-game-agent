@@ -1,45 +1,48 @@
-import 'support/voice_fakes.dart';
-import 'support/pump_local_commit.dart';
-import 'support/catalog_fixture.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/core/theme/color_scheme_option.dart';
-import 'package:board_game_agent/features/assistant/services/ai_service.dart';
-import 'package:board_game_agent/features/assistant/models/ai_conversation.dart';
 import 'package:board_game_agent/features/assistant/models/ai_answer_mode.dart';
 import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
+import 'package:board_game_agent/features/assistant/models/ai_conversation.dart';
 import 'package:board_game_agent/features/assistant/models/answer_source.dart';
 import 'package:board_game_agent/features/assistant/models/board_game_ai_answer.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
-import 'package:board_game_agent/features/games/models/game_info.dart';
+import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
 import 'package:board_game_agent/features/assistant/services/tts_service.dart';
 import 'package:board_game_agent/features/games/models/game_catalog_manifest.dart';
+import 'package:board_game_agent/features/games/models/game_info.dart';
 import 'package:board_game_agent/features/games/services/game_manifest_service.dart';
+import 'package:board_game_agent/features/games/state/catalog_provider.dart';
 import 'package:board_game_agent/features/library/models/asset_source_config.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
-
+import 'package:board_game_agent/features/library/state/library_source_provider.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/skins/models/skin_shop_models.dart';
 import 'package:board_game_agent/main.dart';
-import 'package:board_game_agent/ui/shared/library_catalog_status.dart';
-import 'package:board_game_agent/ui/shared/catalog_empty_state.dart';
+import 'package:board_game_agent/ui/desktop/business_panes.dart';
 import 'package:board_game_agent/ui/mobile/game_search_screen.dart';
 import 'package:board_game_agent/ui/mobile/rule_materials_screen.dart';
-import 'package:board_game_agent/ui/desktop/business_panes.dart';
+import 'package:board_game_agent/ui/shared/catalog_empty_state.dart';
+import 'package:board_game_agent/ui/shared/library_catalog_status.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webdav_settings/webdav_settings.dart';
+
+import 'support/catalog_fixture.dart';
+import 'support/pump_local_commit.dart';
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -62,13 +65,10 @@ void main() {
       addTearDown(c.dispose);
       await c.catalog.retryGameCatalog();
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ListenableBuilder(
-              listenable: c,
-              builder: (_, _) =>
-                  CatalogEmptyState(controller: c, emptyMessage: '暂无推荐桌游'),
-            ),
+        UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp(
+            home: Scaffold(body: CatalogEmptyState(emptyMessage: '暂无推荐桌游')),
           ),
         ),
       );
@@ -96,18 +96,24 @@ void main() {
       addTearDown(c.dispose);
       await c.catalog.retryGameCatalog();
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(c.palette),
-          home: MobileGameSearchScreen(controller: c, onOpenGame: (_) {}),
+        UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(c.palette),
+            home: MobileGameSearchScreen(onOpenGame: (_) {}),
+          ),
         ),
       );
       await tester.pumpAndSettle();
       expect(find.text('暂时无法加载桌游资料'), findsOneWidget);
       expect(find.text('没有找到桌游'), findsNothing);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(c.palette),
-          home: MobileRuleMaterialsScreen(controller: c),
+        UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(c.palette),
+            home: MobileRuleMaterialsScreen(),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -127,8 +133,9 @@ void main() {
     await c.catalog.retryGameCatalog();
     await tester.pump(Duration.zero);
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: LibraryCatalogStatus(controller: c)),
+      UncontrolledProviderScope(
+        container: c,
+        child: MaterialApp(home: Scaffold(body: LibraryCatalogStatus())),
       ),
     );
     expect(find.text('当前显示已有资料，更新未完成。'), findsOneWidget);
@@ -340,7 +347,7 @@ void main() {
       connectionTester: _Tester(),
     );
     await tester.pumpWidget(
-      BoardGameAgentApp(controller: c, updateSettingsController: settings),
+      BoardGameAgentApp(providers: c, updateSettingsController: settings),
     );
     Future<void> settleStartup() async {
       for (var i = 0; i < 15; i++) {
@@ -394,10 +401,12 @@ void main() {
     expect(c.catalog.gameCatalogLoadState, LibraryLoadState.loading);
     await tester.pump(const Duration(seconds: 66));
     expect(c.catalog.gameCatalogFailed, isTrue);
+    var lastGames = c.games;
+    c.listen(catalogSnapshotProvider, (_, next) => lastGames = next);
     c.dispose();
     gate.complete();
     await tester.pump();
-    expect(c.games, isEmpty);
+    expect(lastGames, isEmpty);
   });
 
   test(
@@ -453,9 +462,12 @@ void main() {
         );
         c.history.openGlobalAssistant();
         await tester.pumpWidget(
-          MaterialApp(
-            theme: AppTheme.buildTheme(c.palette),
-            home: Scaffold(body: DesktopAssistantPane(controller: c)),
+          UncontrolledProviderScope(
+            container: c,
+            child: MaterialApp(
+              theme: AppTheme.buildTheme(c.palette),
+              home: Scaffold(body: DesktopAssistantPane()),
+            ),
           ),
         );
         expect(find.byKey(const ValueKey('assistant-draft')), findsOneWidget);
@@ -499,16 +511,19 @@ void main() {
         await c.catalog.retryGameCatalog();
         manifests.failure = true;
         await c.catalog.retryGameCatalog();
-        Widget page(bool home) => MaterialApp(
-          theme: AppTheme.buildTheme(c.palette),
-          home: MediaQuery(
-            data: MediaQueryData(
-              size: Size(width, 850),
-              textScaler: const TextScaler.linear(1.5),
-            ),
-            child: Scaffold(
-              body: SingleChildScrollView(
-                child: LibraryCatalogStatus(controller: c, home: home),
+        Widget page(bool home) => UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(c.palette),
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: Size(width, 850),
+                textScaler: const TextScaler.linear(1.5),
+              ),
+              child: Scaffold(
+                body: SingleChildScrollView(
+                  child: LibraryCatalogStatus(home: home),
+                ),
               ),
             ),
           ),
@@ -551,7 +566,7 @@ void main() {
           connectionTester: _Tester(),
         );
         await tester.pumpWidget(
-          BoardGameAgentApp(controller: c, updateSettingsController: settings),
+          BoardGameAgentApp(providers: c, updateSettingsController: settings),
         );
         for (var i = 0; i < 12; i++) {
           await tester.runAsync(
@@ -571,14 +586,14 @@ void main() {
   }
 }
 
-AppController _controller(
+ProviderContainer _controller(
   GameManifestService manifests, {
   _Preferences? preferences,
   RemoteAssetService? remote,
   AiService? ai,
   SpeechService? speech,
   TtsService? tts,
-}) => AppController(
+}) => createTestWorkspace(
   preferencesService: preferences ?? _Preferences(),
   aiService: ai ?? _Ai(),
   gameManifestService: manifests,

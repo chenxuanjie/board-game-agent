@@ -1,21 +1,26 @@
 import 'package:app_ai_assistant/app_ai_assistant.dart' as shared;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/state/app_controller.dart';
 import '../../../core/theme/app_palette.dart';
+import '../../../features/assistant/state/ai_run_provider.dart';
+import '../../../features/assistant/state/conversations_provider.dart';
+import '../../../features/settings/state/app_settings_provider.dart';
 import 'assistant_theme.dart';
 
 Future<void> showBoardAnswerSettings(
-  BuildContext anchor,
-  AppController controller, {
+  BuildContext anchor, {
   required bool useGlobalMode,
 }) {
-  final copy = controller.copy;
-  final available = controller.history.assistantKnowledgeAvailable;
+  final container = ProviderScope.containerOf(anchor, listen: false);
+  final copy = container.read(appSettingsProvider.notifier).copy;
+  final available = container
+      .read(conversationListProvider)
+      .assistantKnowledgeAvailable;
   final reason = available ? null : copy.assistantKnowledgeUnavailable;
-  final smart = controller.history.allowSmartSupplement(
-    useGlobalMode: useGlobalMode,
-  );
+  final smart = container
+      .read(conversationListProvider)
+      .allowSmartSupplement(useGlobalMode: useGlobalMode);
   return shared.showAssistantContextMenu(
     anchor,
     copy: copy.assistantCopy,
@@ -53,23 +58,30 @@ Future<void> showBoardAnswerSettings(
     selection: (
       model: null,
       mode: smart ? 'smart' : 'knowledge',
-      useContext: controller.history.globalUseCurrentGameKnowledge,
+      useContext: container
+          .read(conversationListProvider)
+          .globalUseCurrentGameKnowledge,
     ),
     readSelection: () => (
       model: null,
       mode:
-          controller.history.allowSmartSupplement(useGlobalMode: useGlobalMode)
+          container
+              .read(conversationListProvider)
+              .allowSmartSupplement(useGlobalMode: useGlobalMode)
           ? 'smart'
           : 'knowledge',
-      useContext: controller.history.globalUseCurrentGameKnowledge,
+      useContext: container
+          .read(conversationListProvider)
+          .globalUseCurrentGameKnowledge,
     ),
-    isRunning: controller.runs.isSendingForContext(
-      useGlobalMode: useGlobalMode,
-    ),
-    onMode: (id) => controller.history.setAllowSmartSupplement(
-      id == 'smart',
-      useGlobalMode: useGlobalMode,
-    ),
-    onContext: controller.history.setGlobalUseCurrentGameKnowledge,
+    isRunning: container
+        .read(aiRunControllerProvider)
+        .isSendingForContext(useGlobalMode: useGlobalMode),
+    onMode: (id) => container
+        .read(conversationListProvider)
+        .setAllowSmartSupplement(id == 'smart', useGlobalMode: useGlobalMode),
+    onContext: container
+        .read(conversationListProvider)
+        .setGlobalUseCurrentGameKnowledge,
   );
 }

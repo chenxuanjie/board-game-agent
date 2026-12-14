@@ -1,6 +1,3 @@
-import 'support/voice_fakes.dart';
-import 'support/catalog_fixture.dart';
-import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
@@ -12,8 +9,13 @@ import 'package:board_game_agent/ui/mobile/settings_screen.dart';
 import 'package:board_game_agent/ui/shared/library_check_actions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/catalog_fixture.dart';
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
 
 class _NoAi extends Fake implements AiService {}
 
@@ -25,7 +27,7 @@ void main() {
       'settings expose native updates only and retain library checks at $width',
       (tester) async {
         SharedPreferences.setMockInitialValues({});
-        final controller = AppController(
+        final controller = createTestWorkspace(
           preferencesService: PreferencesService(),
           aiService: _NoAi(),
           gameManifestService: FixtureGameManifestService(),
@@ -38,25 +40,24 @@ void main() {
         addTearDown(() => tester.binding.setSurfaceSize(null));
         var about = 0, updates = 0;
         await tester.pumpWidget(
-          MaterialApp(
-            theme: AppTheme.buildTheme(controller.palette),
-            home: width < 700
-                ? MobileSettingsScreen(
-                    controller: controller,
-                    onOpenAbout: () => about++,
-                  )
-                : Scaffold(
-                    body: DesktopMetricsScope(
-                      metrics: DesktopResponsive.metricsFor(Size(width, 900)),
-                      child: SingleChildScrollView(
-                        child: DesktopSettingsPane(
-                          controller: controller,
-                          onOpenAbout: () => about++,
-                          onCheckUpdates: () => updates++,
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              theme: AppTheme.buildTheme(controller.palette),
+              home: width < 700
+                  ? MobileSettingsScreen(onOpenAbout: () => about++)
+                  : Scaffold(
+                      body: DesktopMetricsScope(
+                        metrics: DesktopResponsive.metricsFor(Size(width, 900)),
+                        child: SingleChildScrollView(
+                          child: DesktopSettingsPane(
+                            onOpenAbout: () => about++,
+                            onCheckUpdates: () => updates++,
+                          ),
                         ),
                       ),
                     ),
-                  ),
+            ),
           ),
         );
         await tester.pumpAndSettle();

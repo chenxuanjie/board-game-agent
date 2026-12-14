@@ -1,8 +1,11 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../settings/state/app_settings_provider.dart';
+
+import '../../../app/state/workspace_lifecycle.dart';
 import '../../library/state/library_source_provider.dart';
+import '../../settings/state/app_settings_provider.dart';
 import '../models/game_info.dart';
 import '../services/game_manifest_service.dart';
 
@@ -42,6 +45,10 @@ final class SelectedGameId extends Notifier<String> {
   }
 
   void select(String id) => state = id;
+
+  void selectForBrowsing(String id) {
+    if (!ref.read(workspaceIdentityUnavailableProvider)) select(id);
+  }
 }
 
 /// Reconcile dependent conversation metadata only after a successful reload.

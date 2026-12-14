@@ -1,63 +1,64 @@
-import '../workspace_consumer.dart';
-import '../../../features/games/state/favorites_provider.dart';
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
-import '../../../app/state/app_controller.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../features/games/models/game_info.dart';
+import '../../../features/games/state/favorites_provider.dart';
+import '../../../features/settings/state/app_settings_provider.dart';
 import '../../desktop/desktop_resolved_image.dart';
 import 'spatial_primitives.dart';
 
 /// Same poster on the home preview and the complete ten-game slate.
-class SpatialGamePoster extends StatelessWidget {
+class SpatialGamePoster extends ConsumerWidget {
   const SpatialGamePoster({
     super.key,
-    required this.controller,
     required this.game,
     required this.onOpen,
     this.compact = true,
   });
-  final AppController controller;
+
   final GameInfo game;
   final VoidCallback onOpen;
   final bool compact;
   static const aspectRatio = 141 / 216;
   @override
-  Widget build(BuildContext context) => SpatialPoster(
-    key: ValueKey('spatial-game-${game.id}'),
-    title: game.title,
-    match: '★ ${game.score}',
-    genres: game.categoryLine,
-    badge: '桌游',
-    imageUrl: '',
-    isCompact: compact,
-    image: DesktopResolvedImage(
-      controller: controller,
-      assetPath: game.coverAssetPath,
-      palette: controller.palette,
-      fit: BoxFit.cover,
-    ),
-    fallbackGradient: const [
-      Color(0xFF192523),
-      Color(0xFF6E7A72),
-      Color(0xFF0C0E0F),
-    ],
-    onSelect: onOpen,
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appPaletteProvider);
+    return SpatialPoster(
+      key: ValueKey('spatial-game-${game.id}'),
+      title: game.title,
+      match: '★ ${game.score}',
+      genres: game.categoryLine,
+      badge: '桌游',
+      imageUrl: '',
+      isCompact: compact,
+      image: DesktopResolvedImage(
+        assetPath: game.coverAssetPath,
+        palette: ref.read(appPaletteProvider),
+        fit: BoxFit.cover,
+      ),
+      fallbackGradient: const [
+        Color(0xFF192523),
+        Color(0xFF6E7A72),
+        Color(0xFF0C0E0F),
+      ],
+      onSelect: onOpen,
+    );
+  }
 }
 
-class SpatialRecommendationsPage extends StatelessWidget {
+class SpatialRecommendationsPage extends ConsumerWidget {
   const SpatialRecommendationsPage({
     super.key,
-    required this.controller,
     required this.onBack,
     required this.onOpenGame,
   });
-  final AppController controller;
+
   final VoidCallback onBack;
   final ValueChanged<GameInfo> onOpenGame;
   @override
-  Widget build(BuildContext context) => WorkspaceConsumer(
-    container: controller.providers,
+  Widget build(BuildContext context, WidgetRef ref) => Consumer(
     builder: (context, ref, _) {
       final games = ref.watch(personalizedRecommendationsProvider);
       return Material(
@@ -115,7 +116,6 @@ class SpatialRecommendationsPage extends StatelessWidget {
                         childAspectRatio: SpatialGamePoster.aspectRatio,
                       ),
                       itemBuilder: (context, index) => SpatialGamePoster(
-                        controller: controller,
                         game: games[index],
                         onOpen: () => onOpenGame(games[index]),
                       ),

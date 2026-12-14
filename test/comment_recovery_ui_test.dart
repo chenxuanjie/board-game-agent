@@ -11,6 +11,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/riverpod_test_harness.dart';
+
 const rejectedId = 'c11111111111111111111111111111111';
 const missingParent = 'c22222222222222222222222222222222';
 
@@ -181,26 +183,28 @@ Future<Fixture> mount(
   addTearDown(fixture.service.dispose);
   await tester.runAsync(fixture.service.initialize);
   await tester.pumpWidget(
-    MaterialApp(
-      theme: ThemeData(
-        extensions: const [
-          AppPaletteThemeExtension(PaletteRegistry.warmwoodStudy),
-        ],
-      ),
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(
-          context,
-        ).copyWith(textScaler: TextScaler.linear(scale)),
-        child: child!,
-      ),
-      home: Scaffold(
-        body: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: GameCommentsPanel(
-              gameSlug: 'cabo',
-              gameTitle: 'Cabo',
-              service: fixture.service,
+    wrapWithTestProviderScope(
+      child: MaterialApp(
+        theme: ThemeData(
+          extensions: const [
+            AppPaletteThemeExtension(PaletteRegistry.warmwoodStudy),
+          ],
+        ),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: GameCommentsPanel(
+                gameSlug: 'cabo',
+                gameTitle: 'Cabo',
+                service: fixture.service,
+              ),
             ),
           ),
         ),

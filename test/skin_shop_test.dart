@@ -1,41 +1,43 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'support/asset_fakes.dart';
-import 'support/voice_fakes.dart';
 import 'dart:io';
 import 'dart:ui' show FragmentProgram, ImageByteFormat, PointerDeviceKind;
 
-import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/core/theme/color_scheme_option.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
+import 'package:board_game_agent/features/settings/state/app_settings_provider.dart';
 import 'package:board_game_agent/features/skins/models/skin_shop_models.dart';
-import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
+import 'package:board_game_agent/features/skins/state/skin_shop_provider.dart';
 import 'package:board_game_agent/ui/desktop/business_panes.dart';
-import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
-import 'package:board_game_agent/ui/shared/assistant/sky_scene.dart';
+import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
 import 'package:board_game_agent/ui/desktop/settings_pane.dart';
+import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
 import 'package:board_game_agent/ui/mobile/settings_screen.dart';
 import 'package:board_game_agent/ui/shared/assistant/amalfi_composer_surface.dart';
 import 'package:board_game_agent/ui/shared/assistant/assistant_presentation.dart';
 import 'package:board_game_agent/ui/shared/assistant/fireside_composer_surface.dart';
 import 'package:board_game_agent/ui/shared/assistant/frost_snow_composer_surface.dart';
+import 'package:board_game_agent/ui/shared/assistant/sky_scene.dart';
 import 'package:board_game_agent/ui/shared/skin_shop_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/asset_fakes.dart';
 import 'support/catalog_fixture.dart';
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
 
 Widget _reduceMotion(BuildContext context, Widget? child) => MediaQuery(
   data: MediaQuery.of(context).copyWith(disableAnimations: true),
   child: child!,
 );
 
-AppController _createController() => AppController(
+ProviderContainer _createController() => createTestWorkspace(
   preferencesService: PreferencesService(),
   aiService: _UnusedAiService(),
   gameManifestService: FixtureGameManifestService(),
@@ -138,7 +140,7 @@ void main() {
         expect(frost.isSeasonalFreeOn(nextYearStart), isTrue);
 
         SharedPreferences.setMockInitialValues(<String, Object>{});
-        final AppController controller = _createController();
+        final ProviderContainer controller = _createController();
         addTearDown(controller.dispose);
 
         // Before Nov 25: does not auto-equip.
@@ -259,7 +261,7 @@ void main() {
       'first free pick, daily check-in streak, 100-coin unlock, and persistence',
       () async {
         SharedPreferences.setMockInitialValues(<String, Object>{});
-        final AppController controller = _createController();
+        final ProviderContainer controller = _createController();
         addTearDown(controller.dispose);
         await controller.initialize();
 
@@ -336,7 +338,7 @@ void main() {
         );
 
         // 5. Persistence round-trip across controller instances.
-        final AppController restored = _createController();
+        final ProviderContainer restored = _createController();
         addTearDown(restored.dispose);
         await restored.initialize();
         expect(restored.skins.canClaimFreeSkin, isFalse);
@@ -362,29 +364,35 @@ void main() {
       'Desktop settings opens Skin Shop, supports sandbox typing, check-in, free claim, and reserved slots',
       (WidgetTester tester) async {
         SharedPreferences.setMockInitialValues(<String, Object>{});
-        final AppController controller = _createController();
+        final ProviderContainer controller = _createController();
         addTearDown(controller.dispose);
         addTearDown(() => tester.binding.setSurfaceSize(null));
         await tester.binding.setSurfaceSize(const Size(1280, 900));
 
         await tester.pumpWidget(
-          AnimatedBuilder(
-            animation: controller,
-            builder: (BuildContext context, Widget? _) {
-              return MaterialApp(
-                builder: _reduceMotion,
-                theme: AppTheme.buildTheme(controller.palette),
-                home: DesktopMetricsScope(
-                  metrics: DesktopResponsive.metricsFor(const Size(1280, 900)),
-                  child: Scaffold(
-                    body: DesktopSettingsPane(
-                      controller: controller,
-                      onOpenAbout: () {},
+          UncontrolledProviderScope(
+            container: controller,
+            child: Consumer(
+              builder: (context, ref, _) {
+                ref.watch(appPaletteProvider);
+                ref.watch(skinShopProvider);
+                return UncontrolledProviderScope(
+                  container: controller,
+                  child: MaterialApp(
+                    builder: _reduceMotion,
+                    theme: AppTheme.buildTheme(controller.palette),
+                    home: DesktopMetricsScope(
+                      metrics: DesktopResponsive.metricsFor(
+                        const Size(1280, 900),
+                      ),
+                      child: Scaffold(
+                        body: DesktopSettingsPane(onOpenAbout: () {}),
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -482,19 +490,21 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
 
         await tester.pumpWidget(
-          MaterialApp(
-            builder: _reduceMotion,
-            theme: AppTheme.buildTheme(controller.palette),
-            home: Scaffold(
-              body: Center(
-                child: SizedBox(
-                  width: 820,
-                  child: AssistantComposer(
-                    controller: controller,
-                    textController: draft,
-                    useGlobalMode: true,
-                    onSend: () async {},
-                    desktop: true,
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              builder: _reduceMotion,
+              theme: AppTheme.buildTheme(controller.palette),
+              home: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 820,
+                    child: AssistantComposer(
+                      textController: draft,
+                      useGlobalMode: true,
+                      onSend: () async {},
+                      desktop: true,
+                    ),
                   ),
                 ),
               ),
@@ -609,21 +619,23 @@ void main() {
         }
         tester.view.physicalSize = const Size(1280, 900);
         await tester.pumpWidget(
-          MaterialApp(
-            builder: _reduceMotion,
-            theme: AppTheme.buildTheme(controller.palette),
-            home: Scaffold(
-              body: Center(
-                child: SizedBox(
-                  width: 820,
-                  child: AssistantComposer(
-                    controller: controller,
-                    textController: draft,
-                    useGlobalMode: true,
-                    onSend: () async {},
-                    onMicTap: () async {},
-                    desktop: true,
-                    workbench: true,
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              builder: _reduceMotion,
+              theme: AppTheme.buildTheme(controller.palette),
+              home: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 820,
+                    child: AssistantComposer(
+                      textController: draft,
+                      useGlobalMode: true,
+                      onSend: () async {},
+                      onMicTap: () async {},
+                      desktop: true,
+                      workbench: true,
+                    ),
                   ),
                 ),
               ),
@@ -659,7 +671,7 @@ void main() {
       'Mobile Fireside uses single-line capsule, tightens ember height on keyboard, and keeps draft/focus intact',
       (WidgetTester tester) async {
         SharedPreferences.setMockInitialValues(<String, Object>{});
-        final AppController controller = _createController();
+        final ProviderContainer controller = _createController();
         final TextEditingController draft = TextEditingController();
         addTearDown(controller.dispose);
         addTearDown(draft.dispose);
@@ -677,26 +689,28 @@ void main() {
         bool keyboardVisible = false;
         late StateSetter updateHost;
         await tester.pumpWidget(
-          MaterialApp(
-            builder: _reduceMotion,
-            theme: AppTheme.buildTheme(controller.palette),
-            home: Scaffold(
-              body: Align(
-                alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: StatefulBuilder(
-                    builder: (BuildContext context, StateSetter setState) {
-                      updateHost = setState;
-                      return AssistantComposer(
-                        controller: controller,
-                        textController: draft,
-                        useGlobalMode: true,
-                        onSend: () async {},
-                        onMicTap: () async {},
-                        keyboardVisible: keyboardVisible,
-                      );
-                    },
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              builder: _reduceMotion,
+              theme: AppTheme.buildTheme(controller.palette),
+              home: Scaffold(
+                body: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                    child: StatefulBuilder(
+                      builder: (BuildContext context, StateSetter setState) {
+                        updateHost = setState;
+                        return AssistantComposer(
+                          textController: draft,
+                          useGlobalMode: true,
+                          onSend: () async {},
+                          onMicTap: () async {},
+                          keyboardVisible: keyboardVisible,
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -750,7 +764,7 @@ void main() {
       'Mobile Frost & Snow uses single-line capsule, expands on keyboard, and keeps draft/focus intact',
       (WidgetTester tester) async {
         SharedPreferences.setMockInitialValues(<String, Object>{});
-        final AppController controller = _createController();
+        final ProviderContainer controller = _createController();
         final TextEditingController draft = TextEditingController();
         addTearDown(controller.dispose);
         addTearDown(draft.dispose);
@@ -772,26 +786,28 @@ void main() {
         bool keyboardVisible = false;
         late StateSetter updateHost;
         await tester.pumpWidget(
-          MaterialApp(
-            builder: _reduceMotion,
-            theme: AppTheme.buildTheme(controller.palette),
-            home: Scaffold(
-              body: Align(
-                alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: StatefulBuilder(
-                    builder: (BuildContext context, StateSetter setState) {
-                      updateHost = setState;
-                      return AssistantComposer(
-                        controller: controller,
-                        textController: draft,
-                        useGlobalMode: true,
-                        onSend: () async {},
-                        onMicTap: () async {},
-                        keyboardVisible: keyboardVisible,
-                      );
-                    },
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              builder: _reduceMotion,
+              theme: AppTheme.buildTheme(controller.palette),
+              home: Scaffold(
+                body: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                    child: StatefulBuilder(
+                      builder: (BuildContext context, StateSetter setState) {
+                        updateHost = setState;
+                        return AssistantComposer(
+                          textController: draft,
+                          useGlobalMode: true,
+                          onSend: () async {},
+                          onMicTap: () async {},
+                          keyboardVisible: keyboardVisible,
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -844,7 +860,7 @@ void main() {
       'SkinShopScreen labels Frost & Snow as limited-time free and shows the 100-coin price',
       (WidgetTester tester) async {
         SharedPreferences.setMockInitialValues(<String, Object>{});
-        final AppController controller = _createController();
+        final ProviderContainer controller = _createController();
         addTearDown(controller.dispose);
         addTearDown(() => tester.binding.setSurfaceSize(null));
         await controller.settings.setColorScheme(
@@ -855,18 +871,22 @@ void main() {
         // 1. Inside Christmas free window (Dec 9): clearly labeled 限时免费.
         final DateTime inSeason = DateTime(2026, 12, 9, 10, 0);
         await tester.pumpWidget(
-          AnimatedBuilder(
-            animation: controller,
-            builder: (BuildContext context, Widget? _) {
-              return MaterialApp(
-                theme: AppTheme.buildTheme(controller.palette),
-                builder: _reduceMotion,
-                home: UncontrolledProviderScope(
-                  container: controller.providers,
-                  child: SkinShopScreen(desktop: true, now: inSeason),
-                ),
-              );
-            },
+          UncontrolledProviderScope(
+            container: controller,
+            child: Consumer(
+              builder: (context, ref, _) {
+                ref.watch(appPaletteProvider);
+                ref.watch(skinShopProvider);
+                return MaterialApp(
+                  theme: AppTheme.buildTheme(controller.palette),
+                  builder: _reduceMotion,
+                  home: UncontrolledProviderScope(
+                    container: controller,
+                    child: SkinShopScreen(desktop: true, now: inSeason),
+                  ),
+                );
+              },
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -899,19 +919,23 @@ void main() {
         await controller.skins.unlockSkin(SkinShopCatalog.composerFiresideId);
         final DateTime outOfSeason = DateTime(2027, 1, 2, 10, 0);
         await tester.pumpWidget(
-          AnimatedBuilder(
-            animation: controller,
-            builder: (BuildContext context, Widget? _) {
-              return MaterialApp(
-                key: const ValueKey<String>('out-of-season-shop'),
-                theme: AppTheme.buildTheme(controller.palette),
-                builder: _reduceMotion,
-                home: UncontrolledProviderScope(
-                  container: controller.providers,
-                  child: SkinShopScreen(desktop: true, now: outOfSeason),
-                ),
-              );
-            },
+          UncontrolledProviderScope(
+            container: controller,
+            child: Consumer(
+              builder: (context, ref, _) {
+                ref.watch(appPaletteProvider);
+                ref.watch(skinShopProvider);
+                return MaterialApp(
+                  key: const ValueKey<String>('out-of-season-shop'),
+                  theme: AppTheme.buildTheme(controller.palette),
+                  builder: _reduceMotion,
+                  home: UncontrolledProviderScope(
+                    container: controller,
+                    child: SkinShopScreen(desktop: true, now: outOfSeason),
+                  ),
+                );
+              },
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -936,7 +960,7 @@ void main() {
       'Soft theme recommendation dialog lets user keep theme or switch theme on equip',
       (WidgetTester tester) async {
         SharedPreferences.setMockInitialValues(<String, Object>{});
-        final AppController controller = _createController();
+        final ProviderContainer controller = _createController();
         addTearDown(controller.dispose);
         addTearDown(() => tester.binding.setSurfaceSize(null));
         await controller.settings.setColorScheme(
@@ -945,18 +969,22 @@ void main() {
         await tester.binding.setSurfaceSize(const Size(1024, 860));
 
         await tester.pumpWidget(
-          AnimatedBuilder(
-            animation: controller,
-            builder: (BuildContext context, Widget? _) {
-              return MaterialApp(
-                theme: AppTheme.buildTheme(controller.palette),
-                builder: _reduceMotion,
-                home: UncontrolledProviderScope(
-                  container: controller.providers,
-                  child: SkinShopScreen(desktop: true),
-                ),
-              );
-            },
+          UncontrolledProviderScope(
+            container: controller,
+            child: Consumer(
+              builder: (context, ref, _) {
+                ref.watch(appPaletteProvider);
+                ref.watch(skinShopProvider);
+                return MaterialApp(
+                  theme: AppTheme.buildTheme(controller.palette),
+                  builder: _reduceMotion,
+                  home: UncontrolledProviderScope(
+                    container: controller,
+                    child: SkinShopScreen(desktop: true),
+                  ),
+                );
+              },
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -1033,24 +1061,28 @@ void main() {
         'Mobile settings opens Skin Shop cleanly without overflow at $width',
         (WidgetTester tester) async {
           SharedPreferences.setMockInitialValues(<String, Object>{});
-          final AppController controller = _createController();
+          final ProviderContainer controller = _createController();
           addTearDown(controller.dispose);
           addTearDown(() => tester.binding.setSurfaceSize(null));
           await tester.binding.setSurfaceSize(Size(width, 844));
 
           await tester.pumpWidget(
-            AnimatedBuilder(
-              animation: controller,
-              builder: (BuildContext context, Widget? _) {
-                return MaterialApp(
-                  builder: _reduceMotion,
-                  theme: AppTheme.buildTheme(controller.palette),
-                  home: MobileSettingsScreen(
-                    controller: controller,
-                    onOpenAbout: () {},
-                  ),
-                );
-              },
+            UncontrolledProviderScope(
+              container: controller,
+              child: Consumer(
+                builder: (context, ref, _) {
+                  ref.watch(appPaletteProvider);
+                  ref.watch(skinShopProvider);
+                  return UncontrolledProviderScope(
+                    container: controller,
+                    child: MaterialApp(
+                      builder: _reduceMotion,
+                      theme: AppTheme.buildTheme(controller.palette),
+                      home: MobileSettingsScreen(onOpenAbout: () {}),
+                    ),
+                  );
+                },
+              ),
             ),
           );
           await tester.pumpAndSettle();
@@ -1136,7 +1168,7 @@ void main() {
           theme: AppTheme.buildTheme(controller.palette),
           builder: _reduceMotion,
           home: UncontrolledProviderScope(
-            container: controller.providers,
+            container: controller,
             child: SkinShopScreen(
               initialSlot: SkinSlot.workspaceBackdrop,
               desktop: false,
@@ -1200,18 +1232,18 @@ void main() {
             ? const Size(1000, 690)
             : const Size(390, 840);
         await tester.pumpWidget(
-          MaterialApp(
-            theme: AppTheme.buildTheme(controller.palette),
-            builder: (_, child) => RepaintBoundary(
-              key: const ValueKey('sky-capture'),
-              child: child,
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              theme: AppTheme.buildTheme(controller.palette),
+              builder: (_, child) => RepaintBoundary(
+                key: const ValueKey('sky-capture'),
+                child: child,
+              ),
+              home: wide
+                  ? Scaffold(body: DesktopAssistantPane())
+                  : AssistantChatScreen(useGlobalMode: true),
             ),
-            home: wide
-                ? Scaffold(body: DesktopAssistantPane(controller: controller))
-                : AssistantChatScreen(
-                    controller: controller,
-                    useGlobalMode: true,
-                  ),
           ),
         );
         await tester.pump();
@@ -1290,18 +1322,18 @@ void main() {
             ? const Size(1000, 690)
             : const Size(390, 840);
         await tester.pumpWidget(
-          MaterialApp(
-            theme: AppTheme.buildTheme(controller.palette),
-            builder: (_, child) => RepaintBoundary(
-              key: const ValueKey('sky-capture'),
-              child: child,
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              theme: AppTheme.buildTheme(controller.palette),
+              builder: (_, child) => RepaintBoundary(
+                key: const ValueKey('sky-capture'),
+                child: child,
+              ),
+              home: wide
+                  ? Scaffold(body: DesktopAssistantPane())
+                  : AssistantChatScreen(useGlobalMode: true),
             ),
-            home: wide
-                ? Scaffold(body: DesktopAssistantPane(controller: controller))
-                : AssistantChatScreen(
-                    controller: controller,
-                    useGlobalMode: true,
-                  ),
           ),
         );
         await tester.pump();
@@ -1402,23 +1434,25 @@ void main() {
       );
       var sent = 0;
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: RepaintBoundary(
-            key: const ValueKey('sky-capture'),
-            child: Scaffold(
-              body: SkyScene(
-                child: Align(
-                  alignment: Alignment.center,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: AssistantComposer(
-                      controller: controller,
-                      textController: draft,
-                      useGlobalMode: true,
-                      onSend: () async {
-                        sent++;
-                      },
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: RepaintBoundary(
+              key: const ValueKey('sky-capture'),
+              child: Scaffold(
+                body: SkyScene(
+                  child: Align(
+                    alignment: Alignment.center,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: AssistantComposer(
+                        textController: draft,
+                        useGlobalMode: true,
+                        onSend: () async {
+                          sent++;
+                        },
+                      ),
                     ),
                   ),
                 ),
@@ -1483,7 +1517,7 @@ void main() {
           theme: AppTheme.buildTheme(controller.palette),
           builder: _reduceMotion,
           home: UncontrolledProviderScope(
-            container: controller.providers,
+            container: controller,
             child: SkinShopScreen(
               initialSlot: SkinSlot.workspaceBackdrop,
               desktop: false,
@@ -1544,67 +1578,70 @@ void main() {
       }
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          builder: (context, child) => ValueListenableBuilder(
-            valueListenable: motion,
-            builder: (context, enabled, _) => enabled
-                ? MediaQuery(data: MediaQuery.of(context), child: child!)
-                : _reduceMotion(context, child),
-          ),
-          home: LayoutBuilder(
-            builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 760;
-              return Scaffold(
-                appBar: AppBar(
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) => UncontrolledProviderScope(
-                            container: controller.providers,
-                            child: SkinShopScreen(desktop: wide),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            builder: (context, child) => ValueListenableBuilder(
+              valueListenable: motion,
+              builder: (context, enabled, _) => enabled
+                  ? MediaQuery(data: MediaQuery.of(context), child: child!)
+                  : _reduceMotion(context, child),
+            ),
+            home: LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 760;
+                return Scaffold(
+                  appBar: AppBar(
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => UncontrolledProviderScope(
+                              container: controller,
+                              child: SkinShopScreen(desktop: wide),
+                            ),
                           ),
                         ),
+                        child: const Text('皮肤商店'),
                       ),
-                      child: const Text('皮肤商店'),
-                    ),
-                  ],
-                ),
-                body: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: RepaintBoundary(
-                    key: const ValueKey('amalfi-capture'),
-                    child: ColoredBox(
-                      color: Theme.of(context).scaffoldBackgroundColor,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 38),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 750),
-                          child: AssistantComposer(
-                            controller: controller,
-                            textController: draft,
-                            useGlobalMode: true,
-                            desktop: wide,
-                            workbench: wide,
-                            keyboardVisible:
-                                !wide && View.of(context).viewInsets.bottom > 0,
-                            onMicTap: wide
-                                ? null
-                                : () async {
-                                    micTaps++;
-                                  },
-                            onSend: () async {
-                              sent++;
-                            },
+                    ],
+                  ),
+                  body: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: RepaintBoundary(
+                      key: const ValueKey('amalfi-capture'),
+                      child: ColoredBox(
+                        color: Theme.of(context).scaffoldBackgroundColor,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 38),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 750),
+                            child: AssistantComposer(
+                              textController: draft,
+                              useGlobalMode: true,
+                              desktop: wide,
+                              workbench: wide,
+                              keyboardVisible:
+                                  !wide &&
+                                  View.of(context).viewInsets.bottom > 0,
+                              onMicTap: wide
+                                  ? null
+                                  : () async {
+                                      micTaps++;
+                                    },
+                              onSend: () async {
+                                sent++;
+                              },
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       );

@@ -1,9 +1,14 @@
-import 'package:board_game_agent/ui/shared/documents/document_viewer_launcher.dart';
-import 'package:board_game_agent/ui/shared/workspace_consumer.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:board_game_agent/features/assistant/state/ai_run_provider.dart';
-import 'package:board_game_agent/features/assistant/state/conversations_provider.dart';
 import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../app/state/workspace_lifecycle.dart';
+import '../../features/assistant/state/ai_run_provider.dart';
+import '../../features/assistant/state/conversations_provider.dart';
+import '../../features/assistant/state/voice_provider.dart';
+import '../../features/games/state/catalog_provider.dart';
+import '../../features/settings/state/app_settings_provider.dart';
+import '../shared/documents/document_viewer_launcher.dart';
 
 import 'package:app_ai_assistant/app_ai_assistant.dart'
     show
@@ -17,53 +22,47 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../shared/assistant/assistant_theme.dart';
-import '../../features/assistant/models/chat_message.dart';
-import '../../app/state/app_controller.dart';
 import '../../core/theme/app_palette.dart';
+import '../../features/assistant/models/chat_message.dart';
 import '../shared/assistant/ai_run_activity.dart';
 import '../shared/assistant/assistant_context_menu.dart';
 import '../shared/assistant/assistant_presentation.dart';
-import '../shared/assistant/sky_scene.dart';
+import '../shared/assistant/assistant_theme.dart';
 import '../shared/assistant/assistant_workspace.dart';
 import '../shared/assistant/conversation_drawer.dart';
-import '../shared/assistant/message_bubble.dart';
-
 import '../shared/assistant/conversation_save_notice.dart';
+import '../shared/assistant/message_bubble.dart';
+import '../shared/assistant/sky_scene.dart';
 
-class AssistantChatScreen extends StatefulWidget {
+class AssistantChatScreen extends ConsumerStatefulWidget {
   const AssistantChatScreen({
     super.key,
-    required this.controller,
     this.initialDraft,
     this.customTitle,
     this.useGlobalMode = false,
     this.keyboardVisible,
   });
 
-  final AppController controller;
   final String? initialDraft;
   final String? customTitle;
   final bool useGlobalMode;
   final bool? keyboardVisible;
 
   @override
-  State<AssistantChatScreen> createState() => _AssistantChatScreenState();
+  ConsumerState<AssistantChatScreen> createState() =>
+      _AssistantChatScreenState();
 }
 
-class _AssistantChatScreenState extends State<AssistantChatScreen>
+class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
     with AssistantWorkspace<AssistantChatScreen> {
   bool _showMessageTimes = false;
   Timer? _messageTimeVisibilityTimer;
 
-  AppController get controller => widget.controller;
-  @override
-  ProviderContainer get assistantContainer => controller.providers;
   @override
   Future<void> presentDocument(AssistantDocumentReference reference) async {
     await DocumentViewerLauncher.open(
       context,
-      controller: controller,
+
       document: reference.document,
       title: reference.title,
       target: reference.target,
@@ -72,7 +71,8 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
 
   @override
   bool get useGlobalMode =>
-      controller.history.selectedConversation?.isGlobal ?? widget.useGlobalMode;
+      ref.read(conversationListProvider).selectedConversation?.isGlobal ??
+      widget.useGlobalMode;
 
   @override
   String? get initialDraft => widget.initialDraft;
@@ -84,30 +84,43 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
   }
 
   @override
-  Widget build(BuildContext context) =>
-      AssistantBackdrop(controller: widget.controller, builder: _chat);
+  Widget build(BuildContext context) {
+    watchAssistantState();
+    ref.watch(appLanguageProvider);
+    ref.watch(catalogSnapshotProvider);
+    ref.watch(selectedGameProvider);
+    ref.watch(workspaceIdentityUnavailableProvider);
+    return AssistantBackdrop(builder: _chat);
+  }
 
   Widget _chat(BuildContext context) {
-    if (widget.controller.isSwitchingIdentityScope ||
+    if (ref.read(workspaceIdentityUnavailableProvider) ||
         (widget.useGlobalMode &&
-            widget.controller.history.selectedConversation == null)) {
+            ref.read(conversationListProvider).selectedConversation == null)) {
       return assistantLoading();
     }
     final backdrop = AssistantBackdrop.active(context);
-    final controller = widget.controller;
-    final copy = controller.copy;
+
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final palette = AppPalette.of(context);
     final canGoBack = ModalRoute.of(context)?.canPop ?? false;
     final double topSafeInset = MediaQuery.paddingOf(context).top;
     final double headerInset = topSafeInset + 78;
-    final showRuleSearchNotice = controller.history.usesIndexedRulesForContext(
-      useGlobalMode: useGlobalMode,
-    );
-    final String? scopedGameTitle = !useGlobalMode && controller.hasGames
-        ? controller.games
+    final showRuleSearchNotice = ref
+        .read(conversationListProvider)
+        .usesIndexedRulesForContext(useGlobalMode: useGlobalMode);
+    final String? scopedGameTitle =
+        !useGlobalMode && ref.read(catalogSnapshotProvider).isNotEmpty
+        ? ref
+              .read(catalogSnapshotProvider)
               .where(
-                (g) => g.id == controller.history.selectedConversation?.gameId,
+                (g) =>
+                    g.id ==
+                    ref
+                        .read(conversationListProvider)
+                        .selectedConversation
+                        ?.gameId,
               )
               .firstOrNull
               ?.title
@@ -115,11 +128,13 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
     final String headerTitle =
         scopedGameTitle ?? copy.localized('桌游助手', 'Assistant');
     final String headerBadge = useGlobalMode
-        ? (controller.history.globalUseCurrentGameKnowledge &&
-                  controller.hasGames
-              ? controller.selectedGame.title
+        ? (ref.read(conversationListProvider).globalUseCurrentGameKnowledge &&
+                  ref.read(catalogSnapshotProvider).isNotEmpty
+              ? ref.read(selectedGameProvider).title
               : copy.conversationGeneral)
-        : controller.history.allowSmartSupplement(useGlobalMode: false)
+        : ref
+              .read(conversationListProvider)
+              .allowSmartSupplement(useGlobalMode: false)
         ? copy.smartSupplementLabel
         : copy.knowledgeOnlyLabel;
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
@@ -127,8 +142,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
       child: IconButton(
         key: const ValueKey('assistant-conversations-trigger'),
         tooltip: copy.openConversations,
-        onPressed: () =>
-            showConversationDrawer(context, controller: controller),
+        onPressed: () => showConversationDrawer(context),
         style: IconButton.styleFrom(
           minimumSize: const Size.square(48),
           maximumSize: const Size.square(48),
@@ -184,7 +198,6 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
             tooltip: copy.assistantContextTitle,
             onTap: () => showBoardAnswerSettings(
               anchorContext,
-              controller,
               useGlobalMode: useGlobalMode,
             ),
           ),
@@ -196,19 +209,27 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
               appearance: palette.assistantAppearance,
               copy: copy.assistantCopy,
               title:
-                  controller.history.selectedConversation?.title ??
+                  ref
+                      .read(conversationListProvider)
+                      .selectedConversation
+                      ?.title ??
                   widget.customTitle ??
                   copy.globalAiTitle,
               creating: session.creating,
               onCreate: createConversation,
               onFind:
-                  controller.history
+                  ref
+                      .read(conversationListProvider)
                       .messagesForContext(useGlobalMode: useGlobalMode)
                       .isEmpty
                   ? null
                   : () => unawaited(findInConversation()),
               onDelete:
-                  controller.history.selectedConversation?.isDraft != false ||
+                  ref
+                              .read(conversationListProvider)
+                              .selectedConversation
+                              ?.isDraft !=
+                          false ||
                       session.changing
                   ? null
                   : () => unawaited(deleteConversation()),
@@ -236,15 +257,13 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
                   ),
               ],
               transcript: [
-                WorkspaceConsumer(
-                  container: controller.providers,
+                Consumer(
                   builder: (context, ref, _) {
                     final messages = ref.watch(
                       conversationMessagesProvider(_conversationContextKey),
                     );
                     final run = watchTranscript(ref, _conversationContextKey);
                     return _MessageList(
-                      controller: controller,
                       messages: messages,
                       scrollController: scrollController,
                       onRetry: retry,
@@ -255,8 +274,9 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
                       onMessageTap: _showMessageTimesTemporarily,
                       runContextKey: _conversationContextKey,
                       run: run,
-                      onRunExpandedChanged: (bool expanded) =>
-                          controller.runs.setAiRunExpandedForContext(
+                      onRunExpandedChanged: (bool expanded) => ref
+                          .read(aiRunControllerProvider)
+                          .setAiRunExpandedForContext(
                             useGlobalMode: useGlobalMode,
                             expanded: expanded,
                           ),
@@ -342,7 +362,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
                   ),
               ],
               footer: [
-                ConversationSaveNotice(controller: controller),
+                ConversationSaveNotice(),
                 Padding(
                   padding: EdgeInsets.fromLTRB(
                     screenWidth >= 720 ? 28 : 16,
@@ -353,10 +373,9 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (controller.voice.isListening)
+                      if (ref.read(voiceControllerProvider).isListening)
                         recordingBanner(context, desktop: false),
                       AssistantComposer(
-                        controller: controller,
                         textController: draftController,
                         key: composerKey,
                         useGlobalMode: useGlobalMode,
@@ -378,10 +397,10 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
   }
 
   String get _conversationContextKey =>
-      widget.controller.history.selectedConversationId ??
+      ref.read(conversationListProvider).selectedConversationId ??
       (useGlobalMode
           ? 'global'
-          : 'game:${widget.controller.history.assistantGame.id}');
+          : 'game:${ref.read(conversationListProvider).assistantGame.id}');
 
   Future<void> _copyAssistantAnswer(String text) async {
     final String value = text.trim();
@@ -395,10 +414,10 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              widget.controller.copy.localized(
-                '复制失败，请重试',
-                'Could not copy. Try again.',
-              ),
+              ref
+                  .read(appSettingsProvider.notifier)
+                  .copy
+                  .localized('复制失败，请重试', 'Could not copy. Try again.'),
             ),
           ),
         );
@@ -411,7 +430,11 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(content: Text(widget.controller.copy.answerCopied)),
+        SnackBar(
+          content: Text(
+            ref.read(appSettingsProvider.notifier).copy.answerCopied,
+          ),
+        ),
       );
   }
 
@@ -442,9 +465,8 @@ class _AssistantChatScreenState extends State<AssistantChatScreen>
   }
 }
 
-class _MessageList extends StatelessWidget {
+class _MessageList extends ConsumerWidget {
   const _MessageList({
-    required this.controller,
     required this.messages,
     required this.scrollController,
     required this.onRetry,
@@ -464,7 +486,6 @@ class _MessageList extends StatelessWidget {
     required this.onReferenceTap,
   });
 
-  final AppController controller;
   final List<ChatMessage> messages;
   final ScrollController scrollController;
   final ValueChanged<ChatMessage> onRetry;
@@ -484,8 +505,12 @@ class _MessageList extends StatelessWidget {
   final Future<void> Function(ChatMessage, int) onReferenceTap;
 
   @override
-  Widget build(BuildContext context) {
-    final copy = controller.copy;
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appLanguageProvider);
+    ref.watch(conversationListProvider);
+    ref.watch(voiceControllerProvider);
+
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     final runEvents = run.events;
     final bool showRun = runEvents.isNotEmpty || run.isSending;
     final int lastAssistantIndex = messages.lastIndexWhere(
@@ -509,8 +534,10 @@ class _MessageList extends StatelessWidget {
                 compact: constraints.maxHeight - headerInset < 320,
                 gameTitle:
                     !useGlobalMode ||
-                        controller.history.globalUseCurrentGameKnowledge
-                    ? controller.history.assistantGame.title
+                        ref
+                            .read(conversationListProvider)
+                            .globalUseCurrentGameKnowledge
+                    ? ref.read(conversationListProvider).assistantGame.title
                     : null,
                 onPrompt: (prompt) => onQuickPrompt(prompt),
               ),
@@ -572,13 +599,28 @@ class _MessageList extends StatelessWidget {
                     showAssistantAvatar: false,
                     onSpeak:
                         message.role == ChatRole.assistant &&
-                            controller.voice.voiceReplyAvailable
-                        ? () => controller.voice.toggleSpeech(message)
+                            ref
+                                .read(voiceControllerProvider)
+                                .voiceReplyAvailable
+                        ? () => ref
+                              .read(voiceControllerProvider)
+                              .toggleSpeech(message)
                         : null,
-                    speaking: controller.voice.isSpeakingMessage(message.id),
-                    speakTooltip: controller.voice.isSpeakingMessage(message.id)
-                        ? controller.copy.localized('停止朗读', 'Stop speaking')
-                        : controller.copy.speakAgain,
+                    speaking: ref
+                        .read(voiceControllerProvider)
+                        .isSpeakingMessage(message.id),
+                    speakTooltip:
+                        ref
+                            .read(voiceControllerProvider)
+                            .isSpeakingMessage(message.id)
+                        ? ref
+                              .read(appSettingsProvider.notifier)
+                              .copy
+                              .localized('停止朗读', 'Stop speaking')
+                        : ref
+                              .read(appSettingsProvider.notifier)
+                              .copy
+                              .speakAgain,
                     onCopy:
                         message.role == ChatRole.assistant &&
                             !message.isStreaming &&

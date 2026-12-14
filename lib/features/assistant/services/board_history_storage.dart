@@ -13,7 +13,7 @@ typedef BoardHistoryProjection = ({
 });
 
 /// Uses the existing personal database for accounts and v4 JSON for local
-/// snapshots. AppController retains the save queue and identity drain barrier.
+/// snapshots. Conversations retains the save queue and identity drain barrier.
 final class BoardHistoryStorage
     implements
         AssistantHistoryStorage<Map<String, dynamic>, BoardHistoryProjection?> {

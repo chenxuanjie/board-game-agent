@@ -1,49 +1,46 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import '../shared/account_scope.dart';
-import '../shared/account_screen.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/color_scheme_option.dart';
 import '../../core/theme/ui_tokens.dart';
-import '../shared/favorite_feedback.dart';
-import '../shared/game_cover_motion.dart';
-import '../../core/theme/app_motion.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/services.dart';
-
-import '../../app/state/app_controller.dart';
+import '../../features/assistant/state/conversations_provider.dart';
 import '../../features/games/models/game_info.dart';
 import '../../features/games/models/game_metadata_text.dart';
 import '../../features/games/services/related_game_recommender.dart';
+import '../../features/games/state/browsing_history_provider.dart';
+import '../../features/games/state/catalog_provider.dart';
+import '../../features/identity/state/account_runtime.dart';
 import '../../features/library/models/resolved_document.dart';
+import '../../features/library/state/document_resolver_provider.dart';
+import '../../features/settings/state/app_settings_provider.dart';
+import '../desktop/desktop_resolved_image.dart';
+import '../desktop/desktop_responsive.dart';
+import '../shared/account_screen.dart';
+import '../shared/content_cards.dart';
 import '../shared/documents/document_viewer_launcher.dart';
+import '../shared/favorite_feedback.dart';
+import '../shared/game_comments.dart';
+import '../shared/game_cover_motion.dart';
+import '../shared/hover_carousel_controls.dart';
 import 'assistant_chat_screen.dart';
+import 'game_content_card.dart';
 import 'game_cover.dart';
 
-import '../desktop/desktop_resolved_image.dart';
-import '../shared/hover_carousel_controls.dart';
-import '../shared/content_cards.dart';
-import 'game_content_card.dart';
-import '../shared/game_comments.dart';
-import '../desktop/desktop_responsive.dart';
+class GameDetailScreen extends ConsumerStatefulWidget {
+  const GameDetailScreen({super.key, required this.game, this.coverOrigin});
 
-class GameDetailScreen extends StatefulWidget {
-  const GameDetailScreen({
-    super.key,
-    required this.controller,
-    required this.game,
-    this.coverOrigin,
-  });
-
-  final AppController controller;
   final GameInfo game;
   final CoverOrigin? coverOrigin;
 
   @override
-  State<GameDetailScreen> createState() => _GameDetailScreenState();
+  ConsumerState<GameDetailScreen> createState() => _GameDetailScreenState();
 }
 
-class _GameDetailScreenState extends State<GameDetailScreen> {
+class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
   late final PageController _galleryController;
   int _galleryIndex = 0;
   bool _openingRulebook = false;
@@ -52,27 +49,12 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
   void initState() {
     super.initState();
     _galleryController = PageController(viewportFraction: 0.88);
-    widget.controller.addListener(_refresh);
-  }
-
-  @override
-  void didUpdateWidget(covariant GameDetailScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_refresh);
-      widget.controller.addListener(_refresh);
-    }
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_refresh);
     _galleryController.dispose();
     super.dispose();
-  }
-
-  void _refresh() {
-    if (mounted) setState(() {});
   }
 
   void _stepGalleryPage(int delta, int count) {
@@ -91,10 +73,17 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final controller = widget.controller;
-    final copy = controller.copy;
+    ref.watch(accountStatusProvider);
+    ref.watch(appLanguageProvider);
+    ref.watch(catalogSnapshotProvider);
+    ref.watch(conversationListProvider);
+    ref.watch(recentGamesProvider);
+    ref.watch(selectedGameIdProvider);
+
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     final game =
-        widget.controller.games
+        ref
+            .read(catalogSnapshotProvider)
             .where((value) => value.id == widget.game.id)
             .firstOrNull ??
         widget.game;
@@ -136,7 +125,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                         key: const ValueKey('mobile-detail-favorite-backdrop'),
                         child: FavoriteToggleButton(
                           key: ValueKey('mobile-detail-favorite-${game.id}'),
-                          controller: controller,
+
                           game: game,
                           color: AppPalette.of(context).primary,
                         ),
@@ -228,7 +217,6 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                                                 child: Hero(
                                                   tag: widget.coverOrigin!.tag,
                                                   child: _GalleryAsset(
-                                                    controller: controller,
                                                     game: game,
                                                     path: gallery[index],
                                                   ),
@@ -236,7 +224,6 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                                               )
                                             else
                                               _GalleryAsset(
-                                                controller: controller,
                                                 game: game,
                                                 path: gallery[index],
                                               ),
@@ -575,7 +562,6 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                 minScale: 1,
                 maxScale: 4,
                 child: DesktopResolvedImage(
-                  controller: widget.controller,
                   assetPath: path,
                   palette: AppPalette.of(context),
                   fit: BoxFit.contain,
@@ -609,8 +595,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
 
   Widget _bottomActions(GameInfo game) => LayoutBuilder(
     builder: (context, constraints) {
-      final controller = widget.controller;
-      final copy = controller.copy;
+      final copy = ref.read(appSettingsProvider.notifier).copy;
       final palette = AppPalette.of(context);
       final actionShape = RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
@@ -640,11 +625,11 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
       final ai = FilledButton.icon(
         key: const ValueKey('mobile-detail-ask-ai'),
         onPressed: () {
-          if (!controller.history.openGameAssistant(game.id)) return;
+          if (!ref.read(conversationListProvider).openGameAssistant(game.id)) {
+            return;
+          }
           Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => AssistantChatScreen(controller: controller),
-            ),
+            MaterialPageRoute<void>(builder: (_) => AssistantChatScreen()),
           );
         },
         icon: const Icon(Icons.smart_toy_rounded, size: 20),
@@ -757,10 +742,10 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
   }
 
   Widget _relatedGames(GameInfo game) {
-    final copy = widget.controller.copy;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     final results = const RelatedGameRecommender().recommend(
       source: game,
-      catalog: widget.controller.games,
+      catalog: ref.read(catalogSnapshotProvider),
     );
     if (results.isEmpty) return const SizedBox.shrink();
     return Column(
@@ -780,7 +765,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
           ),
           itemBuilder: (context, index, metrics) => GameContentCard(
             key: ValueKey('mobile-related-game-${results[index].game.id}'),
-            controller: widget.controller,
+
             game: results[index].game,
             metrics: metrics,
             onTap: () => _openRelatedGame(results[index].game),
@@ -792,56 +777,64 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
   }
 
   String _relatedReason(String reason) => switch (reason) {
-    'players' => widget.controller.copy.localized(
-      '适合相近人数',
-      'Similar player count',
-    ),
-    'difficulty' => widget.controller.copy.localized(
-      '难度相近',
-      'Similar difficulty',
-    ),
-    'rating' => widget.controller.copy.localized(
-      '按评分推荐',
-      'Recommended by rating',
-    ),
-    _ => widget.controller.copy.localized(
-      '共同特色：$reason',
-      'Shared trait: $reason',
-    ),
+    'players' =>
+      ref
+          .read(appSettingsProvider.notifier)
+          .copy
+          .localized('适合相近人数', 'Similar player count'),
+    'difficulty' =>
+      ref
+          .read(appSettingsProvider.notifier)
+          .copy
+          .localized('难度相近', 'Similar difficulty'),
+    'rating' =>
+      ref
+          .read(appSettingsProvider.notifier)
+          .copy
+          .localized('按评分推荐', 'Recommended by rating'),
+    _ =>
+      ref
+          .read(appSettingsProvider.notifier)
+          .copy
+          .localized('共同特色：$reason', 'Shared trait: $reason'),
   };
 
   Future<void> _openRelatedGame(GameInfo game) async {
     final currentGameId = widget.game.id;
-    widget.controller.selectGame(game.id);
-    await widget.controller.recent.recordRecentlyViewed(game);
+    ref.read(selectedGameIdProvider.notifier).selectForBrowsing(game.id);
+    await ref.read(recentGamesProvider.notifier).recordRecentlyViewed(game);
     if (!mounted) return;
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            GameDetailScreen(controller: widget.controller, game: game),
-      ),
+      MaterialPageRoute<void>(builder: (_) => GameDetailScreen(game: game)),
     );
-    if (mounted) widget.controller.selectGame(currentGameId);
+    if (mounted) {
+      ref
+          .read(selectedGameIdProvider.notifier)
+          .selectForBrowsing(currentGameId);
+    }
   }
 
   Future<void> _openDocument(GameInfo game) async {
-    final controller = widget.controller;
-    if (!controller.documents.libraryAccessAllowed) {
+    if (!ref.read(documentResolverProvider).libraryAccessAllowed) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            controller.copy.localized(
-              '公开资料暂不可用，请检查服务地址',
-              'Public library unavailable. Check the service URL.',
-            ),
+            ref
+                .read(appSettingsProvider.notifier)
+                .copy
+                .localized(
+                  '公开资料暂不可用，请检查服务地址',
+                  'Public library unavailable. Check the service URL.',
+                ),
           ),
           persist: false,
-          action: AccountScope.maybeOf(context)?.supportsSignIn == true
+          action:
+              ref.read(accountStatusProvider)?.actions.supportsSignIn == true
               ? SnackBarAction(
-                  label: controller.copy.localized(
-                    '连接设置',
-                    'Connection settings',
-                  ),
+                  label: ref
+                      .read(appSettingsProvider.notifier)
+                      .copy
+                      .localized('连接设置', 'Connection settings'),
                   onPressed: () => Navigator.of(context).push<void>(
                     MaterialPageRoute(builder: (_) => const AccountScreen()),
                   ),
@@ -851,11 +844,12 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
       );
       return;
     }
-    final title = controller.copy.rulesBook;
+    final title = ref.read(appSettingsProvider.notifier).copy.rulesBook;
     setState(() => _openingRulebook = true);
     var viewerOpened = false;
     try {
-      final ResolvedDocument? document = await controller.documents
+      final ResolvedDocument? document = await ref
+          .read(documentResolverProvider)
           .resolveRulebookDocument(game);
       if (!mounted) return;
       if (document == null) {
@@ -864,7 +858,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
       }
       final viewer = DocumentViewerLauncher.open(
         context,
-        controller: controller,
+
         document: document,
         title: title,
       );
@@ -895,30 +889,29 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(widget.controller.copy.documentUnavailable(title)),
+          content: Text(
+            ref
+                .read(appSettingsProvider.notifier)
+                .copy
+                .documentUnavailable(title),
+          ),
         ),
       );
   }
 }
 
-class _GalleryAsset extends StatelessWidget {
-  const _GalleryAsset({
-    required this.controller,
-    required this.game,
-    required this.path,
-  });
+class _GalleryAsset extends ConsumerWidget {
+  const _GalleryAsset({required this.game, required this.path});
 
-  final AppController controller;
   final GameInfo game;
   final String path;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (path.isEmpty) {
-      return MobileGameCover(controller: controller, game: game);
+      return MobileGameCover(game: game);
     }
     return DesktopResolvedImage(
-      controller: controller,
       assetPath: path,
       palette: AppPalette.of(context),
     );

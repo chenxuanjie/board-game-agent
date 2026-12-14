@@ -75,10 +75,13 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
       expect(controller.browseSession.library.anchorId, anchor);
       await tester.binding.setSurfaceSize(const Size(390, 844));
       await tester.pumpWidget(
-        MaterialApp(
-          key: UniqueKey(),
-          theme: AppTheme.buildTheme(controller.palette),
-          home: HomeScreen(controller: controller, onOpenAbout: () {}),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            key: UniqueKey(),
+            theme: AppTheme.buildTheme(controller.palette),
+            home: HomeScreen(onOpenAbout: () {}),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -111,12 +114,11 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
     controller.selectGame(game.id);
     await tester.binding.setSurfaceSize(const Size(1280, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    Widget detail() => MaterialApp(
-      theme: buildDesktopTheme(),
-      home: DesktopWorkspace(
-        controller: controller,
-        initialPage: 'gameDetail',
-        onOpenAbout: () {},
+    Widget detail() => UncontrolledProviderScope(
+      container: controller,
+      child: MaterialApp(
+        theme: buildDesktopTheme(),
+        home: DesktopWorkspace(initialPage: 'gameDetail', onOpenAbout: () {}),
       ),
     );
     await tester.pumpWidget(detail());
@@ -1123,18 +1125,20 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
         await tester.pumpWidget(
           RepaintBoundary(
             key: const ValueKey('desktop-test-capture'),
-            child: MaterialApp(
-              theme: buildDesktopTheme(),
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: TextScaler.linear(spec.scale)),
-                child: child!,
-              ),
-              home: DesktopWorkspace(
-                controller: controller,
-                initialPage: 'gameDetail',
-                onOpenAbout: () {},
+            child: UncontrolledProviderScope(
+              container: controller,
+              child: MaterialApp(
+                theme: buildDesktopTheme(),
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: TextScaler.linear(spec.scale)),
+                  child: child!,
+                ),
+                home: DesktopWorkspace(
+                  initialPage: 'gameDetail',
+                  onOpenAbout: () {},
+                ),
               ),
             ),
           ),

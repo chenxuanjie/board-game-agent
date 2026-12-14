@@ -1,13 +1,15 @@
-import 'support/riverpod_test_harness.dart';
 import 'dart:async';
+
 import 'package:app_identity/app_identity.dart';
-import 'package:board_game_agent/features/identity/services/account_service.dart';
-import 'package:board_game_agent/ui/shared/account_scope.dart';
+import 'package:board_game_agent/features/identity/state/account_runtime.dart';
 import 'package:board_game_agent/ui/shared/account_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'account_service_test.dart' show FixtureGateway, MemoryStorage;
+import 'support/riverpod_test_harness.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -18,9 +20,9 @@ void main() {
       await tester.binding.setSurfaceSize(Size(width, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final gateway = FixtureGateway()..pending = Completer<IdentityUser>();
-      late AccountService service;
+      late AccountRuntime service;
       await tester.runAsync(() async {
-        service = AccountService(
+        service = bindAccount(
           providers: createTestProviderContainer(),
           gatewayFactory: (_) async => gateway,
           savedLoginStorage: MemoryStorage(),
@@ -30,11 +32,11 @@ void main() {
           'https://service.example.test',
         );
       });
-      addTearDown(service.dispose);
+      addTearDown(service.close);
       await tester.pumpWidget(
         MaterialApp(
-          home: AccountScope(
-            service: service,
+          home: UncontrolledProviderScope(
+            container: service.providers,
             child: MediaQuery(
               data: MediaQueryData(
                 size: Size(width, 1200),

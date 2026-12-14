@@ -1,8 +1,7 @@
 part of '../settings_pane.dart';
 
-class _AiServiceCard extends StatelessWidget {
+class _AiServiceCard extends ConsumerWidget {
   const _AiServiceCard({
-    required this.controller,
     required this.providerOptions,
     required this.selectedProviderId,
     required this.providerController,
@@ -25,7 +24,6 @@ class _AiServiceCard extends StatelessWidget {
     required this.onSaveAndCheck,
   });
 
-  final AppController controller;
   final List<_DesktopAiProviderOption> providerOptions;
   final String selectedProviderId;
   final TextEditingController providerController;
@@ -48,15 +46,20 @@ class _AiServiceCard extends StatelessWidget {
   final VoidCallback onSaveAndCheck;
 
   @override
-  Widget build(BuildContext context) {
-    final AppCopy copy = controller.copy;
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(aiConfigProvider);
+    ref.watch(appLanguageProvider);
+
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
     final SettingsKitStyle style = SettingsKitScope.of(context);
     final bool managed = selectedProviderId == 'builtin:loomex';
     final bool hasKey = managed || apiKeyController.text.trim().isNotEmpty;
     final List<AiReasoningEffort> visibleEfforts =
         AiModelPolicy.selectableReasoningEfforts(modelController.text) ??
         const <AiReasoningEffort>[];
-    final AiApiConfig savedConfig = controller.ai.aiApiConfig;
+    final AiApiConfig savedConfig = ref
+        .read(aiConfigProvider.notifier)
+        .aiApiConfig;
     final bool draftChanged =
         providerController.text.trim() != savedConfig.name.trim() ||
         modelController.text.trim() != savedConfig.model.trim() ||
@@ -66,11 +69,11 @@ class _AiServiceCard extends StatelessWidget {
         responseSpeed != savedConfig.responseSpeed;
 
     final List<AiModel> models =
-        managed && controller.ai.availableAiModels.isEmpty
+        managed && ref.read(aiConfigProvider.notifier).availableAiModels.isEmpty
         ? const <AiModel>[
             AiModel(id: AiApiConfig.defaultLoomexModel, ownedBy: 'loomex'),
           ]
-        : controller.ai.availableAiModels;
+        : ref.read(aiConfigProvider.notifier).availableAiModels;
     final String normalizedModel = modelController.text.trim();
     final List<String> modelIds = models
         .map((AiModel model) => model.id)
@@ -78,7 +81,9 @@ class _AiServiceCard extends StatelessWidget {
     final Map<String, String> modelLabels = <String, String>{
       for (final AiModel model in models) model.id: model.label,
     };
-    final String modelHint = switch (controller.ai.aiModelLoadState) {
+    final String modelHint = switch (ref
+        .read(aiConfigProvider.notifier)
+        .aiModelLoadState) {
       AiModelLoadState.loading => copy.localized('正在获取…', 'Loading…'),
       AiModelLoadState.failure => copy.localized('获取失败', 'Load failed'),
       AiModelLoadState.empty => copy.localized('没有可用模型', 'No models'),
@@ -97,7 +102,8 @@ class _AiServiceCard extends StatelessWidget {
       loading: saving,
       succeeded:
           feedbackSucceeded == true &&
-          controller.ai.aiConnectivityStatus.state == ConnectivityState.success,
+          ref.read(aiConfigProvider.notifier).aiConnectivityStatus.state ==
+              ConnectivityState.success,
       label: copy.localized('保存并检测', 'Save & check'),
       loadingLabel: copy.localized('正在检查', 'Checking'),
       doneLabel: copy.localized('完成', 'Done'),
@@ -114,7 +120,7 @@ class _AiServiceCard extends StatelessWidget {
     );
 
     final Widget statusBadge = _AiStatusBadge(
-      status: controller.ai.aiConnectivityStatus,
+      status: ref.read(aiConfigProvider.notifier).aiConnectivityStatus,
       hasKey: hasKey,
       copy: copy,
       saving: saving,
@@ -290,7 +296,7 @@ class _AiServiceCard extends StatelessWidget {
               trailing: SettingsDropdownField<String>(
                 fieldKey: const ValueKey<String>('desktop-settings-ai-model'),
                 formFieldKey: ValueKey<String>(
-                  'model-${controller.ai.aiModelLoadState.name}-$normalizedModel-${models.length}',
+                  'model-${ref.read(aiConfigProvider.notifier).aiModelLoadState.name}-$normalizedModel-${models.length}',
                 ),
                 value: modelIds.contains(normalizedModel)
                     ? normalizedModel
@@ -300,7 +306,8 @@ class _AiServiceCard extends StatelessWidget {
                 enabled: !saving,
                 hintText: modelHint,
                 loading:
-                    controller.ai.aiModelLoadState == AiModelLoadState.loading,
+                    ref.read(aiConfigProvider.notifier).aiModelLoadState ==
+                    AiModelLoadState.loading,
                 width: fieldWidth,
                 onChanged: onModelChanged,
               ),

@@ -1,16 +1,18 @@
-import 'support/asset_fakes.dart';
-import 'support/catalog_fixture.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
-import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
 import 'package:board_game_agent/features/assistant/services/tts_service.dart';
+import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/ui/mobile/home_screen.dart';
 import 'package:board_game_agent/ui/shared/game_ranking_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/asset_fakes.dart';
+import 'support/catalog_fixture.dart';
+import 'support/workspace_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -25,14 +27,17 @@ void main() {
     for (final width in [320.0, 390.0]) {
       await tester.binding.setSurfaceSize(Size(width, 800));
       await tester.pumpWidget(
-        MaterialApp(
-          key: UniqueKey(),
-          theme: AppTheme.buildTheme(controller.palette),
-          routes: {
-            GameRankingScreen.routeName: (_) =>
-                GameRankingScreen(controller: controller, onOpenGame: (_) {}),
-          },
-          home: HomeScreen(controller: controller, onOpenAbout: () {}),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            key: UniqueKey(),
+            theme: AppTheme.buildTheme(controller.palette),
+            routes: {
+              GameRankingScreen.routeName: (_) =>
+                  GameRankingScreen(onOpenGame: (_) {}),
+            },
+            home: HomeScreen(onOpenAbout: () {}),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -57,7 +62,7 @@ void main() {
   });
 }
 
-AppController _controller() => AppController(
+ProviderContainer _controller() => createTestWorkspace(
   preferencesService: PreferencesService(),
   aiService: _Ai(),
   gameManifestService: FixtureGameManifestService(),

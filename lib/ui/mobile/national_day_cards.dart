@@ -1,15 +1,14 @@
 part of 'national_day_screen.dart';
 
-class _HolidayGameCard extends StatelessWidget {
+class _HolidayGameCard extends ConsumerWidget {
   const _HolidayGameCard({
-    required this.controller,
     required this.game,
     required this.featured,
     required this.onOpen,
     required this.onVote,
     required this.onRemove,
   });
-  final AppController controller;
+
   final GameInfo game;
   final bool featured;
   final VoidCallback onOpen;
@@ -17,8 +16,10 @@ class _HolidayGameCard extends StatelessWidget {
   final VoidCallback? onRemove;
 
   @override
-  Widget build(BuildContext context) {
-    final voted = controller.rankings.gameVotes.hasVoted(game.slug);
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(rankingsProvider);
+
+    final voted = ref.read(rankingsProvider).gameVotes.hasVoted(game.slug);
     final image = ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
@@ -33,10 +34,9 @@ class _HolidayGameCard extends StatelessWidget {
                   fit: BoxFit.cover,
                   width: double.infinity,
                   height: double.infinity,
-                  errorBuilder: (_, _, _) =>
-                      MobileGameCover(controller: controller, game: game),
+                  errorBuilder: (_, _, _) => MobileGameCover(game: game),
                 )
-              : MobileGameCover(controller: controller, game: game),
+              : MobileGameCover(game: game),
         ),
       ),
     );
@@ -87,7 +87,7 @@ class _HolidayGameCard extends StatelessWidget {
                                   ),
                                 ),
                                 const SizedBox(height: 10),
-                                _voteButton(context, voted),
+                                _voteButton(context, ref, voted),
                               ],
                             ),
                           ),
@@ -111,7 +111,7 @@ class _HolidayGameCard extends StatelessWidget {
                           color: Color(0xFF342217),
                         ),
                       ),
-                      _voteButton(context, voted),
+                      _voteButton(context, ref, voted),
                     ],
                   ),
           ),
@@ -140,37 +140,38 @@ class _HolidayGameCard extends StatelessWidget {
     );
   }
 
-  Widget _voteButton(BuildContext context, bool voted) => Semantics(
-    toggled: voted,
-    child: Tooltip(
-      message: voted ? '取消想玩投票' : '投票想玩',
-      child: TextButton.icon(
-        key: ValueKey('mobile-national-day-vote-${game.slug}'),
-        onPressed:
-            controller.rankings.gameVotes.ready &&
-                !controller.rankings.gameVotes.saving
-            ? onVote
-            : null,
-        style: TextButton.styleFrom(
-          foregroundColor: _orange,
-          minimumSize: const Size(0, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 2),
-        ),
-        icon: Icon(
-          voted ? Icons.thumb_up_rounded : Icons.thumb_up_outlined,
-          size: featured ? 23 : 17,
-        ),
-        label: Text(
-          '${controller.rankings.gameVotes.count(game.slug)}',
-          style: TextStyle(
-            fontFamily: 'Noto Sans SC',
-            fontSize: featured ? 21 : 14,
-            fontWeight: FontWeight.w700,
+  Widget _voteButton(BuildContext context, WidgetRef ref, bool voted) =>
+      Semantics(
+        toggled: voted,
+        child: Tooltip(
+          message: voted ? '取消想玩投票' : '投票想玩',
+          child: TextButton.icon(
+            key: ValueKey('mobile-national-day-vote-${game.slug}'),
+            onPressed:
+                ref.read(rankingsProvider).gameVotes.ready &&
+                    !ref.read(rankingsProvider).gameVotes.saving
+                ? onVote
+                : null,
+            style: TextButton.styleFrom(
+              foregroundColor: _orange,
+              minimumSize: const Size(0, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+            ),
+            icon: Icon(
+              voted ? Icons.thumb_up_rounded : Icons.thumb_up_outlined,
+              size: featured ? 23 : 17,
+            ),
+            label: Text(
+              '${ref.read(rankingsProvider).gameVotes.count(game.slug)}',
+              style: TextStyle(
+                fontFamily: 'Noto Sans SC',
+                fontSize: featured ? 21 : 14,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ),
         ),
-      ),
-    ),
-  );
+      );
 }
 
 class _AddGameCard extends StatelessWidget {

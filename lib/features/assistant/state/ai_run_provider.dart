@@ -22,7 +22,6 @@ import '../models/chat_message.dart';
 import '../models/rule_citation.dart';
 import '../services/ai_error_presenter.dart';
 import '../services/ai_service.dart';
-
 import 'assistant_domain.dart';
 import 'conversations_provider.dart';
 import 'streaming_reply_provider.dart';
@@ -43,6 +42,7 @@ final aiRunControllerProvider = Provider<AiRunController>((ref) {
         .read(workspaceLifecycleProvider.notifier)
         .registerParticipant(controller),
   );
+  ref.onDispose(controller.stopAll);
   return controller;
 });
 

@@ -1,16 +1,19 @@
-import 'package:board_game_agent/features/assistant/state/assistant_domain.dart';
-import 'package:board_game_agent/features/library/state/library_resources_provider.dart';
-import 'package:board_game_agent/ui/shared/assistant/message_bubble.dart';
-import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
-import 'package:app_ai_assistant/model_access.dart';
-import 'support/voice_fakes.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
 
+import 'package:app_ai_assistant/model_access.dart';
+import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
+import 'package:board_game_agent/features/assistant/state/assistant_domain.dart';
+import 'package:board_game_agent/features/library/state/library_resources_provider.dart';
+import 'package:board_game_agent/ui/shared/assistant/message_bubble.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
+
 import 'package:app_ai_assistant/app_ai_assistant.dart'
     show AssistantRecordingBanner;
-import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
@@ -50,7 +53,7 @@ void main() {
   testWidgets('empty desktop focuses the draft and expands long input', (
     tester,
   ) async {
-    final controller = _Controller(_Speech());
+    final controller = _createWorkspace(_Speech());
     await _mount(tester, controller, desktop: true);
     final draft = find.byKey(const ValueKey('assistant-draft'));
     expect(tester.widget<TextField>(draft).focusNode!.hasFocus, isTrue);
@@ -70,7 +73,7 @@ void main() {
     'dictation follows a layout replacement and ignores late results after exit',
     (tester) async {
       final speech = _Speech();
-      final controller = _Controller(speech);
+      final controller = _createWorkspace(speech);
       await _mount(tester, controller, desktop: true);
       final field = find.byKey(const ValueKey('assistant-draft'));
       final draft = tester.widget<TextField>(field).controller!;
@@ -87,11 +90,11 @@ void main() {
       recognize('第一段');
       await tester.binding.setSurfaceSize(const Size(390, 844));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: AssistantChatScreen(
-            controller: controller,
-            useGlobalMode: true,
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: AssistantChatScreen(useGlobalMode: true),
           ),
         ),
       );
@@ -113,7 +116,7 @@ void main() {
       'dictation preserves selection and rejects stale results desktop=$desktop',
       (tester) async {
         final speech = _Speech();
-        final controller = _Controller(speech);
+        final controller = _createWorkspace(speech);
         await _mount(tester, controller, desktop: desktop);
         final field = find.byKey(const ValueKey('assistant-draft'));
         await tester.enterText(field, '甲乙丙丁');
@@ -207,7 +210,7 @@ void main() {
     'stopping during native speech startup invalidates its callbacks',
     () async {
       final speech = _Speech()..startGate = Completer<bool>();
-      final controller = _Controller(speech);
+      final controller = _createWorkspace(speech);
       addTearDown(controller.dispose);
       var received = '';
       final start = controller.voice.startListening(
@@ -232,7 +235,7 @@ void main() {
           bottom: 300 * tester.view.devicePixelRatio,
         );
         addTearDown(tester.view.resetViewInsets);
-        final controller = _Controller(_Speech());
+        final controller = _createWorkspace(_Speech());
         controller.fixtureMessages = [
           ChatMessage(
             id: 'answer',
@@ -317,7 +320,7 @@ void main() {
   testWidgets(
     'desktop exposes all game documents, web links and loading for evidence',
     (tester) async {
-      final controller = _Controller(_Speech());
+      final controller = _createWorkspace(_Speech());
       controller.fixtureMessages = [
         ChatMessage(
           id: 'source',
@@ -428,7 +431,7 @@ void main() {
     },
   );
   testWidgets('game mode appears in phone header', (tester) async {
-    final controller = _Controller(_Speech());
+    final controller = _createWorkspace(_Speech());
     await _mount(tester, controller);
     controller.history.openGameAssistant(controller.games.first.id);
     await tester.pump();
@@ -441,7 +444,7 @@ void main() {
   testWidgets(
     'wide Markdown citation keeps the composer mounted and clears on session change',
     (tester) async {
-      final controller = _Controller(_Speech());
+      final controller = _createWorkspace(_Speech());
       const path = 'docs/rulebook_cn.md';
       controller.references = [
         _resource(
@@ -520,7 +523,7 @@ void main() {
     tester,
   ) async {
     final ai = _ModelDiscoveryAi();
-    final controller = _Controller(_Speech(), ai: ai);
+    final controller = _createWorkspace(_Speech(), ai: ai);
     controller.ai.configureAccountAi('user-a');
     expect(ai.requests, hasLength(1));
     await _mount(tester, controller, desktop: true);
@@ -556,7 +559,7 @@ void main() {
       return true;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final controller = _Controller(_Speech());
+    final controller = _createWorkspace(_Speech());
     controller.fixtureMessages = [
       ChatMessage(
         id: 'web-citation',
@@ -583,7 +586,7 @@ void main() {
   testWidgets(
     'knowledge-only mode binds the current game and switching it off restores smart mode',
     (tester) async {
-      final controller = _Controller(_Speech());
+      final controller = _createWorkspace(_Speech());
       await _mount(tester, controller);
       expect(controller.history.assistantKnowledgeAvailable, isTrue);
       await controller.history.setAllowSmartSupplement(
@@ -608,7 +611,7 @@ void main() {
     testWidgets(
       'citations open PDF page and evidence opens Markdown desktop=$narrowDesktop',
       (tester) async {
-        final controller = _Controller(_Speech());
+        final controller = _createWorkspace(_Speech());
         controller.references = [
           _resource(
             'rules',
@@ -702,7 +705,7 @@ void main() {
 
 Future<void> _mount(
   WidgetTester tester,
-  _Controller controller, {
+  ProviderContainer controller, {
   bool desktop = false,
   Size? size,
   double scale = 1,
@@ -710,7 +713,7 @@ Future<void> _mount(
   addTearDown(controller.dispose);
   await tester.runAsync(controller.catalog.reloadGames);
   controller.history.openGlobalAssistant();
-  controller.providers.read(assistantServicesProvider).speechAvailable = true;
+  controller.read(assistantServicesProvider).speechAvailable = true;
   controller.history
       .editableMessages(useGlobalMode: true)
       .addAll(controller.fixtureMessages ?? []);
@@ -720,21 +723,24 @@ Future<void> _mount(
   );
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
-    MaterialApp(
-      theme: AppTheme.buildTheme(controller.palette),
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(
-          textScaler: TextScaler.linear(scale),
-          disableAnimations: true,
+    UncontrolledProviderScope(
+      container: controller,
+      child: MaterialApp(
+        theme: AppTheme.buildTheme(controller.palette),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(scale),
+            disableAnimations: true,
+          ),
+          child: RepaintBoundary(
+            key: const ValueKey('assistant-interaction-capture'),
+            child: child!,
+          ),
         ),
-        child: RepaintBoundary(
-          key: const ValueKey('assistant-interaction-capture'),
-          child: child!,
-        ),
+        home: desktop
+            ? Scaffold(body: DesktopAssistantPane())
+            : AssistantChatScreen(useGlobalMode: true),
       ),
-      home: desktop
-          ? Scaffold(body: DesktopAssistantPane(controller: controller))
-          : AssistantChatScreen(controller: controller, useGlobalMode: true),
     ),
   );
   await tester.pumpAndSettle();
@@ -774,26 +780,31 @@ DesktopLibraryResource _resource(
   isRemote: false,
 );
 
-class _Controller extends AppController {
-  _Controller(_Speech speech, {AiService? ai})
-    : super(
-        preferencesService: PreferencesService(),
-        aiService: ai ?? _Ai(),
-        gameManifestService: FixtureGameManifestService(),
-        remoteAssetService: _Assets(),
-        providerOverrides: [
-          libraryResourcesProvider.overrideWith(_References.new),
-        ],
-        speechService: speech,
-        ttsService: NoopStopTts(),
-        conversationStore: _Store(),
-      );
-  List<ChatMessage>? fixtureMessages;
+ProviderContainer _createWorkspace(_Speech speech, {AiService? ai}) =>
+    createTestWorkspace(
+      preferencesService: PreferencesService(),
+      aiService: ai ?? _Ai(),
+      gameManifestService: FixtureGameManifestService(),
+      remoteAssetService: _Assets(),
+      providerOverrides: [
+        libraryResourcesProvider.overrideWith(_References.new),
+      ],
+      speechService: speech,
+      ttsService: NoopStopTts(),
+      conversationStore: _Store(),
+    );
+
+extension _ControllerFixture on ProviderContainer {
+  List<ChatMessage>? get fixtureMessages =>
+      (resources as _References).fixtureMessages;
+  set fixtureMessages(List<ChatMessage>? messages) =>
+      (resources as _References).fixtureMessages = messages;
   set references(List<DesktopLibraryResource> items) =>
       (resources as _References).references = items;
 }
 
 class _References extends LibraryResources {
+  List<ChatMessage>? fixtureMessages;
   List<DesktopLibraryResource>? references;
   @override
   List<DesktopLibraryResource> get libraryResources =>

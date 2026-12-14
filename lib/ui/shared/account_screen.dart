@@ -1,24 +1,25 @@
-import '../../features/community/state/public_sync_provider.dart';
-import 'workspace_consumer.dart';
-import 'app_modals.dart';
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../core/theme/ui_tokens.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/color_scheme_option.dart';
-import 'account_scope.dart';
-import '../../features/identity/services/account_service.dart';
-import '../../features/identity/services/saved_login_store.dart';
+import '../../core/theme/ui_tokens.dart';
+import '../../features/community/state/public_sync_provider.dart';
 import '../../features/identity/models/service_configuration.dart';
+import '../../features/identity/services/saved_login_store.dart';
+import '../../features/identity/state/account_runtime.dart';
+import 'app_modals.dart';
 
-class AccountEntry extends StatelessWidget {
+class AccountEntry extends ConsumerWidget {
   const AccountEntry({super.key, required this.title});
   final String title;
   @override
-  Widget build(BuildContext context) {
-    final account = AccountScope.maybeOf(context);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(accountStatusProvider)?.actions;
     if (account == null) return const SizedBox.shrink();
     final english = Localizations.localeOf(context).languageCode == 'en';
     return ListTile(
@@ -43,14 +44,14 @@ class AccountEntry extends StatelessWidget {
   }
 }
 
-class AccountScreen extends StatefulWidget {
+class AccountScreen extends ConsumerStatefulWidget {
   const AccountScreen({super.key, this.onBack});
   final VoidCallback? onBack;
   @override
-  State<AccountScreen> createState() => _AccountScreenState();
+  ConsumerState<AccountScreen> createState() => _AccountScreenState();
 }
 
-class _AccountScreenState extends State<AccountScreen> {
+class _AccountScreenState extends ConsumerState<AccountScreen> {
   final _form = GlobalKey<FormState>();
   final _account = TextEditingController();
   final _password = TextEditingController();
@@ -61,7 +62,7 @@ class _AccountScreenState extends State<AccountScreen> {
   int _loginGeneration = 0;
   bool _savePassword = false, _credentialsEdited = false;
   String? _formEnvironment, _prefilledUsername;
-  AccountService? _historyService;
+  AccountRuntime? _historyService;
   String? _failure;
   String _text(String zh, String en) =>
       Localizations.localeOf(context).languageCode == 'en' ? en : zh;
@@ -69,7 +70,7 @@ class _AccountScreenState extends State<AccountScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final service = AccountScope.maybeOf(context);
+    final service = ref.read(accountStatusProvider)?.actions;
     if (service != null && service != _historyService) {
       _historyService = service;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -78,7 +79,7 @@ class _AccountScreenState extends State<AccountScreen> {
     }
   }
 
-  void _fillSavedLogin(SavedLogin entry, AccountService service) {
+  void _fillSavedLogin(SavedLogin entry, AccountRuntime service) {
     _account.text = entry.username;
     _password.text = entry.password ?? '';
     _savePassword = entry.hasPassword;
@@ -87,7 +88,9 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Future<void> _run(Future<void> Function() operation, String failure) async {
-    if (_working || AccountScope.maybeOf(context)?.isBusy == true) return;
+    if (_working || ref.read(accountStatusProvider)?.actions.isBusy == true) {
+      return;
+    }
     setState(() {
       _working = true;
       _failure = null;
@@ -102,7 +105,7 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Future<void> _signIn() async {
-    final service = AccountScope.maybeOf(context);
+    final service = ref.read(accountStatusProvider)?.actions;
     if (service == null ||
         _working ||
         _canceling ||
@@ -146,7 +149,7 @@ class _AccountScreenState extends State<AccountScreen> {
   Future<void> _cancel() async {
     if (_canceling) return;
     ++_loginGeneration;
-    final service = AccountScope.maybeOf(context);
+    final service = ref.read(accountStatusProvider)?.actions;
     setState(() {
       _canceling = true;
       _failure = null;
@@ -181,7 +184,7 @@ class _AccountScreenState extends State<AccountScreen> {
     super.dispose();
   }
 
-  Future<void> _editNickname(AccountService service) async {
+  Future<void> _editNickname(AccountRuntime service) async {
     final value = await showAppDialog<String>(
       context: context,
       builder: (_) => _AccountNicknameDialog(
@@ -201,7 +204,7 @@ class _AccountScreenState extends State<AccountScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final service = AccountScope.maybeOf(context);
+    final service = ref.watch(accountStatusProvider)?.actions;
     final theme = Theme.of(context), colors = Theme.of(context).colorScheme;
     final signedIn = service?.isSignedIn ?? false;
     final busy = _working || _canceling || (service?.isBusy ?? false);
@@ -303,8 +306,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     ),
                   ),
                 if (service != null)
-                  WorkspaceConsumer(
-                    container: service.providers,
+                  Consumer(
                     builder: (_, ref, _) =>
                         ref.watch(publicSyncProvider) == null
                         ? const SizedBox.shrink()

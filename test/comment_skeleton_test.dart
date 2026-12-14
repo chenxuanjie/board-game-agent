@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:app_client/app_client.dart';
 import 'package:board_game_agent/core/theme/app_palette.dart';
 import 'package:board_game_agent/core/theme/palette_registry.dart';
@@ -10,6 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/riverpod_test_harness.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -59,18 +62,20 @@ void main() {
       expect(service.projection.comments.length, 1, reason: '${service.error}');
       service.unwatchGame('cabo');
       await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData(
-            extensions: const [
-              AppPaletteThemeExtension(PaletteRegistry.warmwoodStudy),
-            ],
-          ),
-          home: Scaffold(
-            body: GameCommentsPanel(
-              gameSlug: 'cabo',
-              gameTitle: 'Cabo',
-              preview: true,
-              service: service,
+        wrapWithTestProviderScope(
+          child: MaterialApp(
+            theme: ThemeData(
+              extensions: const [
+                AppPaletteThemeExtension(PaletteRegistry.warmwoodStudy),
+              ],
+            ),
+            home: Scaffold(
+              body: GameCommentsPanel(
+                gameSlug: 'cabo',
+                gameTitle: 'Cabo',
+                preview: true,
+                service: service,
+              ),
             ),
           ),
         ),
@@ -126,18 +131,20 @@ void main() {
     addTearDown(api.close);
     addTearDown(service.dispose);
     await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(
-          extensions: const [
-            AppPaletteThemeExtension(PaletteRegistry.warmwoodStudy),
-          ],
-        ),
-        home: Scaffold(
-          body: GameCommentsPanel(
-            gameSlug: 'cabo',
-            gameTitle: 'Cabo',
-            preview: true,
-            service: service,
+      wrapWithTestProviderScope(
+        child: MaterialApp(
+          theme: ThemeData(
+            extensions: const [
+              AppPaletteThemeExtension(PaletteRegistry.warmwoodStudy),
+            ],
+          ),
+          home: Scaffold(
+            body: GameCommentsPanel(
+              gameSlug: 'cabo',
+              gameTitle: 'Cabo',
+              preview: true,
+              service: service,
+            ),
           ),
         ),
       ),
@@ -169,23 +176,25 @@ void main() {
         addTearDown(api.close);
         addTearDown(service.dispose);
         await tester.pumpWidget(
-          MaterialApp(
-            theme: ThemeData(
-              extensions: const [
-                AppPaletteThemeExtension(PaletteRegistry.warmwoodStudy),
-              ],
-            ),
-            home: MediaQuery(
-              data: MediaQueryData(
-                size: const Size(390, 800),
-                disableAnimations: reduced,
+          wrapWithTestProviderScope(
+            child: MaterialApp(
+              theme: ThemeData(
+                extensions: const [
+                  AppPaletteThemeExtension(PaletteRegistry.warmwoodStudy),
+                ],
               ),
-              child: Scaffold(
-                body: GameCommentsPanel(
-                  gameSlug: 'cabo',
-                  gameTitle: 'Cabo',
-                  preview: true,
-                  service: service,
+              home: MediaQuery(
+                data: MediaQueryData(
+                  size: const Size(390, 800),
+                  disableAnimations: reduced,
+                ),
+                child: Scaffold(
+                  body: GameCommentsPanel(
+                    gameSlug: 'cabo',
+                    gameTitle: 'Cabo',
+                    preview: true,
+                    service: service,
+                  ),
                 ),
               ),
             ),

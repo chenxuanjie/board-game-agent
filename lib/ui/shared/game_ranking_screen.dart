@@ -1,35 +1,34 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/state/app_controller.dart';
+import '../../app/state/workspace_lifecycle.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/ui_tokens.dart';
 import '../../features/games/models/game_info.dart';
 import '../../features/games/models/game_ranking_entry.dart';
 import '../../features/games/services/game_vote_service.dart';
+import '../../features/games/state/catalog_provider.dart';
+import '../../features/games/state/rankings_provider.dart';
+import '../../features/settings/state/app_settings_provider.dart';
 import '../desktop/desktop_responsive.dart';
 import '../mobile/game_cover.dart';
-import 'ranking_medal.dart';
 import 'inline_status_notice.dart';
+import 'ranking_medal.dart';
 
 /// Public favorites ranking, independent from seasonal want-to-play votes.
-class GameRankingScreen extends StatefulWidget {
-  const GameRankingScreen({
-    super.key,
-    required this.controller,
-    required this.onOpenGame,
-    this.onBack,
-  });
+class GameRankingScreen extends ConsumerStatefulWidget {
+  const GameRankingScreen({super.key, required this.onOpenGame, this.onBack});
   static const routeName = '/rankings';
-  final AppController controller;
+
   final ValueChanged<GameInfo> onOpenGame;
   final VoidCallback? onBack;
   @override
-  State<GameRankingScreen> createState() => _GameRankingScreenState();
+  ConsumerState<GameRankingScreen> createState() => _GameRankingScreenState();
 }
 
-class _GameRankingScreenState extends State<GameRankingScreen> {
+class _GameRankingScreenState extends ConsumerState<GameRankingScreen> {
   bool _loading = true, _failed = false, _refreshRunning = false;
   int _attempt = 0;
   Object? _dismissedNotice;
@@ -46,7 +45,7 @@ class _GameRankingScreenState extends State<GameRankingScreen> {
     if (_refreshRunning) {
       if (userInitiated) {
         try {
-          await widget.controller.rankings.refreshFavoriteRankings();
+          await ref.read(rankingsProvider).refreshFavoriteRankings();
         } catch (_) {
           if (mounted) setState(() => _failed = true);
         }
@@ -60,7 +59,7 @@ class _GameRankingScreenState extends State<GameRankingScreen> {
       if (userInitiated) ++_attempt;
     });
     try {
-      await widget.controller.rankings.refreshFavoriteRankingPage();
+      await ref.read(rankingsProvider).refreshFavoriteRankingPage();
     } catch (_) {
       _failed = true;
     } finally {
@@ -70,34 +69,41 @@ class _GameRankingScreenState extends State<GameRankingScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.controller,
-    builder: (context, _) => ListenableBuilder(
-      listenable: widget.controller.rankings.favoriteStatistics,
-      builder: (context, _) => _content(context),
-    ),
-  );
+  Widget build(BuildContext context) {
+    ref.watch(appLanguageProvider);
+    ref.watch(catalogProvider);
+    ref.watch(catalogSnapshotProvider);
+    ref.watch(rankingsProvider);
+    return Consumer(
+      builder: (context, ref, _) => ListenableBuilder(
+        listenable: ref.read(rankingsProvider).favoriteStatistics,
+        builder: (context, _) => _content(context),
+      ),
+    );
+  }
 
   Widget _content(BuildContext context) {
-    final controller = widget.controller;
-    final copy = controller.copy;
-    final statistics = controller.rankings.favoriteStatistics;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
+    final statistics = ref.read(rankingsProvider).favoriteStatistics;
     final palette = AppPalette.of(context);
     final compact = MediaQuery.sizeOf(context).width < 760;
     final metrics = DesktopMetricsScope.of(context);
-    final hasData = controller.rankings.favoriteRankingHasData;
+    final hasData = ref.read(rankingsProvider).favoriteRankingHasData;
     final entries = hasData
-        ? controller.rankings.favoriteRankings
+        ? ref.read(rankingsProvider).favoriteRankings
         : <GameRankingEntry>[];
     final highestCount = entries.isEmpty ? 0 : entries.first.favoriteCount;
     final syncing = _loading || statistics.status == GameVoteSyncStatus.syncing;
     final readError =
         _failed ||
         statistics.loadError != null ||
-        !controller.rankings.favoriteRankingSourceReady ||
+        !ref.read(rankingsProvider).favoriteRankingSourceReady ||
         statistics.status == GameVoteSyncStatus.pending ||
-        controller.catalog.gameCatalogFailed;
-    final blocked = !hasData && !syncing && (readError || controller.hasGames);
+        ref.read(catalogProvider.notifier).gameCatalogFailed;
+    final blocked =
+        !hasData &&
+        !syncing &&
+        (readError || ref.read(catalogSnapshotProvider).isNotEmpty);
     String? notice;
     if (hasData && !syncing) {
       if (readError) {
@@ -111,7 +117,8 @@ class _GameRankingScreenState extends State<GameRankingScreen> {
           '喜欢已保存在本机，暂未同步',
           'Likes saved on this device; sync incomplete',
         );
-      } else if (controller.rankings.favoriteRankingRealtimeError != null) {
+      } else if (ref.read(rankingsProvider).favoriteRankingRealtimeError !=
+          null) {
         notice = copy.localized(
           '实时更新暂不可用',
           'Live updates are temporarily unavailable',
@@ -123,7 +130,11 @@ class _GameRankingScreenState extends State<GameRankingScreen> {
         );
       }
     }
-    final noticeRevision = (controller.identityUserId, _attempt, notice);
+    final noticeRevision = (
+      ref.read(activeAccountScopeProvider).scopeKey,
+      _attempt,
+      notice,
+    );
     return Scaffold(
       key: const ValueKey('game-ranking-screen'),
       appBar: AppBar(
@@ -259,7 +270,7 @@ class _GameRankingScreenState extends State<GameRankingScreen> {
                           return _RankingRow(
                             entry: entries[index],
                             highestCount: highestCount,
-                            controller: controller,
+
                             onTap: () => widget.onOpenGame(entries[index].game),
                           );
                         },
@@ -276,19 +287,18 @@ class _GameRankingScreenState extends State<GameRankingScreen> {
   }
 }
 
-class _MobileRankingContent extends StatelessWidget {
-  const _MobileRankingContent({
-    required this.entry,
-    required this.controller,
-    required this.progress,
-  });
+class _MobileRankingContent extends ConsumerWidget {
+  const _MobileRankingContent({required this.entry, required this.progress});
   final GameRankingEntry entry;
-  final AppController controller;
+
   final double progress;
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appLanguageProvider);
+    ref.watch(rankingsProvider);
+
     final palette = AppPalette.of(context);
-    final copy = controller.copy;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     final title = Text(
       entry.game.title,
       maxLines: 2,
@@ -315,7 +325,10 @@ class _MobileRankingContent extends StatelessWidget {
               ),
               TextSpan(
                 text: copy.localized(
-                  controller.rankings.favoriteStatistics.hasCachedRemoteCounts
+                  ref
+                          .read(rankingsProvider)
+                          .favoriteStatistics
+                          .hasCachedRemoteCounts
                       ? ' 人收藏'
                       : ' 次喜欢',
                   ' likes',
@@ -347,11 +360,7 @@ class _MobileRankingContent extends StatelessWidget {
             height: 68,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(6),
-              child: MobileGameCover(
-                controller: controller,
-                game: entry.game,
-                fit: BoxFit.contain,
-              ),
+              child: MobileGameCover(game: entry.game, fit: BoxFit.contain),
             ),
           ),
           const SizedBox(width: 10),
@@ -419,21 +428,24 @@ class _MobileRankingContent extends StatelessWidget {
   }
 }
 
-class _RankingRow extends StatelessWidget {
+class _RankingRow extends ConsumerWidget {
   const _RankingRow({
     required this.entry,
     required this.highestCount,
-    required this.controller,
+
     required this.onTap,
   });
   final GameRankingEntry entry;
   final int highestCount;
-  final AppController controller;
+
   final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appLanguageProvider);
+    ref.watch(rankingsProvider);
+
     final palette = AppPalette.of(context);
-    final copy = controller.copy;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     final metrics = DesktopMetricsScope.of(context);
     final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
     final leading = entry.rank == 1 && entry.favoriteCount > 0;
@@ -470,11 +482,7 @@ class _RankingRow extends StatelessWidget {
                   constraints.maxWidth >= 760 &&
                   (textScale < 1.5 || constraints.maxWidth >= 1000);
               if (!wide) {
-                return _MobileRankingContent(
-                  entry: entry,
-                  controller: controller,
-                  progress: progress,
-                );
+                return _MobileRankingContent(entry: entry, progress: progress);
               }
               final coverWidth = wide ? metrics.px(72) : 44.0;
               final coverHeight = wide ? metrics.px(88) : 64.0;
@@ -491,8 +499,8 @@ class _RankingRow extends StatelessWidget {
                     ),
                     TextSpan(
                       text: copy.localized(
-                        controller
-                                .rankings
+                        ref
+                                .read(rankingsProvider)
                                 .favoriteStatistics
                                 .hasCachedRemoteCounts
                             ? ' 人收藏'
@@ -565,7 +573,6 @@ class _RankingRow extends StatelessWidget {
                         child: ColoredBox(
                           color: palette.surfaceContainer,
                           child: MobileGameCover(
-                            controller: controller,
                             game: entry.game,
                             fit: BoxFit.contain,
                           ),

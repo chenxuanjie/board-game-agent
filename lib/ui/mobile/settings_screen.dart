@@ -1,14 +1,10 @@
-import 'package:board_game_agent/ui/shared/workspace_consumer.dart';
-import 'package:board_game_agent/features/settings/state/app_settings_provider.dart';
-import 'package:board_game_agent/features/assistant/state/ai_config_provider.dart';
-import 'package:board_game_agent/features/skins/state/skin_shop_provider.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:app_ai_assistant/model_access.dart';
+import 'package:app_core/settings_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
-import '../../app/state/app_controller.dart';
 import '../../core/localization/app_copy.dart';
 import '../../core/localization/app_language.dart';
 import '../../core/models/connectivity_status.dart';
@@ -19,45 +15,48 @@ import '../../core/theme/color_scheme_option.dart';
 import '../../features/assistant/models/ai_api_config.dart';
 import '../../features/assistant/models/ai_model_policy.dart';
 import '../../features/assistant/models/assistant_mode.dart';
-import '../../features/identity/services/account_service.dart';
+import '../../features/assistant/state/ai_config_provider.dart';
+import '../../features/assistant/state/assistant_model_catalog.dart';
+import '../../features/assistant/state/voice_provider.dart';
+import '../../features/identity/state/account_runtime.dart';
+import '../../features/library/state/service_connectivity_provider.dart';
 import '../../features/settings/models/configuration_transfer.dart';
 import '../../features/settings/services/settings_transfer_service.dart';
-import '../shared/account_scope.dart';
+import '../../features/settings/state/app_settings_provider.dart';
+import '../../features/skins/state/skin_shop_provider.dart';
 import '../shared/account_screen.dart';
 import '../shared/library_check_actions.dart';
 import '../shared/loading_action_button.dart';
 import '../shared/resource_access_summary.dart';
 import '../shared/resource_connection_screen.dart';
-import 'package:app_core/settings_ui.dart';
 import '../shared/settings_section_focus.dart';
 import '../shared/settings_transfer_screen.dart';
 import '../shared/skin_shop_screen.dart';
 import '../shared/theme_preview_miniature.dart';
 import 'android_public_reminders_tile.dart';
 
-class MobileSettingsScreen extends StatefulWidget {
+class MobileSettingsScreen extends ConsumerStatefulWidget {
   const MobileSettingsScreen({
     super.key,
-    required this.controller,
     required this.onOpenAbout,
     this.focusAiSettings = false,
     this.transferService,
   });
 
-  final AppController controller;
   final bool focusAiSettings;
   final VoidCallback onOpenAbout;
   final SettingsTransferService? transferService;
 
   @override
-  State<MobileSettingsScreen> createState() => _MobileSettingsScreenState();
+  ConsumerState<MobileSettingsScreen> createState() =>
+      _MobileSettingsScreenState();
 }
 
-class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
+class _MobileSettingsScreenState extends ConsumerState<MobileSettingsScreen> {
   final _realtimeVoiceInfoKey = GlobalKey<TooltipState>();
   late final SettingsTransferService _transfer =
       widget.transferService ??
-      SettingsTransferService(aiSettings: widget.controller.ai);
+      SettingsTransferService(aiSettings: ref.read(aiConfigProvider.notifier));
   late final Future<String?> _version = _loadVersion();
 
   Future<String?> _loadVersion() async {
@@ -78,11 +77,8 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
   Future<void> _openAiSettings() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => _MobileAiSettingsPage(
-          controller: widget.controller,
-          transfer: _transfer,
-          revealFocus: false,
-        ),
+        builder: (_) =>
+            _MobileAiSettingsPage(transfer: _transfer, revealFocus: false),
       ),
     );
     if (mounted) setState(() {});
@@ -92,7 +88,6 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => _MobileDataConnectionsPage(
-          controller: widget.controller,
           transfer: _transfer,
           onImported: _importApplied,
         ),
@@ -102,24 +97,18 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
   }
 
   Future<void> _openSkinShop() async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => UncontrolledProviderScope(
-          container: widget.controller.providers,
-          child: SkinShopScreen(),
-        ),
-      ),
-    );
+    await Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute<void>(builder: (_) => SkinShopScreen()));
     if (mounted) setState(() {});
   }
 
   Future<void> _pickLanguage(BuildContext kitContext) async {
-    final AppController controller = widget.controller;
-    final AppCopy copy = controller.copy;
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
     final AppLanguage? picked = await showSettingsPickerSheet<AppLanguage>(
       context: kitContext,
       title: copy.languageTitle,
-      selectedValue: controller.language,
+      selectedValue: ref.read(appLanguageProvider),
       options: <SettingsPickerOption<AppLanguage>>[
         for (final AppLanguage language in AppLanguage.values)
           SettingsPickerOption<AppLanguage>(
@@ -128,15 +117,15 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
           ),
       ],
     );
-    if (picked != null && picked != controller.language) {
-      await controller.settings.setLanguage(picked);
+    if (picked != null && picked != ref.read(appLanguageProvider)) {
+      await ref.read(appSettingsProvider.notifier).setLanguage(picked);
     }
   }
 
   Future<void> _toggleVoiceReply(bool value) async {
-    final AppCopy copy = widget.controller.copy;
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
     try {
-      await widget.controller.voice.setVoiceReplyEnabled(value);
+      await ref.read(voiceControllerProvider).setVoiceReplyEnabled(value);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -154,11 +143,15 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
   }
 
   Future<void> _toggleRealtimeVoice(bool value) async {
-    final AppCopy copy = widget.controller.copy;
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
     try {
-      await widget.controller.voice.setAssistantMode(
-        value ? AssistantMode.realtimeVoice : AssistantMode.textAndDictation,
-      );
+      await ref
+          .read(voiceControllerProvider)
+          .setAssistantMode(
+            value
+                ? AssistantMode.realtimeVoice
+                : AssistantMode.textAndDictation,
+          );
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -175,17 +168,17 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
     }
   }
 
-  (String label, SettingsStatusTone tone) _aiBadgeInfo(
-    AppController controller,
-    AppCopy copy,
-  ) {
-    final AiApiConfig config = controller.ai.aiApiConfig;
+  (String label, SettingsStatusTone tone) _aiBadgeInfo(AppCopy copy) {
+    final AiApiConfig config = ref.read(aiConfigProvider.notifier).aiApiConfig;
     final bool hasKey =
         config.accountService || config.apiKey.trim().isNotEmpty;
     if (!hasKey) {
       return (copy.localized('未配置', 'Not set'), SettingsStatusTone.neutral);
     }
-    return switch (controller.ai.aiConnectivityStatus.state) {
+    return switch (ref
+        .read(aiConfigProvider.notifier)
+        .aiConnectivityStatus
+        .state) {
       ConnectivityState.success => (
         copy.localized('已连通', 'Ready'),
         SettingsStatusTone.success,
@@ -209,8 +202,8 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
     };
   }
 
-  String _aiSummary(AppController controller, AppCopy copy) {
-    final AiApiConfig config = controller.ai.aiApiConfig;
+  String _aiSummary(AppCopy copy) {
+    final AiApiConfig config = ref.read(aiConfigProvider.notifier).aiApiConfig;
     final String provider = switch (config.providerPreset) {
       AiProviderPreset.loomex => 'Loomex',
       AiProviderPreset.openAi => copy.aiProviderPresetName(
@@ -231,31 +224,37 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(accountStatusProvider);
+    ref.watch(aiConfigProvider);
+    ref.watch(appLanguageProvider);
+    ref.watch(colorSchemeProvider);
+    ref.watch(serviceConnectivityProvider);
+    ref.watch(skinShopProvider);
+    ref.watch(voiceControllerProvider);
+
     if (widget.focusAiSettings) {
-      return _MobileAiSettingsPage(
-        controller: widget.controller,
-        transfer: _transfer,
-        revealFocus: true,
-      );
+      return _MobileAiSettingsPage(transfer: _transfer, revealFocus: true);
     }
 
-    return WorkspaceConsumer(
-      container: widget.controller.providers,
-      listenable: widget.controller,
+    return Consumer(
       builder: (context, ref, _) {
         ref.watch(appSettingsProvider);
         ref.watch(skinShopProvider);
         ref.watch(aiConfigProvider.select((s) => s.config));
         ref.watch(aiConnectivityProvider);
-        final AppController controller = widget.controller;
-        final AppCopy copy = controller.copy;
+
+        final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
         final AppPalette palette = AppPalette.of(context);
         final SettingsKitStyle kitStyle = _mobileSettingsKitStyle(context);
-        final AccountService? account = AccountScope.maybeOf(context);
+        final AccountRuntime? account = ref
+            .read(accountStatusProvider)
+            ?.actions;
         final (String aiBadgeLabel, SettingsStatusTone aiBadgeTone) =
-            _aiBadgeInfo(controller, copy);
-        final ConnectivityState accessState =
-            controller.connectivity.assetConnectivityStatus.state;
+            _aiBadgeInfo(copy);
+        final ConnectivityState accessState = ref
+            .read(serviceConnectivityProvider.notifier)
+            .assetConnectivityStatus
+            .state;
         final SettingsStatusTone accessTone = switch (accessState) {
           ConnectivityState.success => SettingsStatusTone.success,
           ConnectivityState.loading => SettingsStatusTone.info,
@@ -311,11 +310,13 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                                   'mobile-settings-theme-${scheme.code}',
                                 ),
                                 preview: ThemePreviewMiniature(scheme: scheme),
-                                selected: controller.colorScheme == scheme,
+                                selected:
+                                    ref.read(colorSchemeProvider) == scheme,
                                 title: copy.colorSchemeName(scheme),
                                 activeLabel: copy.localized('使用中', 'Active'),
-                                onTap: () =>
-                                    controller.settings.setColorScheme(scheme),
+                                onTap: () => ref
+                                    .read(appSettingsProvider.notifier)
+                                    .setColorScheme(scheme),
                               );
                             },
                           ),
@@ -334,7 +335,7 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                       SettingsNavRow(
                         key: const ValueKey<String>('mobile-settings-ai'),
                         title: copy.aiApiTitle,
-                        subtitle: _aiSummary(controller, copy),
+                        subtitle: _aiSummary(copy),
                         trailingBadge: SettingsStatusBadge(
                           label: aiBadgeLabel,
                           tone: aiBadgeTone,
@@ -352,7 +353,7 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                         ),
                         trailingBadge: SettingsStatusBadge(
                           label: ResourceAccessSummary.statusLabel(
-                            controller,
+                            ref,
                             accessState,
                           ),
                           tone: accessTone,
@@ -364,7 +365,6 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                         title: copy.localized('桌游库检查', 'Library checks'),
                         showChevron: false,
                         trailing: LibraryCheckActions(
-                          controller: controller,
                           style: _compactMobileActionStyle(
                             kitContext,
                             kitStyle,
@@ -384,17 +384,26 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                         ),
                         title: copy.localized('皮肤商店', 'Skin Shop'),
                         trailingBadge: SettingsStatusBadge(
-                          label: controller.skins.hasActiveSeasonalFreeSkin()
+                          label:
+                              ref
+                                  .read(skinShopProvider.notifier)
+                                  .hasActiveSeasonalFreeSkin()
                               ? copy.localized('限时免费', 'Limited free')
-                              : controller.skins.canClaimFreeSkin
+                              : ref
+                                    .read(skinShopProvider.notifier)
+                                    .canClaimFreeSkin
                               ? copy.localized('首款免费', 'Free pick')
                               : copy.localized(
-                                  '${controller.skins.skinCoins} 金币',
-                                  '${controller.skins.skinCoins} coins',
+                                  '${ref.read(skinShopProvider.notifier).skinCoins} 金币',
+                                  '${ref.read(skinShopProvider.notifier).skinCoins} coins',
                                 ),
                           tone:
-                              controller.skins.hasActiveSeasonalFreeSkin() ||
-                                  controller.skins.canClaimFreeSkin
+                              ref
+                                      .read(skinShopProvider.notifier)
+                                      .hasActiveSeasonalFreeSkin() ||
+                                  ref
+                                      .read(skinShopProvider.notifier)
+                                      .canClaimFreeSkin
                               ? SettingsStatusTone.success
                               : SettingsStatusTone.warning,
                           compact: true,
@@ -404,7 +413,7 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                       SettingsNavRow(
                         key: const ValueKey<String>('mobile-settings-language'),
                         title: copy.languageTitle,
-                        valueText: controller.language.label,
+                        valueText: ref.read(appLanguageProvider).label,
                         onTap: () => _pickLanguage(kitContext),
                       ),
                       SettingsCompactSwitchRow(
@@ -412,30 +421,44 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                           'mobile-settings-voice-output',
                         ),
                         title: copy.voiceReplySwitchLabel,
-                        subtitle: controller.voice.voiceReplyAvailable
+                        subtitle:
+                            ref
+                                .read(voiceControllerProvider)
+                                .voiceReplyAvailable
                             ? null
                             : copy.localized(
                                 '当前设备暂不支持',
                                 'Unavailable on this device',
                               ),
-                        value: controller.voice.voiceReplyEnabled,
-                        onChanged: controller.voice.voiceReplyAvailable
+                        value: ref
+                            .read(voiceControllerProvider)
+                            .voiceReplyEnabled,
+                        onChanged:
+                            ref
+                                .read(voiceControllerProvider)
+                                .voiceReplyAvailable
                             ? _toggleVoiceReply
                             : null,
                       ),
-                      _buildRealtimeVoiceRow(controller, copy, kitStyle),
+                      _buildRealtimeVoiceRow(copy, kitStyle),
                       if (!kIsWeb)
                         SettingsCompactSwitchRow(
                           key: const ValueKey<String>(
                             'mobile-settings-startup-update-check',
                           ),
                           title: copy.checkForUpdatesTitle,
-                          value: controller.settings.checkForUpdates,
-                          onChanged: controller.settings.setCheckForUpdates,
+                          value: ref
+                              .read(appSettingsProvider.notifier)
+                              .checkForUpdates,
+                          onChanged: ref
+                              .read(appSettingsProvider.notifier)
+                              .setCheckForUpdates,
                         ),
                       if (AndroidPublicReminders.supported)
                         AndroidPublicRemindersTile(
-                          checkUpdates: controller.settings.checkForUpdates,
+                          checkUpdates: ref
+                              .read(appSettingsProvider.notifier)
+                              .checkForUpdates,
                           isChinese: copy.isChinese,
                           compact: true,
                         ),
@@ -468,15 +491,12 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
     );
   }
 
-  Widget _buildRealtimeVoiceRow(
-    AppController controller,
-    AppCopy copy,
-    SettingsKitStyle style,
-  ) {
+  Widget _buildRealtimeVoiceRow(AppCopy copy, SettingsKitStyle style) {
     const rowKey = ValueKey<String>('mobile-settings-realtime-voice');
     final selected =
-        controller.voice.assistantMode == AssistantMode.realtimeVoice;
-    if (controller.voice.realtimeVoiceAvailable) {
+        ref.read(voiceControllerProvider).assistantMode ==
+        AssistantMode.realtimeVoice;
+    if (ref.read(voiceControllerProvider).realtimeVoiceAvailable) {
       return SettingsCompactSwitchRow(
         key: rowKey,
         title: copy.assistantRealtimeModeLabel,
@@ -516,7 +536,7 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
 
   Widget _buildAccountHero(
     BuildContext context,
-    AccountService account,
+    AccountRuntime account,
     AppCopy copy,
     SettingsKitStyle style,
   ) {
@@ -597,22 +617,21 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
   }
 }
 
-class _MobileAiSettingsPage extends StatefulWidget {
+class _MobileAiSettingsPage extends ConsumerStatefulWidget {
   const _MobileAiSettingsPage({
-    required this.controller,
     required this.transfer,
     required this.revealFocus,
   });
 
-  final AppController controller;
   final SettingsTransferService transfer;
   final bool revealFocus;
 
   @override
-  State<_MobileAiSettingsPage> createState() => _MobileAiSettingsPageState();
+  ConsumerState<_MobileAiSettingsPage> createState() =>
+      _MobileAiSettingsPageState();
 }
 
-class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
+class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
   late final TextEditingController _nameController;
   late final TextEditingController _urlController;
   late final TextEditingController _keyController;
@@ -628,8 +647,8 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
   @override
   void initState() {
     super.initState();
-    final AiApiConfig config = widget.controller.ai.aiApiConfig;
-    final List<_AiPresetOption> options = _presetOptions(widget.controller);
+    final AiApiConfig config = ref.read(aiConfigProvider.notifier).aiApiConfig;
+    final List<_AiPresetOption> options = _presetOptions();
     _selectedPreset = _presetForConfig(options, config);
     _nameController = TextEditingController(
       text:
@@ -654,8 +673,7 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
   }
 
   Future<void> _testAndSaveConfig() async {
-    final AppController controller = widget.controller;
-    final AppCopy copy = controller.copy;
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
     if (_selectedPreset.isCustom) {
       final String providerName = _nameController.text.trim();
       if (providerName.isEmpty) {
@@ -686,7 +704,7 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
       if (draft.isConfigured) {
         models = await _refreshModels(draft);
       } else {
-        controller.ai.invalidateAiModels();
+        ref.read(aiConfigProvider.notifier).invalidateAiModels();
       }
     } catch (error) {
       modelError = error;
@@ -694,7 +712,7 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
 
     final AiApiConfig next = _draftConfig();
     try {
-      await controller.ai.saveAiApiConfig(next);
+      await ref.read(aiConfigProvider.notifier).saveAiApiConfig(next);
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -709,7 +727,7 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
     }
     if (!mounted) return;
 
-    final List<_AiPresetOption> options = _presetOptions(controller);
+    final List<_AiPresetOption> options = _presetOptions();
     final _AiPresetOption savedPreset = _presetForConfig(options, next);
     final String resultMessage;
     final bool succeeded;
@@ -721,9 +739,11 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
       succeeded = false;
     } else if (modelError != null) {
       final String detail =
-          controller.ai.aiModelLoadState == AiModelLoadState.empty
+          ref.read(aiConfigProvider.notifier).aiModelLoadState ==
+              AiModelLoadState.empty
           ? copy.aiApiModelsEmpty
-          : controller.ai.aiModelLoadError ?? '$modelError';
+          : ref.read(aiConfigProvider.notifier).aiModelLoadError ??
+                '$modelError';
       resultMessage = copy.aiApiSavedWithModelFailure(detail);
       succeeded = false;
     } else {
@@ -742,29 +762,30 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
   }
 
   Future<void> _resetDefault() async {
-    final _AiPresetOption defaultPreset = _presetOptions(widget.controller)
-        .firstWhere(
-          (_AiPresetOption option) =>
-              option.id ==
-              (widget.controller.ai.accountAiAvailable
-                  ? 'builtin:loomex'
-                  : 'builtin:openai'),
-        );
+    final _AiPresetOption defaultPreset = _presetOptions().firstWhere(
+      (_AiPresetOption option) =>
+          option.id ==
+          (ref.read(aiConfigProvider.notifier).accountAiAvailable
+              ? 'builtin:loomex'
+              : 'builtin:openai'),
+    );
     _applyPreset(defaultPreset);
     final AiApiConfig next = _draftConfig();
-    await widget.controller.ai.saveAiApiConfig(next);
+    await ref.read(aiConfigProvider.notifier).saveAiApiConfig(next);
     if (!mounted) return;
     setState(() {
       _lastTestMessage = null;
       _lastTestSucceeded = null;
     });
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(widget.controller.copy.aiApiSaved)));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(ref.read(appSettingsProvider.notifier).copy.aiApiSaved),
+      ),
+    );
   }
 
   AiApiConfig _draftConfig() {
-    final AiApiConfig current = widget.controller.ai.aiApiConfig;
+    final AiApiConfig current = ref.read(aiConfigProvider.notifier).aiApiConfig;
     return current.copyWith(
       accountService: _selectedPreset.config.accountService,
       accountContext: _selectedPreset.config.accountService
@@ -799,11 +820,11 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
       _lastTestMessage = null;
       _lastTestSucceeded = null;
     });
-    widget.controller.ai.invalidateAiModels();
+    ref.read(aiConfigProvider.notifier).invalidateAiModels();
   }
 
-  List<_AiPresetOption> _presetOptions(AppController controller) {
-    final AppCopy copy = controller.copy;
+  List<_AiPresetOption> _presetOptions() {
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
     return <_AiPresetOption>[
       _AiPresetOption(
         id: 'builtin:loomex',
@@ -820,7 +841,9 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
         label: copy.aiProviderPresetName(AiProviderPreset.deepSeek),
         config: AiApiConfig.defaultDeepSeek,
       ),
-      ...controller.ai.customAiPresets
+      ...ref
+          .read(aiConfigProvider.notifier)
+          .customAiPresets
           .where(
             (AiApiConfig config) =>
                 !AiApiConfig.isBuiltInProviderName(config.name),
@@ -874,7 +897,7 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
       _lastTestMessage = null;
       _lastTestSucceeded = null;
     });
-    widget.controller.ai.invalidateAiModels();
+    ref.read(aiConfigProvider.notifier).invalidateAiModels();
   }
 
   bool _isCrossOriginWebUrl(String value) {
@@ -890,9 +913,9 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
   }
 
   Future<List<AiModel>> _refreshModels(AiApiConfig config) async {
-    final List<AiModel> models = await widget.controller.ai.refreshAiModels(
-      config: config.copyWith(model: ''),
-    );
+    final List<AiModel> models = await ref
+        .read(aiConfigProvider.notifier)
+        .refreshAiModels(config: config.copyWith(model: ''));
     if (!mounted) return models;
     setState(() {});
     return models;
@@ -900,445 +923,449 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return WorkspaceConsumer(
-      container: widget.controller.providers,
-      listenable: widget.controller,
-      builder: (context, ref, _) {
-        ref.watch(aiConfigProvider);
-        final AppController controller = widget.controller;
-        final AppCopy copy = ref.watch(appCopyProvider);
-        final AppPalette palette = AppPalette.of(context);
-        final SettingsKitStyle style = _mobileSettingsKitStyle(context);
-        final List<_AiPresetOption> presetOptions = _presetOptions(controller);
-        final _AiPresetOption selectedPreset = _presetForId(
-          presetOptions,
-          _selectedPreset.id,
-        );
-        final bool managed = selectedPreset.config.accountService;
-        final List<AiReasoningEffort> supportedReasoning =
-            AiModelPolicy.reasoningEfforts(_selectedModel ?? '') ??
-            const <AiReasoningEffort>[AiReasoningEffort.automatic];
-        final List<AiReasoningEffort> visibleReasoning =
-            AiModelPolicy.selectableReasoningEfforts(_selectedModel ?? '') ??
-            const <AiReasoningEffort>[];
-        final List<AiModel> models =
-            managed && controller.ai.availableAiModels.isEmpty
-            ? const <AiModel>[
-                AiModel(id: AiApiConfig.defaultLoomexModel, ownedBy: 'loomex'),
-              ]
-            : controller.ai.availableAiModels;
-        final List<String> modelIds = models
-            .map((AiModel m) => m.id)
-            .toList(growable: false);
-        final Map<String, String> modelLabels = <String, String>{
-          for (final AiModel model in models) model.id: model.label,
-        };
-        final String modelHint = switch (controller.ai.aiModelLoadState) {
-          AiModelLoadState.loading => copy.aiApiModelsLoading,
-          AiModelLoadState.failure => copy.aiApiModelsFailed,
-          AiModelLoadState.empty => copy.aiApiModelsEmpty,
-          _ => copy.aiApiModelSelectHint,
-        };
-        final bool isFast = _selectedResponseSpeed == AiResponseSpeed.fast;
+    ref.watch(aiConfigProvider);
 
-        final (String badgeText, SettingsStatusTone badgeTone) = _isTesting
-            ? (copy.localized('正在保存并检测…', 'Checking…'), SettingsStatusTone.info)
-            : _lastTestMessage != null
-            ? (
-                _lastTestMessage!,
-                (_lastTestSucceeded ?? false)
-                    ? SettingsStatusTone.success
-                    : SettingsStatusTone.error,
-              )
-            : !managed && _keyController.text.trim().isEmpty
-            ? (
-                copy.localized('未配置 · 填写密钥后保存并检测', 'Add API key then save'),
-                SettingsStatusTone.neutral,
-              )
-            : switch (controller.ai.aiConnectivityStatus.state) {
-                ConnectivityState.success => (
-                  controller.ai.aiConnectivityStatus.message.isNotEmpty
-                      ? controller.ai.aiConnectivityStatus.message
-                      : copy.localized('连接正常', 'Connection ready'),
-                  SettingsStatusTone.success,
-                ),
-                ConnectivityState.loading => (
-                  controller.ai.aiConnectivityStatus.message,
-                  SettingsStatusTone.info,
-                ),
-                ConnectivityState.warning => (
-                  controller.ai.aiConnectivityStatus.message,
-                  SettingsStatusTone.warning,
-                ),
-                ConnectivityState.failure => (
-                  controller.ai.aiConnectivityStatus.message,
-                  SettingsStatusTone.error,
-                ),
-                ConnectivityState.unknown => (
-                  copy.localized('尚未检测', 'Not checked'),
-                  SettingsStatusTone.neutral,
-                ),
-              };
+    final AppCopy copy = ref.watch(appCopyProvider);
+    final AppPalette palette = AppPalette.of(context);
+    final SettingsKitStyle style = _mobileSettingsKitStyle(context);
+    final List<_AiPresetOption> presetOptions = _presetOptions();
+    final _AiPresetOption selectedPreset = _presetForId(
+      presetOptions,
+      _selectedPreset.id,
+    );
+    final bool managed = selectedPreset.config.accountService;
+    final List<AiReasoningEffort> supportedReasoning =
+        AiModelPolicy.reasoningEfforts(_selectedModel ?? '') ??
+        const <AiReasoningEffort>[AiReasoningEffort.automatic];
+    final List<AiReasoningEffort> visibleReasoning =
+        AiModelPolicy.selectableReasoningEfforts(_selectedModel ?? '') ??
+        const <AiReasoningEffort>[];
+    final List<AiModel> models =
+        managed && ref.read(aiConfigProvider.notifier).availableAiModels.isEmpty
+        ? const <AiModel>[
+            AiModel(id: AiApiConfig.defaultLoomexModel, ownedBy: 'loomex'),
+          ]
+        : ref.read(aiConfigProvider.notifier).availableAiModels;
+    final List<String> modelIds = models
+        .map((AiModel m) => m.id)
+        .toList(growable: false);
+    final Map<String, String> modelLabels = <String, String>{
+      for (final AiModel model in models) model.id: model.label,
+    };
+    final String modelHint = switch (ref
+        .read(aiConfigProvider.notifier)
+        .aiModelLoadState) {
+      AiModelLoadState.loading => copy.aiApiModelsLoading,
+      AiModelLoadState.failure => copy.aiApiModelsFailed,
+      AiModelLoadState.empty => copy.aiApiModelsEmpty,
+      _ => copy.aiApiModelSelectHint,
+    };
+    final bool isFast = _selectedResponseSpeed == AiResponseSpeed.fast;
 
-        final String? modelHelper =
-            _selectedModel != null &&
-                !AiModelPolicy.allowsModel(_selectedModel!)
-            ? copy.aiApiModelNotAllowed
-            : controller.ai.aiModelLoadState == AiModelLoadState.empty
-            ? copy.aiApiModelsEmpty
-            : controller.ai.aiModelLoadState == AiModelLoadState.failure
-            ? '${copy.aiApiModelsFailed}: ${controller.ai.aiModelLoadError ?? ''}'
-            : null;
-        final SettingsStatusTone modelHelperTone =
-            controller.ai.aiModelLoadState == AiModelLoadState.failure
-            ? SettingsStatusTone.error
-            : SettingsStatusTone.warning;
+    final (String badgeText, SettingsStatusTone badgeTone) = _isTesting
+        ? (copy.localized('正在保存并检测…', 'Checking…'), SettingsStatusTone.info)
+        : _lastTestMessage != null
+        ? (
+            _lastTestMessage!,
+            (_lastTestSucceeded ?? false)
+                ? SettingsStatusTone.success
+                : SettingsStatusTone.error,
+          )
+        : !managed && _keyController.text.trim().isEmpty
+        ? (
+            copy.localized('未配置 · 填写密钥后保存并检测', 'Add API key then save'),
+            SettingsStatusTone.neutral,
+          )
+        : switch (ref
+              .read(aiConfigProvider.notifier)
+              .aiConnectivityStatus
+              .state) {
+            ConnectivityState.success => (
+              ref
+                      .read(aiConfigProvider.notifier)
+                      .aiConnectivityStatus
+                      .message
+                      .isNotEmpty
+                  ? ref
+                        .read(aiConfigProvider.notifier)
+                        .aiConnectivityStatus
+                        .message
+                  : copy.localized('连接正常', 'Connection ready'),
+              SettingsStatusTone.success,
+            ),
+            ConnectivityState.loading => (
+              ref.read(aiConfigProvider.notifier).aiConnectivityStatus.message,
+              SettingsStatusTone.info,
+            ),
+            ConnectivityState.warning => (
+              ref.read(aiConfigProvider.notifier).aiConnectivityStatus.message,
+              SettingsStatusTone.warning,
+            ),
+            ConnectivityState.failure => (
+              ref.read(aiConfigProvider.notifier).aiConnectivityStatus.message,
+              SettingsStatusTone.error,
+            ),
+            ConnectivityState.unknown => (
+              copy.localized('尚未检测', 'Not checked'),
+              SettingsStatusTone.neutral,
+            ),
+          };
 
-        final bool showCorsNotice =
-            _lastTestSucceeded == false &&
-            _lastTestMessage != null &&
-            RegExp(
-              r'cors|cross.origin|跨域|failed to fetch|xmlhttprequest',
-              caseSensitive: false,
-            ).hasMatch(_lastTestMessage!) &&
-            _isCrossOriginWebUrl(_urlController.text);
+    final String? modelHelper =
+        _selectedModel != null && !AiModelPolicy.allowsModel(_selectedModel!)
+        ? copy.aiApiModelNotAllowed
+        : ref.read(aiConfigProvider.notifier).aiModelLoadState ==
+              AiModelLoadState.empty
+        ? copy.aiApiModelsEmpty
+        : ref.read(aiConfigProvider.notifier).aiModelLoadState ==
+              AiModelLoadState.failure
+        ? '${copy.aiApiModelsFailed}: ${ref.read(aiConfigProvider.notifier).aiModelLoadError ?? ''}'
+        : null;
+    final SettingsStatusTone modelHelperTone =
+        ref.read(aiConfigProvider.notifier).aiModelLoadState ==
+            AiModelLoadState.failure
+        ? SettingsStatusTone.error
+        : SettingsStatusTone.warning;
 
-        return SettingsKitScope(
-          style: style,
-          child: SettingsSubPageScaffold(
-            scaffoldKey: const ValueKey<String>('mobile-settings-ai-page'),
-            title: copy.aiApiTitle,
-            backgroundColor: palette.pageBackground,
-            actions: <Widget>[
-              TextButton(
-                key: const ValueKey<String>('mobile-settings-ai-reset'),
-                onPressed: _isTesting ? null : _resetDefault,
-                style: style.textButtonStyle(context),
-                child: Text(copy.aiApiReset),
+    final bool showCorsNotice =
+        _lastTestSucceeded == false &&
+        _lastTestMessage != null &&
+        RegExp(
+          r'cors|cross.origin|跨域|failed to fetch|xmlhttprequest',
+          caseSensitive: false,
+        ).hasMatch(_lastTestMessage!) &&
+        _isCrossOriginWebUrl(_urlController.text);
+
+    return SettingsKitScope(
+      style: style,
+      child: SettingsSubPageScaffold(
+        scaffoldKey: const ValueKey<String>('mobile-settings-ai-page'),
+        title: copy.aiApiTitle,
+        backgroundColor: palette.pageBackground,
+        actions: <Widget>[
+          TextButton(
+            key: const ValueKey<String>('mobile-settings-ai-reset'),
+            onPressed: _isTesting ? null : _resetDefault,
+            style: style.textButtonStyle(context),
+            child: Text(copy.aiApiReset),
+          ),
+          const SizedBox(width: 4),
+        ],
+        stickyFooter: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SettingsStatusBadge(
+                label: badgeText,
+                tone: badgeTone,
+                liveRegion: true,
               ),
-              const SizedBox(width: 4),
-            ],
-            stickyFooter: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
+            ),
+            const SizedBox(height: 10),
+            LoadingActionButton(
+              key: const ValueKey<String>('mobile-settings-ai-save-check'),
+              onPressed: _isTesting ? null : _testAndSaveConfig,
+              loading: _isTesting,
+              succeeded: _lastTestSucceeded,
+              label: copy.aiApiSave,
+              loadingLabel: copy.localized('正在检查', 'Checking'),
+              doneLabel: copy.localized('完成', 'Done'),
+              background: style.accentColor,
+              foreground: style.onAccentColor,
+              successBackground: palette.success,
+              successForeground: palette.onSuccess,
+              borderRadius: style.px(style.controlRadius),
+              minHeight: style.px(42),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            ),
+          ],
+        ),
+        children: <Widget>[
+          SettingsSectionLabel(
+            copy.localized('连接与模型', 'Connection & Model'),
+            topSpacing: 6,
+          ),
+          SettingsSectionFocus(
+            reveal: widget.revealFocus,
+            child: SettingsGroupCard(
               children: <Widget>[
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: SettingsStatusBadge(
-                    label: badgeText,
-                    tone: badgeTone,
-                    liveRegion: true,
+                SettingsFormFieldRow(
+                  label: copy.aiApiPresetLabel,
+                  child: SettingsDropdownField<_AiPresetOption>(
+                    fieldKey: const ValueKey<String>(
+                      'mobile-settings-ai-provider',
+                    ),
+                    formFieldKey: ValueKey<String>(
+                      'mobile-provider-${selectedPreset.id}',
+                    ),
+                    value: selectedPreset,
+                    items: presetOptions,
+                    labelOf: (_AiPresetOption option) => option.label,
+                    enabled: !_isTesting,
+                    onChanged: _applyPreset,
                   ),
                 ),
-                const SizedBox(height: 10),
-                LoadingActionButton(
-                  key: const ValueKey<String>('mobile-settings-ai-save-check'),
-                  onPressed: _isTesting ? null : _testAndSaveConfig,
-                  loading: _isTesting,
-                  succeeded: _lastTestSucceeded,
-                  label: copy.aiApiSave,
-                  loadingLabel: copy.localized('正在检查', 'Checking'),
-                  doneLabel: copy.localized('完成', 'Done'),
-                  background: style.accentColor,
-                  foreground: style.onAccentColor,
-                  successBackground: palette.success,
-                  successForeground: palette.onSuccess,
-                  borderRadius: style.px(style.controlRadius),
-                  minHeight: style.px(42),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 10,
+                SettingsAnimatedReveal(
+                  visible: selectedPreset.isCustom,
+                  child: SettingsFormFieldRow(
+                    label: copy.aiApiProviderNameLabel,
+                    child: SettingsTextField(
+                      fieldKey: const ValueKey<String>(
+                        'mobile-settings-ai-custom-provider',
+                      ),
+                      controller: _nameController,
+                      enabled: !_isTesting,
+                      hintText: copy.localized(
+                        '自定义供应商名称',
+                        'Custom provider name',
+                      ),
+                    ),
+                  ),
+                ),
+                SettingsFormFieldRow(
+                  label: copy.aiApiUrlLabel,
+                  helperText: managed
+                      ? copy.localized(
+                          '由当前登录环境自动分配',
+                          'Configured automatically by your signed-in environment',
+                        )
+                      : null,
+                  child: SettingsTextField(
+                    fieldKey: const ValueKey<String>(
+                      'mobile-settings-ai-base-url',
+                    ),
+                    controller: _urlController,
+                    enabled: !_isTesting && selectedPreset.isCustom,
+                    monospace: true,
+                    onChanged: _handleAiFieldChanged,
+                  ),
+                ),
+                SettingsAnimatedReveal(
+                  visible: !managed,
+                  child: SettingsFormFieldRow(
+                    label: copy.aiApiKeyLabel,
+                    child: SettingsTextField(
+                      fieldKey: const ValueKey<String>(
+                        'mobile-settings-ai-api-key',
+                      ),
+                      controller: _keyController,
+                      enabled: !_isTesting,
+                      obscureText: !_showApiKey,
+                      onChanged: _handleAiFieldChanged,
+                      trailing: IconButton(
+                        tooltip: _showApiKey
+                            ? copy.localized('隐藏 API Key', 'Hide API Key')
+                            : copy.localized('显示 API Key', 'Show API Key'),
+                        onPressed: _isTesting
+                            ? null
+                            : () => setState(() => _showApiKey = !_showApiKey),
+                        icon: AnimatedSwitcher(
+                          duration: style.duration(context),
+                          switchInCurve: style.animationCurve,
+                          switchOutCurve: Curves.easeIn,
+                          transitionBuilder: (child, animation) =>
+                              FadeTransition(
+                                opacity: animation,
+                                child: ScaleTransition(
+                                  scale: Tween<double>(
+                                    begin: 0.82,
+                                    end: 1.0,
+                                  ).animate(animation),
+                                  child: child,
+                                ),
+                              ),
+                          child: Icon(
+                            _showApiKey
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                            key: ValueKey<bool>(_showApiKey),
+                            size: 18,
+                            color: style.secondaryTextColor,
+                          ),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                  ),
+                ),
+                SettingsFormFieldRow(
+                  label: copy.aiApiModelLabel,
+                  helperText: modelHelper,
+                  helperTone: modelHelperTone,
+                  child: SettingsDropdownField<String>(
+                    fieldKey: const ValueKey<String>(
+                      'mobile-settings-ai-model',
+                    ),
+                    formFieldKey: ValueKey<String>(
+                      'mobile-model-${ref.read(aiConfigProvider.notifier).aiModelLoadState.name}-$_selectedModel-${models.length}',
+                    ),
+                    value:
+                        _selectedModel != null &&
+                            modelIds.contains(_selectedModel)
+                        ? _selectedModel
+                        : null,
+                    items: modelIds,
+                    labelOf: (String id) => modelLabels[id] ?? id,
+                    enabled: !_isTesting,
+                    hintText: modelHint,
+                    loading:
+                        ref.read(aiConfigProvider.notifier).aiModelLoadState ==
+                        AiModelLoadState.loading,
+                    onChanged: (String? model) {
+                      setState(() {
+                        _selectedModel = model;
+                        final List<AiReasoningEffort>? supported =
+                            AiModelPolicy.reasoningEfforts(model ?? '');
+                        if (supported != null &&
+                            !supported.contains(_selectedReasoningEffort)) {
+                          _selectedReasoningEffort =
+                              AiReasoningEffort.automatic;
+                        }
+                      });
+                    },
                   ),
                 ),
               ],
             ),
+          ),
+          SettingsSectionLabel(copy.localized('推理与速度', 'Speed & Reasoning')),
+          SettingsGroupCard(
             children: <Widget>[
-              SettingsSectionLabel(
-                copy.localized('连接与模型', 'Connection & Model'),
-                topSpacing: 6,
-              ),
-              SettingsSectionFocus(
-                reveal: widget.revealFocus,
-                child: SettingsGroupCard(
-                  children: <Widget>[
-                    SettingsFormFieldRow(
-                      label: copy.aiApiPresetLabel,
-                      child: SettingsDropdownField<_AiPresetOption>(
-                        fieldKey: const ValueKey<String>(
-                          'mobile-settings-ai-provider',
-                        ),
-                        formFieldKey: ValueKey<String>(
-                          'mobile-provider-${selectedPreset.id}',
-                        ),
-                        value: selectedPreset,
-                        items: presetOptions,
-                        labelOf: (_AiPresetOption option) => option.label,
-                        enabled: !_isTesting,
-                        onChanged: _applyPreset,
-                      ),
-                    ),
-                    SettingsAnimatedReveal(
-                      visible: selectedPreset.isCustom,
-                      child: SettingsFormFieldRow(
-                        label: copy.aiApiProviderNameLabel,
-                        child: SettingsTextField(
-                          fieldKey: const ValueKey<String>(
-                            'mobile-settings-ai-custom-provider',
-                          ),
-                          controller: _nameController,
-                          enabled: !_isTesting,
-                          hintText: copy.localized(
-                            '自定义供应商名称',
-                            'Custom provider name',
-                          ),
-                        ),
-                      ),
-                    ),
-                    SettingsFormFieldRow(
-                      label: copy.aiApiUrlLabel,
-                      helperText: managed
-                          ? copy.localized(
-                              '由当前登录环境自动分配',
-                              'Configured automatically by your signed-in environment',
-                            )
-                          : null,
-                      child: SettingsTextField(
-                        fieldKey: const ValueKey<String>(
-                          'mobile-settings-ai-base-url',
-                        ),
-                        controller: _urlController,
-                        enabled: !_isTesting && selectedPreset.isCustom,
-                        monospace: true,
-                        onChanged: _handleAiFieldChanged,
-                      ),
-                    ),
-                    SettingsAnimatedReveal(
-                      visible: !managed,
-                      child: SettingsFormFieldRow(
-                        label: copy.aiApiKeyLabel,
-                        child: SettingsTextField(
-                          fieldKey: const ValueKey<String>(
-                            'mobile-settings-ai-api-key',
-                          ),
-                          controller: _keyController,
-                          enabled: !_isTesting,
-                          obscureText: !_showApiKey,
-                          onChanged: _handleAiFieldChanged,
-                          trailing: IconButton(
-                            tooltip: _showApiKey
-                                ? copy.localized('隐藏 API Key', 'Hide API Key')
-                                : copy.localized('显示 API Key', 'Show API Key'),
-                            onPressed: _isTesting
-                                ? null
-                                : () => setState(
-                                    () => _showApiKey = !_showApiKey,
-                                  ),
-                            icon: AnimatedSwitcher(
-                              duration: style.duration(context),
-                              switchInCurve: style.animationCurve,
-                              switchOutCurve: Curves.easeIn,
-                              transitionBuilder: (child, animation) =>
-                                  FadeTransition(
-                                    opacity: animation,
-                                    child: ScaleTransition(
-                                      scale: Tween<double>(
-                                        begin: 0.82,
-                                        end: 1.0,
-                                      ).animate(animation),
-                                      child: child,
-                                    ),
-                                  ),
-                              child: Icon(
-                                _showApiKey
-                                    ? Icons.visibility_off_outlined
-                                    : Icons.visibility_outlined,
-                                key: ValueKey<bool>(_showApiKey),
-                                size: 18,
-                                color: style.secondaryTextColor,
-                              ),
-                            ),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ),
-                      ),
-                    ),
-                    SettingsFormFieldRow(
-                      label: copy.aiApiModelLabel,
-                      helperText: modelHelper,
-                      helperTone: modelHelperTone,
-                      child: SettingsDropdownField<String>(
-                        fieldKey: const ValueKey<String>(
-                          'mobile-settings-ai-model',
-                        ),
-                        formFieldKey: ValueKey<String>(
-                          'mobile-model-${controller.ai.aiModelLoadState.name}-$_selectedModel-${models.length}',
-                        ),
-                        value:
-                            _selectedModel != null &&
-                                modelIds.contains(_selectedModel)
-                            ? _selectedModel
-                            : null,
-                        items: modelIds,
-                        labelOf: (String id) => modelLabels[id] ?? id,
-                        enabled: !_isTesting,
-                        hintText: modelHint,
-                        loading:
-                            controller.ai.aiModelLoadState ==
-                            AiModelLoadState.loading,
-                        onChanged: (String? model) {
-                          setState(() {
-                            _selectedModel = model;
-                            final List<AiReasoningEffort>? supported =
-                                AiModelPolicy.reasoningEfforts(model ?? '');
-                            if (supported != null &&
-                                !supported.contains(_selectedReasoningEffort)) {
-                              _selectedReasoningEffort =
-                                  AiReasoningEffort.automatic;
-                            }
-                          });
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              SettingsSectionLabel(
-                copy.localized('推理与速度', 'Speed & Reasoning'),
-              ),
-              SettingsGroupCard(
-                children: <Widget>[
-                  SettingsFormFieldRow(
-                    label: copy.aiApiResponseSpeedLabel,
-                    helperWidget: SettingsAnimatedReveal(
-                      visible: isFast,
-                      includeLeadingDivider: false,
-                      child: Tooltip(
-                        message: copy.aiApiGenerationCompatibilityHint,
-                        child: Text(
-                          copy.aiApiResponseSpeedHint,
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.35,
-                            color: style.warningColor,
-                          ),
-                        ),
-                      ),
-                    ),
-                    child: SettingsSegmentedControl<AiResponseSpeed>(
-                      key: const ValueKey<String>('mobile-settings-ai-speed'),
-                      selectedValue: _selectedResponseSpeed,
-                      enabled: !_isTesting,
-                      expand: true,
-                      options: <SettingsSegmentOption<AiResponseSpeed>>[
-                        for (final AiResponseSpeed speed
-                            in AiResponseSpeed.selectableValues)
-                          SettingsSegmentOption<AiResponseSpeed>(
-                            value: speed,
-                            label: copy.aiApiResponseSpeedName(speed),
-                            highlightAccent: speed == AiResponseSpeed.fast,
-                          ),
-                      ],
-                      onChanged: (AiResponseSpeed value) =>
-                          setState(() => _selectedResponseSpeed = value),
-                    ),
-                  ),
-                  SettingsAnimatedReveal(
-                    visible: visibleReasoning.isNotEmpty,
-                    child: SettingsFormFieldRow(
-                      label: copy.aiApiReasoningEffortLabel,
-                      helperText:
-                          !supportedReasoning.contains(_selectedReasoningEffort)
-                          ? copy.aiApiReasoningUnsupported
-                          : null,
-                      helperTone: SettingsStatusTone.warning,
-                      child: SettingsSegmentedControl<AiReasoningEffort>(
-                        key: const ValueKey<String>(
-                          'mobile-settings-ai-reasoning',
-                        ),
-                        selectedValue:
-                            visibleReasoning.contains(_selectedReasoningEffort)
-                            ? _selectedReasoningEffort
-                            : null,
-                        enabled: !_isTesting,
-                        expand: true,
-                        options: <SettingsSegmentOption<AiReasoningEffort>>[
-                          for (final AiReasoningEffort effort
-                              in visibleReasoning)
-                            SettingsSegmentOption<AiReasoningEffort>(
-                              value: effort,
-                              label: copy.aiApiReasoningEffortName(effort),
-                            ),
-                        ],
-                        onChanged: (AiReasoningEffort value) =>
-                            setState(() => _selectedReasoningEffort = value),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (showCorsNotice) ...<Widget>[
-                const SizedBox(height: 10),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
+              SettingsFormFieldRow(
+                label: copy.aiApiResponseSpeedLabel,
+                helperWidget: SettingsAnimatedReveal(
+                  visible: isFast,
+                  includeLeadingDivider: false,
                   child: Tooltip(
-                    message: copy.localized(
-                      '请确认服务商允许浏览器跨域访问，或使用同源代理。',
-                      'Check that your provider allows browser cross-origin requests, or use a same-origin proxy.',
-                    ),
+                    message: copy.aiApiGenerationCompatibilityHint,
                     child: Text(
-                      copy.localized(
-                        '跨域访问可能受限 ⓘ',
-                        'Cross-origin access may be restricted ⓘ',
-                      ),
+                      copy.aiApiResponseSpeedHint,
                       style: TextStyle(
                         fontSize: 12,
-                        color: style.secondaryTextColor,
+                        height: 1.35,
+                        color: style.warningColor,
                       ),
                     ),
                   ),
                 ),
-              ],
+                child: SettingsSegmentedControl<AiResponseSpeed>(
+                  key: const ValueKey<String>('mobile-settings-ai-speed'),
+                  selectedValue: _selectedResponseSpeed,
+                  enabled: !_isTesting,
+                  expand: true,
+                  options: <SettingsSegmentOption<AiResponseSpeed>>[
+                    for (final AiResponseSpeed speed
+                        in AiResponseSpeed.selectableValues)
+                      SettingsSegmentOption<AiResponseSpeed>(
+                        value: speed,
+                        label: copy.aiApiResponseSpeedName(speed),
+                        highlightAccent: speed == AiResponseSpeed.fast,
+                      ),
+                  ],
+                  onChanged: (AiResponseSpeed value) =>
+                      setState(() => _selectedResponseSpeed = value),
+                ),
+              ),
+              SettingsAnimatedReveal(
+                visible: visibleReasoning.isNotEmpty,
+                child: SettingsFormFieldRow(
+                  label: copy.aiApiReasoningEffortLabel,
+                  helperText:
+                      !supportedReasoning.contains(_selectedReasoningEffort)
+                      ? copy.aiApiReasoningUnsupported
+                      : null,
+                  helperTone: SettingsStatusTone.warning,
+                  child: SettingsSegmentedControl<AiReasoningEffort>(
+                    key: const ValueKey<String>('mobile-settings-ai-reasoning'),
+                    selectedValue:
+                        visibleReasoning.contains(_selectedReasoningEffort)
+                        ? _selectedReasoningEffort
+                        : null,
+                    enabled: !_isTesting,
+                    expand: true,
+                    options: <SettingsSegmentOption<AiReasoningEffort>>[
+                      for (final AiReasoningEffort effort in visibleReasoning)
+                        SettingsSegmentOption<AiReasoningEffort>(
+                          value: effort,
+                          label: copy.aiApiReasoningEffortName(effort),
+                        ),
+                    ],
+                    onChanged: (AiReasoningEffort value) =>
+                        setState(() => _selectedReasoningEffort = value),
+                  ),
+                ),
+              ),
             ],
           ),
-        );
-      },
+          if (showCorsNotice) ...<Widget>[
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Tooltip(
+                message: copy.localized(
+                  '请确认服务商允许浏览器跨域访问，或使用同源代理。',
+                  'Check that your provider allows browser cross-origin requests, or use a same-origin proxy.',
+                ),
+                child: Text(
+                  copy.localized(
+                    '跨域访问可能受限 ⓘ',
+                    'Cross-origin access may be restricted ⓘ',
+                  ),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: style.secondaryTextColor,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
 
-class _MobileDataConnectionsPage extends StatefulWidget {
+class _MobileDataConnectionsPage extends ConsumerStatefulWidget {
   const _MobileDataConnectionsPage({
-    required this.controller,
     required this.transfer,
     required this.onImported,
   });
 
-  final AppController controller;
   final SettingsTransferService transfer;
   final VoidCallback onImported;
 
   @override
-  State<_MobileDataConnectionsPage> createState() =>
+  ConsumerState<_MobileDataConnectionsPage> createState() =>
       _MobileDataConnectionsPageState();
 }
 
 class _MobileDataConnectionsPageState
-    extends State<_MobileDataConnectionsPage> {
+    extends ConsumerState<_MobileDataConnectionsPage> {
   bool _isTestingAssets = false;
 
   Future<void> _testAssets() async {
     if (_isTestingAssets) return;
     setState(() => _isTestingAssets = true);
     try {
-      await widget.controller.connectivity.refreshAssetAccessStatus();
+      await ref
+          .read(serviceConnectivityProvider.notifier)
+          .refreshAssetAccessStatus();
       if (!mounted) return;
       final bool available =
-          widget.controller.connectivity.assetConnectivityStatus.state ==
+          ref
+              .read(serviceConnectivityProvider.notifier)
+              .assetConnectivityStatus
+              .state ==
           ConnectivityState.success;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            widget.controller.connectivity.assetConnectivityStatus.message,
+            ref
+                .read(serviceConnectivityProvider.notifier)
+                .assetConnectivityStatus
+                .message,
           ),
           backgroundColor: available
               ? AppPalette.of(context).success
@@ -1369,144 +1396,131 @@ class _MobileDataConnectionsPageState
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: widget.controller,
-      builder: (BuildContext context, Widget? _) {
-        final AppController controller = widget.controller;
-        final AppCopy copy = controller.copy;
-        final AppPalette palette = AppPalette.of(context);
-        final SettingsKitStyle style = _mobileSettingsKitStyle(context);
-        final ConnectivityState accessState =
-            controller.connectivity.assetConnectivityStatus.state;
-        final SettingsStatusTone accessTone = switch (accessState) {
-          ConnectivityState.success => SettingsStatusTone.success,
-          ConnectivityState.loading => SettingsStatusTone.info,
-          ConnectivityState.warning => SettingsStatusTone.warning,
-          ConnectivityState.failure => SettingsStatusTone.error,
-          ConnectivityState.unknown => SettingsStatusTone.neutral,
-        };
-        final webDav = widget.transfer.webDav;
-        final String? webDavStatus = webDav == null
-            ? null
-            : webDav.saved.baseUrl.trim().isNotEmpty
-            ? copy.localized('已配置', 'Configured')
-            : copy.localized('未配置', 'Not set');
+    ref.watch(appLanguageProvider);
+    ref.watch(serviceConnectivityProvider);
 
-        return SettingsKitScope(
-          style: style,
-          child: SettingsSubPageScaffold(
-            scaffoldKey: const ValueKey<String>('mobile-settings-data-page'),
-            title: copy.localized('资料源与连接', 'Sources & connections'),
-            backgroundColor: palette.pageBackground,
-            children: <Widget>[
-              SettingsSectionLabel(
-                copy.localized('公开资料访问', 'Public resource access'),
-                topSpacing: 6,
-              ),
-              SettingsGroupCard(
-                footer: SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    key: const ValueKey<String>('mobile-settings-test-sources'),
-                    onPressed: _isTestingAssets ? null : _testAssets,
-                    icon: AnimatedSwitcher(
-                      duration: style.duration(context),
-                      switchInCurve: style.animationCurve,
-                      switchOutCurve: Curves.easeIn,
-                      transitionBuilder: (child, animation) => FadeTransition(
-                        opacity: animation,
-                        child: ScaleTransition(
-                          scale: Tween<double>(
-                            begin: 0.78,
-                            end: 1.0,
-                          ).animate(animation),
-                          child: child,
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
+    final AppPalette palette = AppPalette.of(context);
+    final SettingsKitStyle style = _mobileSettingsKitStyle(context);
+    final ConnectivityState accessState = ref
+        .read(serviceConnectivityProvider.notifier)
+        .assetConnectivityStatus
+        .state;
+    final SettingsStatusTone accessTone = switch (accessState) {
+      ConnectivityState.success => SettingsStatusTone.success,
+      ConnectivityState.loading => SettingsStatusTone.info,
+      ConnectivityState.warning => SettingsStatusTone.warning,
+      ConnectivityState.failure => SettingsStatusTone.error,
+      ConnectivityState.unknown => SettingsStatusTone.neutral,
+    };
+    final webDav = widget.transfer.webDav;
+    final String? webDavStatus = webDav == null
+        ? null
+        : webDav.saved.baseUrl.trim().isNotEmpty
+        ? copy.localized('已配置', 'Configured')
+        : copy.localized('未配置', 'Not set');
+
+    return SettingsKitScope(
+      style: style,
+      child: SettingsSubPageScaffold(
+        scaffoldKey: const ValueKey<String>('mobile-settings-data-page'),
+        title: copy.localized('资料源与连接', 'Sources & connections'),
+        backgroundColor: palette.pageBackground,
+        children: <Widget>[
+          SettingsSectionLabel(
+            copy.localized('公开资料访问', 'Public resource access'),
+            topSpacing: 6,
+          ),
+          SettingsGroupCard(
+            footer: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: const ValueKey<String>('mobile-settings-test-sources'),
+                onPressed: _isTestingAssets ? null : _testAssets,
+                icon: AnimatedSwitcher(
+                  duration: style.duration(context),
+                  switchInCurve: style.animationCurve,
+                  switchOutCurve: Curves.easeIn,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: ScaleTransition(
+                      scale: Tween<double>(
+                        begin: 0.78,
+                        end: 1.0,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  ),
+                  child: _isTestingAssets
+                      ? SizedBox.square(
+                          key: const ValueKey<String>('mobile-src-loading'),
+                          dimension: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.8,
+                            color: style.accentColor,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.refresh_rounded,
+                          key: ValueKey<String>('mobile-src-idle'),
+                          size: 17,
                         ),
-                      ),
-                      child: _isTestingAssets
-                          ? SizedBox.square(
-                              key: const ValueKey<String>('mobile-src-loading'),
-                              dimension: 15,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 1.8,
-                                color: style.accentColor,
-                              ),
-                            )
-                          : const Icon(
-                              Icons.refresh_rounded,
-                              key: ValueKey<String>('mobile-src-idle'),
-                              size: 17,
-                            ),
-                    ),
-                    label: Text(copy.assetTest),
-                    style: style.outlinedButtonStyle(context),
-                  ),
                 ),
-                children: <Widget>[
-                  SettingsNavRow(
-                    key: const ValueKey<String>('resource-access-summary'),
-                    title: copy.assetStatusTitle,
-                    subtitle:
-                        controller
-                            .connectivity
-                            .assetConnectivityStatus
-                            .message
-                            .isNotEmpty
-                        ? controller
-                              .connectivity
-                              .assetConnectivityStatus
-                              .message
-                        : null,
-                    trailingBadge: SettingsStatusBadge(
-                      label: ResourceAccessSummary.statusLabel(
-                        controller,
-                        accessState,
-                      ),
-                      tone: accessTone,
-                      compact: true,
-                    ),
-                    showChevron: false,
-                    onTap: () => ResourceAccessSummary.showDetailsDialog(
-                      context,
-                      controller,
-                    ),
-                  ),
-                  SettingsNavRow(
-                    title: copy.localized(
-                      '查看各资源源明细',
-                      'Inspect resource sources',
-                    ),
-                    onTap: () => ResourceAccessSummary.showDetailsDialog(
-                      context,
-                      controller,
-                    ),
-                  ),
-                ],
+                label: Text(copy.assetTest),
+                style: style.outlinedButtonStyle(context),
               ),
-              if (webDav != null) ...<Widget>[
-                SettingsSectionLabel(
-                  copy.localized('私有备用连接', 'Private backup connection'),
+            ),
+            children: <Widget>[
+              SettingsNavRow(
+                key: const ValueKey<String>('resource-access-summary'),
+                title: copy.assetStatusTitle,
+                subtitle:
+                    ref
+                        .read(serviceConnectivityProvider.notifier)
+                        .assetConnectivityStatus
+                        .message
+                        .isNotEmpty
+                    ? ref
+                          .read(serviceConnectivityProvider.notifier)
+                          .assetConnectivityStatus
+                          .message
+                    : null,
+                trailingBadge: SettingsStatusBadge(
+                  label: ResourceAccessSummary.statusLabel(ref, accessState),
+                  tone: accessTone,
+                  compact: true,
                 ),
-                SettingsGroupCard(
-                  children: <Widget>[
-                    SettingsNavRow(
-                      key: const ValueKey<String>(
-                        'mobile-settings-webdav-connection',
-                      ),
-                      title: copy.localized(
-                        'WebDAV 备用连接',
-                        'WebDAV backup connection',
-                      ),
-                      valueText: webDavStatus,
-                      onTap: _editResourceConnection,
-                    ),
-                  ],
-                ),
-              ],
+                showChevron: false,
+                onTap: () => ResourceAccessSummary.showDetailsDialog(context),
+              ),
+              SettingsNavRow(
+                title: copy.localized('查看各资源源明细', 'Inspect resource sources'),
+                onTap: () => ResourceAccessSummary.showDetailsDialog(context),
+              ),
             ],
           ),
-        );
-      },
+          if (webDav != null) ...<Widget>[
+            SettingsSectionLabel(
+              copy.localized('私有备用连接', 'Private backup connection'),
+            ),
+            SettingsGroupCard(
+              children: <Widget>[
+                SettingsNavRow(
+                  key: const ValueKey<String>(
+                    'mobile-settings-webdav-connection',
+                  ),
+                  title: copy.localized(
+                    'WebDAV 备用连接',
+                    'WebDAV backup connection',
+                  ),
+                  valueText: webDavStatus,
+                  onTap: _editResourceConnection,
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

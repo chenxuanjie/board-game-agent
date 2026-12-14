@@ -1,16 +1,18 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../app/state/workspace_lifecycle.dart';
 import '../../settings/services/preferences_service.dart';
+import '../../settings/state/app_settings_provider.dart';
 import '../models/game_info.dart';
 import '../models/game_ranking_entry.dart';
 import '../models/game_vote_record.dart';
-import '../services/game_vote_service.dart';
-import '../services/remote_game_vote_store.dart';
-import '../services/national_day_list_controller.dart';
 import '../services/game_favorite_ranker.dart';
-import '../../settings/state/app_settings_provider.dart';
+import '../services/game_vote_service.dart';
+import '../services/national_day_list_controller.dart';
+import '../services/remote_game_vote_store.dart';
 import 'catalog_provider.dart';
 import 'favorites_provider.dart';
 
@@ -18,7 +20,6 @@ typedef RankingHooks = ({
   GameVoteService? guestVotes,
   RemoteGameVoteStore? Function()? remote,
   String? Function()? remoteScope,
-  VoidCallback changed,
 });
 final rankingHooksProvider = Provider<RankingHooks?>((ref) => null);
 final rankingsProvider = Provider((ref) {
@@ -75,7 +76,10 @@ final class Rankings implements ScopedWorkParticipant {
   PreferencesService get _preferencesService => scope.preferences;
   RemoteGameVoteStore? Function()? get _favoriteRemoteProvider => hooks?.remote;
   String? Function()? get _favoriteScopeProvider => hooks?.remoteScope;
-  void _notifyListeners() => hooks?.changed();
+  void _notifyListeners() {
+    if (ref.mounted) ref.notifyListeners();
+  }
+
   List<GameInfo> get games => ref.read(catalogSnapshotProvider);
   bool get hasGames => games.isNotEmpty;
   void dispose() {

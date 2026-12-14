@@ -11,26 +11,23 @@ class _ContentDesignPreferences extends PreferencesService {
   Future<void> saveFavoriteGames(Iterable<FavoriteGameRecord> records) async {}
 }
 
-class _ContentDesignController extends AppController {
-  _ContentDesignController()
-    : super(
-        preferencesService: _ContentDesignPreferences(),
-        aiService: _UnusedAiService(),
-        gameManifestService: FixtureGameManifestService(),
-        remoteAssetService: EmptyAssetCache(),
-        speechService: SpeechService(),
-        ttsService: UnavailableTts(),
-        providerOverrides: [
-          conversationListProvider.overrideWith(
-            (ref) => _DesignHistory(
-              ref,
-              ref.watch(activeAccountScopeProvider),
-              ref.watch(assistantServicesProvider),
-            ),
-          ),
-        ],
-      );
-}
+ProviderContainer _createContentDesignWorkspace() => createTestWorkspace(
+  preferencesService: _ContentDesignPreferences(),
+  aiService: _UnusedAiService(),
+  gameManifestService: FixtureGameManifestService(),
+  remoteAssetService: EmptyAssetCache(),
+  speechService: SpeechService(),
+  ttsService: UnavailableTts(),
+  providerOverrides: [
+    conversationListProvider.overrideWith(
+      (ref) => _DesignHistory(
+        ref,
+        ref.watch(activeAccountScopeProvider),
+        ref.watch(assistantServicesProvider),
+      ),
+    ),
+  ],
+);
 
 class _DesignHistory extends Conversations {
   _DesignHistory(super.ref, super.scope, super.services);
@@ -64,7 +61,7 @@ void _registerContentDesignTests() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    final controller = _ContentDesignController();
+    final controller = _createContentDesignWorkspace();
     addTearDown(controller.dispose);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     rootBundle.clear();
@@ -83,16 +80,19 @@ void _registerContentDesignTests() {
             'Design verification: $width / $scale / ${palette.nameEn}',
           );
           await tester.pumpWidget(
-            MaterialApp(
-              key: UniqueKey(),
-              theme: AppTheme.buildTheme(palette),
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: TextScaler.linear(scale)),
-                child: child!,
+            UncontrolledProviderScope(
+              container: controller,
+              child: MaterialApp(
+                key: UniqueKey(),
+                theme: AppTheme.buildTheme(palette),
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: TextScaler.linear(scale)),
+                  child: child!,
+                ),
+                home: HomeScreen(onOpenAbout: () {}),
               ),
-              home: HomeScreen(controller: controller, onOpenAbout: () {}),
             ),
           );
           await tester.pumpAndSettle();
@@ -263,7 +263,7 @@ void _registerContentDesignTests() {
     'mobile detail title inherits theme font and scales with system text size',
     (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final controller = _ContentDesignController();
+      final controller = _createContentDesignWorkspace();
       addTearDown(controller.dispose);
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.runAsync(controller.catalog.reloadGames);
@@ -274,15 +274,18 @@ void _registerContentDesignTests() {
         for (final scale in [1.0, 1.5, 2.0]) {
           await tester.binding.setSurfaceSize(Size(width, 844));
           await tester.pumpWidget(
-            MaterialApp(
-              theme: AppTheme.buildTheme(PaletteRegistry.warmwoodStudy),
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: TextScaler.linear(scale)),
-                child: child!,
+            UncontrolledProviderScope(
+              container: controller,
+              child: MaterialApp(
+                theme: AppTheme.buildTheme(PaletteRegistry.warmwoodStudy),
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: TextScaler.linear(scale)),
+                  child: child!,
+                ),
+                home: GameDetailScreen(game: game),
               ),
-              home: GameDetailScreen(controller: controller, game: game),
             ),
           );
           await tester.pumpAndSettle();
@@ -312,7 +315,7 @@ void _registerContentDesignTests() {
     'mobile settings separates theme and public library cards across themes',
     (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final controller = _ContentDesignController();
+      final controller = _createContentDesignWorkspace();
       addTearDown(controller.dispose);
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.runAsync(controller.catalog.reloadGames);
@@ -322,11 +325,11 @@ void _registerContentDesignTests() {
         for (final width in [320.0, 390.0]) {
           await tester.binding.setSurfaceSize(Size(width, 844));
           await tester.pumpWidget(
-            MaterialApp(
-              theme: AppTheme.buildTheme(palette),
-              home: MobileSettingsScreen(
-                controller: controller,
-                onOpenAbout: () {},
+            UncontrolledProviderScope(
+              container: controller,
+              child: MaterialApp(
+                theme: AppTheme.buildTheme(palette),
+                home: MobileSettingsScreen(onOpenAbout: () {}),
               ),
             ),
           );

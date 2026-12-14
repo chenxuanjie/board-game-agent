@@ -1,21 +1,23 @@
-import '../../features/community/state/game_comments_provider.dart';
-import 'workspace_consumer.dart';
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/color_scheme_option.dart';
-import '../../core/theme/app_motion.dart';
 import '../../features/community/models/game_comment.dart';
 import '../../features/community/services/game_comments_service.dart';
-import 'account_scope.dart';
+import '../../features/community/state/game_comments_provider.dart';
+import '../../features/identity/state/account_runtime.dart';
 import 'account_screen.dart';
-import 'app_modals.dart';
 import 'app_failure_notice.dart';
+import 'app_modals.dart';
 import 'favorite_feedback.dart';
 
 /// Both platforms share comment state and actions; only entry/composition vary.
-class GameCommentsPanel extends StatelessWidget {
+class GameCommentsPanel extends ConsumerWidget {
   const GameCommentsPanel({
     super.key,
     required this.gameSlug,
@@ -31,8 +33,8 @@ class GameCommentsPanel extends StatelessWidget {
   final GameCommentsService? service;
   final String? recentCommentId;
   @override
-  Widget build(BuildContext context) {
-    final account = AccountScope.maybeOf(context);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(accountStatusProvider)?.actions;
     if (service != null || account == null) {
       return _CommentBody(
         panel: this,
@@ -40,8 +42,7 @@ class GameCommentsPanel extends StatelessWidget {
         key: ObjectKey(service),
       );
     }
-    return WorkspaceConsumer(
-      container: account.providers,
+    return Consumer(
       builder: (context, ref, _) {
         final source = ref.watch(commentsControllerProvider);
         final page = ref.watch(gameCommentsProvider(gameSlug));
@@ -59,7 +60,7 @@ class GameCommentsPanel extends StatelessWidget {
   }
 }
 
-class _CommentBody extends StatefulWidget {
+class _CommentBody extends ConsumerStatefulWidget {
   const _CommentBody({
     super.key,
     required this.panel,
@@ -70,10 +71,10 @@ class _CommentBody extends StatefulWidget {
   final GameCommentsService? source;
   final List<GameComment>? publicRows;
   @override
-  State<_CommentBody> createState() => _GameCommentsPanelState();
+  ConsumerState<_CommentBody> createState() => _GameCommentsPanelState();
 }
 
-class _GameCommentsPanelState extends State<_CommentBody> {
+class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
   GameCommentsService? get _service => widget.source;
   bool _latest = false;
   bool _refreshRequested = false;
@@ -408,10 +409,12 @@ class _GameCommentsPanelState extends State<_CommentBody> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(accountStatusProvider);
+
     final palette = AppPalette.of(context);
     final service = _service;
     if (service == null) {
-      final account = AccountScope.maybeOf(context);
+      final account = ref.read(accountStatusProvider)?.actions;
       final unavailable = account != null && !account.supportsSignIn;
       final webUnavailable = account?.usesWebAccount == true;
       return Padding(
@@ -1131,7 +1134,7 @@ class _CommentLoadingPlaceholderState extends State<_CommentLoadingPlaceholder>
   }
 }
 
-class GameCommentsPage extends StatefulWidget {
+class GameCommentsPage extends ConsumerStatefulWidget {
   const GameCommentsPage({
     super.key,
     required this.gameSlug,
@@ -1143,10 +1146,10 @@ class GameCommentsPage extends StatefulWidget {
   final String? rootId;
   final GameCommentsService? service;
   @override
-  State<GameCommentsPage> createState() => _GameCommentsPageState();
+  ConsumerState<GameCommentsPage> createState() => _GameCommentsPageState();
 }
 
-class _GameCommentsPageState extends State<GameCommentsPage> {
+class _GameCommentsPageState extends ConsumerState<GameCommentsPage> {
   String? _freshId;
   final _scroll = ScrollController();
   @override
@@ -1161,8 +1164,11 @@ class _GameCommentsPageState extends State<GameCommentsPage> {
   GameCommentsService? get service => widget.service;
   @override
   Widget build(BuildContext context) {
+    ref.watch(accountStatusProvider);
+
     final active =
-        service ?? AccountScope.maybeOf(context)?.commentController.service;
+        service ??
+        ref.read(accountStatusProvider)?.actions.commentController.service;
     final replyTarget = rootId == null
         ? null
         : active?.projection

@@ -1,48 +1,45 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../features/games/models/game_info.dart';
-import '../../app/state/app_controller.dart';
 import '../../core/localization/app_copy.dart';
+import '../../features/games/models/game_info.dart';
+import '../../features/games/state/favorites_provider.dart';
+import '../../features/settings/state/app_settings_provider.dart';
 import 'games_pane.dart';
 import 'theme.dart';
 
-class DesktopFavoritesPane extends StatelessWidget {
+class DesktopFavoritesPane extends ConsumerWidget {
   const DesktopFavoritesPane({
     super.key,
-    required this.controller,
     required this.showPreview,
     required this.onNavigate,
     required this.onOpenGame,
     required this.onToggleFavorite,
   });
 
-  final AppController controller;
   final bool showPreview;
   final ValueChanged<String> onNavigate;
   final ValueChanged<GameInfo> onOpenGame;
   final ValueChanged<GameInfo> onToggleFavorite;
 
   @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, _) {
-        final games = controller.favorites.favoriteGames;
-        if (games.isEmpty) {
-          return _FavoritesEmptyState(
-            copy: controller.copy,
-            onOpenLibrary: () => onNavigate('games'),
-          );
-        }
-        return DesktopGamesPane(
-          controller: controller,
-          sourceGames: games,
-          showPreview: showPreview,
-          onNavigate: onNavigate,
-          onOpenGame: onOpenGame,
-          onToggleFavorite: onToggleFavorite,
-        );
-      },
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appLanguageProvider);
+    ref.watch(favoritesProvider);
+
+    final games = ref.read(favoritesProvider.notifier).favoriteGames;
+    if (games.isEmpty) {
+      return _FavoritesEmptyState(
+        copy: ref.read(appSettingsProvider.notifier).copy,
+        onOpenLibrary: () => onNavigate('games'),
+      );
+    }
+    return DesktopGamesPane(
+      sourceGames: games,
+      showPreview: showPreview,
+      onNavigate: onNavigate,
+      onOpenGame: onOpenGame,
+      onToggleFavorite: onToggleFavorite,
     );
   }
 }

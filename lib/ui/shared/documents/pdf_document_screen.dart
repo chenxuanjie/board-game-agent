@@ -2,32 +2,32 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfrx/pdfrx.dart';
 
-import '../../../app/state/app_controller.dart';
 import '../../../core/localization/app_copy.dart';
 import '../../../core/theme/app_palette.dart';
+import '../../../features/library/state/document_resolver_provider.dart';
+import '../../../features/settings/state/app_settings_provider.dart';
 import 'document_failure_view.dart';
 
-class PdfDocumentScreen extends StatefulWidget {
+class PdfDocumentScreen extends ConsumerStatefulWidget {
   const PdfDocumentScreen({
     super.key,
-    required this.controller,
     required this.remotePath,
     required this.title,
     this.initialPage = 1,
   });
 
-  final AppController controller;
   final String remotePath;
   final String title;
   final int initialPage;
 
   @override
-  State<PdfDocumentScreen> createState() => _PdfDocumentScreenState();
+  ConsumerState<PdfDocumentScreen> createState() => _PdfDocumentScreenState();
 }
 
-class _PdfDocumentScreenState extends State<PdfDocumentScreen> {
+class _PdfDocumentScreenState extends ConsumerState<PdfDocumentScreen> {
   final PdfViewerController _pdfController = PdfViewerController();
   late Future<String?> _localPathFuture;
   late Future<List<int>?> _webBytesFuture;
@@ -46,8 +46,7 @@ class _PdfDocumentScreenState extends State<PdfDocumentScreen> {
   @override
   void didUpdateWidget(covariant PdfDocumentScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller ||
-        oldWidget.remotePath != widget.remotePath) {
+    if (oldWidget.remotePath != widget.remotePath) {
       _viewerRevision++;
       _loadDocument();
     }
@@ -61,7 +60,9 @@ class _PdfDocumentScreenState extends State<PdfDocumentScreen> {
     _currentPage = _initialPage;
     _totalPages = 0;
     if (kIsWeb) {
-      _webUri = widget.controller.documents.documentUri(widget.remotePath);
+      _webUri = ref
+          .read(documentResolverProvider)
+          .documentUri(widget.remotePath);
       if (_webUri != null) {
         _documentRef = PdfDocumentRefUri(
           _webUri!,
@@ -70,14 +71,14 @@ class _PdfDocumentScreenState extends State<PdfDocumentScreen> {
           timeout: const Duration(seconds: 20),
         );
       } else {
-        _webBytesFuture = widget.controller.documents.loadDocumentBytes(
-          widget.remotePath,
-        );
+        _webBytesFuture = ref
+            .read(documentResolverProvider)
+            .loadDocumentBytes(widget.remotePath);
       }
     } else {
-      _localPathFuture = widget.controller.documents.cacheDocument(
-        widget.remotePath,
-      );
+      _localPathFuture = ref
+          .read(documentResolverProvider)
+          .cacheDocument(widget.remotePath);
     }
   }
 
@@ -91,8 +92,10 @@ class _PdfDocumentScreenState extends State<PdfDocumentScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(appLanguageProvider);
+
     final palette = AppPalette.of(context);
-    final copy = widget.controller.copy;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     return Scaffold(
       appBar: AppBar(title: Text(widget.title)),
       backgroundColor: palette.pageBackground,

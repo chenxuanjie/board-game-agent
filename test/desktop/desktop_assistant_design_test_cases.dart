@@ -44,18 +44,18 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         );
         addTearDown(() => tester.binding.setSurfaceSize(null));
         await tester.pumpWidget(
-          MaterialApp(
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(disableAnimations: true),
-              child: child!,
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(disableAnimations: true),
+                child: child!,
+              ),
+              theme: AppTheme.buildTheme(controller.palette),
+              home: mobile
+                  ? AssistantChatScreen(useGlobalMode: true)
+                  : Scaffold(body: DesktopAssistantPane()),
             ),
-            theme: AppTheme.buildTheme(controller.palette),
-            home: mobile
-                ? AssistantChatScreen(
-                    controller: controller,
-                    useGlobalMode: true,
-                  )
-                : Scaffold(body: DesktopAssistantPane(controller: controller)),
           ),
         );
         await tester.pumpAndSettle();
@@ -129,8 +129,8 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       await pumpUntilLocalCommit(tester, () => ai.streams.isNotEmpty);
       await tester.pump(const Duration(milliseconds: 100));
       var globalChanges = 0, contentChanges = 0;
-      controller.addListener(() => globalChanges++);
-      controller.providers.listen(
+      controller.listen(conversationListProvider, (_, _) => globalChanges++);
+      controller.listen(
         streamingReplyProvider(controller.history.selectedConversationId!),
         (_, _) => contentChanges++,
       );
@@ -213,15 +213,17 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
           addTearDown(() => tester.binding.setSurfaceSize(null));
           var configureCalls = 0;
           await tester.pumpWidget(
-            MaterialApp(
-              theme: AppTheme.buildTheme(controller.palette),
-              home: Scaffold(
-                body: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: AssistantModelSelector(
-                    controller: controller,
-                    enabled: true,
-                    onConfigureAi: () => configureCalls++,
+            UncontrolledProviderScope(
+              container: controller,
+              child: MaterialApp(
+                theme: AppTheme.buildTheme(controller.palette),
+                home: Scaffold(
+                  body: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: AssistantModelSelector(
+                      enabled: true,
+                      onConfigureAi: () => configureCalls++,
+                    ),
                   ),
                 ),
               ),
@@ -445,7 +447,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
   _assistantDesignTest(
     'resource access shows the application service on demand',
     (tester) async {
-      final controller = _SourcePreviewController();
+      final controller = _createSourcePreviewWorkspace();
       await controller.connectivity.refreshAssetAccessStatus();
       addTearDown(controller.dispose);
       final webDav = WebDavSettingsController(
@@ -731,7 +733,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
     'answer choice persists, rolls back failure and allows retry',
     (tester) async {
       final preferences = _ControlledAnswerPreferences();
-      final controller = AppController(
+      final controller = createTestWorkspace(
         preferencesService: preferences,
         aiService: _FakeAiService(),
         conversationStore: MemoryConversationStore(),
@@ -833,7 +835,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
     'favorite feedback shows intent immediately, guards duplicate presses and reports rollback',
     (tester) async {
       final preferences = _ControlledFavoritePreferences();
-      final controller = AppController(
+      final controller = createTestWorkspace(
         preferencesService: preferences,
         aiService: _FakeAiService(),
         conversationStore: MemoryConversationStore(),
@@ -846,14 +848,11 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       addTearDown(controller.dispose);
       final game = controller.games.first;
       await tester.pumpWidget(
-        MaterialApp(
-          theme: buildDesktopTheme(),
-          home: Scaffold(
-            body: AnimatedBuilder(
-              animation: controller,
-              builder: (context, _) =>
-                  FavoriteToggleButton(controller: controller, game: game),
-            ),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: buildDesktopTheme(),
+            home: Scaffold(body: FavoriteToggleButton(game: game)),
           ),
         ),
       );
@@ -961,16 +960,17 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
           context.controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
         );
         await tester.pumpWidget(
-          MaterialApp(
-            theme: buildDesktopTheme(),
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(1.25)),
-              child: child!,
-            ),
-            home: Scaffold(
-              body: DesktopAssistantPane(controller: context.controller),
+          UncontrolledProviderScope(
+            container: context.controller,
+            child: MaterialApp(
+              theme: buildDesktopTheme(),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(1.25)),
+                child: child!,
+              ),
+              home: Scaffold(body: DesktopAssistantPane()),
             ),
           ),
         );
@@ -1032,7 +1032,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
   _assistantDesignTest('new chat isolates a draft and history restores it', (
     tester,
   ) async {
-    final controller = AppController(
+    final controller = createTestWorkspace(
       preferencesService: _InMemoryPreferencesService(),
       aiService: _FakeAiService(),
       conversationStore: MemoryConversationStore(),
@@ -1214,17 +1214,14 @@ class _NextSendAi extends _FakeAiService {
   }
 }
 
-class _SourcePreviewController extends AppController {
-  _SourcePreviewController()
-    : super(
-        preferencesService: _InMemoryPreferencesService(),
-        aiService: _FakeAiService(),
-        gameManifestService: FixtureGameManifestService(),
-        speechService: SpeechService(),
-        ttsService: UnavailableTts(),
-        remoteAssetService: _PreviewAssets(),
-      );
-}
+ProviderContainer _createSourcePreviewWorkspace() => createTestWorkspace(
+  preferencesService: _InMemoryPreferencesService(),
+  aiService: _FakeAiService(),
+  gameManifestService: FixtureGameManifestService(),
+  speechService: SpeechService(),
+  ttsService: UnavailableTts(),
+  remoteAssetService: _PreviewAssets(),
+);
 
 class _PreviewAssets extends OfflineAssets {
   @override

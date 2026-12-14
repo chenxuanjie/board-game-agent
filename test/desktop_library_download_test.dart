@@ -1,26 +1,28 @@
-import 'support/asset_fakes.dart';
-import 'support/catalog_fixture.dart';
 import 'dart:io';
 
 import 'package:app_ai_assistant/model_access.dart';
+import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/features/assistant/models/ai_answer_mode.dart';
 import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
-import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/features/assistant/models/answer_source.dart';
-import 'package:board_game_agent/features/library/models/asset_source_config.dart';
 import 'package:board_game_agent/features/assistant/models/board_game_ai_answer.dart';
-import 'package:board_game_agent/features/library/models/cached_asset.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
-import 'package:board_game_agent/features/library/models/desktop_library_resource.dart';
-import 'package:board_game_agent/features/games/models/game_info.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
-import 'package:board_game_agent/features/settings/services/preferences_service.dart';
-import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
 import 'package:board_game_agent/features/assistant/services/tts_service.dart';
-import 'package:board_game_agent/app/state/app_controller.dart';
+import 'package:board_game_agent/features/games/models/game_info.dart';
+import 'package:board_game_agent/features/library/models/asset_source_config.dart';
+import 'package:board_game_agent/features/library/models/cached_asset.dart';
+import 'package:board_game_agent/features/library/models/desktop_library_resource.dart';
+import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
+import 'package:board_game_agent/features/settings/services/preferences_service.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/asset_fakes.dart';
+import 'support/catalog_fixture.dart';
+import 'support/workspace_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -33,7 +35,7 @@ void main() {
     final File source = File('${tempDirectory.path}/rulebook_en.pdf');
     await source.writeAsBytes(<int>[1, 2, 3], flush: true);
     final _DownloadAssetService remote = _DownloadAssetService(source);
-    final AppController controller = AppController(
+    final ProviderContainer controller = createTestWorkspace(
       preferencesService: PreferencesService(),
       aiService: _FakeAiService(),
       gameManifestService: FixtureGameManifestService(),

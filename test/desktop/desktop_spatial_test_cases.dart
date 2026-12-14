@@ -2,7 +2,7 @@ part of '../desktop_workspace_test.dart';
 
 Future<void> _mountSpatial(
   WidgetTester tester,
-  AppController c,
+  ProviderContainer c,
   Size size, {
   double scale = 1,
   bool native = false,
@@ -11,23 +11,28 @@ Future<void> _mountSpatial(
   await tester.pumpWidget(
     RepaintBoundary(
       key: const ValueKey('spatial-capture'),
-      child: AnimatedBuilder(
-        animation: c,
-        builder: (_, _) => MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.buildTheme(c.palette),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(size: size, textScaler: TextScaler.linear(scale)),
-            child: child!,
+      child: UncontrolledProviderScope(
+        container: c,
+        child: Consumer(
+          builder: (context, ref, _) => UncontrolledProviderScope(
+            container: c,
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: AppTheme.buildTheme(c.palette),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(size: size, textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: native
+                  ? DesktopWindowFrame(
+                      spatial: true,
+                      child: SpatialWorkspace(onOpenAbout: () {}),
+                    )
+                  : SpatialWorkspace(onOpenAbout: () {}),
+            ),
           ),
-          home: native
-              ? DesktopWindowFrame(
-                  spatial: true,
-                  child: SpatialWorkspace(controller: c, onOpenAbout: () {}),
-                )
-              : SpatialWorkspace(controller: c, onOpenAbout: () {}),
         ),
       ),
     ),

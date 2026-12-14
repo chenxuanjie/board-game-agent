@@ -2,21 +2,21 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../identity/services/board_personal_store.dart';
-import '../../games/models/game_vote_record.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../../core/models/app_activity.dart';
-import '../../assistant/models/ai_api_config.dart';
-import '../../assistant/models/ai_answer_mode.dart';
-import '../../assistant/models/assistant_mode.dart';
 import '../../../core/localization/app_language.dart';
+import '../../../core/models/app_activity.dart';
 import '../../../core/theme/color_scheme_option.dart';
-import '../../library/models/desktop_library_resource.dart';
+import '../../assistant/models/ai_answer_mode.dart';
+import '../../assistant/models/ai_api_config.dart';
+import '../../assistant/models/assistant_mode.dart';
 import '../../games/models/daily_recommendation_record.dart';
 import '../../games/models/favorite_game_record.dart';
+import '../../games/models/game_vote_record.dart';
 import '../../games/models/recent_game_record.dart';
 import '../../games/models/search_history_record.dart';
+import '../../identity/services/board_personal_store.dart';
+import '../../library/models/desktop_library_resource.dart';
 import '../../skins/models/skin_shop_models.dart';
 
 class PreferencesService {
@@ -43,7 +43,7 @@ class PreferencesService {
   final Set<Future<void>> _pendingPersonalWrites = {};
   Future<void> _galleryWriteQueue = Future<void>.value();
 
-  /// Includes writes owned by votes and the seasonal list, outside AppController.
+  /// Includes writes owned by votes and the seasonal list, outside this service.
   Future<void> drainPersonalWrites() async {
     while (_pendingPersonalWrites.isNotEmpty) {
       await Future.wait(_pendingPersonalWrites.toList());

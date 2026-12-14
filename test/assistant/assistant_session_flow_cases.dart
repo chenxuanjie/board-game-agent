@@ -10,7 +10,7 @@ Future<void> _settleAssistant(WidgetTester tester) async {
 
 Future<void> _mountResponsiveAssistant(
   WidgetTester tester,
-  AppController controller, {
+  ProviderContainer controller, {
   required bool spatial,
 }) async {
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -25,19 +25,16 @@ Future<void> _mountResponsiveAssistant(
   await tester.binding.setSurfaceSize(const Size(1280, 800));
   await tester.pumpWidget(
     UncontrolledProviderScope(
-      container: controller.providers,
+      container: controller,
       child: MaterialApp(
         theme: AppTheme.buildTheme(controller.palette),
         home: spatial
-            ? SpatialWorkspace(controller: controller, onOpenAbout: () {})
+            ? SpatialWorkspace(onOpenAbout: () {})
             : LayoutBuilder(
                 builder: (_, box) =>
                     DesktopResponsive.supportsDesktopViewport(box.biggest)
-                    ? DesktopWorkspace(
-                        controller: controller,
-                        onOpenAbout: () {},
-                      )
-                    : HomeScreen(controller: controller, onOpenAbout: () {}),
+                    ? DesktopWorkspace(onOpenAbout: () {})
+                    : HomeScreen(onOpenAbout: () {}),
               ),
       ),
     ),
@@ -112,9 +109,12 @@ void _assistantSessionFlowTests() {
       expect(controller.history.selectedConversation, isNull);
       await tester.binding.setSurfaceSize(const Size(1280, 800));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: DesktopWorkspace(controller: controller, onOpenAbout: () {}),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: DesktopWorkspace(onOpenAbout: () {}),
+          ),
         ),
       );
       await _settleAssistant(tester);

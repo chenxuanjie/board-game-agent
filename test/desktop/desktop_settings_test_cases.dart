@@ -2,15 +2,15 @@ part of '../desktop_workspace_test.dart';
 
 class _DesktopSettingsTestContext {
   const _DesktopSettingsTestContext({
-    required AppController Function() controller,
+    required ProviderContainer Function() controller,
     required _InMemoryPreferencesService Function() preferences,
   }) : _controller = controller,
        _preferences = preferences;
 
-  final AppController Function() _controller;
+  final ProviderContainer Function() _controller;
   final _InMemoryPreferencesService Function() _preferences;
 
-  AppController get controller => _controller();
+  ProviderContainer get controller => _controller();
   _InMemoryPreferencesService get preferences => _preferences();
 }
 
@@ -334,7 +334,7 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
     tester,
   ) async {
     final _GatedDesktopAiService aiService = _GatedDesktopAiService();
-    final AppController local = AppController(
+    final ProviderContainer local = createTestWorkspace(
       preferencesService: _InMemoryPreferencesService(),
       aiService: aiService,
       gameManifestService: FixtureGameManifestService(),
@@ -347,14 +347,16 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
       local.ai.aiApiConfig.copyWith(model: 'gpt-5.6-sol', apiKey: 'test-key'),
     );
     await tester.pumpWidget(
-      MaterialApp(
-        theme: buildDesktopTheme(),
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: DesktopSettingsPane(
-              controller: local,
-              focusAiSettings: true,
-              onOpenAbout: () {},
+      UncontrolledProviderScope(
+        container: local,
+        child: MaterialApp(
+          theme: buildDesktopTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: DesktopSettingsPane(
+                focusAiSettings: true,
+                onOpenAbout: () {},
+              ),
             ),
           ),
         ),
@@ -529,18 +531,20 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
       await tester.binding.setSurfaceSize(const Size(1280, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: buildDesktopTheme(),
-          home: Scaffold(
-            body: DesktopMetricsScope(
-              metrics: DesktopResponsive.metricsFor(const Size(1280, 800)),
-              child: SingleChildScrollView(
-                child: DesktopSettingsPane(
-                  controller: context.controller,
-                  focusAiSettings: true,
-                  webDavSettingsController: webDav,
-                  onOpenAbout: () {},
-                  onCheckUpdates: () {},
+        UncontrolledProviderScope(
+          container: context.controller,
+          child: MaterialApp(
+            theme: buildDesktopTheme(),
+            home: Scaffold(
+              body: DesktopMetricsScope(
+                metrics: DesktopResponsive.metricsFor(const Size(1280, 800)),
+                child: SingleChildScrollView(
+                  child: DesktopSettingsPane(
+                    focusAiSettings: true,
+                    webDavSettingsController: webDav,
+                    onOpenAbout: () {},
+                    onCheckUpdates: () {},
+                  ),
                 ),
               ),
             ),

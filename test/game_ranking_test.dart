@@ -1,11 +1,7 @@
-import 'support/asset_fakes.dart';
-import 'support/catalog_fixture.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
-import 'package:flutter/rendering.dart';
 
-import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/core/theme/palette_registry.dart';
@@ -29,9 +25,15 @@ import 'package:board_game_agent/ui/desktop/workspace.dart';
 import 'package:board_game_agent/ui/shared/game_ranking_screen.dart';
 import 'package:board_game_agent/ui/shared/ranking_medal.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/asset_fakes.dart';
+import 'support/catalog_fixture.dart';
+import 'support/workspace_fixture.dart';
 
 const _otherId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const _namespace = GameVoteBallot.favoritesNamespace;
@@ -380,20 +382,20 @@ void main() {
       for (final width in [320.0, 390.0, 1280.0]) {
         await tester.binding.setSurfaceSize(Size(width, 800));
         await tester.pumpWidget(
-          MaterialApp(
-            key: UniqueKey(),
-            theme: width >= 1000
-                ? buildDesktopTheme()
-                : AppTheme.buildTheme(app.palette),
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(1.5)),
-              child: child!,
-            ),
-            home: GameRankingScreen(
-              controller: app,
-              onOpenGame: (game) => opened = game,
+          UncontrolledProviderScope(
+            container: app,
+            child: MaterialApp(
+              key: UniqueKey(),
+              theme: width >= 1000
+                  ? buildDesktopTheme()
+                  : AppTheme.buildTheme(app.palette),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(1.5)),
+                child: child!,
+              ),
+              home: GameRankingScreen(onOpenGame: (game) => opened = game),
             ),
           ),
         );
@@ -433,18 +435,17 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       const capture = ValueKey('mobile-ranking-capture');
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(app.palette),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(size: const Size(390, 844)),
-            child: child!,
-          ),
-          home: RepaintBoundary(
-            key: capture,
-            child: GameRankingScreen(
-              controller: app,
-              onOpenGame: (_) {},
-              onBack: () {},
+        UncontrolledProviderScope(
+          container: app,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(app.palette),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(size: const Size(390, 844)),
+              child: child!,
+            ),
+            home: RepaintBoundary(
+              key: capture,
+              child: GameRankingScreen(onOpenGame: (_) {}, onBack: () {}),
             ),
           ),
         ),
@@ -499,9 +500,12 @@ void main() {
         final app = _app(prefs);
         await app.catalog.reloadGames();
         await tester.pumpWidget(
-          MaterialApp(
-            theme: AppTheme.buildTheme(app.palette),
-            home: GameRankingScreen(controller: app, onOpenGame: (_) {}),
+          UncontrolledProviderScope(
+            container: app,
+            child: MaterialApp(
+              theme: AppTheme.buildTheme(app.palette),
+              home: GameRankingScreen(onOpenGame: (_) {}),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -542,9 +546,12 @@ void main() {
         final app = _app(_Preferences(), manifests: manifests);
         await app.catalog.retryGameCatalog();
         await tester.pumpWidget(
-          MaterialApp(
-            theme: AppTheme.buildTheme(app.palette),
-            home: GameRankingScreen(controller: app, onOpenGame: (_) {}),
+          UncontrolledProviderScope(
+            container: app,
+            child: MaterialApp(
+              theme: AppTheme.buildTheme(app.palette),
+              home: GameRankingScreen(onOpenGame: (_) {}),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -576,9 +583,12 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(app.palette),
-          home: GameRankingScreen(controller: app, onOpenGame: (_) {}),
+        UncontrolledProviderScope(
+          container: app,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(app.palette),
+            home: GameRankingScreen(onOpenGame: (_) {}),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -616,9 +626,12 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(app.palette),
-          home: GameRankingScreen(controller: app, onOpenGame: (_) {}),
+        UncontrolledProviderScope(
+          container: app,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(app.palette),
+            home: GameRankingScreen(onOpenGame: (_) {}),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -648,16 +661,19 @@ void main() {
       for (final width in [320.0, 760.0, 2560.0]) {
         await tester.binding.setSurfaceSize(Size(width, 900));
         await tester.pumpWidget(
-          MaterialApp(
-            key: UniqueKey(),
-            theme: AppTheme.buildTheme(palette),
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(1.5)),
-              child: child!,
+          UncontrolledProviderScope(
+            container: app,
+            child: MaterialApp(
+              key: UniqueKey(),
+              theme: AppTheme.buildTheme(palette),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(1.5)),
+                child: child!,
+              ),
+              home: GameRankingScreen(onOpenGame: (_) {}),
             ),
-            home: GameRankingScreen(controller: app, onOpenGame: (_) {}),
           ),
         );
         await tester.pumpAndSettle();
@@ -680,9 +696,12 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1280, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      MaterialApp(
-        theme: buildDesktopTheme(),
-        home: GameRankingScreen(controller: app, onOpenGame: (_) {}),
+      UncontrolledProviderScope(
+        container: app,
+        child: MaterialApp(
+          theme: buildDesktopTheme(),
+          home: GameRankingScreen(onOpenGame: (_) {}),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -716,12 +735,11 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(1280, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: buildDesktopTheme(),
-          home: DesktopWorkspace(
-            controller: app,
-            initialPage: 'rankings',
-            onOpenAbout: () {},
+        UncontrolledProviderScope(
+          container: app,
+          child: MaterialApp(
+            theme: buildDesktopTheme(),
+            home: DesktopWorkspace(initialPage: 'rankings', onOpenAbout: () {}),
           ),
         ),
       );
@@ -761,15 +779,15 @@ FavoriteGameRecord _record(String slug) =>
 GameVoteBallot _ballot(String id, Iterable<String> games) =>
     GameVoteBallot(deviceId: id, games: games, namespace: _namespace);
 
-AppController _app(
+ProviderContainer _app(
   _Preferences prefs, {
   _Cloud? cloud,
   RemoteGameVoteStore? Function()? remote,
   String? Function()? scope,
   GameManifestService? manifests,
 }) {
-  late final AppController app;
-  app = AppController(
+  late final ProviderContainer app;
+  app = createTestWorkspace(
     preferencesService: prefs,
     aiService: _UnusedAiService(),
     gameManifestService: manifests ?? _Manifests(),

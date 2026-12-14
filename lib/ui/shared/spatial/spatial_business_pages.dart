@@ -6,38 +6,35 @@ extension _SpatialBusinessPages on _SpatialWorkspaceState {
   Widget _businessPage({required bool wide, required double viewportWidth}) {
     final body = switch (_page) {
       'recommendations' => SpatialRecommendationsPage(
-        controller: c,
         onBack: _back,
         onOpenGame: _openGame,
       ),
       'games' =>
         wide
-            ? _desktopGames('games', c.copy.localized('桌游库', 'Game Library'))
-            : MobileLibraryContent(controller: c, onOpenGame: _openGame),
-      'rankings' => GameRankingScreen(
-        controller: c,
-        onOpenGame: _openGame,
-        onBack: _back,
-      ),
+            ? _desktopGames(
+                'games',
+                ref
+                    .read(appSettingsProvider.notifier)
+                    .copy
+                    .localized('桌游库', 'Game Library'),
+              )
+            : MobileLibraryContent(onOpenGame: _openGame),
+      'rankings' => GameRankingScreen(onOpenGame: _openGame, onBack: _back),
       'assistant' =>
         wide
             ? DesktopAssistantPane(
-                controller: c,
                 viewportWidth: viewportWidth,
                 onOpenGame: _openGame,
                 onOpenRules: _openDesktopRules,
                 onConfigureAi: () =>
                     _navigator.currentState?.pushNamed('/settings/ai'),
               )
-            : UniversalAiScreen(controller: c),
+            : UniversalAiScreen(),
       'topic' =>
         wide
-            ? DesktopNationalDayPage(controller: c, onOpenGame: _openGame)
-            : MobileNationalDayScreen(controller: c, onOpenGame: _openGame),
-      'downloads' =>
-        wide
-            ? DesktopLibraryPane(controller: c)
-            : MobileRuleMaterialsScreen(controller: c),
+            ? DesktopNationalDayPage(onOpenGame: _openGame)
+            : MobileNationalDayScreen(onOpenGame: _openGame),
+      'downloads' => wide ? DesktopLibraryPane() : MobileRuleMaterialsScreen(),
       'account' => AccountScreen(onBack: _back),
       'settings' => _settingsPage(wide: wide),
       'favorites' =>
@@ -45,17 +42,25 @@ extension _SpatialBusinessPages on _SpatialWorkspaceState {
             ? _desktopGames(
                 'favorites',
                 '我的喜欢',
-                games: c.favorites.favoriteGames,
+                games: ref.read(favoritesProvider.notifier).favoriteGames,
               )
-            : _collection(c.favorites.favoriteGames, '我的喜欢'),
+            : _collection(
+                ref.read(favoritesProvider.notifier).favoriteGames,
+                '我的喜欢',
+              ),
       'recent' =>
         wide
             ? _desktopGames(
                 'recent',
                 '最近浏览',
-                games: c.recent.recentlyViewedGames,
+                games: ref
+                    .read(recentGamesProvider.notifier)
+                    .recentlyViewedGames,
               )
-            : _collection(c.recent.recentlyViewedGames, '最近浏览'),
+            : _collection(
+                ref.read(recentGamesProvider.notifier).recentlyViewedGames,
+                '最近浏览',
+              ),
       _ => const SizedBox.shrink(),
     };
     return ColoredBox(color: AppPalette.of(context).surface, child: body);
@@ -83,57 +88,51 @@ extension _SpatialBusinessPages on _SpatialWorkspaceState {
     );
   }
 
-  Widget _desktopGames(String page, String title, {List<GameInfo>? games}) =>
-      Column(
-        key: ValueKey('spatial-wide-$page'),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 20, 16, 0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: _desktopScroll(
-              page,
-              DesktopGamesPane(
-                controller: c,
-                sourceGames: games,
-                browseState: games == null
-                    ? null
-                    : _collectionBrowse.putIfAbsent(
-                        page,
-                        LibraryBrowseState.new,
-                      ),
-                scrollController: _scrollFor(page),
-                showPreview: true,
-                posterAspectRatio: SpatialGamePoster.aspectRatio,
-                posterBuilder: (game, onOpen) => SpatialGamePoster(
-                  controller: c,
-                  game: game,
-                  onOpen: onOpen,
-                  compact: false,
-                ),
-                onNavigate: _select,
-                onOpenGame: _openGame,
-                onToggleFavorite: (game) =>
-                    unawaited(_toggleSpatialFavorite(game)),
+  Widget _desktopGames(
+    String page,
+    String title, {
+    List<GameInfo>? games,
+  }) => Column(
+    key: ValueKey('spatial-wide-$page'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(24, 20, 16, 0),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
               ),
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
             ),
+          ],
+        ),
+      ),
+      Expanded(
+        child: _desktopScroll(
+          page,
+          DesktopGamesPane(
+            sourceGames: games,
+            browseState: games == null
+                ? null
+                : _collectionBrowse.putIfAbsent(page, LibraryBrowseState.new),
+            scrollController: _scrollFor(page),
+            showPreview: true,
+            posterAspectRatio: SpatialGamePoster.aspectRatio,
+            posterBuilder: (game, onOpen) =>
+                SpatialGamePoster(game: game, onOpen: onOpen, compact: false),
+            onNavigate: _select,
+            onOpenGame: _openGame,
+            onToggleFavorite: (game) => unawaited(_toggleSpatialFavorite(game)),
           ),
-        ],
-      );
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+        ),
+      ),
+    ],
+  );
 
   Widget _settingsPage({required bool wide, bool focusAi = false}) => wide
       ? Scaffold(
@@ -142,7 +141,6 @@ extension _SpatialBusinessPages on _SpatialWorkspaceState {
           body: _desktopScroll(
             'settings',
             DesktopSettingsPane(
-              controller: c,
               focusAiSettings: focusAi,
               transferService: widget.transferService,
               onOpenAbout: widget.onOpenAbout,
@@ -150,7 +148,6 @@ extension _SpatialBusinessPages on _SpatialWorkspaceState {
           ),
         )
       : MobileSettingsScreen(
-          controller: c,
           focusAiSettings: focusAi,
           onOpenAbout: widget.onOpenAbout,
           transferService: widget.transferService,
@@ -162,7 +159,6 @@ extension _SpatialBusinessPages on _SpatialWorkspaceState {
           child: _desktopScroll(
             'detail-${_detail!.id}',
             DesktopGameDetailPane(
-              controller: c,
               game: _detail!,
               backTooltip: '返回',
               onBack: _back,
@@ -177,7 +173,7 @@ extension _SpatialBusinessPages on _SpatialWorkspaceState {
             padding: EdgeInsets.zero,
           ),
         )
-      : GameDetailScreen(controller: c, game: _detail!);
+      : GameDetailScreen(game: _detail!);
 
   Widget _collection(List<GameInfo> games, String title) => Scaffold(
     appBar: AppBar(

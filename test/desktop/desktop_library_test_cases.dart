@@ -223,14 +223,17 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
             await tester.pumpAndSettle();
           } else {
             await tester.pumpWidget(
-              MaterialApp(
-                theme: AppTheme.buildTheme(c.palette),
-                home: Scaffold(
-                  body: Center(
-                    child: FavoriteToggleButton(
-                      key: const ValueKey('favorite-toggle'),
-                      controller: c,
-                      game: game,
+              UncontrolledProviderScope(
+                container: c,
+                child: MaterialApp(
+                  theme: AppTheme.buildTheme(c.palette),
+                  home: Scaffold(
+                    body: Center(
+                      child: FavoriteToggleButton(
+                        key: const ValueKey('favorite-toggle'),
+
+                        game: game,
+                      ),
                     ),
                   ),
                 ),

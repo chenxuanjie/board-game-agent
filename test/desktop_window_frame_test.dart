@@ -1,11 +1,13 @@
-import 'package:board_game_agent/ui/desktop/desktop_window_frame.dart';
-import 'package:board_game_agent/ui/desktop/window_controls.dart';
 import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
+import 'package:board_game_agent/ui/desktop/desktop_window_frame.dart';
 import 'package:board_game_agent/ui/desktop/theme.dart';
+import 'package:board_game_agent/ui/desktop/window_controls.dart';
 import 'package:board_game_agent/ui/shared/account_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/riverpod_test_harness.dart';
 
 void main() {
   final calls = <String>[];
@@ -37,10 +39,12 @@ void main() {
         addTearDown(() => tester.binding.setSurfaceSize(null));
         final navigator = GlobalKey<NavigatorState>();
         await tester.pumpWidget(
-          MaterialApp(
-            navigatorKey: navigator,
-            builder: (_, child) => DesktopWindowFrame(child: child!),
-            home: const Scaffold(body: Text('home')),
+          wrapWithTestProviderScope(
+            child: MaterialApp(
+              navigatorKey: navigator,
+              builder: (_, child) => DesktopWindowFrame(child: child!),
+              home: const Scaffold(body: Text('home')),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -84,9 +88,11 @@ void main() {
         const Text('账号数据切换未完成'),
       ]) {
         await tester.pumpWidget(
-          MaterialApp(
-            builder: (context, child) =>
-                DesktopWindowFrame(child: Scaffold(body: body)),
+          wrapWithTestProviderScope(
+            child: MaterialApp(
+              builder: (context, child) =>
+                  DesktopWindowFrame(child: Scaffold(body: body)),
+            ),
           ),
         );
         await tester.pump();
@@ -117,16 +123,18 @@ void main() {
         addTearDown(observer.sidebarVisible.dispose);
         final navigator = GlobalKey<NavigatorState>();
         await tester.pumpWidget(
-          MaterialApp(
-            theme: buildDesktopTheme(),
-            navigatorKey: navigator,
-            navigatorObservers: [observer],
-            builder: (_, child) => ValueListenableBuilder<bool>(
-              valueListenable: observer.sidebarVisible,
-              builder: (_, visible, _) =>
-                  DesktopWindowFrame(sidebarVisible: visible, child: child!),
+          wrapWithTestProviderScope(
+            child: MaterialApp(
+              theme: buildDesktopTheme(),
+              navigatorKey: navigator,
+              navigatorObservers: [observer],
+              builder: (_, child) => ValueListenableBuilder<bool>(
+                valueListenable: observer.sidebarVisible,
+                builder: (_, visible, _) =>
+                    DesktopWindowFrame(sidebarVisible: visible, child: child!),
+              ),
+              home: const Scaffold(body: Text('workspace')),
             ),
-            home: const Scaffold(body: Text('workspace')),
           ),
         );
         await tester.pumpAndSettle();
@@ -185,9 +193,11 @@ void main() {
     'Android keeps its own viewport without native chrome',
     (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          builder: (_, child) => DesktopWindowFrame(child: child!),
-          home: const Scaffold(body: Text('mobile')),
+        wrapWithTestProviderScope(
+          child: MaterialApp(
+            builder: (_, child) => DesktopWindowFrame(child: child!),
+            home: const Scaffold(body: Text('mobile')),
+          ),
         ),
       );
       await tester.pumpAndSettle();

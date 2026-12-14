@@ -1,37 +1,39 @@
-import 'package:board_game_agent/features/assistant/services/app_agent_tools.dart';
-import 'package:board_game_agent/features/identity/state/auth_session_provider.dart';
-import 'package:board_game_agent/features/identity/state/user_profile_provider.dart';
-import 'package:board_game_agent/app/state/browse_session_provider.dart';
-import 'package:board_game_agent/features/games/state/rankings_provider.dart';
-import 'support/voice_fakes.dart';
-import 'package:board_game_agent/app/state/workspace_lifecycle.dart';
-import 'package:board_game_agent/features/community/state/game_comments_provider.dart';
-import 'package:board_game_agent/features/identity/state/service_connection_provider.dart';
-import 'package:board_game_agent/features/activities/state/activities_provider.dart';
-import 'package:board_game_agent/features/settings/state/app_settings_provider.dart';
-import 'package:board_game_agent/core/models/app_activity.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:app_client/app_client.dart';
 import 'package:app_identity/app_identity.dart';
-import 'package:board_game_agent/app/state/app_controller.dart';
+import 'package:board_game_agent/app/state/browse_session_provider.dart';
+import 'package:board_game_agent/app/state/workspace_lifecycle.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
+import 'package:board_game_agent/core/models/app_activity.dart';
+import 'package:board_game_agent/features/activities/state/activities_provider.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
+import 'package:board_game_agent/features/assistant/services/app_agent_tools.dart';
 import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
 import 'package:board_game_agent/features/community/services/board_public_sync.dart';
+import 'package:board_game_agent/features/community/state/game_comments_provider.dart';
 import 'package:board_game_agent/features/games/services/game_manifest_service.dart';
-import 'package:board_game_agent/features/identity/services/account_service.dart';
+import 'package:board_game_agent/features/games/state/rankings_provider.dart';
 import 'package:board_game_agent/features/identity/services/board_personal_store.dart';
+import 'package:board_game_agent/features/identity/state/account_runtime.dart';
+import 'package:board_game_agent/features/identity/state/auth_session_provider.dart';
+import 'package:board_game_agent/features/identity/state/service_connection_provider.dart';
+import 'package:board_game_agent/features/identity/state/user_profile_provider.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
+import 'package:board_game_agent/features/settings/state/app_settings_provider.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:powersync/powersync.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -45,7 +47,7 @@ void main() {
   test(
     'same-user dataset changes replace browse and ranking objects while profile writes stay pinned',
     () async {
-      final providers = h.app.providers;
+      final providers = h.app;
       final old = h.store;
       final auth = providers.read(authSessionProvider);
       expect(auth.status, AuthStatus.signedIn);
@@ -86,7 +88,7 @@ void main() {
   test(
     'installer cancellation resumes the latest identity and retains the old draft',
     () async {
-      final providers = h.app.providers;
+      final providers = h.app;
       final previous = providers.read(activeAccountScopeProvider);
       expect(previous.userId, h.user);
       expect(previous.scopeKey, h.service.currentAccountScope);
@@ -125,7 +127,7 @@ void main() {
   test(
     'public game pages share one watch, survive logout and release the last listener',
     () async {
-      final providers = h.app.providers;
+      final providers = h.app;
       final first = providers.listen(gameCommentsProvider('cabo'), (_, _) {});
       final second = providers.listen(gameCommentsProvider('cabo'), (_, _) {});
       final origin = providers.read(serviceConnectionProvider);
@@ -150,7 +152,7 @@ void main() {
   test(
     'activity persistence does not invalidate application appearance',
     () async {
-      final providers = h.app.providers;
+      final providers = h.app;
       var changes = 0;
       final language = providers.listen(
         appLanguageProvider,
@@ -188,11 +190,11 @@ void main() {
   test(
     'restoring the same user on a new dataset rebinds both stores',
     () async {
-      final previous = h.app.providers.read(activeAccountScopeProvider);
+      final previous = h.app.read(activeAccountScopeProvider);
       h.datasetSuffix = '-next';
       await h.service.restore();
       expect(h.service.error, isNull);
-      final next = h.app.providers.read(activeAccountScopeProvider);
+      final next = h.app.read(activeAccountScopeProvider);
       expect(next.userId, previous.userId);
       expect(next.scopeKey, previous.scopeKey);
       expect(next.epoch, previous.epoch + 1);
@@ -529,8 +531,8 @@ Map<String, dynamic> _session(String content) => {
 class _Harness {
   _Harness(this.directory, this.app);
   final Directory directory;
-  final AppController app;
-  late AccountService service;
+  final ProviderContainer app;
+  late AccountRuntime service;
   final stores = <_SlowStore>[];
   _SlowStore get store => stores.last;
   String user = 'a' * 64;
@@ -540,7 +542,7 @@ class _Harness {
     final directory = await Directory.systemTemp.createTemp(
       'account-projection-',
     );
-    final app = AppController(
+    final app = createTestWorkspace(
       preferencesService: PreferencesService(),
       aiService: _Ai(),
       gameManifestService: GameManifestService(),
@@ -550,8 +552,8 @@ class _Harness {
       conversationStore: const ConversationStore(browserStorage: true),
     );
     final h = _Harness(directory, app);
-    h.service = AccountService(
-      providers: app.providers,
+    h.service = bindAccount(
+      providers: app,
       savedLoginStorage: _MemoryStorage(),
       sessionStoreFactory: (_) => _MemoryStorage(),
       httpClientFactory: () => MockClient((request) async {
@@ -615,7 +617,7 @@ class _Harness {
     }
     await service.signOut();
     await service.connection.clearConfiguration();
-    service.dispose();
+    service.close();
     await app.disposeServices();
     app.dispose();
     for (final store in stores) {

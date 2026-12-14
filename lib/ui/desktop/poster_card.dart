@@ -1,31 +1,30 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import '../../core/theme/app_motion.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme/app_motion.dart';
+import '../../core/theme/app_palette.dart';
 import '../../features/games/models/game_info.dart';
 import '../../features/games/models/game_metadata_text.dart';
-import '../../app/state/app_controller.dart';
-import '../../core/theme/app_palette.dart';
 import 'desktop_resolved_image.dart';
 
-class DesktopLibraryPosterCard extends StatefulWidget {
+class DesktopLibraryPosterCard extends ConsumerStatefulWidget {
   const DesktopLibraryPosterCard({
     super.key,
-    required this.controller,
     required this.game,
     required this.onTap,
   });
 
-  final AppController controller;
   final GameInfo game;
   final VoidCallback onTap;
 
   @override
-  State<DesktopLibraryPosterCard> createState() => _DesktopPosterCardState();
+  ConsumerState<DesktopLibraryPosterCard> createState() =>
+      _DesktopPosterCardState();
 }
 
-class _DesktopPosterCardState extends State<DesktopLibraryPosterCard> {
+class _DesktopPosterCardState extends ConsumerState<DesktopLibraryPosterCard> {
   static const double _previewWidth = 290;
   static const double _previewGap = 14;
   static const double _previewViewportMargin = 16;
@@ -122,7 +121,6 @@ class _DesktopPosterCardState extends State<DesktopLibraryPosterCard> {
               child: Material(
                 type: MaterialType.transparency,
                 child: _DesktopGameHoverPreview(
-                  controller: widget.controller,
                   game: widget.game,
                   enterFromRight: _previewOnLeft,
                 ),
@@ -211,7 +209,6 @@ class _DesktopPosterCardState extends State<DesktopLibraryPosterCard> {
                       fit: StackFit.expand,
                       children: <Widget>[
                         DesktopResolvedImage(
-                          controller: widget.controller,
                           assetPath: game.coverAssetPath,
                           palette: palette,
                           fit: BoxFit.cover,
@@ -349,19 +346,17 @@ class _ViewportClampedPreviewDelegate extends SingleChildLayoutDelegate {
       preferLeft != oldDelegate.preferLeft;
 }
 
-class _DesktopGameHoverPreview extends StatelessWidget {
+class _DesktopGameHoverPreview extends ConsumerWidget {
   const _DesktopGameHoverPreview({
-    required this.controller,
     required this.game,
     required this.enterFromRight,
   });
 
-  final AppController controller;
   final GameInfo game;
   final bool enterFromRight;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final AppPalette palette = AppPalette.of(context);
     final Color accent = Color(game.cardAccent);
     final bool isLight =
@@ -462,7 +457,6 @@ class _DesktopGameHoverPreview extends StatelessWidget {
                           ),
                         ),
                         DesktopResolvedImage(
-                          controller: controller,
                           assetPath: bannerPath,
                           palette: palette,
                           fit: BoxFit.cover,

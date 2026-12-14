@@ -1,28 +1,91 @@
 import 'dart:async';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'package:app_client/app_client.dart';
+import 'package:app_core/http_client.dart';
 import 'package:app_identity/app_identity.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
-import 'package:app_core/http_client.dart';
-import '../../../app/state/workspace_lifecycle.dart';
-import '../models/service_configuration.dart';
-import '../state/account_workspace_bridge.dart';
-import '../state/auth_session_provider.dart';
-import '../state/service_connection_provider.dart';
-import '../state/user_profile_provider.dart';
-import '../state/personal_sync_provider.dart';
-import '../../community/services/board_public_sync.dart';
-import '../../community/state/public_sync_provider.dart';
-import '../../community/state/game_comments_provider.dart';
-import 'board_personal_store.dart';
 
-/// Temporary application-shell adapter for AccountScope until phase 5.
-/// Session, workspace, profile and synchronization each have a single owner.
-final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
-  AccountService({
-    required this.providers,
+import '../../../app/state/workspace_lifecycle.dart';
+import '../../community/services/board_public_sync.dart';
+import '../../community/state/game_comments_provider.dart';
+import '../../community/state/public_sync_provider.dart';
+import '../models/service_configuration.dart';
+import '../services/board_personal_store.dart';
+import 'account_workspace_bridge.dart';
+import 'auth_session_provider.dart';
+import 'personal_sync_provider.dart';
+import 'service_connection_provider.dart';
+import 'user_profile_provider.dart';
+
+typedef AccountStatus = ({
+  AccountRuntime actions,
+  AuthSessionState session,
+  String profile,
+  String? syncError,
+  bool busy,
+  bool ready,
+  String? error,
+  String key,
+  String address,
+});
+
+final accountStatusProvider = NotifierProvider<AccountBinding, AccountStatus?>(
+  AccountBinding.new,
+);
+
+/// Install the platform dependencies before the first sign-in request.
+AccountRuntime bindAccount({
+  required ProviderContainer providers,
+  IdentitySessionStorage? savedLoginStorage,
+  Future<IdentityGateway> Function(ServiceConfiguration)? gatewayFactory,
+  RefreshSessionStore Function(ServiceConfiguration)? sessionStoreFactory,
+  http.Client Function()? httpClientFactory,
+  PublicSyncFactory? publicSyncFactory,
+  Future<BoardPersonalStore> Function(String scope, String datasetId)?
+  personalStoreFactory,
+  Future<void> Function(String?)? switchScope,
+  bool? signInSupported,
+  bool? browserAccounts,
+  Uri? browserOrigin,
+}) {
+  final runtime = providers.read(accountStatusProvider.notifier).attach();
+  runtime._configure(
+    savedLoginStorage: savedLoginStorage,
+    gatewayFactory: gatewayFactory,
+    sessionStoreFactory: sessionStoreFactory,
+    httpClientFactory: httpClientFactory,
+    publicSyncFactory: publicSyncFactory,
+    personalStoreFactory: personalStoreFactory,
+    switchScope: switchScope,
+    signInSupported: signInSupported,
+    browserAccounts: browserAccounts,
+    browserOrigin: browserOrigin,
+  );
+  return runtime;
+}
+
+/// Notifier instances survive invalidation. Give every connection a fresh
+/// owner so callbacks from a retired installation cannot affect its successor.
+final class AccountBinding extends Notifier<AccountStatus?> {
+  @override
+  AccountStatus? build() => null;
+
+  AccountRuntime attach() {
+    if (state != null) throw StateError('Account already attached');
+    final runtime = AccountRuntime._(ref, (next) => state = next);
+    ref.onDispose(runtime._detach);
+    return runtime;
+  }
+}
+
+final class AccountRuntime with WidgetsBindingObserver {
+  AccountRuntime._(this.ref, this._publish);
+  final Ref ref;
+  final ValueChanged<AccountStatus> _publish;
+  void _configure({
     IdentitySessionStorage? savedLoginStorage,
     Future<IdentityGateway> Function(ServiceConfiguration)? gatewayFactory,
     RefreshSessionStore Function(ServiceConfiguration)? sessionStoreFactory,
@@ -34,13 +97,14 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     bool? signInSupported,
     bool? browserAccounts,
     Uri? browserOrigin,
-  }) : _gatewayFactory = gatewayFactory,
-       _storeFactory = sessionStoreFactory,
-       _httpClientFactory = httpClientFactory ?? createAppHttpClient,
-       _publicSyncFactory = publicSyncFactory ?? BoardPublicSync.open,
-       _browserOrigin = browserOrigin,
-       usesWebAccount = browserAccounts ?? kIsWeb,
-       supportsSignIn = signInSupported ?? true {
+  }) {
+    _gatewayFactory = gatewayFactory;
+    _storeFactory = sessionStoreFactory;
+    _httpClientFactory = httpClientFactory ?? createAppHttpClient;
+    _publicSyncFactory = publicSyncFactory ?? BoardPublicSync.open;
+    _browserOrigin = browserOrigin;
+    usesWebAccount = browserAccounts ?? kIsWeb;
+    supportsSignIn = signInSupported ?? true;
     _bridge = AccountWorkspaceBridge(
       providers,
       _changed,
@@ -52,12 +116,12 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
       supported: supportsSignIn,
       storage: savedLoginStorage,
     );
-    _session = providers.listen(authSessionProvider, (_, next) {
+    ref.listen(authSessionProvider, (_, next) {
       _bridge.reconcile();
       _changed();
     });
-    _profile = providers.listen(userProfileProvider, (_, _) => _changed());
-    _sync = providers.listen(personalSyncProvider, (_, _) => _changed());
+    ref.listen(userProfileProvider, (_, _) => _changed());
+    ref.listen(personalSyncProvider, (_, _) => _changed());
     connection.bind(
       web: usesWebAccount,
       canChange: () =>
@@ -68,34 +132,45 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
       setBusy: (busy) {
         _initializing = busy;
         if (busy) _setupError = null;
-        if (!_disposed) notifyListeners();
+        if (!_disposed) _changed();
       },
       disconnect: _disconnect,
       connect: () => _connect(restoreSession: false),
     );
+
+    _changed();
   }
 
-  final ProviderContainer providers;
+  ProviderContainer get providers => ref.container;
   late final AccountWorkspaceBridge _bridge;
   late final auth = providers.read(authSessionProvider.notifier);
   late final connection = providers.read(serviceConnectionProvider.notifier);
   PublicSync get publicSync => _bridge.publicSync;
   CommentsController get commentController => _bridge.commentController;
-  late final ProviderSubscription<AuthSessionState> _session;
-  late final ProviderSubscription<String> _profile;
-  late final ProviderSubscription<String?> _sync;
-  final bool usesWebAccount, supportsSignIn;
-  final Uri? _browserOrigin;
-  final Future<IdentityGateway> Function(ServiceConfiguration)? _gatewayFactory;
-  final RefreshSessionStore Function(ServiceConfiguration)? _storeFactory;
-  final http.Client Function() _httpClientFactory;
-  final PublicSyncFactory _publicSyncFactory;
+  late final bool usesWebAccount, supportsSignIn;
+  late final Uri? _browserOrigin;
+  late final Future<IdentityGateway> Function(ServiceConfiguration)?
+  _gatewayFactory;
+  late final RefreshSessionStore Function(ServiceConfiguration)? _storeFactory;
+  late final http.Client Function() _httpClientFactory;
+  late final PublicSyncFactory _publicSyncFactory;
 
   Timer? _verificationTimer;
   bool _disposed = false, _initializing = false, _observing = false;
   String? _setupError;
   void _changed() {
-    if (!_disposed) notifyListeners();
+    if (_disposed || !ref.mounted) return;
+    _publish((
+      actions: this,
+      session: auth.snapshot,
+      profile: ref.read(userProfileProvider),
+      syncError: personalSyncError,
+      busy: isBusy,
+      ready: dataScopeReady,
+      error: error,
+      key: nicknameKey,
+      address: connection.serviceAddress,
+    ));
   }
 
   IdentityUser? get user => auth.snapshot.user;
@@ -125,7 +200,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
       WidgetsBinding.instance.addObserver(this);
       _observing = true;
     }
-    notifyListeners();
+    _changed();
     try {
       await connection.restore(_browserOrigin);
       if (!_disposed && connection.isConfigured) await _connect();
@@ -135,7 +210,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
       _setupError = '账号服务连接未完成，请重试';
     } finally {
       _initializing = false;
-      if (!_disposed) notifyListeners();
+      if (!_disposed) _changed();
     }
   }
 
@@ -236,19 +311,21 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     if (resumed && !isBusy && connection.isConfigured) unawaited(restore());
   }
 
-  @override
-  void dispose() {
+  void _detach() {
     _disposed = true;
-    WidgetsBinding.instance.removeObserver(this);
-    _session.close();
-    _profile.close();
-    _sync.close();
+    _verificationTimer?.cancel();
+    if (_observing) WidgetsBinding.instance.removeObserver(this);
+  }
+
+  void close() {
+    if (_disposed) return;
+    _detach();
     unawaited(
       _disconnect().catchError((Object _) {
         debugPrint('[account] local cleanup failed');
       }),
     );
     providers.invalidate(authSessionProvider);
-    super.dispose();
+    providers.invalidate(accountStatusProvider);
   }
 }

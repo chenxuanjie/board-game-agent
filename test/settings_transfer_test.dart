@@ -1,17 +1,6 @@
-import 'package:board_game_agent/features/library/state/library_source_provider.dart';
-import 'support/asset_fakes.dart';
-import 'support/voice_fakes.dart';
-import 'support/catalog_fixture.dart';
-import 'dart:convert';
 import 'dart:async';
+import 'dart:convert';
 
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:webdav_settings/webdav_settings.dart';
-
-import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/localization/app_copy.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
@@ -19,14 +8,26 @@ import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
+import 'package:board_game_agent/features/library/state/library_source_provider.dart';
 import 'package:board_game_agent/features/settings/models/configuration_transfer.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/settings/services/settings_transfer_service.dart';
-import 'package:board_game_agent/ui/shared/settings_transfer_screen.dart';
-import 'package:board_game_agent/ui/shared/resource_connection_screen.dart';
-import 'package:board_game_agent/ui/mobile/settings_screen.dart';
-import 'package:board_game_agent/ui/desktop/settings_pane.dart';
 import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
+import 'package:board_game_agent/ui/desktop/settings_pane.dart';
+import 'package:board_game_agent/ui/mobile/settings_screen.dart';
+import 'package:board_game_agent/ui/shared/resource_connection_screen.dart';
+import 'package:board_game_agent/ui/shared/settings_transfer_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:webdav_settings/webdav_settings.dart';
+
+import 'support/asset_fakes.dart';
+import 'support/catalog_fixture.dart';
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
 
 const _oldAi = AiApiConfig(
   name: 'Old',
@@ -138,7 +139,7 @@ class _Fixture {
     store: store,
     connectionTester: tester,
   );
-  late final app = AppController(
+  late final app = createTestWorkspace(
     preferencesService: preferences,
     aiService: _NoAi(),
     gameManifestService: FixtureGameManifestService(),
@@ -211,12 +212,14 @@ void main() {
     addTearDown(f.dispose);
     await f.setup();
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.buildTheme(f.app.palette),
-        home: MobileSettingsScreen(
-          controller: f.app,
-          transferService: f.service,
-          onOpenAbout: () {},
+      UncontrolledProviderScope(
+        container: f.app,
+        child: MaterialApp(
+          theme: AppTheme.buildTheme(f.app.palette),
+          home: MobileSettingsScreen(
+            transferService: f.service,
+            onOpenAbout: () {},
+          ),
         ),
       ),
     );
@@ -729,13 +732,15 @@ void main() {
         }
       }
       await tester.pumpWidget(
-        MaterialApp(
-          key: UniqueKey(),
-          theme: AppTheme.buildTheme(f.app.palette),
-          home: MobileSettingsScreen(
-            controller: f.app,
-            transferService: f.service,
-            onOpenAbout: () {},
+        UncontrolledProviderScope(
+          container: f.app,
+          child: MaterialApp(
+            key: UniqueKey(),
+            theme: AppTheme.buildTheme(f.app.palette),
+            home: MobileSettingsScreen(
+              transferService: f.service,
+              onOpenAbout: () {},
+            ),
           ),
         ),
       );
@@ -747,18 +752,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(SettingsTransferScreen), findsOneWidget);
       await tester.pumpWidget(
-        MaterialApp(
-          key: UniqueKey(),
-          theme: AppTheme.buildTheme(f.app.palette),
-          home: Scaffold(
-            body: DesktopMetricsScope(
-              metrics: DesktopResponsive.metricsFor(const Size(1280, 800)),
-              child: SingleChildScrollView(
-                child: DesktopSettingsPane(
-                  controller: f.app,
-                  transferService: f.service,
-                  webDavSettingsController: f.dav,
-                  onOpenAbout: () {},
+        UncontrolledProviderScope(
+          container: f.app,
+          child: MaterialApp(
+            key: UniqueKey(),
+            theme: AppTheme.buildTheme(f.app.palette),
+            home: Scaffold(
+              body: DesktopMetricsScope(
+                metrics: DesktopResponsive.metricsFor(const Size(1280, 800)),
+                child: SingleChildScrollView(
+                  child: DesktopSettingsPane(
+                    transferService: f.service,
+                    webDavSettingsController: f.dav,
+                    onOpenAbout: () {},
+                  ),
                 ),
               ),
             ),

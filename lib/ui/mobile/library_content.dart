@@ -1,39 +1,36 @@
 import 'package:flutter/material.dart';
-import '../shared/library_catalog_status.dart';
-import '../shared/catalog_empty_state.dart';
-import '../shared/content_entrance.dart';
-import '../shared/library_check_progress.dart';
-import '../shared/library_viewport.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../app/state/browse_session.dart';
-
+import '../../app/state/browse_session_provider.dart';
 import '../../core/theme/app_palette.dart';
-
 import '../../core/theme/ui_tokens.dart';
-
-import '../../app/state/app_controller.dart';
 import '../../features/games/models/game_info.dart';
 import '../../features/games/models/game_metadata_text.dart';
-import 'game_cover.dart';
+import '../../features/games/state/catalog_provider.dart';
+import '../../features/settings/state/app_settings_provider.dart';
+import '../shared/catalog_empty_state.dart';
 import '../shared/content_cards.dart';
+import '../shared/content_entrance.dart';
+import '../shared/library_catalog_status.dart';
+import '../shared/library_check_progress.dart';
+import '../shared/library_viewport.dart';
+import 'game_cover.dart';
 
-class MobileLibraryContent extends StatefulWidget {
-  const MobileLibraryContent({
-    super.key,
-    required this.controller,
-    required this.onOpenGame,
-  });
+class MobileLibraryContent extends ConsumerStatefulWidget {
+  const MobileLibraryContent({super.key, required this.onOpenGame});
 
-  final AppController controller;
   final ValueChanged<GameInfo> onOpenGame;
 
   @override
-  State<MobileLibraryContent> createState() => _MobileLibraryContentState();
+  ConsumerState<MobileLibraryContent> createState() =>
+      _MobileLibraryContentState();
 }
 
-class _MobileLibraryContentState extends State<MobileLibraryContent> {
+class _MobileLibraryContentState extends ConsumerState<MobileLibraryContent> {
   final _search = TextEditingController();
   final _scroll = ScrollController(keepScrollOffset: false);
-  LibraryBrowseState get _browse => widget.controller.browseSession.library;
+  LibraryBrowseState get _browse => ref.read(browseSessionProvider).library;
   int get _category => _browse.category;
 
   static const _categories = [
@@ -50,28 +47,13 @@ class _MobileLibraryContentState extends State<MobileLibraryContent> {
     super.initState();
     _search.text = _browse.query;
     _search.addListener(_queryChanged);
-    widget.controller.addListener(_refresh);
-  }
-
-  @override
-  void didUpdateWidget(covariant MobileLibraryContent oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_refresh);
-      widget.controller.addListener(_refresh);
-    }
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_refresh);
     _search.dispose();
     _scroll.dispose();
     super.dispose();
-  }
-
-  void _refresh() {
-    if (mounted) setState(() {});
   }
 
   void _queryChanged() {
@@ -84,9 +66,12 @@ class _MobileLibraryContentState extends State<MobileLibraryContent> {
 
   @override
   Widget build(BuildContext context) {
-    final copy = widget.controller.copy;
+    ref.watch(appLanguageProvider);
+    ref.watch(catalogSnapshotProvider);
+
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     final query = _search.text.trim().toLowerCase();
-    final games = _browse.filter(widget.controller.games);
+    final games = _browse.filter(ref.read(catalogSnapshotProvider));
 
     return Center(
       child: ConstrainedBox(
@@ -159,11 +144,11 @@ class _MobileLibraryContentState extends State<MobileLibraryContent> {
                 ),
               ),
             ),
-            LibraryCheckProgress(controller: widget.controller),
-            if (widget.controller.hasGames)
+            LibraryCheckProgress(),
+            if (ref.read(catalogSnapshotProvider).isNotEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: LibraryCatalogStatus(controller: widget.controller),
+                child: LibraryCatalogStatus(),
               ),
             SizedBox(
               height: 44,
@@ -220,7 +205,6 @@ class _MobileLibraryContentState extends State<MobileLibraryContent> {
               child: games.isEmpty
                   ? Center(
                       child: CatalogEmptyState(
-                        controller: widget.controller,
                         emptyMessage: copy.localized(
                           '没有找到桌游',
                           'No games found',
@@ -298,7 +282,7 @@ class _MobileLibraryContentState extends State<MobileLibraryContent> {
                               ),
                               child: _GameCard(
                                 key: keys[games[index].id],
-                                controller: widget.controller,
+
                                 game: games[index],
                                 coverHeight: coverHeight,
                                 onOpen: () => widget.onOpenGame(games[index]),
@@ -316,7 +300,7 @@ class _MobileLibraryContentState extends State<MobileLibraryContent> {
   }
 }
 
-class _GameCard extends StatelessWidget {
+class _GameCard extends ConsumerWidget {
   static double infoHeight(BuildContext context, GameInfo game, double width) {
     double measure(
       String text,
@@ -364,13 +348,11 @@ class _GameCard extends StatelessWidget {
 
   const _GameCard({
     super.key,
-    required this.controller,
     required this.game,
     required this.coverHeight,
     required this.onOpen,
   });
 
-  final AppController controller;
   final GameInfo game;
   final double coverHeight;
   final VoidCallback onOpen;
@@ -383,7 +365,7 @@ class _GameCard extends StatelessWidget {
       .toList();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final tags = _tags(game);
     return Material(
       color: AppPalette.of(context).surface,
@@ -404,11 +386,7 @@ class _GameCard extends StatelessWidget {
               child: ColoredBox(
                 color: Theme.of(context).colorScheme.surfaceContainerLow,
                 child: Center(
-                  child: MobileGameCover(
-                    controller: controller,
-                    game: game,
-                    fit: BoxFit.contain,
-                  ),
+                  child: MobileGameCover(game: game, fit: BoxFit.contain),
                 ),
               ),
             ),

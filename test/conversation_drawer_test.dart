@@ -1,52 +1,52 @@
-import 'package:board_game_agent/features/assistant/state/streaming_reply_provider.dart';
-import 'package:board_game_agent/features/assistant/state/ai_run_provider.dart';
-import 'package:board_game_agent/features/assistant/state/conversations_provider.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'support/asset_fakes.dart';
-import 'support/memory_conversation_store.dart';
-import 'support/voice_fakes.dart';
-import 'support/catalog_fixture.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show ImageByteFormat, PointerDeviceKind, SemanticsAction;
 
-import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
-import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/core/theme/app_palette.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/core/theme/color_scheme_option.dart';
-
 import 'package:board_game_agent/features/assistant/models/ai_answer_mode.dart';
 import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
-import 'package:board_game_agent/features/assistant/models/chat_message.dart';
-import 'package:board_game_agent/features/assistant/models/rule_citation.dart';
 import 'package:board_game_agent/features/assistant/models/ai_conversation.dart';
 import 'package:board_game_agent/features/assistant/models/answer_source.dart';
 import 'package:board_game_agent/features/assistant/models/board_game_ai_answer.dart';
+import 'package:board_game_agent/features/assistant/models/chat_message.dart';
+import 'package:board_game_agent/features/assistant/models/rule_citation.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
-import 'package:board_game_agent/features/identity/services/board_personal_store.dart';
 import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
+import 'package:board_game_agent/features/assistant/state/ai_run_provider.dart';
+import 'package:board_game_agent/features/assistant/state/conversations_provider.dart';
+import 'package:board_game_agent/features/assistant/state/streaming_reply_provider.dart';
 import 'package:board_game_agent/features/games/models/game_info.dart';
+import 'package:board_game_agent/features/identity/services/board_personal_store.dart';
 import 'package:board_game_agent/features/library/models/asset_source_config.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/skins/models/skin_shop_models.dart';
 import 'package:board_game_agent/ui/desktop/business_panes.dart';
 import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
+import 'package:board_game_agent/ui/desktop/theme.dart';
 import 'package:board_game_agent/ui/desktop/workspace.dart';
+import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
 import 'package:board_game_agent/ui/mobile/home_screen.dart';
 import 'package:board_game_agent/ui/shared/spatial/spatial_workspace.dart';
-import 'package:board_game_agent/ui/desktop/theme.dart';
-import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/asset_fakes.dart';
+import 'support/catalog_fixture.dart';
+import 'support/memory_conversation_store.dart';
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
+
 import 'package:app_ai_assistant/app_ai_assistant.dart'
     show
         AssistantMessageEntrance,
@@ -472,17 +472,20 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.buildTheme(controller.palette),
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: TextButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => AssistantChatScreen(controller: controller),
+      UncontrolledProviderScope(
+        container: controller,
+        child: MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => AssistantChatScreen(),
+                  ),
                 ),
+                child: const Text('打开'),
               ),
-              child: const Text('打开'),
             ),
           ),
         ),
@@ -946,7 +949,7 @@ void main() {
       final id = controller.history.selectedConversationId!;
       final reply = controller.runs.sendPrompt('流式隔离', useGlobalMode: true);
       await tester.pump();
-      final container = controller.providers;
+      final container = controller;
       final changes = <String>[];
       final subscriptions = [
         container.listen(
@@ -2061,15 +2064,18 @@ void main() {
             controller.settings.setColorScheme(ColorSchemeOption.spatialCinema),
       );
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(highContrast: true, disableAnimations: true),
-            child: child!,
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(highContrast: true, disableAnimations: true),
+              child: child!,
+            ),
+            home: Scaffold(body: DesktopAssistantPane()),
           ),
-          home: Scaffold(body: DesktopAssistantPane(controller: controller)),
         ),
       );
       await tester.pumpAndSettle();
@@ -2245,19 +2251,19 @@ void main() {
         await tester.binding.setSurfaceSize(size);
         addTearDown(() => tester.binding.setSurfaceSize(null));
         await tester.pumpWidget(
-          MaterialApp(
-            key: UniqueKey(),
-            theme: AppTheme.buildTheme(controller.palette),
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(
-                highContrast: highContrast,
-                disableAnimations: highContrast,
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              key: UniqueKey(),
+              theme: AppTheme.buildTheme(controller.palette),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  highContrast: highContrast,
+                  disableAnimations: highContrast,
+                ),
+                child: child!,
               ),
-              child: child!,
-            ),
-            home: AssistantChatScreen(
-              controller: controller,
-              useGlobalMode: true,
+              home: AssistantChatScreen(useGlobalMode: true),
             ),
           ),
         );
@@ -2289,7 +2295,7 @@ void main() {
 
 Future<void> _mount(
   WidgetTester tester,
-  AppController controller,
+  ProviderContainer controller,
   Size size, {
   bool desktop = false,
   double textScale = 1.25,
@@ -2299,20 +2305,23 @@ Future<void> _mount(
   await tester.pumpWidget(
     RepaintBoundary(
       key: const ValueKey('conversation-capture'),
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: desktop
-            ? buildDesktopTheme()
-            : AppTheme.buildTheme(controller.palette),
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(textScale)),
-          child: child!,
+      child: UncontrolledProviderScope(
+        container: controller,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: desktop
+              ? buildDesktopTheme()
+              : AppTheme.buildTheme(controller.palette),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
+          home: desktop
+              ? Scaffold(body: DesktopAssistantPane())
+              : AssistantChatScreen(useGlobalMode: true),
         ),
-        home: desktop
-            ? Scaffold(body: DesktopAssistantPane(controller: controller))
-            : AssistantChatScreen(controller: controller, useGlobalMode: true),
       ),
     ),
   );
@@ -2345,7 +2354,7 @@ Future<void> _capture(WidgetTester tester, String name) async {
   });
 }
 
-Future<AppController> _controller(
+Future<ProviderContainer> _controller(
   MemoryConversationStore store, {
   AiService? ai,
   SilentTts? tts,
@@ -2356,7 +2365,7 @@ Future<AppController> _controller(
 }
 
 Future<void> _submitQuestion(
-  AppController controller, {
+  ProviderContainer controller, {
   bool useGlobalMode = false,
 }) async {
   await controller.ai.saveAiApiConfig(
@@ -2390,11 +2399,11 @@ MemoryConversationStore _usedConversationStore() {
     });
 }
 
-AppController _buildController(
+ProviderContainer _buildController(
   MemoryConversationStore store, {
   AiService? ai,
   SilentTts? tts,
-}) => AppController(
+}) => createTestWorkspace(
   preferencesService: PreferencesService(),
   aiService: ai ?? _ImmediateAi(),
   gameManifestService: FixtureGameManifestService(),

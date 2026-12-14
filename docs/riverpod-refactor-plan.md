@@ -11,7 +11,7 @@
 1. [重构背景与不可违背红线](#constraints)
 2. [Phase 0 基线](#phase-0-done) 与 [Phase 0.5 工作区保护](#phase-05)
 3. [目标架构全景与 `codex/android-tv` 盘点](#target-architecture)
-4. [Phase 1 – 4 实施记录与 Phase 5 – 6 路线](#phases)
+4. [Phase 1 – 5 实施记录与 Phase 6 路线](#phases)
 5. [给接手 AI 的执行规范与高危坑位速查](#handoff-guide)
 
 ---
@@ -144,7 +144,7 @@ flowchart TD
 ---
 
 <a id="phases"></a>
-## 4. Phase 1 – 4 实施记录与 Phase 5 – 6 路线
+## 4. Phase 1 – 5 实施记录与 Phase 6 路线
 
 各阶段完成后执行 `dart format`、`flutter analyze`、专项回归和全量 `flutter test --no-pub`。检查通过后按用户授权独立提交，不把下个阶段的修改混入当前基线。
 
@@ -155,8 +155,8 @@ flowchart TD
 
 2026-12-14 完成。本阶段提交为 `e53eb72`，后续迁移见 [Phase 2](#phase-2)。下表的“迁出源”指改造前的位置。
 
-- **容器与入口**　[AppController](../lib/app/state/app_controller.dart) 通过 `createAppProviderContainer` 装配真实偏好、会话存储、AI 服务与语言联动，测试可传 `providerOverrides`。应用根节点、账号和独立页面共用 `controller.providers`。根节点只订阅语言和配色，更新开关使用独立监听。两个 `legacy*` 桥接 Provider 已删除。
-- **个人域与回刷**　[账号服务](../lib/features/identity/services/account_service.dart) 分发目标，[工作区桥接](../lib/app/state/app_controller/identity_scope.dart) 调用协调器。旧域先取消任务、排空本地写入，再在 `openNextScope` 内开库。发布后仍锁写，直到 `activateScope` 完成。安装锁释放时重试最新目标。PowerSync 保留 250 ms 合批，调用 `reloadIfIdle`。会话版本头、收藏、最近浏览和投票基线跟随整批投影提交。
+- **容器与入口**　当时的 `AppController` 通过 `createAppProviderContainer` 装配真实偏好、会话存储、AI 服务与语言联动，测试可传 `providerOverrides`。应用根节点、账号和独立页面共用 `controller.providers`。根节点只订阅语言和配色，更新开关使用独立监听。两个 `legacy*` 桥接 Provider 已删除。
+- **个人域与回刷**　当时的 `AccountService` 分发目标，`identity_scope.dart` 调用协调器。旧域先取消任务、排空本地写入，再在 `openNextScope` 内开库。发布后仍锁写，直到 `activateScope` 完成。安装锁释放时重试最新目标。PowerSync 保留 250 ms 合批，调用 `reloadIfIdle`。会话版本头、收藏、最近浏览和投票基线跟随整批投影提交。
 - **社区边界**　[公共同步](../lib/features/community/state/public_sync_provider.dart) 在同一 origin 下复用。游戏页通过 [评论 Provider](../lib/features/community/state/game_comments_provider.dart) 的 `gameCommentsProvider(slug)` 订阅读取公开行，不携带个人点赞或待发送内容。最后一位订阅者离开时解除游戏监听，账号命令队列保留到切换排空。登录、退出及会话恢复仍由账号服务发起。
 - **当时的边界**　Phase 1 保留旧控制器中的会话、收藏与排行，以及 `AccountService` 中的认证、个人 PowerSync 和昵称。
 
@@ -257,7 +257,7 @@ flutter test --no-pub test/catalog_availability_test.dart test/public_library_se
 <a id="phase-4"></a>
 ### Phase 4  AI 助手、会话和语音（已完成）
 
-2026-12-14 从 `e2d9413` 继续。下表对应本阶段实现。旧控制器在 [Phase 5](#phase-5) 清退前仍负责启动、关闭与向尚未迁移的页面提供各域引用。
+2026-12-14 从 `e2d9413` 继续，本阶段提交为 `44d73e0`。下表对应本阶段实现。旧控制器在 [Phase 5](#phase-5) 清退前仍负责启动、关闭与向尚未迁移的页面提供各域引用。
 
 **退出问题**　桌面账号测试卸载根组件后又直接释放控制器，应用仍在等待服务清理，后续访问已释放的容器触发异常。原来的统一日志将所有关闭异常都标为会话保存未完成。现在由应用按顺序关闭服务、释放容器，区分 `ConversationSaveException` 和其他清理错误。[桌面账号测试](../test/desktop_account_navigation_test.dart) 等待关闭流程，断言服务无错误、容器只释放一次且释放顺序正确。
 
@@ -282,24 +282,22 @@ flutter test --no-pub test/conversation_drawer_test.dart test/assistant_scroll_f
 ---
 
 <a id="phase-5"></a>
-### Phase 5：清退旧壳与依赖透传 + 文档同步
+### Phase 5  清退旧壳与依赖透传（已完成）
 
-**目标**：完成架构收口，实现“零单体控制器、零兼容双轨”。
+2026-12-14 从 `44d73e0` 继续。已删除 `AppController` 及其剩余分文件、`AccountService`、`AccountScope` 和 `WorkspaceConsumer`。`ActiveAccountScope` 仍表示已激活的个人数据范围。
 
-1. **删除旧核心与桥接**：
-   - 删除 `lib/app/state/app_controller.dart` 及 `lib/app/state/app_controller/` 剩余的 `part` 文件。
-   - 删除 `lib/features/identity/services/account_service.dart` 与 `lib/ui/shared/account_scope.dart`。
-   - 将根容器装配与释放职责从 `AppController` 迁至应用入口，保留统一重试策略及测试覆盖。
-2. **清理 UI 构造函数透传**：
-   - 将原 58 个 UI 文件中层层透传的 `required this.controller` 移除，页面与子组件改为 `ConsumerWidget` / `ConsumerStatefulWidget`，按需使用 `ref.watch(provider.select(...))` 精确订阅。
-   - 清理 `lib/main.dart` 中残留的 `_handleControllerChange` / `_handleAccountChange` 手动差异比较逻辑，改为声明式 `ref.watch` / `ref.listen`。
-3. **测试收口与文档更新**：
-   - 将剩余直接构造 `AppController` 的测试迁到 `createTestProviderContainer` / `wrapWithTestProviderScope`。
-   - 同步更新 [development-standards.md](development-standards.md#architecture) 中的代码归属表与 [system-architecture.md](system-architecture.md) 中的系统全景图。
-4. **验收**：`flutter analyze` 0 issues、全量 `flutter test --no-pub` 全部通过，`rg -w 'AppController|AccountScope' lib test` 无旧类型引用，保留新类型 `ActiveAccountScope`。
+- **启动与退出**　[应用入口](../lib/main.dart) 持有根容器。[createWorkspace](../lib/app/state/app_bootstrap.dart) 装配覆盖项并复用禁用隐式重试的容器工厂。`AppBootstrap` 负责恢复、工作区激活和关闭。根组件在服务排空结束后释放容器。
+- **账号与导航**　[accountStatusProvider](../lib/features/identity/state/account_runtime.dart) 发布认证、昵称、同步与就绪状态，每次绑定创建独立的 `AccountRuntime`。根界面通过选择性订阅与 `ref.listen` 处理账号切换、登录返回及通知上下文。
+- **页面消费**　桌面、手机和空间影院直接订阅领域 Provider，输入框和滚动控制器由页面持有。助手共享订阅逻辑，流式正文和音频电平仍独立刷新。
+- **测试与文档**　[工作区夹具](../test/support/workspace_fixture.dart) 复用 [测试容器工厂](../test/support/riverpod_test_harness.dart)，独立组件按需包裹测试作用域。已同步[代码归属](development-standards.md#architecture)和[系统全景](system-architecture.md#system)。
+
+#### Phase 5 回归记录
+
+117 个变更或新增的 Dart 文件格式检查通过，`flutter analyze --no-pub` 无问题，全量 `flutter test --no-pub` 945/945 通过。新增[账号重复绑定回归](../test/account_service_test.dart)，覆盖拒绝重复绑定、关闭后重新绑定、旧实例重复关闭时保留新绑定。全量日志未出现退出时会话保存未完成的提示。`lib/` 和 `test/` 中旧类型及根组件的两处旧变更处理函数均无引用。本阶段未构建平台产物。下一步见 [Phase 6](#phase-6)。
 
 ---
 
+<a id="phase-6"></a>
 ### Phase 6：基于新架构接入“共享配对通道 + 电视投屏/遥控 + 账号能力扩展”
 
 **目标**：在干净的 Riverpod 边界上，按模块化方式重整并接回 `codex/android-tv`（`bf46c61`）的能力，并支持后续账号扩展。
@@ -332,7 +330,7 @@ flutter test --no-pub test/conversation_drawer_test.dart test/assistant_scroll_f
 ### 5.1 接手后第一时间要做的 4 件事
 
 1. 先读 [development-standards.md](development-standards.md)（特别是 §1、§2、§6、§7、§11、§12）与本文件。
-2. 检查 `git status --short --branch` 和 `git log -1 --oneline`，核对 `refactor/riverpod-architecture` 上的 [Phase 4 实施记录](#phase-4)，保护后续未提交工作。
+2. 检查 `git status --short --branch` 和 `git log -1 --oneline`，核对 `refactor/riverpod-architecture` 上的 [Phase 5 实施记录](#phase-5)，保护后续未提交工作。
 3. 通读 [lib/app/state/workspace_lifecycle.dart](../lib/app/state/workspace_lifecycle.dart) 和 [test/workspace_lifecycle_coordinator_test.dart](../test/workspace_lifecycle_coordinator_test.dart)，确保新迁出的每个个人域都按 `ScopedWorkParticipant` 注册并清理（`ref.onDispose(coordinator.registerParticipant(...))`）。
 4. 涉及 Phase 6 电视/配对移植前，先用只读命令核对 `codex/android-tv` 的最新协议与测试：
    ```powershell

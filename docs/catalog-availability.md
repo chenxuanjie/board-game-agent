@@ -10,7 +10,7 @@
 
 ## 状态与数据边界
 
-- AppController 的 catalog 分支独立管理 idle/loading/success/empty/failure。
+- `catalogProvider`独立管理 idle/loading/success/empty/failure。
   完整读取并校验后才替换游戏列表；失败保留最后一份可用列表。
 - Web 始终使用服务器发布目录，不用内置目录掩盖 404、断网或格式错误。
   已打开页面的旧列表可保留；当前没有新增跨浏览器重启的离线目录持久化。

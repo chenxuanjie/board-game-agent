@@ -1,30 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/state/app_controller.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../features/assistant/services/markdown_rule_sections.dart';
+import '../../../features/library/state/document_resolver_provider.dart';
+import '../../../features/settings/state/app_settings_provider.dart';
 import 'document_failure_view.dart';
 import 'document_highlight_target.dart';
 
-class MarkdownDocumentScreen extends StatelessWidget {
+class MarkdownDocumentScreen extends ConsumerWidget {
   const MarkdownDocumentScreen({
     super.key,
-    required this.controller,
     required this.remotePath,
     required this.title,
     this.target,
   });
-  final AppController controller;
+
   final String remotePath, title;
   final DocumentHighlightTarget? target;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context, WidgetRef ref) => Scaffold(
     appBar: AppBar(title: Text(title)),
     backgroundColor: AppPalette.of(context).pageBackground,
     body: MarkdownDocumentBody(
-      controller: controller,
       remotePath: remotePath,
       title: title,
       target: target,
@@ -33,10 +33,9 @@ class MarkdownDocumentScreen extends StatelessWidget {
   );
 }
 
-class MarkdownDocumentBody extends StatefulWidget {
+class MarkdownDocumentBody extends ConsumerStatefulWidget {
   const MarkdownDocumentBody({
     super.key,
-    required this.controller,
     required this.remotePath,
     required this.title,
     this.target,
@@ -44,17 +43,17 @@ class MarkdownDocumentBody extends StatefulWidget {
     this.inline = false,
   });
 
-  final AppController controller;
   final String remotePath, title;
   final DocumentHighlightTarget? target;
   final VoidCallback? onBack;
   final bool inline;
 
   @override
-  State<MarkdownDocumentBody> createState() => _MarkdownDocumentBodyState();
+  ConsumerState<MarkdownDocumentBody> createState() =>
+      _MarkdownDocumentBodyState();
 }
 
-class _MarkdownDocumentBodyState extends State<MarkdownDocumentBody> {
+class _MarkdownDocumentBodyState extends ConsumerState<MarkdownDocumentBody> {
   late Future<String?> _contentFuture;
   final _anchor = GlobalKey();
   String? _parsedText;
@@ -71,8 +70,7 @@ class _MarkdownDocumentBodyState extends State<MarkdownDocumentBody> {
   @override
   void didUpdateWidget(MarkdownDocumentBody oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.remotePath != widget.remotePath ||
-        oldWidget.controller != widget.controller) {
+    if (oldWidget.remotePath != widget.remotePath) {
       _load();
     } else if (oldWidget.target != widget.target) {
       _parsedText = null;
@@ -83,9 +81,9 @@ class _MarkdownDocumentBodyState extends State<MarkdownDocumentBody> {
   void _load() {
     _parsedText = null;
     _located = false;
-    _contentFuture = widget.controller.documents.loadMarkdownDocument(
-      widget.remotePath,
-    );
+    _contentFuture = ref
+        .read(documentResolverProvider)
+        .loadMarkdownDocument(widget.remotePath);
   }
 
   void _scrollToHighlight() {
@@ -135,8 +133,10 @@ class _MarkdownDocumentBodyState extends State<MarkdownDocumentBody> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(appLanguageProvider);
+
     final palette = AppPalette.of(context);
-    final copy = widget.controller.copy;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     final cardTextColor = palette.textPrimary;
     final secondaryTextColor = cardTextColor.withValues(alpha: .82);
     final styleSheet = MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(

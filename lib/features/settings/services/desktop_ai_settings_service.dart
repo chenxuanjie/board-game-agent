@@ -1,7 +1,7 @@
-import '../../assistant/models/ai_api_config.dart';
-import '../../../core/models/connectivity_status.dart';
-import '../../assistant/state/ai_config_provider.dart';
 import '../../../core/localization/app_copy.dart';
+import '../../../core/models/connectivity_status.dart';
+import '../../assistant/models/ai_api_config.dart';
+import '../../assistant/state/ai_config_provider.dart';
 
 class DesktopAiSettingsDraft {
   const DesktopAiSettingsDraft({
@@ -55,7 +55,7 @@ class DesktopAiSettingsResult {
 /// Desktop-specific orchestration for the compact AI settings card.
 ///
 /// The mobile settings sheet and the desktop card intentionally keep separate
-/// presentation flows. Both call the same [AppController] API boundary, so
+/// presentation flows. Both call the same the workspace API boundary, so
 /// persistence, model discovery, connectivity state, and active-run isolation
 /// remain consistent across platforms.
 class DesktopAiSettingsService {

@@ -1,18 +1,21 @@
-import '../shared/app_modals.dart';
 import 'package:flutter/material.dart';
-
-import '../../core/theme/app_palette.dart';
-import '../../core/theme/ui_tokens.dart';
-import '../../core/theme/app_motion.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/localization/app_copy.dart';
+import '../../core/theme/app_motion.dart';
+import '../../core/theme/app_palette.dart';
+import '../../core/theme/ui_tokens.dart';
+import '../../features/assistant/state/conversations_provider.dart';
 import '../../features/games/models/game_info.dart';
 import '../../features/games/models/recent_game_record.dart';
-import '../../app/state/app_controller.dart';
-import '../../core/localization/app_copy.dart';
-import '../shared/content_cards.dart';
-import '../shared/account_scope.dart';
+import '../../features/games/state/browsing_history_provider.dart';
+import '../../features/games/state/favorites_provider.dart';
+import '../../features/identity/state/account_runtime.dart';
+import '../../features/settings/state/app_settings_provider.dart';
 import '../shared/account_screen.dart';
+import '../shared/app_modals.dart';
+import '../shared/content_cards.dart';
 import '../shared/game_ranking_screen.dart';
 import '../shared/hover_horizontal_scrollbar.dart';
 import 'game_cover.dart';
@@ -86,10 +89,9 @@ class _ProfilePanelShape extends ShapeBorder {
       _ProfilePanelShape(outline: outline.withValues(alpha: outline.a * t));
 }
 
-class MobileMineContent extends StatefulWidget {
+class MobileMineContent extends ConsumerStatefulWidget {
   const MobileMineContent({
     super.key,
-    required this.controller,
     required this.onOpenGame,
     required this.onFavorites,
     required this.onRecentAll,
@@ -99,7 +101,6 @@ class MobileMineContent extends StatefulWidget {
     this.onConversations,
   });
 
-  final AppController controller;
   final ValueChanged<GameInfo> onOpenGame;
   final VoidCallback onFavorites;
   final VoidCallback onRecentAll;
@@ -109,7 +110,7 @@ class MobileMineContent extends StatefulWidget {
   final VoidCallback? onConversations;
 
   @override
-  State<MobileMineContent> createState() => _MobileMineContentState();
+  ConsumerState<MobileMineContent> createState() => _MobileMineContentState();
 }
 
 class _GuestNicknameDialog extends StatefulWidget {
@@ -162,7 +163,7 @@ class _GuestNicknameDialogState extends State<_GuestNicknameDialog> {
   );
 }
 
-class _MobileMineContentState extends State<MobileMineContent> {
+class _MobileMineContentState extends ConsumerState<MobileMineContent> {
   static const _nicknameKey = 'mobile_profile_nickname';
   String _nickname = '';
   String? _activeNicknameKey;
@@ -174,7 +175,7 @@ class _MobileMineContentState extends State<MobileMineContent> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final account = AccountScope.maybeOf(context);
+    final account = ref.read(accountStatusProvider)?.actions;
     final key = account?.nicknameKey ?? _nicknameKey;
     final signedIn = account?.isSignedIn ?? false;
     if (_activeNicknameKey == key && _signedIn == signedIn) return;
@@ -213,7 +214,7 @@ class _MobileMineContentState extends State<MobileMineContent> {
     if (_profileRouteOpen) return;
     _profileRouteOpen = true;
     try {
-      if (AccountScope.maybeOf(context) == null) {
+      if (ref.read(accountStatusProvider)?.actions == null) {
         await _editProfile();
       } else {
         await Navigator.of(
@@ -228,7 +229,7 @@ class _MobileMineContentState extends State<MobileMineContent> {
   Future<void> _editProfile() async {
     final key = _activeNicknameKey ?? _nicknameKey;
     final generation = _nicknameGeneration;
-    final copy = widget.controller.copy;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     final next = await showAppDialog<String>(
       context: context,
       animationStyle: AppMotion.menuStyle(context),
@@ -273,12 +274,20 @@ class _MobileMineContentState extends State<MobileMineContent> {
 
   @override
   Widget build(BuildContext context) {
-    final copy = widget.controller.copy;
-    final recent = widget.controller.recent.recentlyViewedGames
+    ref.watch(accountStatusProvider);
+    ref.watch(appLanguageProvider);
+    ref.watch(conversationListProvider);
+    ref.watch(favoritesProvider);
+    ref.watch(recentGamesProvider);
+
+    final copy = ref.read(appSettingsProvider.notifier).copy;
+    final recent = ref
+        .read(recentGamesProvider.notifier)
+        .recentlyViewedGames
         .take(8)
         .toList();
     final recentBySlug = <String, RecentGameRecord>{
-      for (final record in widget.controller.recent.items)
+      for (final record in ref.read(recentGamesProvider.notifier).items)
         record.normalizedGameSlug: record,
     };
     return Container(
@@ -391,10 +400,7 @@ class _MobileMineContentState extends State<MobileMineContent> {
                           child: SizedBox(
                             width: width,
                             height: coverHeight,
-                            child: MobileGameCover(
-                              controller: widget.controller,
-                              game: game,
-                            ),
+                            child: MobileGameCover(game: game),
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -557,7 +563,7 @@ class _MobileMineContentState extends State<MobileMineContent> {
   );
 
   Widget _profileCard(AppCopy copy) {
-    final account = AccountScope.maybeOf(context);
+    final account = ref.read(accountStatusProvider)?.actions;
     final palette = AppPalette.of(context);
     final signedIn = account?.isSignedIn == true;
     final name = signedIn
@@ -692,14 +698,14 @@ class _MobileMineContentState extends State<MobileMineContent> {
                   child: Row(
                     children: [
                       _stat(
-                        '${widget.controller.favorites.favoriteCount}',
+                        '${ref.read(favoritesProvider.notifier).favoriteCount}',
                         copy.localized('我的喜欢', 'Liked games'),
                         key: const ValueKey('mobile-mine-favorites-stat'),
                         onTap: widget.onFavorites,
                       ),
                       _statDivider(),
                       _stat(
-                        '${widget.controller.history.conversations.length}',
+                        '${ref.read(conversationListProvider).conversations.length}',
                         copy.localized('AI 对话', 'AI chats'),
                         key: const ValueKey('mobile-mine-conversations-stat'),
                         onTap: widget.onConversations,

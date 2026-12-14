@@ -1,53 +1,34 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/state/app_controller.dart';
 import '../../core/theme/app_palette.dart';
 import '../../features/games/models/game_info.dart';
+import '../../features/games/state/catalog_provider.dart';
 import '../../features/library/models/game_resource.dart';
 import '../../features/library/models/resolved_document.dart';
-import '../shared/documents/document_viewer_launcher.dart';
+import '../../features/settings/state/app_settings_provider.dart';
 import '../shared/catalog_empty_state.dart';
+import '../shared/documents/document_viewer_launcher.dart';
 import '../shared/library_catalog_status.dart';
 import 'game_cover.dart';
 
 /// A document index, rather than another filtered game search.
-class MobileRuleMaterialsScreen extends StatefulWidget {
-  const MobileRuleMaterialsScreen({super.key, required this.controller});
-
-  final AppController controller;
+class MobileRuleMaterialsScreen extends ConsumerStatefulWidget {
+  const MobileRuleMaterialsScreen({super.key});
 
   @override
-  State<MobileRuleMaterialsScreen> createState() =>
+  ConsumerState<MobileRuleMaterialsScreen> createState() =>
       _MobileRuleMaterialsScreenState();
 }
 
-class _MobileRuleMaterialsScreenState extends State<MobileRuleMaterialsScreen> {
+class _MobileRuleMaterialsScreenState
+    extends ConsumerState<MobileRuleMaterialsScreen> {
   final TextEditingController _search = TextEditingController();
 
   @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_refresh);
-  }
-
-  @override
-  void didUpdateWidget(covariant MobileRuleMaterialsScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_refresh);
-      widget.controller.addListener(_refresh);
-    }
-  }
-
-  @override
   void dispose() {
-    widget.controller.removeListener(_refresh);
     _search.dispose();
     super.dispose();
-  }
-
-  void _refresh() {
-    if (mounted) setState(() {});
   }
 
   List<_RuleMaterial> _materials(GameInfo game) {
@@ -102,10 +83,15 @@ class _MobileRuleMaterialsScreenState extends State<MobileRuleMaterialsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final copy = widget.controller.copy;
+    ref.watch(appLanguageProvider);
+    ref.watch(catalogProvider);
+    ref.watch(catalogSnapshotProvider);
+
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     final palette = AppPalette.of(context);
     final query = _search.text.trim().toLowerCase();
-    final entries = widget.controller.games
+    final entries = ref
+        .read(catalogSnapshotProvider)
         .map((game) => (game: game, materials: _materials(game)))
         .where((entry) => entry.materials.isNotEmpty)
         .where(
@@ -144,17 +130,16 @@ class _MobileRuleMaterialsScreenState extends State<MobileRuleMaterialsScreen> {
                   ),
                 ),
               ),
-              if (widget.controller.catalog.gameCatalogFailed &&
-                  widget.controller.hasGames)
+              if (ref.read(catalogProvider.notifier).gameCatalogFailed &&
+                  ref.read(catalogSnapshotProvider).isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: LibraryCatalogStatus(controller: widget.controller),
+                  child: LibraryCatalogStatus(),
                 ),
               Expanded(
                 child: entries.isEmpty
                     ? Center(
                         child: CatalogEmptyState(
-                          controller: widget.controller,
                           emptyMessage: copy.localized(
                             query.isEmpty ? '暂无规则资料' : '没有找到规则资料',
                             query.isEmpty
@@ -182,10 +167,7 @@ class _MobileRuleMaterialsScreenState extends State<MobileRuleMaterialsScreen> {
                                 child: SizedBox(
                                   width: 38,
                                   height: 46,
-                                  child: MobileGameCover(
-                                    controller: widget.controller,
-                                    game: entry.game,
-                                  ),
+                                  child: MobileGameCover(game: entry.game),
                                 ),
                               ),
                               title: Text(entry.game.title),
@@ -215,7 +197,7 @@ class _MobileRuleMaterialsScreenState extends State<MobileRuleMaterialsScreen> {
                                     ),
                                     onTap: () => DocumentViewerLauncher.open(
                                       context,
-                                      controller: widget.controller,
+
                                       document: ResolvedDocument(
                                         remotePath: item.path,
                                         renderType:

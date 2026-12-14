@@ -1,146 +1,144 @@
-import '../shared/workspace_consumer.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../features/assistant/state/conversations_provider.dart';
 import '../../features/games/state/browsing_history_provider.dart';
+import '../../features/games/state/catalog_provider.dart';
+import '../../features/games/state/favorites_provider.dart';
+import '../../features/identity/state/account_runtime.dart';
+import '../../features/settings/state/app_settings_provider.dart';
+
 // Body layout adapted directly from the read-only Desktop reference.
 import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import '../shared/content_entrance.dart';
-import '../shared/library_catalog_status.dart';
-import '../shared/account_scope.dart';
-import '../shared/account_screen.dart';
-import '../../core/theme/app_motion.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+
+import '../../core/theme/app_motion.dart';
 import '../../features/games/models/game_info.dart';
 import '../../features/games/models/game_metadata_text.dart';
 import '../../features/games/models/recent_game_record.dart';
-import '../../app/state/app_controller.dart';
-import 'desktop_resolved_image.dart';
+import '../shared/account_screen.dart';
+import '../shared/content_entrance.dart';
+import '../shared/hover_carousel_controls.dart';
+import '../shared/hover_horizontal_scrollbar.dart';
+import '../shared/library_catalog_status.dart';
 import 'content_primitives.dart';
+import 'desktop_resolved_image.dart';
 import 'desktop_responsive.dart';
 import 'theme.dart';
-import '../shared/hover_horizontal_scrollbar.dart';
-import '../shared/hover_carousel_controls.dart';
 
-class DesktopHomePane extends StatefulWidget {
+class DesktopHomePane extends ConsumerStatefulWidget {
   const DesktopHomePane({
     super.key,
-    required this.controller,
     required this.onNavigate,
     required this.onOpenGame,
     required this.onOpenNationalDay,
   });
-  final AppController controller;
+
   final ValueChanged<String> onNavigate;
   final ValueChanged<GameInfo> onOpenGame;
   final VoidCallback onOpenNationalDay;
 
   @override
-  State<DesktopHomePane> createState() => _DesktopHomePaneState();
+  ConsumerState<DesktopHomePane> createState() => _DesktopHomePaneState();
 }
 
-class _DesktopHomePaneState extends State<DesktopHomePane> {
+class _DesktopHomePaneState extends ConsumerState<DesktopHomePane> {
   @override
-  Widget build(BuildContext context) => WorkspaceConsumer(
-    container: widget.controller.providers,
-    listenable: widget.controller,
-    builder: (context, ref, _) {
-      final metrics = DesktopMetricsScope.of(context);
-      final games = ref
-          .watch(dailyRecommendedGamesProvider)
-          .map((g) => DesktopContentGame(g, widget.controller))
-          .toList();
-      void action(String label) {
-        for (final g in games) {
-          if (g.title == label) {
-            widget.onOpenGame(g.data);
-            return;
-          }
+  Widget build(BuildContext context) {
+    ref.watch(catalogSnapshotProvider);
+    final metrics = DesktopMetricsScope.of(context);
+    final games = ref
+        .watch(dailyRecommendedGamesProvider)
+        .map((g) => DesktopContentGame(g, ref.read(appPaletteProvider)))
+        .toList();
+    void action(String label) {
+      for (final g in games) {
+        if (g.title == label) {
+          widget.onOpenGame(g.data);
+          return;
         }
-        final route = {
-          '开始探索': 'games',
-          '游戏库': 'games',
-          '规则查询': 'library',
-          'AI助手': 'assistant',
-        }[label];
-        if (route != null) widget.onNavigate(route);
       }
+      final route = {
+        '开始探索': 'games',
+        '游戏库': 'games',
+        '规则查询': 'library',
+        'AI助手': 'assistant',
+      }[label];
+      if (route != null) widget.onNavigate(route);
+    }
 
-      return LayoutBuilder(
-        builder: (context, constraints) {
-          final rightWidth = (constraints.maxWidth * 0.22)
-              .clamp(metrics.px(282), metrics.px(340))
-              .toDouble();
-          final gap = metrics.px(14);
-          final heroWidth = constraints.maxWidth - rightWidth - gap;
-          final heroHeight = heroWidth / _HeroBannerState._frameAspectRatio;
-          final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
-          // Reflow the overview before large text or a narrow banner would
-          // squeeze the profile statistics and shortcut hit targets.
-          final wide =
-              DesktopResponsive.homeUsesTwoColumns(constraints.maxWidth) &&
-              heroHeight >= metrics.px(232) * textScale;
-          final hero = _HeroBanner(
-            onExplore: () => action('开始探索'),
-            onOpenNationalDay: widget.onOpenNationalDay,
-            onOpenAssistant: () => action('AI助手'),
-          );
-          final right = _RightColumn(
-            controller: widget.controller,
-            onNavigate: widget.onNavigate,
-            onAction: action,
-            height: wide ? heroHeight : null,
-          );
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              LibraryCatalogStatus(controller: widget.controller, home: true),
-              DesktopContentStatus(controller: widget.controller),
-              if (!widget.controller.hasGames)
-                TextButton(
-                  onPressed: () => widget.onNavigate('library'),
-                  child: const Text('打开资料库'),
-                ),
-              if (wide)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: hero),
-                    SizedBox(width: gap),
-                    SizedBox(width: rightWidth, child: right),
-                  ],
-                )
-              else ...[
-                hero,
-                SizedBox(height: gap),
-                right,
-              ],
-              SizedBox(height: metrics.px(11)),
-              _HomeGameSections(
-                controller: widget.controller,
-                games: games,
-                onNavigate: widget.onNavigate,
-                onOpenGame: widget.onOpenGame,
-                onAction: action,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final rightWidth = (constraints.maxWidth * 0.22)
+            .clamp(metrics.px(282), metrics.px(340))
+            .toDouble();
+        final gap = metrics.px(14);
+        final heroWidth = constraints.maxWidth - rightWidth - gap;
+        final heroHeight = heroWidth / _HeroBannerState._frameAspectRatio;
+        final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+        // Reflow the overview before large text or a narrow banner would
+        // squeeze the profile statistics and shortcut hit targets.
+        final wide =
+            DesktopResponsive.homeUsesTwoColumns(constraints.maxWidth) &&
+            heroHeight >= metrics.px(232) * textScale;
+        final hero = _HeroBanner(
+          onExplore: () => action('开始探索'),
+          onOpenNationalDay: widget.onOpenNationalDay,
+          onOpenAssistant: () => action('AI助手'),
+        );
+        final right = _RightColumn(
+          onNavigate: widget.onNavigate,
+          onAction: action,
+          height: wide ? heroHeight : null,
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LibraryCatalogStatus(home: true),
+            DesktopContentStatus(),
+            if (ref.read(catalogSnapshotProvider).isEmpty)
+              TextButton(
+                onPressed: () => widget.onNavigate('library'),
+                child: const Text('打开资料库'),
               ),
+            if (wide)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: hero),
+                  SizedBox(width: gap),
+                  SizedBox(width: rightWidth, child: right),
+                ],
+              )
+            else ...[
+              hero,
+              SizedBox(height: gap),
+              right,
             ],
-          );
-        },
-      );
-    },
-  );
+            SizedBox(height: metrics.px(11)),
+            _HomeGameSections(
+              games: games,
+              onNavigate: widget.onNavigate,
+              onOpenGame: widget.onOpenGame,
+              onAction: action,
+            ),
+          ],
+        );
+      },
+    );
+  }
 }
 
-class _HomeGameSections extends StatelessWidget {
-  final AppController controller;
+class _HomeGameSections extends ConsumerWidget {
   final ValueChanged<String> onAction;
   final ValueChanged<String> onNavigate;
   final ValueChanged<GameInfo> onOpenGame;
 
   final List<DesktopContentGame> games;
   const _HomeGameSections({
-    required this.controller,
     required this.onAction,
     required this.onNavigate,
     required this.onOpenGame,
@@ -148,7 +146,7 @@ class _HomeGameSections extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final metrics = DesktopMetricsScope.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -255,11 +253,7 @@ class _HomeGameSections extends StatelessWidget {
           },
         ),
         SizedBox(height: metrics.px(13)),
-        _RecentCard(
-          controller: controller,
-          onMore: () => onNavigate('games'),
-          onOpenGame: onOpenGame,
-        ),
+        _RecentCard(onMore: () => onNavigate('games'), onOpenGame: onOpenGame),
       ],
     );
   }
@@ -824,24 +818,25 @@ class _Tag extends StatelessWidget {
   }
 }
 
-class _RecentCard extends StatelessWidget {
-  final AppController controller;
+class _RecentCard extends ConsumerWidget {
   final VoidCallback onMore;
   final ValueChanged<GameInfo> onOpenGame;
 
-  const _RecentCard({
-    required this.controller,
-    required this.onMore,
-    required this.onOpenGame,
-  });
+  const _RecentCard({required this.onMore, required this.onOpenGame});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(catalogSnapshotProvider);
+    ref.watch(recentGamesProvider);
+
     final metrics = DesktopMetricsScope.of(context);
     final gamesBySlug = <String, GameInfo>{
-      for (final game in controller.games) game.slug.trim().toLowerCase(): game,
+      for (final game in ref.read(catalogSnapshotProvider))
+        game.slug.trim().toLowerCase(): game,
     };
-    final recentItems = controller.recent.items
+    final recentItems = ref
+        .read(recentGamesProvider.notifier)
+        .items
         .map(
           (record) =>
               (game: gamesBySlug[record.normalizedGameSlug], record: record),
@@ -900,7 +895,7 @@ class _RecentCard extends StatelessWidget {
                                 ),
                                 game: recentItems[i].game!,
                                 record: recentItems[i].record,
-                                controller: controller,
+
                                 onTap: () => onOpenGame(recentItems[i].game!),
                               ),
                             ),
@@ -956,24 +951,26 @@ class _RecentEmptyState extends StatelessWidget {
   }
 }
 
-class _RecentGameTile extends StatelessWidget {
+class _RecentGameTile extends ConsumerWidget {
   final GameInfo game;
   final RecentGameRecord record;
-  final AppController controller;
+
   final VoidCallback onTap;
 
   const _RecentGameTile({
     super.key,
     required this.game,
     required this.record,
-    required this.controller,
+
     required this.onTap,
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appPaletteProvider);
+
     final metrics = DesktopMetricsScope.of(context);
-    final contentGame = DesktopContentGame(game, controller);
+    final contentGame = DesktopContentGame(game, ref.read(appPaletteProvider));
     final imagePath = game.bannerAssetPath.trim().isNotEmpty
         ? game.bannerAssetPath
         : game.coverAssetPath;
@@ -994,9 +991,8 @@ class _RecentGameTile extends StatelessWidget {
                 key: ValueKey<String>('desktop-recent-thumbnail-${game.id}'),
                 aspectRatio: 1.46,
                 child: DesktopResolvedImage(
-                  controller: controller,
                   assetPath: imagePath,
-                  palette: controller.palette,
+                  palette: ref.read(appPaletteProvider),
                   fit: BoxFit.cover,
                 ),
               ),
@@ -1046,21 +1042,19 @@ String _formatRecentTime(DateTime viewedAt, {DateTime? now}) {
   return '${localDate.month} 月 ${localDate.day} 日';
 }
 
-class _RightColumn extends StatelessWidget {
-  final AppController controller;
+class _RightColumn extends ConsumerWidget {
   final ValueChanged<String> onNavigate;
   final ValueChanged<String> onAction;
   final double? height;
 
   const _RightColumn({
-    required this.controller,
     required this.onNavigate,
     required this.onAction,
     this.height,
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final metrics = DesktopMetricsScope.of(context);
     final gap = metrics.px(12);
     if (height != null) {
@@ -1072,7 +1066,6 @@ class _RightColumn extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _ProfilePanel(
-              controller: controller,
               onNavigate: onNavigate,
               height: (height! - gap) / metrics.scale - quickHeight,
             ),
@@ -1092,7 +1085,6 @@ class _RightColumn extends StatelessWidget {
             children: [
               Expanded(
                 child: _ProfilePanel(
-                  controller: controller,
                   onNavigate: onNavigate,
                   height: panelHeight,
                 ),
@@ -1107,11 +1099,7 @@ class _RightColumn extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _ProfilePanel(
-              controller: controller,
-              onNavigate: onNavigate,
-              height: panelHeight,
-            ),
+            _ProfilePanel(onNavigate: onNavigate, height: panelHeight),
             SizedBox(height: gap),
             _QuickPanel(
               onAction: onAction,
@@ -1187,32 +1175,31 @@ class _HomePanelTypography {
   late final TextStyle value;
 }
 
-class _ProfilePanel extends StatelessWidget {
-  final AppController controller;
+class _ProfilePanel extends ConsumerWidget {
   final ValueChanged<String> onNavigate;
   final double height;
 
-  const _ProfilePanel({
-    required this.controller,
-    required this.onNavigate,
-    required this.height,
-  });
+  const _ProfilePanel({required this.onNavigate, required this.height});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(accountStatusProvider);
+    ref.watch(conversationListProvider);
+    ref.watch(favoritesProvider);
+
     final metrics = DesktopMetricsScope.of(context);
     final typography = _HomePanelTypography(context, metrics);
-    final account = AccountScope.maybeOf(context);
+    final account = ref.read(accountStatusProvider)?.actions;
     final stats = [
       (
-        value: '${controller.favorites.favoriteCount}',
+        value: '${ref.read(favoritesProvider.notifier).favoriteCount}',
         label: '我的喜欢',
         assetPath: 'assets/desktop/home/profile_favorite.png',
         onTap: () => onNavigate('favorites'),
         key: const ValueKey<String>('desktop-home-favorites-entry'),
       ),
       (
-        value: '${controller.history.conversations.length}',
+        value: '${ref.read(conversationListProvider).conversations.length}',
         label: 'AI对话',
         assetPath: 'assets/desktop/home/profile_ai_chat.png',
         onTap: () => onNavigate('assistant'),

@@ -1,7 +1,7 @@
 part of '../mobile_home_test.dart';
 
 void _registerMobileNationalDayTests() {
-  Future<AppController> controller(
+  Future<ProviderContainer> controller(
     WidgetTester tester, {
     PreferencesService? preferences,
   }) async {
@@ -16,26 +16,26 @@ void _registerMobileNationalDayTests() {
 
   Future<void> mount(
     WidgetTester tester,
-    AppController controller,
+    ProviderContainer controller,
     Size size, {
     double textScale = 1,
   }) async {
     await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.buildTheme(controller.palette),
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(textScale), size: size),
-          child: child!,
-        ),
-        home: RepaintBoundary(
-          key: const ValueKey('mobile-national-day-capture'),
-          child: MobileNationalDayScreen(
-            controller: controller,
-            onOpenGame: (_) {},
+      UncontrolledProviderScope(
+        container: controller,
+        child: MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale), size: size),
+            child: child!,
+          ),
+          home: RepaintBoundary(
+            key: const ValueKey('mobile-national-day-capture'),
+            child: MobileNationalDayScreen(onOpenGame: (_) {}),
           ),
         ),
       ),
@@ -229,9 +229,12 @@ void _registerMobileNationalDayTests() {
 
       await tester.binding.setSurfaceSize(const Size(1448, 1086));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(value.palette),
-          home: DesktopNationalDayPage(controller: value, onOpenGame: (_) {}),
+        UncontrolledProviderScope(
+          container: value,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(value.palette),
+            home: DesktopNationalDayPage(onOpenGame: (_) {}),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -318,9 +321,12 @@ void _registerMobileNationalDayTests() {
         ),
       );
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(value.palette),
-          home: HomeScreen(controller: value, onOpenAbout: () {}),
+        UncontrolledProviderScope(
+          container: value,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(value.palette),
+            home: HomeScreen(onOpenAbout: () {}),
+          ),
         ),
       );
       await tester.pumpAndSettle();

@@ -1,10 +1,14 @@
-import 'package:flutter/material.dart';
 import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/color_scheme_option.dart';
-import '../../app/state/app_controller.dart';
 import '../../features/games/models/game_info.dart';
+import '../../features/games/state/favorites_provider.dart';
+import '../../features/settings/state/app_settings_provider.dart';
 import 'app_failure_notice.dart';
 import 'personal_account_access.dart';
 
@@ -229,38 +233,39 @@ class _LikeBurstPainter extends CustomPainter {
 
 /// Immediate intent feedback over the existing mutation queue and rollback.
 /// Repeated presses are guarded without dimming or replacing the reaction icon.
-class FavoriteToggleButton extends StatefulWidget {
+class FavoriteToggleButton extends ConsumerStatefulWidget {
   const FavoriteToggleButton({
     super.key,
-    required this.controller,
     required this.game,
     this.color,
     this.style,
     this.filledTonal = false,
   });
-  final AppController controller;
+
   final GameInfo game;
   final Color? color;
   final ButtonStyle? style;
   final bool filledTonal;
   @override
-  State<FavoriteToggleButton> createState() => _FavoriteToggleButtonState();
+  ConsumerState<FavoriteToggleButton> createState() =>
+      _FavoriteToggleButtonState();
 }
 
-class _FavoriteToggleButtonState extends State<FavoriteToggleButton> {
+class _FavoriteToggleButtonState extends ConsumerState<FavoriteToggleButton> {
   bool _busy = false;
-  late bool _confirmed = widget.controller.favorites.isFavorite(widget.game);
+  late bool _confirmed = ref
+      .read(favoritesProvider.notifier)
+      .isFavorite(widget.game);
   int _generation = 0;
   @override
   void didUpdateWidget(covariant FavoriteToggleButton oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller ||
-        oldWidget.game.id != widget.game.id) {
+    if (oldWidget.game.id != widget.game.id) {
       ++_generation;
       _busy = false;
     }
     if (!_busy) {
-      _confirmed = widget.controller.favorites.isFavorite(widget.game);
+      _confirmed = ref.read(favoritesProvider.notifier).isFavorite(widget.game);
     }
   }
 
@@ -268,23 +273,25 @@ class _FavoriteToggleButtonState extends State<FavoriteToggleButton> {
     if (!requirePersonalAccount(context)) return;
     if (_busy) return;
     final generation = ++_generation;
-    final controller = widget.controller;
+
     final game = widget.game;
-    final copy = widget.controller.copy;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     setState(() {
       _busy = true;
       _confirmed = !_confirmed;
     });
     var saved = false;
     try {
-      saved = await controller.favorites.toggleFavorite(game);
+      saved = await ref.read(favoritesProvider.notifier).toggleFavorite(game);
     } catch (_) {
       saved = false;
     } finally {
       if (mounted && generation == _generation) {
         setState(() {
           _busy = false;
-          _confirmed = widget.controller.favorites.isFavorite(widget.game);
+          _confirmed = ref
+              .read(favoritesProvider.notifier)
+              .isFavorite(widget.game);
         });
       }
     }
@@ -295,12 +302,18 @@ class _FavoriteToggleButtonState extends State<FavoriteToggleButton> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(appLanguageProvider);
+    ref.watch(favoritesProvider);
+
     final button = widget.filledTonal ? IconButton.filledTonal : IconButton.new;
     return button(
       style: widget.style,
       tooltip: _confirmed
-          ? widget.controller.copy.localized('取消喜欢', 'Unlike')
-          : widget.controller.copy.localized('喜欢', 'Like'),
+          ? ref
+                .read(appSettingsProvider.notifier)
+                .copy
+                .localized('取消喜欢', 'Unlike')
+          : ref.read(appSettingsProvider.notifier).copy.localized('喜欢', 'Like'),
       onPressed: _toggle,
       icon: FavoriteFeedbackIcon(selected: _confirmed, color: widget.color),
     );

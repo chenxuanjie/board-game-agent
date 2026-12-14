@@ -1,15 +1,16 @@
-import 'app_modals.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import '../../core/theme/app_motion.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/state/app_controller.dart';
+import '../../core/theme/app_motion.dart';
 import '../../features/games/models/game_info.dart';
+import '../../features/games/state/catalog_provider.dart';
+import '../../features/settings/state/app_settings_provider.dart';
+import 'app_modals.dart';
 
 Future<GameInfo?> showNationalDayGamePicker(
   BuildContext context, {
-  required AppController controller,
   required Set<String> selected,
   required Widget Function(GameInfo) coverBuilder,
 }) {
@@ -31,7 +32,6 @@ Future<GameInfo?> showNationalDayGamePicker(
         .clamp(180.0, 560.0)
         .toDouble(),
     child: _PickerContent(
-      controller: controller,
       selected: selected,
       coverBuilder: coverBuilder,
       autofocus: !compact,
@@ -59,27 +59,30 @@ Future<GameInfo?> showNationalDayGamePicker(
   );
 }
 
-class _PickerContent extends StatefulWidget {
+class _PickerContent extends ConsumerStatefulWidget {
   const _PickerContent({
-    required this.controller,
     required this.selected,
     required this.coverBuilder,
     required this.autofocus,
   });
-  final AppController controller;
+
   final Set<String> selected;
   final Widget Function(GameInfo) coverBuilder;
   final bool autofocus;
   @override
-  State<_PickerContent> createState() => _PickerContentState();
+  ConsumerState<_PickerContent> createState() => _PickerContentState();
 }
 
-class _PickerContentState extends State<_PickerContent> {
+class _PickerContentState extends ConsumerState<_PickerContent> {
   String _query = '';
   @override
   Widget build(BuildContext context) {
-    final copy = widget.controller.copy;
-    final games = widget.controller.games
+    ref.watch(appLanguageProvider);
+    ref.watch(catalogSnapshotProvider);
+
+    final copy = ref.read(appSettingsProvider.notifier).copy;
+    final games = ref
+        .read(catalogSnapshotProvider)
         .where(
           (game) =>
               !widget.selected.contains(game.slug) &&

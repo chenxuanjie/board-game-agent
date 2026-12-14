@@ -1,6 +1,9 @@
 part of '../desktop_workspace_test.dart';
 
-Future<void> _warmSpatialPictures(WidgetTester tester, AppController c) async {
+Future<void> _warmSpatialPictures(
+  WidgetTester tester,
+  ProviderContainer c,
+) async {
   await tester.runAsync(() async {
     final paths = c.games
         .expand((g) => [g.coverAssetPath, g.bannerAssetPath])

@@ -1,26 +1,24 @@
 part of '../business_panes.dart';
 
-class DesktopLibraryPane extends StatefulWidget {
+class DesktopLibraryPane extends ConsumerStatefulWidget {
   const DesktopLibraryPane({
     super.key,
-    required this.controller,
     this.filter,
     this.gameSlug,
     this.onShowAllResources,
     this.onFilterChanged,
   });
 
-  final AppController controller;
   final DesktopLibraryResourceType? filter;
   final String? gameSlug;
   final VoidCallback? onShowAllResources;
   final ValueChanged<DesktopLibraryResourceType?>? onFilterChanged;
 
   @override
-  State<DesktopLibraryPane> createState() => DesktopLibraryPaneState();
+  ConsumerState<DesktopLibraryPane> createState() => DesktopLibraryPaneState();
 }
 
-class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
+class DesktopLibraryPaneState extends ConsumerState<DesktopLibraryPane> {
   String? _openingItemId;
   String? _downloadingItemId;
   bool _choosingDownloadDirectory = false;
@@ -32,241 +30,238 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        unawaited(widget.controller.resources.refreshLibraryResources());
+        unawaited(
+          ref.read(libraryResourcesProvider.notifier).refreshLibraryResources(),
+        );
       }
     });
   }
 
   @override
-  Widget build(BuildContext context) => WorkspaceConsumer(
-    container: widget.controller.providers,
-    builder: (context, ref, _) {
-      final resources = ref.watch(libraryResourcesProvider);
-      final games = ref.watch(catalogSnapshotProvider);
-      final AppCopy copy = widget.controller.copy;
-      if (!widget.controller.documents.libraryAccessAllowed) {
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                copy.localized(
-                  '公开资料暂不可用，请检查服务地址',
-                  'Public library unavailable. Check the service URL.',
+  Widget build(BuildContext context) {
+    ref.watch(accountStatusProvider);
+    ref.watch(appLanguageProvider);
+    final resources = ref.watch(libraryResourcesProvider);
+    final games = ref.watch(catalogSnapshotProvider);
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
+    if (!ref.read(documentResolverProvider).libraryAccessAllowed) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              copy.localized(
+                '公开资料暂不可用，请检查服务地址',
+                'Public library unavailable. Check the service URL.',
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (ref.read(accountStatusProvider)?.actions.supportsSignIn == true)
+              FilledButton(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const AccountScreen()),
+                ),
+                child: Text(copy.localized('连接设置', 'Connection settings')),
+              ),
+          ],
+        ),
+      );
+    }
+    if (games.isEmpty) {
+      return _DesktopNoGamesPane(
+        title: copy.desktopLibraryEmptyTitle,
+        message: copy.desktopLibraryEmptyMessage,
+      );
+    }
+    final AppPalette palette = AppPalette.of(context);
+    final List<DesktopLibraryResource> items = resources.items;
+    final List<DesktopLibraryResource> visible = items
+        .where(
+          (item) =>
+              (widget.gameSlug == null || item.gameSlug == widget.gameSlug) &&
+              (widget.filter == null || item.type == widget.filter),
+        )
+        .toList(growable: false);
+    final gameTitle = games
+        .where((game) => game.slug == widget.gameSlug)
+        .firstOrNull
+        ?.title;
+    return CustomScrollView(
+      slivers: <Widget>[
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(28, 26, 28, 0),
+          sliver: SliverToBoxAdapter(
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    gameTitle == null
+                        ? copy.desktopLibraryTitle
+                        : '$gameTitle · ${copy.desktopLibraryTitle}',
+                    style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (widget.gameSlug != null)
+                  TextButton(
+                    onPressed: widget.onShowAllResources,
+                    child: Text(copy.localized('全部资料', 'All files')),
+                  ),
+                IconButton(
+                  key: const ValueKey<String>('desktop-library-refresh'),
+                  tooltip: copy.desktopRefreshLibrary,
+                  onPressed: resources.refreshing
+                      ? null
+                      : () => unawaited(
+                          ref
+                              .read(libraryResourcesProvider.notifier)
+                              .refreshLibraryResources(force: true),
+                        ),
+                  icon: resources.refreshing
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (resources.phase == LibraryLoadState.failure)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+            sliver: SliverToBoxAdapter(
+              child: _LibraryStatusBanner(
+                icon: Icons.cloud_off_rounded,
+                color: palette.warning,
+                message: copy.desktopLibraryUnavailable,
+                detail: resources.error,
+                actionLabel: copy.desktopRetry,
+                onAction: () => unawaited(
+                  ref
+                      .read(libraryResourcesProvider.notifier)
+                      .refreshLibraryResources(force: true),
                 ),
               ),
-              const SizedBox(height: 16),
-              if (AccountScope.maybeOf(context)?.supportsSignIn == true)
-                FilledButton(
-                  onPressed: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(builder: (_) => const AccountScreen()),
-                  ),
-                  child: Text(copy.localized('连接设置', 'Connection settings')),
-                ),
-            ],
+            ),
           ),
-        );
-      }
-      if (games.isEmpty) {
-        return _DesktopNoGamesPane(
-          controller: widget.controller,
-          title: copy.desktopLibraryEmptyTitle,
-          message: copy.desktopLibraryEmptyMessage,
-        );
-      }
-      final AppPalette palette = AppPalette.of(context);
-      final List<DesktopLibraryResource> items = resources.items;
-      final List<DesktopLibraryResource> visible = items
-          .where(
-            (item) =>
-                (widget.gameSlug == null || item.gameSlug == widget.gameSlug) &&
-                (widget.filter == null || item.type == widget.filter),
-          )
-          .toList(growable: false);
-      final gameTitle = games
-          .where((game) => game.slug == widget.gameSlug)
-          .firstOrNull
-          ?.title;
-      return CustomScrollView(
-        slivers: <Widget>[
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(28, 26, 28, 0),
-            sliver: SliverToBoxAdapter(
-              child: Row(
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(28, 18, 28, 0),
+          sliver: SliverToBoxAdapter(
+            child: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: palette.surface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: palette.outline),
+              ),
+              child: Wrap(
+                spacing: 4,
                 children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      gameTitle == null
-                          ? copy.desktopLibraryTitle
-                          : '$gameTitle · ${copy.desktopLibraryTitle}',
-                      style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                        color: palette.textPrimary,
-                        fontWeight: FontWeight.w700,
-                      ),
+                  _LibraryFilterChip(
+                    label: copy.desktopAll,
+                    selected: widget.filter == null,
+                    onTap: () => widget.onFilterChanged?.call(null),
+                  ),
+                  _LibraryFilterChip(
+                    label: copy.desktopRulebook,
+                    selected:
+                        widget.filter == DesktopLibraryResourceType.rulebook,
+                    onTap: () => widget.onFilterChanged?.call(
+                      DesktopLibraryResourceType.rulebook,
                     ),
                   ),
-                  if (widget.gameSlug != null)
-                    TextButton(
-                      onPressed: widget.onShowAllResources,
-                      child: Text(copy.localized('全部资料', 'All files')),
+                  _LibraryFilterChip(
+                    label: copy.desktopFaq,
+                    selected: widget.filter == DesktopLibraryResourceType.faq,
+                    onTap: () => widget.onFilterChanged?.call(
+                      DesktopLibraryResourceType.faq,
                     ),
-                  IconButton(
-                    key: const ValueKey<String>('desktop-library-refresh'),
-                    tooltip: copy.desktopRefreshLibrary,
-                    onPressed: resources.refreshing
-                        ? null
-                        : () => unawaited(
-                            widget.controller.resources.refreshLibraryResources(
-                              force: true,
-                            ),
-                          ),
-                    icon: resources.refreshing
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.refresh_rounded),
+                  ),
+                  _LibraryFilterChip(
+                    label: copy.desktopLibraryPlayerAid,
+                    selected:
+                        widget.filter == DesktopLibraryResourceType.playerAid,
+                    onTap: () => widget.onFilterChanged?.call(
+                      DesktopLibraryResourceType.playerAid,
+                    ),
+                  ),
+                  _LibraryFilterChip(
+                    label: copy.desktopLibraryOther,
+                    selected: widget.filter == DesktopLibraryResourceType.other,
+                    onTap: () => widget.onFilterChanged?.call(
+                      DesktopLibraryResourceType.other,
+                    ),
                   ),
                 ],
               ),
             ),
           ),
-          if (resources.phase == LibraryLoadState.failure)
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
-              sliver: SliverToBoxAdapter(
-                child: _LibraryStatusBanner(
-                  icon: Icons.cloud_off_rounded,
-                  color: palette.warning,
-                  message: copy.desktopLibraryUnavailable,
-                  detail: resources.error,
-                  actionLabel: copy.desktopRetry,
-                  onAction: () => unawaited(
-                    widget.controller.resources.refreshLibraryResources(
-                      force: true,
-                    ),
-                  ),
-                ),
-              ),
+        ),
+        if (resources.phase == LibraryLoadState.loading && items.isEmpty)
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: 56),
+              child: Center(child: CircularProgressIndicator()),
             ),
+          )
+        else if (resources.phase == LibraryLoadState.empty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 56),
+              child: Center(child: Text(copy.desktopLibraryNoResources)),
+            ),
+          )
+        else if (visible.isEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 56),
+              child: Center(child: Text(copy.desktopLibraryFilterNoResources)),
+            ),
+          )
+        else
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(28, 18, 28, 0),
-            sliver: SliverToBoxAdapter(
-              child: Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: palette.surface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: palette.outline),
-                ),
-                child: Wrap(
-                  spacing: 4,
-                  children: <Widget>[
-                    _LibraryFilterChip(
-                      label: copy.desktopAll,
-                      selected: widget.filter == null,
-                      onTap: () => widget.onFilterChanged?.call(null),
-                    ),
-                    _LibraryFilterChip(
-                      label: copy.desktopRulebook,
-                      selected:
-                          widget.filter == DesktopLibraryResourceType.rulebook,
-                      onTap: () => widget.onFilterChanged?.call(
-                        DesktopLibraryResourceType.rulebook,
-                      ),
-                    ),
-                    _LibraryFilterChip(
-                      label: copy.desktopFaq,
-                      selected: widget.filter == DesktopLibraryResourceType.faq,
-                      onTap: () => widget.onFilterChanged?.call(
-                        DesktopLibraryResourceType.faq,
-                      ),
-                    ),
-                    _LibraryFilterChip(
-                      label: copy.desktopLibraryPlayerAid,
-                      selected:
-                          widget.filter == DesktopLibraryResourceType.playerAid,
-                      onTap: () => widget.onFilterChanged?.call(
-                        DesktopLibraryResourceType.playerAid,
-                      ),
-                    ),
-                    _LibraryFilterChip(
-                      label: copy.desktopLibraryOther,
-                      selected:
-                          widget.filter == DesktopLibraryResourceType.other,
-                      onTap: () => widget.onFilterChanged?.call(
-                        DesktopLibraryResourceType.other,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            padding: const EdgeInsets.fromLTRB(28, 12, 28, 28),
+            sliver: SliverList.builder(
+              itemCount: visible.length,
+              itemBuilder: (BuildContext context, int index) {
+                final DesktopLibraryResource resource = visible[index];
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _LibraryItemTile(
+                    key: ValueKey<String>('library-item-${resource.id}'),
+                    resource: resource,
+                    copy: copy,
+                    isLoading:
+                        _openingItemId == resource.id ||
+                        _downloadingItemId == resource.id,
+                    isDownloading: _downloadingItemId == resource.id,
+                    result: _downloadResults[resource.id],
+                    failed: _downloadFailures.contains(resource.id),
+                    onOpen:
+                        _openingItemId != null ||
+                            _downloadingItemId != null ||
+                            _choosingDownloadDirectory
+                        ? null
+                        : () => _openItem(resource),
+                    onDownload:
+                        _openingItemId != null ||
+                            _downloadingItemId != null ||
+                            _choosingDownloadDirectory
+                        ? null
+                        : () => _downloadItem(resource),
+                  ),
+                );
+              },
             ),
           ),
-          if (resources.phase == LibraryLoadState.loading && items.isEmpty)
-            const SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 56),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            )
-          else if (resources.phase == LibraryLoadState.empty)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 56),
-                child: Center(child: Text(copy.desktopLibraryNoResources)),
-              ),
-            )
-          else if (visible.isEmpty)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 56),
-                child: Center(
-                  child: Text(copy.desktopLibraryFilterNoResources),
-                ),
-              ),
-            )
-          else
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(28, 12, 28, 28),
-              sliver: SliverList.builder(
-                itemCount: visible.length,
-                itemBuilder: (BuildContext context, int index) {
-                  final DesktopLibraryResource resource = visible[index];
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _LibraryItemTile(
-                      key: ValueKey<String>('library-item-${resource.id}'),
-                      resource: resource,
-                      copy: copy,
-                      isLoading:
-                          _openingItemId == resource.id ||
-                          _downloadingItemId == resource.id,
-                      isDownloading: _downloadingItemId == resource.id,
-                      result: _downloadResults[resource.id],
-                      failed: _downloadFailures.contains(resource.id),
-                      onOpen:
-                          _openingItemId != null ||
-                              _downloadingItemId != null ||
-                              _choosingDownloadDirectory
-                          ? null
-                          : () => _openItem(resource),
-                      onDownload:
-                          _openingItemId != null ||
-                              _downloadingItemId != null ||
-                              _choosingDownloadDirectory
-                          ? null
-                          : () => _downloadItem(resource),
-                    ),
-                  );
-                },
-              ),
-            ),
-        ],
-      );
-    },
-  );
+      ],
+    );
+  }
 
   Future<void> _openItem(DesktopLibraryResource resource) async {
     if (_openingItemId != null ||
@@ -275,7 +270,7 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
       return;
     }
     if (!resource.canOpen) {
-      final AppCopy copy = widget.controller.copy;
+      final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -286,7 +281,8 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
 
     setState(() => _openingItemId = resource.id);
     try {
-      final ResolvedDocument? document = await widget.controller.documents
+      final ResolvedDocument? document = await ref
+          .read(documentResolverProvider)
           .resolveLibraryResource(resource);
       if (!mounted) return;
       if (document == null) {
@@ -318,7 +314,10 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
     setState(() => _choosingDownloadDirectory = true);
     try {
       final String? directory = await FilePicker.platform.getDirectoryPath(
-        dialogTitle: widget.controller.copy.desktopDownloadDirectory,
+        dialogTitle: ref
+            .read(appSettingsProvider.notifier)
+            .copy
+            .desktopDownloadDirectory,
       );
       if (!mounted || directory == null || directory.trim().isEmpty) {
         return;
@@ -329,7 +328,8 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
         _downloadResults.remove(resource.id);
         _downloadFailures.remove(resource.id);
       });
-      final String? destination = await widget.controller.resources
+      final String? destination = await ref
+          .read(libraryResourcesProvider.notifier)
           .downloadLibraryResource(
             resource: resource,
             directoryPath: directory,
@@ -338,20 +338,26 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
       if (destination == null) {
         setState(() {
           _downloadFailures.add(resource.id);
-          _downloadResults[resource.id] =
-              widget.controller.copy.desktopDownloadFailed;
+          _downloadResults[resource.id] = ref
+              .read(appSettingsProvider.notifier)
+              .copy
+              .desktopDownloadFailed;
         });
         return;
       }
       setState(
-        () => _downloadResults[resource.id] = widget.controller.copy
+        () => _downloadResults[resource.id] = ref
+            .read(appSettingsProvider.notifier)
+            .copy
             .desktopDownloadedTo(destination),
       );
     } catch (error) {
       if (mounted) {
         setState(() {
           _downloadFailures.add(resource.id);
-          _downloadResults[resource.id] = widget.controller.copy
+          _downloadResults[resource.id] = ref
+              .read(appSettingsProvider.notifier)
+              .copy
               .desktopDownloadError(error);
         });
       }
@@ -366,7 +372,7 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
   }
 
   String _displayResourceTitle(DesktopLibraryResource resource) {
-    final AppCopy copy = widget.controller.copy;
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
     switch (resource.type) {
       case DesktopLibraryResourceType.rulebook:
         return resource.isRemote
@@ -398,7 +404,6 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           builder: (_) => MarkdownDocumentScreen(
-            controller: widget.controller,
             remotePath: document.remotePath,
             title: title,
           ),
@@ -409,22 +414,16 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
     if (document.renderType != DocumentRenderType.pdf) {
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
-          builder: (_) => LibraryResourceDocumentScreen(
-            controller: widget.controller,
-            document: document,
-            title: title,
-          ),
+          builder: (_) =>
+              LibraryResourceDocumentScreen(document: document, title: title),
         ),
       );
       return;
     }
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => PdfDocumentScreen(
-          controller: widget.controller,
-          title: title,
-          remotePath: document.remotePath,
-        ),
+        builder: (_) =>
+            PdfDocumentScreen(title: title, remotePath: document.remotePath),
       ),
     );
   }

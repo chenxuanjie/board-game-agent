@@ -1,22 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/state/app_controller.dart';
 import '../../../core/theme/app_palette.dart';
 
-class DocumentInfoScreen extends StatelessWidget {
+class DocumentInfoScreen extends ConsumerWidget {
   const DocumentInfoScreen({
     super.key,
-    required this.controller,
     required this.title,
     required this.description,
   });
 
-  final AppController controller;
   final String title;
   final String description;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final palette = AppPalette.of(context);
     final Color cardTextColor = palette.textPrimary;
     return Scaffold(

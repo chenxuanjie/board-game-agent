@@ -1,22 +1,39 @@
-import 'support/riverpod_test_harness.dart';
-import 'package:board_game_agent/features/identity/state/service_connection_provider.dart';
-import 'package:board_game_agent/features/settings/state/app_settings_provider.dart';
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:app_client/app_client.dart';
 import 'package:app_identity/app_identity.dart';
-import 'package:board_game_agent/features/identity/services/account_service.dart';
 import 'package:board_game_agent/features/community/services/board_public_sync.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:board_game_agent/features/identity/state/account_runtime.dart';
+import 'package:board_game_agent/features/identity/state/service_connection_provider.dart';
+import 'package:board_game_agent/features/settings/state/app_settings_provider.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'support/failing_preferences_store.dart';
+import 'support/riverpod_test_harness.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  test('a retired account cannot detach the next binding', () {
+    final container = createTestProviderContainer();
+    final original = bindAccount(providers: container);
+    expect(container.read(accountStatusProvider)?.actions, same(original));
+    expect(() => bindAccount(providers: container), throwsStateError);
+
+    original.close();
+    expect(container.read(accountStatusProvider), isNull);
+    final next = bindAccount(providers: container);
+    expect(next, isNot(same(original)));
+    original.close();
+    expect(container.read(accountStatusProvider)?.actions, same(next));
+    next.close();
+  });
+
   test(
     'browser origin ignores native settings and cannot be changed',
     () async {
@@ -24,7 +41,7 @@ void main() {
       SharedPreferences.setMockInitialValues({
         key: 'https://native.example.test',
       });
-      final service = AccountService(
+      final service = bindAccount(
         providers: createTestProviderContainer(),
         browserAccounts: true,
         browserOrigin: Uri.parse('https://web.example.test/subpath'),
@@ -39,7 +56,7 @@ void main() {
               onStatusChanged,
             }) async => FixturePublicSync(),
       );
-      addTearDown(service.dispose);
+      addTearDown(service.close);
       await service.initialize();
       expect(service.connection.serviceAddress, 'https://web.example.test');
       await expectLater(
@@ -74,7 +91,7 @@ void main() {
     'failed drafts block logout until recovery, then repeated logout succeeds',
     () async {
       final store = FailingPreferencesStore()..install();
-      final service = AccountService(
+      final service = bindAccount(
         providers: createTestProviderContainer(),
         gatewayFactory: (_) async => FixtureGateway(),
         savedLoginStorage: MemoryStorage(),
@@ -88,7 +105,7 @@ void main() {
               onStatusChanged,
             }) async => FixturePublicSync(),
       );
-      addTearDown(service.dispose);
+      addTearDown(service.close);
       await service.connection.configureService('https://service.example.test');
       await service.signIn(account: 'alice', password: 'fixture');
       final comments = service.commentController.service!;
@@ -133,7 +150,7 @@ void main() {
     'guest account page stays error-free on startup, resume and after logout',
     () async {
       var restores = 0;
-      final service = AccountService(
+      final service = bindAccount(
         providers: createTestProviderContainer(),
         browserAccounts: true,
         browserOrigin: Uri.parse('https://site.example.test'),
@@ -164,7 +181,7 @@ void main() {
               onStatusChanged,
             }) async => FixturePublicSync(),
       );
-      addTearDown(service.dispose);
+      addTearDown(service.close);
       await service.initialize();
       expect(restores, 1);
       expect(service.isSignedIn, isFalse);
@@ -187,7 +204,7 @@ void main() {
     () async {
       final subscriptions = <FixturePublicSync>[];
       final refreshes = <Future<void> Function(bool, Set<String>)>[];
-      final service = AccountService(
+      final service = bindAccount(
         providers: createTestProviderContainer(),
         gatewayFactory: (_) async => FixtureGateway(),
         savedLoginStorage: MemoryStorage(),
@@ -206,7 +223,7 @@ void main() {
               return sync;
             },
       );
-      addTearDown(service.dispose);
+      addTearDown(service.close);
       await service.connection.configureService('https://service.example.test');
       await Future<void>.delayed(Duration.zero);
       final guest = subscriptions.last, staleRefresh = refreshes.last;
@@ -230,7 +247,7 @@ void main() {
     'cancelling an accepted account during scope activation still signs out',
     () async {
       final entered = Completer<void>(), release = Completer<void>();
-      final service = AccountService(
+      final service = bindAccount(
         providers: createTestProviderContainer(),
         gatewayFactory: (_) async => FixtureGateway(),
         savedLoginStorage: MemoryStorage(),
@@ -241,7 +258,7 @@ void main() {
           }
         },
       );
-      addTearDown(service.dispose);
+      addTearDown(service.close);
       await service.connection.configureService('https://service.example.test');
       final attempt = service.signIn(account: 'reader', password: 'fixture');
       await entered.future;
@@ -258,13 +275,13 @@ void main() {
       final gateway = FixtureGateway(),
           container = createTestProviderContainer();
       final scopes = <String?>[];
-      final service = AccountService(
+      final service = bindAccount(
         providers: container,
         gatewayFactory: (_) async => gateway,
         savedLoginStorage: MemoryStorage(),
         switchScope: (scope) async => scopes.add(scope),
       );
-      addTearDown(service.dispose);
+      addTearDown(service.close);
       await service.connection.configureService('https://service.example.test');
       await service.signIn(account: 'first', password: 'fixture');
       final first = service.currentAccountScope;
@@ -281,7 +298,7 @@ void main() {
   );
   test('failed scope activation stays covered until retry', () async {
     var fail = true;
-    final service = AccountService(
+    final service = bindAccount(
       providers: createTestProviderContainer(),
       gatewayFactory: (_) async => FixtureGateway(),
       savedLoginStorage: MemoryStorage(),
@@ -289,7 +306,7 @@ void main() {
         if (fail) throw StateError('fixture');
       },
     );
-    addTearDown(service.dispose);
+    addTearDown(service.close);
     await service.connection.configureService('https://service.example.test');
     await service.signIn(account: 'first', password: 'fixture');
     expect(service.dataScopeReady, isFalse);
@@ -299,13 +316,13 @@ void main() {
   });
   test('OTP and cancelled attempts never publish a late account', () async {
     final gateway = FixtureGateway()..otpRequired = true;
-    final service = AccountService(
+    final service = bindAccount(
       providers: createTestProviderContainer(),
       gatewayFactory: (_) async => gateway,
       savedLoginStorage: MemoryStorage(),
       switchScope: (_) async {},
     );
-    addTearDown(service.dispose);
+    addTearDown(service.close);
     await service.connection.configureService('https://service.example.test');
     await service.signIn(account: 'first', password: 'fixture');
     expect(service.needsOtp, isTrue);

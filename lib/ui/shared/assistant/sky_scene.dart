@@ -1,33 +1,30 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:board_game_agent/ui/shared/workspace_consumer.dart';
-import 'package:board_game_agent/features/skins/state/skin_shop_provider.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/state/app_controller.dart';
 import '../../../core/theme/app_motion.dart';
-import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_palette.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/color_scheme_option.dart';
 import '../../../features/skins/models/skin_shop_models.dart';
+import '../../../features/skins/state/skin_shop_provider.dart';
 
 part 'sky_composer.dart';
 part 'sky_clouds.dart';
 part 'sunlit_pool.dart';
 
 /// A continuous background spanning both assistant history and chat.
-class AssistantBackdrop extends StatelessWidget {
+class AssistantBackdrop extends ConsumerWidget {
   const AssistantBackdrop({
     super.key,
-    required this.controller,
     required this.builder,
     this.clipRadius = 0,
   });
-  final AppController controller;
+
   final WidgetBuilder builder;
   final double clipRadius;
   static bool active(BuildContext context) =>
@@ -69,8 +66,7 @@ class AssistantBackdrop extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) => WorkspaceConsumer(
-    container: controller.providers,
+  Widget build(BuildContext context, WidgetRef ref) => Consumer(
     child: Builder(builder: builder),
     builder: (context, ref, child) {
       final id = ref.watch(

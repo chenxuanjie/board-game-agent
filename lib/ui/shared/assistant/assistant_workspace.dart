@@ -28,8 +28,6 @@ import '../../../features/library/state/document_resolver_provider.dart';
 import '../../../features/library/state/library_resources_provider.dart';
 import '../app_modals.dart';
 import '../documents/document_highlight_target.dart';
-import '../workspace_consumer.dart';
-
 import 'assistant_presentation.dart';
 import 'assistant_reference.dart';
 import 'assistant_theme.dart';
@@ -43,14 +41,14 @@ typedef AssistantDocumentReference = ({
 /// Shared binding for desktop, mobile and both spatial layouts. Only handles
 /// that belong to a mounted widget live here. Never save state on disposal:
 /// the next layout can already be mounted by then.
-mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
-  ProviderContainer get assistantContainer;
+mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
+  ProviderContainer get assistantContainer =>
+      ProviderScope.containerOf(context, listen: false);
   Future<void> presentDocument(AssistantDocumentReference reference);
   Conversations get _history =>
       assistantContainer.read(conversationListProvider);
   AiRunController get _runs => assistantContainer.read(aiRunControllerProvider);
   AiConfig get _ai => assistantContainer.read(aiConfigProvider.notifier);
-  final _subscriptions = <ProviderSubscription<Object?>>[];
 
   bool get useGlobalMode =>
       _history.selectedConversationId == null ||
@@ -135,16 +133,6 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
     _syncHighlight();
     session.addListener(_sessionChanged);
     session.draftChanges.addListener(_syncDraft);
-    _subscriptions.add(
-      _app.listen(conversationListProvider, (_, _) => _appChanged()),
-    );
-    _subscriptions.add(
-      _app.listen(aiRunControllerProvider, (_, _) => _appChanged()),
-    );
-    _subscriptions.add(
-      _app.listen(voiceControllerProvider, (_, _) => _appChanged()),
-    );
-    _subscriptions.add(_app.listen(aiConfigProvider, (_, _) => _appChanged()));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_ai.ensureAiModelsLoaded());
     });
@@ -153,11 +141,6 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   void _unbind() {
     session.removeListener(_sessionChanged);
     session.draftChanges.removeListener(_syncDraft);
-    for (final subscription in _subscriptions) {
-      subscription.close();
-    }
-    _subscriptions.clear();
-
     session.detach();
   }
 
@@ -208,10 +191,17 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
     _updateContent();
   }
 
-  void _appChanged() {
-    unawaited(_ai.ensureAiModelsLoaded());
-    _updateContent();
-    setState(() {});
+  void watchAssistantState() {
+    ref.watch(conversationListProvider);
+    ref.watch(aiRunControllerProvider);
+    ref.watch(voiceControllerProvider);
+    ref.watch(aiConfigProvider);
+    ref.listen(conversationListProvider, (_, _) => _updateContent());
+    ref.listen(aiRunControllerProvider, (_, _) => _updateContent());
+    ref.listen(
+      aiConfigProvider,
+      (_, _) => unawaited(_ai.ensureAiModelsLoaded()),
+    );
   }
 
   // Keep unread tracking active when the lazy list unmounts the last row.
@@ -293,8 +283,7 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   Widget recordingBanner(BuildContext context, {required bool desktop}) =>
       ValueListenableBuilder<TextEditingValue>(
         valueListenable: draftController,
-        builder: (context, value, _) => WorkspaceConsumer(
-          container: assistantContainer,
+        builder: (context, value, _) => Consumer(
           builder: (context, ref, _) => AssistantRecordingBanner(
             desktop: desktop,
             level: ref.watch(speechLevelProvider),
