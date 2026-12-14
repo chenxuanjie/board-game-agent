@@ -46,7 +46,7 @@ class _GameRankingScreenState extends State<GameRankingScreen> {
     if (_refreshRunning) {
       if (userInitiated) {
         try {
-          await widget.controller.refreshFavoriteRankings();
+          await widget.controller.rankings.refreshFavoriteRankings();
         } catch (_) {
           if (mounted) setState(() => _failed = true);
         }
@@ -60,7 +60,7 @@ class _GameRankingScreenState extends State<GameRankingScreen> {
       if (userInitiated) ++_attempt;
     });
     try {
-      await widget.controller.refreshFavoriteRankingPage();
+      await widget.controller.rankings.refreshFavoriteRankingPage();
     } catch (_) {
       _failed = true;
     } finally {
@@ -73,7 +73,7 @@ class _GameRankingScreenState extends State<GameRankingScreen> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.controller,
     builder: (context, _) => ListenableBuilder(
-      listenable: widget.controller.favoriteStatistics,
+      listenable: widget.controller.rankings.favoriteStatistics,
       builder: (context, _) => _content(context),
     ),
   );
@@ -81,20 +81,20 @@ class _GameRankingScreenState extends State<GameRankingScreen> {
   Widget _content(BuildContext context) {
     final controller = widget.controller;
     final copy = controller.copy;
-    final statistics = controller.favoriteStatistics;
+    final statistics = controller.rankings.favoriteStatistics;
     final palette = AppPalette.of(context);
     final compact = MediaQuery.sizeOf(context).width < 760;
     final metrics = DesktopMetricsScope.of(context);
-    final hasData = controller.favoriteRankingHasData;
+    final hasData = controller.rankings.favoriteRankingHasData;
     final entries = hasData
-        ? controller.favoriteRankings
+        ? controller.rankings.favoriteRankings
         : <GameRankingEntry>[];
     final highestCount = entries.isEmpty ? 0 : entries.first.favoriteCount;
     final syncing = _loading || statistics.status == GameVoteSyncStatus.syncing;
     final readError =
         _failed ||
         statistics.loadError != null ||
-        !controller.favoriteRankingSourceReady ||
+        !controller.rankings.favoriteRankingSourceReady ||
         statistics.status == GameVoteSyncStatus.pending ||
         controller.gameCatalogFailed;
     final blocked = !hasData && !syncing && (readError || controller.hasGames);
@@ -111,7 +111,7 @@ class _GameRankingScreenState extends State<GameRankingScreen> {
           '喜欢已保存在本机，暂未同步',
           'Likes saved on this device; sync incomplete',
         );
-      } else if (controller.favoriteRankingRealtimeError != null) {
+      } else if (controller.rankings.favoriteRankingRealtimeError != null) {
         notice = copy.localized(
           '实时更新暂不可用',
           'Live updates are temporarily unavailable',
@@ -315,7 +315,7 @@ class _MobileRankingContent extends StatelessWidget {
               ),
               TextSpan(
                 text: copy.localized(
-                  controller.favoriteStatistics.hasCachedRemoteCounts
+                  controller.rankings.favoriteStatistics.hasCachedRemoteCounts
                       ? ' 人收藏'
                       : ' 次喜欢',
                   ' likes',
@@ -491,7 +491,10 @@ class _RankingRow extends StatelessWidget {
                     ),
                     TextSpan(
                       text: copy.localized(
-                        controller.favoriteStatistics.hasCachedRemoteCounts
+                        controller
+                                .rankings
+                                .favoriteStatistics
+                                .hasCachedRemoteCounts
                             ? ' 人收藏'
                             : ' 次喜欢',
                         ' likes',

@@ -11,7 +11,7 @@
 1. [重构背景与不可违背红线](#constraints)
 2. [Phase 0 基线](#phase-0-done) 与 [Phase 0.5 工作区保护](#phase-05)
 3. [目标架构全景与 `codex/android-tv` 盘点](#target-architecture)
-4. [Phase 1 实施记录与 Phase 2 – 6 路线](#phases)
+4. [Phase 1、2 实施记录与 Phase 3 – 6 路线](#phases)
 5. [给接手 AI 的执行规范与高危坑位速查](#handoff-guide)
 
 ---
@@ -144,7 +144,7 @@ flowchart TD
 ---
 
 <a id="phases"></a>
-## 4. Phase 1 实施记录与 Phase 2 – 6 路线
+## 4. Phase 1、2 实施记录与 Phase 3 – 6 路线
 
 各阶段完成后执行 `dart format`、`flutter analyze`、专项回归和全量 `flutter test --no-pub`。检查通过后按用户授权独立提交，不把下个阶段的修改混入当前基线。
 
@@ -153,12 +153,12 @@ flowchart TD
 <a id="phase-1"></a>
 ### Phase 1  外围业务、服务连接与社区状态（1A、1B 已完成）
 
-2026-12-14 完成。本阶段从 `ee1363f` 继续，下一步为 [Phase 2A](#phase-2)。下表的“迁出源”指改造前的位置。
+2026-12-14 完成。本阶段提交为 `e53eb72`，后续迁移见 [Phase 2](#phase-2)。下表的“迁出源”指改造前的位置。
 
 - **容器与入口**　[AppController](../lib/app/state/app_controller.dart) 通过 `createAppProviderContainer` 装配真实偏好、会话存储、AI 服务与语言联动，测试可传 `providerOverrides`。应用根节点、账号和独立页面共用 `controller.providers`。根节点只订阅语言和配色，更新开关使用独立监听。两个 `legacy*` 桥接 Provider 已删除。
 - **个人域与回刷**　[账号服务](../lib/features/identity/services/account_service.dart) 分发目标，[工作区桥接](../lib/app/state/app_controller/identity_scope.dart) 调用协调器。旧域先取消任务、排空本地写入，再在 `openNextScope` 内开库。发布后仍锁写，直到 `activateScope` 完成。安装锁释放时重试最新目标。PowerSync 保留 250 ms 合批，调用 `reloadIfIdle`。会话版本头、收藏、最近浏览和投票基线跟随整批投影提交。
 - **社区边界**　[公共同步](../lib/features/community/state/public_sync_provider.dart) 在同一 origin 下复用。游戏页通过 [评论 Provider](../lib/features/community/state/game_comments_provider.dart) 的 `gameCommentsProvider(slug)` 订阅读取公开行，不携带个人点赞或待发送内容。最后一位订阅者离开时解除游戏监听，账号命令队列保留到切换排空。登录、退出及会话恢复仍由账号服务发起。
-- **剩余工作**　旧控制器仍管理会话、收藏、排行等未迁出域。认证、个人 PowerSync 连接和昵称仍在 `AccountService`。Phase 2 沿用现有切换与排空入口，逐域替换旧参与者。
+- **当时的边界**　Phase 1 保留旧控制器中的会话、收藏与排行，以及 `AccountService` 中的认证、个人 PowerSync 和昵称。
 
 #### 1A. 外围业务域迁出 `AppController`
 
@@ -186,16 +186,21 @@ flutter test --no-pub test/workspace_lifecycle_coordinator_test.dart test/identi
 ---
 
 <a id="phase-2"></a>
-### Phase 2：两阶段账号工作区正式接管 + 个人数据与排行域迁移
+### Phase 2  账号工作区、个人数据与排行（2A、2B 已完成）
 
-**目标**：彻底打断 `AppController ↔ AccountService` 循环依赖；认证状态机与个人存储工作区分离；全部非 AI 个人业务域统一接入 `activeAccountScopeProvider` 与 `WorkspaceLifecycleCoordinator`。
+2026-12-14 从 `e53eb72` 继续。下一步为 [Phase 3](#phase-3)。表中“迁出源”指本轮改造前的位置。
 
-#### 2A. 身份认证与工作区协调落地（取代 `AccountService` 主体 + `identity_scope.dart`）
+- **工作区交接**　认证会话发布目标账号与数据集。`AccountWorkspaceBridge` 对请求排序，处理安装锁和过期请求。`workspaceTransitionProvider` 通过 `switchScope` 排空旧写入、打开个人库、绑定偏好和会话存储并恢复新域。同账号换数据集也需更换工作区。
+- **生命周期**　[PersonalProjection](../lib/app/state/personal_projection.dart) 按 `activeAccountScopeProvider` 绑定个人域，注册和注销工作区参与者。PowerSync 回刷先读取各域快照，协调器核对代际后统一发布。切号或切换失败期间，两类推荐均隐藏上个工作区的数据。
+- **过渡边界**　`AccountService` 使用共享容器，保留应用生命周期、连接装配与 `AccountScope` 通知，不再接收 `AppController`。`workspacePortsProvider` 注入存储和未迁出业务的回调。`identity_scope.dart` 仍负责旧目录请求的取消与 AI 会话交接。已删除旧 `collections.dart`、`gallery.dart` 和 `rankings.dart`。旧页面暂通过控制器获取当前 Provider 引用，`main.dart` 的 AI 工具与资源服务仍通过回调读取账号信息，分别随 Phase 4 和 Phase 3 迁移。Phase 5 清退壳层。
+- **目录衔接**　[catalogSnapshotProvider](../lib/features/games/state/catalog_snapshot_provider.dart) 发布已校验的只读目录，供推荐与排行使用。Phase 3 迁移目录恢复、重试、取消和选中项时一并收口，避免维护两份目录。
 
-| 目标模块 | 迁出源 | 核心 Provider 与职责 |
+#### 2A. 认证、工作区与同步
+
+| 实现模块 | 迁出源 | 当前职责 |
 | --- | --- | --- |
-| `lib/features/identity/state/auth_session_provider.dart` | `AccountService` 中 `IdentityController`、`_loginGeneration`、`signIn`、`cancelSignIn`、`signOut`、`restore`、`savedLogins`、`aiAccessToken` | 纯认证状态机：`AuthSessionState`（`status`、`user`、`trust`、`needsOtp`、`error`、`savedLogins`）+ `accessToken()`。后续扩展多账号、OAuth、Passkey、扫码登录全部在此扩展，零侵入下游。 |
-| `lib/features/identity/state/user_profile_provider.dart` | `AccountService._nickname`、`saveNickname`、`nicknameKey` | 订阅 `activeAccountScopeProvider`，读写个人库 `preferences.nickname`，未来承接头像/权益/配额字段。 |
+| `lib/features/identity/state/auth_session_provider.dart` | `AccountService` 中 `IdentityController`、`_loginGeneration`、`signIn`、`cancelSignIn`、`signOut`、`restore`、`savedLogins`、`aiAccessToken` | 纯认证状态机：`AuthSessionState`（`status`、`user`、`trust`、`needsOtp`、`error`、`savedLogins`）+ `accessToken()`。异步取令牌后再次核对账号和登录代际。 |
+| `lib/features/identity/state/user_profile_provider.dart` | `AccountService._nickname`、`saveNickname`、`nicknameKey` | 订阅 `activeAccountScopeProvider`，读写个人库 `preferences.nickname`，昵称写入固定在发起时的个人库，切换前等待落盘。 |
 | `lib/features/identity/state/account_workspace_bridge.dart` | Phase 1 唯一桥接入口 | 由 `authSessionProvider` 提供目标账号、环境与数据集，沿用 `switchScope` 开库、交接和关闭契约，移除 `AccountService` 对 `AppController` 的构造依赖。 |
 | `lib/features/identity/state/personal_sync_provider.dart` | `AccountService._schedulePersonalRefresh`、`_PersonalRefresh`、`BoardSyncConnector` | 监听活跃域的 `personalStore`，建立 PowerSync 连接、监听表失效通知、保持 250ms 合批定时器与前后台暂停/恢复，到期调用 `ref.read(workspaceLifecycleProvider.notifier).reloadIfIdle(hint: ScopeReloadHint(...))`。 |
 
@@ -204,19 +209,22 @@ flutter test --no-pub test/workspace_lifecycle_coordinator_test.dart test/identi
 | 目标模块 | 迁出源 | 核心 Provider 与职责 | 重点修复点 |
 | --- | --- | --- | --- |
 | `lib/features/games/state/favorites_provider.dart` | `app_controller/collections.dart`（收藏部分）+ `app_controller.dart` 推荐缓存 | `favoritesProvider`（串行写队列 + `ScopedWorkParticipant`）+ **纯派生 `personalizedRecommendationsProvider`**（监听 `catalog` + `favorites`，删除手工 `_personalizedCatalog` 缓存）。 | 保持未登录/个人权限校验与乐观反馈失败回滚 |
-| `lib/features/games/state/browsing_history_provider.dart` | `collections.dart`（搜索历史、最近浏览）+ `app_controller.dart` 每日推荐 | `searchHistoryProvider`、`recentGamesProvider`、`dailyRecommendationsProvider`（均注册 `ScopedWorkParticipant`）。 | **必须修复隐患**：原 `AppController.dailyRecommendedGames` getter（`app_controller.dart:541-579`）在读取期间偷偷修改状态并触发异步写；迁移后改为显式初始化/目录就绪/跨日触发命令，Provider 读取保持 100% 纯函数 |
-| `lib/features/games/state/rankings_provider.dart` | `app_controller/rankings.dart`（97L）+ `gameVotes` + `nationalDayList` | `favoriteRankingsProvider`、`gameVotesProvider`、`nationalDayListProvider`（注册 `ScopedWorkParticipant`），与 `publicSyncProvider` 单向联动。 | 保持私人失败不污染公开排行、游客可看公开汇总的边界 |
+| `lib/features/games/state/browsing_history_provider.dart` | `collections.dart`（搜索历史、最近浏览）+ `app_controller.dart` 每日推荐 | `searchHistoryProvider`、`recentGamesProvider`、`dailyRecommendationsProvider`（均注册 `ScopedWorkParticipant`）。 | 目录就绪、工作区激活、恢复前台与本地午夜显式调用 `generate()`。页面只读 `dailyRecommendedGamesProvider`，空目录不覆盖历史，写入失败在排空时重试。 |
+| `lib/features/games/state/rankings_provider.dart` | `app_controller/rankings.dart`（97L）+ `gameVotes` + `nationalDayList` | `favoriteRankingsProvider`、`gameVotesProvider`、`nationalDayListProvider`（由 `rankingsProvider` 共享一个工作区参与者），与 `publicSyncProvider` 单向联动。 | 保持私人失败不污染公开排行、游客可看公开汇总的边界 |
 | `lib/features/games/state/gallery_selections_provider.dart` | `app_controller/gallery.dart`（35L） | 按游戏保存图集选中项，随 `activeAccountScopeProvider` 隔离。 | — |
 | `lib/app/state/browse_session_provider.dart` | `app_controller.dart` 中 `browseSession` | 仅内存保存的当前浏览筛选、排序与滚动锚点，监听 `activeAccountScopeProvider` 自动重置。 | — |
 
-#### Phase 2 必跑回归
+#### Phase 2 回归记录
+
 ```powershell
-flutter test --no-pub test/workspace_lifecycle_coordinator_test.dart test/identity_scope_storage_test.dart test/account_personal_refresh_test.dart test/account_service_test.dart test/account_screen_test.dart test/account_menu_test.dart test/saved_login_store_test.dart test/game_ranking_test.dart test/game_vote_service_test.dart test/game_vote_refresh_test.dart test/national_day_ranking_test.dart test/daily_game_recommender_test.dart test/personal_game_recommender_test.dart
+flutter test --no-pub test/workspace_lifecycle_coordinator_test.dart test/identity_scope_storage_test.dart test/account_personal_refresh_test.dart test/account_service_test.dart test/account_screen_test.dart test/account_menu_test.dart test/saved_login_store_test.dart test/game_ranking_test.dart test/game_vote_service_test.dart test/game_vote_refresh_test.dart test/national_day_ranking_test.dart test/daily_game_recommender_test.dart test/personal_game_recommender_test.dart test/desktop_account_navigation_test.dart test/catalog_availability_test.dart
 ```
-再跑全量 `flutter test --no-pub` 与 `flutter analyze`。
+
+57 个变更的 Dart 文件格式检查通过，`flutter analyze --no-pub` 无问题。专项 183/183 通过，全量 `flutter test --no-pub` 938/938 通过。[账号与回刷测试](../test/account_personal_refresh_test.dart) 覆盖昵称写入未完成时同账号换库、浏览会话和排行对象重建。[每日推荐测试](../test/daily_game_recommender_test.dart) 覆盖重复读取零写入、跨日、目录暂时为空、切换失败隐藏旧数据和写失败阻止安装。测试使用本地数据库与模拟服务，未连接真实 NAS 或构建平台产物。
 
 ---
 
+<a id="phase-3"></a>
 ### Phase 3：公开目录、资料库与资产服务域剥离
 
 **目标**：彻底清空 `AppController` 中所有公开内容与资源检查状态（约 1,350 行），使公开目录与规则资料明确归属 `serviceConnectionProvider`（Scope 1），游客与登录用户天然共享同一公开管线。
@@ -264,7 +272,7 @@ flutter test --no-pub test/conversation_drawer_test.dart test/assistant_scroll_f
 **目标**：完成架构收口，实现“零单体控制器、零兼容双轨”。
 
 1. **删除旧核心与桥接**：
-   - 删除 `lib/app/state/app_controller.dart` 及 `lib/app/state/app_controller/` 全部 15 个 `part` 文件。
+   - 删除 `lib/app/state/app_controller.dart` 及 `lib/app/state/app_controller/` 剩余的 `part` 文件。
    - 删除 `lib/features/identity/services/account_service.dart` 与 `lib/ui/shared/account_scope.dart`。
    - 将根容器装配与释放职责从 `AppController` 迁至应用入口，保留统一重试策略及测试覆盖。
 2. **清理 UI 构造函数透传**：
@@ -309,7 +317,7 @@ flutter test --no-pub test/conversation_drawer_test.dart test/assistant_scroll_f
 ### 5.1 接手后第一时间要做的 4 件事
 
 1. 先读 [development-standards.md](development-standards.md)（特别是 §1、§2、§6、§7、§11、§12）与本文件。
-2. 检查 `git status --short --branch` 和 `git log -1 --oneline`，核对 `refactor/riverpod-architecture` 上的 [Phase 1 实施记录](#phase-1)，保护后续未提交工作。
+2. 检查 `git status --short --branch` 和 `git log -1 --oneline`，核对 `refactor/riverpod-architecture` 上的 [Phase 2 实施记录](#phase-2)，保护后续未提交工作。
 3. 通读 [lib/app/state/workspace_lifecycle.dart](../lib/app/state/workspace_lifecycle.dart) 和 [test/workspace_lifecycle_coordinator_test.dart](../test/workspace_lifecycle_coordinator_test.dart)，确保新迁出的每个个人域都按 `ScopedWorkParticipant` 注册并清理（`ref.onDispose(coordinator.registerParticipant(...))`）。
 4. 涉及 Phase 6 电视/配对移植前，先用只读命令核对 `codex/android-tv` 的最新协议与测试：
    ```powershell
@@ -324,7 +332,7 @@ flutter test --no-pub test/conversation_drawer_test.dart test/assistant_scroll_f
 | --- | --- | --- |
 | **Riverpod 3 `Override` 导入路径** | `flutter_riverpod.dart` 主入口在 3.3.0 中不直接导出 `Override` / `KeepAliveLink` | 从 `package:flutter_riverpod/misc.dart` 导入 `Override`、`KeepAliveLink` 等类型 |
 | **Riverpod 3 隐式自动重试** | 失败的异步 Provider 默认启动指数退避重试定时器，导致 `flutter_test` 报 `A Timer is still pending` 或认证失败无限重试 | 始终使用 `createAppProviderContainer` / `createTestProviderContainer` / `wrapWithTestProviderScope`（已设 `disableImplicitProviderRetry`） |
-| **`dailyRecommendedGames` 隐藏写副作用** | 原代码在 `build()` 读取的 getter 中修改 `_dailyRecommendationHistory` 并排队写盘 | Phase 2 迁移时必须将生成与写盘抽成显式异步命令，Provider 状态读取保持纯函数 |
+| **`dailyRecommendedGames` 隐藏写副作用** | 原代码在 `build()` 读取的 getter 中修改 `_dailyRecommendationHistory` 并排队写盘 | Phase 2 已改为显式生成。Phase 3 在有效目录发布后调用 `generate()`，不要在读取或页面构建时触发写盘 |
 | **PowerSync 回刷与本地写竞态** | 迟到的快照覆盖新编辑，或旧读取提前推进基线 | 按 [Phase 0.5 契约](#phase-05) 在入队前复核 `canMutate(epoch)`。后台调用 `reloadIfIdle(hint: hint)`，只在返回的同步闭包内提交快照与基线 |
 | **切换账号期间误触发新 Provider 重建** | 若下游监听 `workspaceLifecycleProvider` 整体而非 `activeAccountScopeProvider`，则 `switching`/`reloading` 阶段就会反复重建销毁 | 下游个人域只 `ref.watch(activeAccountScopeProvider)`；需要判断禁用写入的 UI 或动作才单独读取 `workspaceMutationsBlockedProvider` |
 | **Windows/Android `flutter pub get` 副作用** | 离线/在线 `pub get` 可能改动 `android/.../GeneratedPluginRegistrant.java`（加入 dev 依赖 `integration_test`） | 每次改 `pubspec.yaml` 后检查 `git status`，勿将无关生成的 Android 文件混入提交 |

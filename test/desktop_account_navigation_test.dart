@@ -64,7 +64,7 @@ void main() {
         tts: SilentTts(),
       );
       final account = AccountService(
-        controller: controller,
+        providers: controller.providers,
         savedLoginStorage: MemoryLoginStorage(),
       );
       final store = (await tester.runAsync(() async {
@@ -132,7 +132,7 @@ void main() {
       for (var frame = 0; frame < 20; frame++) {
         speech.emitLevel(frame.isEven ? 0 : 8);
         store.acceptSyncStatus(_status(downloading: frame.isEven));
-        await account.loadSavedLogins();
+        await account.auth.loadSavedLogins();
         await tester.pump(const Duration(milliseconds: 16));
         expect(rootBuilds, 0);
       }
@@ -201,7 +201,7 @@ void main() {
       late AccountService account;
       await tester.runAsync(() async {
         account = AccountService(
-          controller: controller,
+          providers: controller.providers,
           savedLoginStorage: MemoryLoginStorage(),
 
           gatewayFactory: (_) async => gateway,
@@ -288,7 +288,7 @@ void main() {
                 200,
               ),
             ),
-            controller: controller,
+            providers: controller.providers,
             savedLoginStorage: MemoryLoginStorage(),
 
             gatewayFactory: (_) async => gateway,

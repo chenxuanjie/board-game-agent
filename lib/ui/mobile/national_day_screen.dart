@@ -40,8 +40,8 @@ class _MobileNationalDayScreenState extends State<MobileNationalDayScreen> {
   @override
   void initState() {
     super.initState();
-    unawaited(widget.controller.nationalDayList.load());
-    unawaited(widget.controller.gameVotes.sync());
+    unawaited(widget.controller.rankings.nationalDayList.load());
+    unawaited(widget.controller.rankings.gameVotes.sync());
   }
 
   void _notice(String text) {
@@ -51,7 +51,7 @@ class _MobileNationalDayScreenState extends State<MobileNationalDayScreen> {
   }
 
   Future<void> _save(Iterable<String> slugs) async {
-    final saved = await widget.controller.nationalDayList.save(slugs);
+    final saved = await widget.controller.rankings.nationalDayList.save(slugs);
     if (!saved && mounted) _notice('清单保存失败，请重试');
   }
 
@@ -59,17 +59,20 @@ class _MobileNationalDayScreenState extends State<MobileNationalDayScreen> {
     final game = await showNationalDayGamePicker(
       context,
       controller: widget.controller,
-      selected: widget.controller.nationalDayList.slugs.toSet(),
+      selected: widget.controller.rankings.nationalDayList.slugs.toSet(),
       coverBuilder: (game) =>
           MobileGameCover(controller: widget.controller, game: game),
     );
     if (!mounted || game == null) return;
-    await _save([...widget.controller.nationalDayList.slugs, game.slug]);
+    await _save([
+      ...widget.controller.rankings.nationalDayList.slugs,
+      game.slug,
+    ]);
   }
 
   Future<void> _vote(GameInfo game) async {
     if (!requirePersonalAccount(context)) return;
-    final saved = await widget.controller.gameVotes.toggle(game.slug);
+    final saved = await widget.controller.rankings.gameVotes.toggle(game.slug);
     if (!saved && mounted) _notice('投票保存失败，请重试');
   }
 
@@ -78,7 +81,7 @@ class _MobileNationalDayScreenState extends State<MobileNationalDayScreen> {
     setState(() => _sharing = true);
     try {
       await Clipboard.setData(
-        ClipboardData(text: widget.controller.nationalDayShareText),
+        ClipboardData(text: widget.controller.rankings.nationalDayShareText),
       ).timeout(const Duration(seconds: 8));
       if (mounted) _notice('清单已复制，可以分享给朋友');
     } catch (_) {
@@ -106,8 +109,8 @@ class _MobileNationalDayScreenState extends State<MobileNationalDayScreen> {
         body: AnimatedBuilder(
           animation: Listenable.merge([
             widget.controller,
-            widget.controller.nationalDayList,
-            widget.controller.gameVotes,
+            widget.controller.rankings.nationalDayList,
+            widget.controller.rankings.gameVotes,
           ]),
           builder: (context, _) => Stack(
             fit: StackFit.expand,
@@ -158,7 +161,7 @@ class _MobileNationalDayScreenState extends State<MobileNationalDayScreen> {
   );
 
   Widget _header() {
-    final votes = widget.controller.gameVotes;
+    final votes = widget.controller.rankings.gameVotes;
     final syncing = votes.status == GameVoteSyncStatus.syncing;
     final label =
         votes.loadError ??
@@ -219,7 +222,8 @@ class _MobileNationalDayScreenState extends State<MobileNationalDayScreen> {
           IconButton(
             key: const ValueKey('mobile-national-day-share'),
             tooltip: '分享清单',
-            onPressed: _sharing || !widget.controller.nationalDayList.ready
+            onPressed:
+                _sharing || !widget.controller.rankings.nationalDayList.ready
                 ? null
                 : _share,
             icon: const Icon(Icons.ios_share_rounded, color: Colors.white),
@@ -230,8 +234,8 @@ class _MobileNationalDayScreenState extends State<MobileNationalDayScreen> {
   }
 
   Widget _panel() {
-    final list = widget.controller.nationalDayList;
-    final games = widget.controller.nationalDayGames;
+    final list = widget.controller.rankings.nationalDayList;
+    final games = widget.controller.rankings.nationalDayGames;
     return ClipPath(
       clipper: const _CloudPanelClipper(),
       child: DecoratedBox(
@@ -333,10 +337,10 @@ class _MobileNationalDayScreenState extends State<MobileNationalDayScreen> {
     featured: featured,
     onOpen: () => widget.onOpenGame(game),
     onVote: () => _vote(game),
-    onRemove: widget.controller.nationalDayList.saving
+    onRemove: widget.controller.rankings.nationalDayList.saving
         ? null
         : () => _save(
-            widget.controller.nationalDayList.slugs.where(
+            widget.controller.rankings.nationalDayList.slugs.where(
               (slug) => slug != game.slug,
             ),
           ),

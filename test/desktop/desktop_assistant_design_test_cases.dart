@@ -880,7 +880,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       await tester.pump();
       preferences.completion.complete();
       await tester.pumpAndSettle();
-      expect(controller.isFavorite(game), isTrue);
+      expect(controller.favorites.isFavorite(game), isTrue);
       expect(find.text(controller.copy.favoriteSaveFailed), findsOneWidget);
       expect(tester.widget<IconButton>(button).onPressed, isNotNull);
       expect(preferences.calls, 2);

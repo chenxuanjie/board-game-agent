@@ -85,26 +85,29 @@ void main() {
         ..favorites = [_record('a'), _record('b'), _record('a')];
       final app = _app(prefs);
       await app.reloadGames();
-      await app.refreshFavoriteRankings();
-      expect(app.favoriteRankings.map((row) => row.favoriteCount), [1, 1, 0]);
+      await app.rankings.refreshFavoriteRankings();
+      expect(app.rankings.favoriteRankings.map((row) => row.favoriteCount), [
+        1,
+        1,
+        0,
+      ]);
       expect(prefs.favorites.first.createdAt, _record('a').createdAt);
       final cached = GameVoteCache.decode(prefs.cache!, namespace: _namespace);
       final restarted = _app(prefs);
       await restarted.reloadGames();
-      await restarted.refreshFavoriteRankings();
-      expect(restarted.favoriteStatistics.count('a'), 1);
-      expect(await restarted.toggleFavorite(_game('a')), isTrue);
-      await restarted.favoriteStatistics.sync();
-      expect(restarted.favoriteRankings.map((row) => row.game.slug), [
+      await restarted.rankings.refreshFavoriteRankings();
+      expect(restarted.rankings.favoriteStatistics.count('a'), 1);
+      expect(await restarted.favorites.toggleFavorite(_game('a')), isTrue);
+      await restarted.rankings.favoriteStatistics.sync();
+      expect(restarted.rankings.favoriteRankings.map((row) => row.game.slug), [
         'b',
         'a',
         'c',
       ]);
-      expect(restarted.favoriteRankings.map((row) => row.favoriteCount), [
-        1,
-        0,
-        0,
-      ]);
+      expect(
+        restarted.rankings.favoriteRankings.map((row) => row.favoriteCount),
+        [1, 0, 0],
+      );
       expect(
         GameVoteCache.decode(
           prefs.cache!,
@@ -127,20 +130,20 @@ void main() {
         _Preferences()..favorites = [_record('a'), _record('b')],
         cloud: cloud,
       );
-      await first.refreshFavoriteRankings();
-      await second.refreshFavoriteRankings();
-      await first.refreshFavoriteRankings();
-      expect(first.favoriteStatistics.count('a'), 2);
-      expect(second.favoriteStatistics.count('a'), 2);
-      await first.refreshFavoriteRankings();
-      expect(first.favoriteStatistics.count('a'), 2);
+      await first.rankings.refreshFavoriteRankings();
+      await second.rankings.refreshFavoriteRankings();
+      await first.rankings.refreshFavoriteRankings();
+      expect(first.rankings.favoriteStatistics.count('a'), 2);
+      expect(second.rankings.favoriteStatistics.count('a'), 2);
+      await first.rankings.refreshFavoriteRankings();
+      expect(first.rankings.favoriteStatistics.count('a'), 2);
       expect(cloud.ballots, hasLength(2));
-      expect(await second.toggleFavorite(_game('a')), isTrue);
-      await second.favoriteStatistics.sync();
-      await first.refreshFavoriteRankings();
-      expect(first.favoriteStatistics.count('a'), 1);
-      expect(second.favoriteStatistics.count('a'), 1);
-      expect(first.favoriteStatistics.count('b'), 1);
+      expect(await second.favorites.toggleFavorite(_game('a')), isTrue);
+      await second.rankings.favoriteStatistics.sync();
+      await first.rankings.refreshFavoriteRankings();
+      expect(first.rankings.favoriteStatistics.count('a'), 1);
+      expect(second.rankings.favoriteStatistics.count('a'), 1);
+      expect(first.rankings.favoriteStatistics.count('b'), 1);
     },
   );
 
@@ -150,22 +153,22 @@ void main() {
       final cloud = _Cloud();
       final prefs = _Preferences();
       final app = _app(prefs, cloud: cloud);
-      await app.refreshFavoriteRankings();
+      await app.rankings.refreshFavoriteRankings();
       prefs.saveGate = Completer<void>();
       prefs.failWrite = true;
-      final change = app.toggleFavorite(_game('a'));
+      final change = app.favorites.toggleFavorite(_game('a'));
       await Future<void>.delayed(Duration.zero);
-      expect(app.isFavorite(_game('a')), isTrue);
-      expect(app.favoriteStatistics.count('a'), 0);
-      await app.favoriteStatistics.sync();
+      expect(app.favorites.isFavorite(_game('a')), isTrue);
+      expect(app.rankings.favoriteStatistics.count('a'), 0);
+      await app.rankings.favoriteStatistics.sync();
       expect(cloud.ballots.values.single.games, isEmpty);
       prefs.saveGate!.complete();
       expect(await change, isFalse);
-      expect(app.isFavorite(_game('a')), isFalse);
+      expect(app.favorites.isFavorite(_game('a')), isFalse);
       prefs.failWrite = false;
       prefs.saveGate = null;
-      expect(await app.toggleFavorite(_game('a')), isTrue);
-      await app.favoriteStatistics.sync();
+      expect(await app.favorites.toggleFavorite(_game('a')), isTrue);
+      await app.rankings.favoriteStatistics.sync();
       expect(cloud.ballots.values.single.games, ['a']);
     },
   );
@@ -176,20 +179,26 @@ void main() {
       final cloud = _Cloud()..ballots[_otherId] = _ballot(_otherId, ['a']);
       final prefs = _Preferences()..favorites = [_record('a')];
       final app = _app(prefs, cloud: cloud);
-      await app.refreshFavoriteRankings();
-      expect(app.favoriteStatistics.count('a'), 2);
+      await app.rankings.refreshFavoriteRankings();
+      expect(app.rankings.favoriteStatistics.count('a'), 2);
       cloud.fail = true;
-      expect(await app.toggleFavorite(_game('a')), isTrue);
-      await app.favoriteStatistics.sync();
-      expect(app.favoriteStatistics.count('a'), 1);
-      expect(app.favoriteStatistics.status, GameVoteSyncStatus.pending);
+      expect(await app.favorites.toggleFavorite(_game('a')), isTrue);
+      await app.rankings.favoriteStatistics.sync();
+      expect(app.rankings.favoriteStatistics.count('a'), 1);
+      expect(
+        app.rankings.favoriteStatistics.status,
+        GameVoteSyncStatus.pending,
+      );
       final offline = _app(prefs, cloud: cloud);
-      await offline.refreshFavoriteRankings();
-      expect(offline.favoriteStatistics.count('a'), 1);
-      expect(offline.favoriteStatistics.hasCachedRemoteCounts, isTrue);
-      expect(offline.favoriteStatistics.status, GameVoteSyncStatus.pending);
+      await offline.rankings.refreshFavoriteRankings();
+      expect(offline.rankings.favoriteStatistics.count('a'), 1);
+      expect(offline.rankings.favoriteStatistics.hasCachedRemoteCounts, isTrue);
+      expect(
+        offline.rankings.favoriteStatistics.status,
+        GameVoteSyncStatus.pending,
+      );
       cloud.fail = false;
-      await app.refreshFavoriteRankings();
+      await app.rankings.refreshFavoriteRankings();
       expect(
         cloud.ballots.values.where((ballot) => ballot.games.contains('a')),
         hasLength(1),
@@ -209,16 +218,16 @@ void main() {
         remote: () => _Remote(cloud, scope),
         scope: () => scope,
       );
-      await app.refreshFavoriteRankings();
-      expect(app.favoriteStatistics.count('a'), 1);
+      await app.rankings.refreshFavoriteRankings();
+      expect(app.rankings.favoriteStatistics.count('a'), 1);
       scope = 'new-account';
       cloud = newCloud;
-      expect(app.favoriteStatistics.count('a'), 0);
-      await app.refreshFavoriteRankings();
-      expect(app.favoriteStatistics.count('a'), 0);
+      expect(app.rankings.favoriteStatistics.count('a'), 0);
+      await app.rankings.refreshFavoriteRankings();
+      expect(app.rankings.favoriteStatistics.count('a'), 0);
       scope = 'old-account';
       cloud = oldCloud..fail = true;
-      expect(app.favoriteStatistics.count('a'), 1);
+      expect(app.rankings.favoriteStatistics.count('a'), 1);
     },
   );
 
@@ -227,14 +236,14 @@ void main() {
     () async {
       final cloud = _Cloud()..readGate = Completer<void>();
       final app = _app(_Preferences(), cloud: cloud);
-      final refresh = app.refreshFavoriteRankings();
+      final refresh = app.rankings.refreshFavoriteRankings();
       await Future<void>.delayed(Duration.zero);
-      expect(await app.toggleFavorite(_game('b')), isTrue);
+      expect(await app.favorites.toggleFavorite(_game('b')), isTrue);
       cloud.readGate!.complete();
       await refresh;
       await Future<void>.delayed(Duration.zero);
-      await app.favoriteStatistics.sync();
-      expect(app.favoriteStatistics.count('b'), 1);
+      await app.rankings.favoriteStatistics.sync();
+      expect(app.rankings.favoriteStatistics.count('b'), 1);
       expect(cloud.ballots.values.single.games, ['b']);
     },
   );
@@ -245,14 +254,14 @@ void main() {
       final prefs = _Preferences()..failRead = true;
       final cloud = _Cloud();
       final app = _app(prefs, cloud: cloud);
-      await app.refreshFavoriteRankings();
-      expect(app.favoriteRankingSourceReady, isFalse);
+      await app.rankings.refreshFavoriteRankings();
+      expect(app.rankings.favoriteRankingSourceReady, isFalse);
       expect(cloud.uploads, 0);
-      expect(await app.toggleFavorite(_game('a')), isFalse);
+      expect(await app.favorites.toggleFavorite(_game('a')), isFalse);
       prefs.failRead = false;
       prefs.favorites = [_record('a')];
-      await app.refreshFavoriteRankings();
-      expect(app.favoriteRankingSourceReady, isTrue);
+      await app.rankings.refreshFavoriteRankings();
+      expect(app.rankings.favoriteRankingSourceReady, isTrue);
       expect(cloud.ballots.values.single.games, ['a']);
     },
   );
@@ -265,14 +274,14 @@ void main() {
         ..favorites = [_record('a')];
       final cloud = _Cloud();
       final app = _app(prefs, cloud: cloud);
-      await app.refreshFavoriteRankings();
-      expect(app.favoriteStatistics.loadError, isNotNull);
-      expect(app.favoriteStatistics.count('a'), 1);
+      await app.rankings.refreshFavoriteRankings();
+      expect(app.rankings.favoriteStatistics.loadError, isNotNull);
+      expect(app.rankings.favoriteStatistics.count('a'), 1);
       expect(prefs.cache, '{broken');
       expect(cloud.uploads, 0);
       prefs.cache = null;
-      await app.refreshFavoriteRankings();
-      expect(app.favoriteStatistics.loadError, isNull);
+      await app.rankings.refreshFavoriteRankings();
+      expect(app.rankings.favoriteStatistics.loadError, isNull);
       expect(cloud.ballots.values.single.games, ['a']);
     },
   );
@@ -283,16 +292,19 @@ void main() {
       final prefs = _Preferences();
       final cloud = _Cloud();
       final app = _app(prefs, cloud: cloud);
-      await app.refreshFavoriteRankings();
+      await app.rankings.refreshFavoriteRankings();
       final oldCache = prefs.cache;
       prefs.failCacheWrite = true;
-      expect(await app.toggleFavorite(_game('a')), isTrue);
-      await app.favoriteStatistics.sync();
-      expect(app.favoriteStatistics.count('a'), 1);
-      expect(app.favoriteStatistics.status, GameVoteSyncStatus.pending);
+      expect(await app.favorites.toggleFavorite(_game('a')), isTrue);
+      await app.rankings.favoriteStatistics.sync();
+      expect(app.rankings.favoriteStatistics.count('a'), 1);
+      expect(
+        app.rankings.favoriteStatistics.status,
+        GameVoteSyncStatus.pending,
+      );
       expect(prefs.cache, oldCache);
       prefs.failCacheWrite = false;
-      await app.favoriteStatistics.sync();
+      await app.rankings.favoriteStatistics.sync();
       expect(cloud.ballots.values.single.games, ['a']);
     },
   );
@@ -308,9 +320,9 @@ void main() {
           games: ['a', 'b'],
         );
       final app = _app(_Preferences(), cloud: cloud);
-      await app.refreshFavoriteRankings();
-      expect(app.favoriteStatistics.count('a'), 1);
-      expect(app.favoriteStatistics.count('b'), 0);
+      await app.rankings.refreshFavoriteRankings();
+      expect(app.rankings.favoriteStatistics.count('a'), 1);
+      expect(app.rankings.favoriteStatistics.count('b'), 0);
       expect(
         () => GameVoteBallot.decode(
           cloud.ballots['campaign']!.encode(),
@@ -362,7 +374,7 @@ void main() {
         _Preferences()..favorites = [_record('a'), _record('b')],
       );
       await app.reloadGames();
-      await app.refreshFavoriteRankings();
+      await app.rankings.refreshFavoriteRankings();
       GameInfo? opened;
       addTearDown(() => tester.binding.setSurfaceSize(null));
       for (final width in [320.0, 390.0, 1280.0]) {
@@ -416,7 +428,7 @@ void main() {
             if (voter <= counts[i]) games[i].slug,
         ]);
       }
-      await app.refreshFavoriteRankings();
+      await app.rankings.refreshFavoriteRankings();
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       const capture = ValueKey('mobile-ranking-capture');
@@ -559,7 +571,7 @@ void main() {
       final cloud = _Cloud()..ballots['one'] = _ballot(_otherId, ['a']);
       final app = _app(_Preferences(), cloud: cloud);
       await app.reloadGames();
-      await app.refreshFavoriteRankings();
+      await app.rankings.refreshFavoriteRankings();
       cloud.fail = true;
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -594,7 +606,7 @@ void main() {
       final cloud = _Cloud()..ballots['one'] = _ballot(_otherId, ['a']);
       final app = _app(_Preferences(), cloud: cloud);
       var reconnects = 0;
-      app.configureAccountReactions(
+      app.rankings.configureAccountReactions(
         error: () => 'stream offline',
         recoverRealtime: () async {
           ++reconnects;
@@ -627,7 +639,7 @@ void main() {
   ) async {
     final app = _app(_Preferences());
     await app.reloadGames();
-    await app.refreshFavoriteRankings();
+    await app.rankings.refreshFavoriteRankings();
     addTearDown(() => tester.binding.setSurfaceSize(null));
     for (final palette in [
       PaletteRegistry.warmwoodStudy,
@@ -664,7 +676,7 @@ void main() {
       ..ballots['two'] = _ballot('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', ['a']);
     final app = _app(_Preferences(), cloud: cloud);
     await app.reloadGames();
-    await app.refreshFavoriteRankings();
+    await app.rankings.refreshFavoriteRankings();
     await tester.binding.setSurfaceSize(const Size(1280, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
@@ -700,7 +712,7 @@ void main() {
     (tester) async {
       final app = _app(_Preferences()..favorites = [_record('a')]);
       await app.reloadGames();
-      await app.refreshFavoriteRankings();
+      await app.rankings.refreshFavoriteRankings();
       await tester.binding.setSurfaceSize(const Size(1280, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
@@ -768,7 +780,9 @@ AppController _app(
         ? null
         : () {
             final result = remote?.call() ?? _Remote(cloud!, 'shared');
-            if (result is _Remote) result.target = () => app.favoriteStatistics;
+            if (result is _Remote) {
+              result.target = () => app.rankings.favoriteStatistics;
+            }
             return result;
           },
     favoriteScopeProvider: scope,

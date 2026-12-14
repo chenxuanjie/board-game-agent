@@ -196,7 +196,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final source = _coverOrigin;
     _coverOrigin = null;
     if (recordVisit) {
-      unawaited(widget.controller.recordRecentlyViewed(game));
+      unawaited(widget.controller.recent.recordRecentlyViewed(game));
       widget.controller.selectGame(game.id);
     }
     widget.controller.browseSession.destination = const [

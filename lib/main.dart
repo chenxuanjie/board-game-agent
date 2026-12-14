@@ -147,7 +147,7 @@ Future<void> main() async {
     realtimeVoiceService: const UnconfiguredRealtimeVoiceService(),
   );
 
-  accountService = AccountService(controller: controller);
+  accountService = AccountService(providers: controller.providers);
   runApp(
     BoardGameAgentApp(
       controller: controller,
@@ -352,7 +352,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     }
 
     void openGame(GameInfo game) {
-      unawaited(controller.recordRecentlyViewed(game));
+      unawaited(controller.recent.recordRecentlyViewed(game));
       Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           builder: (_) => GameDetailScreen(controller: controller, game: game),
@@ -405,8 +405,23 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     };
   }
 
+  Timer? _midnight;
+  void _scheduleDailyRefresh() {
+    _midnight?.cancel();
+    final now = DateTime.now();
+    _midnight = Timer(
+      DateTime(now.year, now.month, now.day + 1).difference(now),
+      () {
+        if (!mounted) return;
+        unawaited(widget.controller.daily.generate());
+        _scheduleDailyRefresh();
+      },
+    );
+  }
+
   @override
   void dispose() {
+    _midnight?.cancel();
     widget.rankingNavigation?.resolveNavigator = null;
     widget.writeConfirmation?.resolveNavigator = null;
     WidgetsBinding.instance.removeObserver(this);
@@ -432,6 +447,8 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_initializationComplete && state == AppLifecycleState.resumed) {
+      unawaited(widget.controller.daily.generate());
+      _scheduleDailyRefresh();
       unawaited(widget.controller.checkForLibraryUpdatesQuick());
     }
   }
@@ -537,7 +554,9 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
                             controller: widget.controller,
                             onOpenGame: (game) {
                               unawaited(
-                                widget.controller.recordRecentlyViewed(game),
+                                widget.controller.recent.recordRecentlyViewed(
+                                  game,
+                                ),
                               );
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(
@@ -647,8 +666,9 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
       await widget.accountService?.initialize();
       // Prime statistics even while the ranking entry is hidden. The account
       // coordinator publishes signed-in favorites independently.
-      unawaited(widget.controller.refreshFavoriteRankings());
+      unawaited(widget.controller.rankings.refreshFavoriteRankings());
       _initializationComplete = true;
+      if (mounted) _scheduleDailyRefresh();
       unawaited(_configurePublicReminders());
     } catch (error, stackTrace) {
       debugPrint('[startup] initialization failed: $error');

@@ -38,19 +38,19 @@ class DesktopNationalDayPage extends StatefulWidget {
 
 class _DesktopNationalDayPageState extends State<DesktopNationalDayPage> {
   final _scroll = ScrollController();
-  List<String> get _slugs => widget.controller.nationalDayList.slugs;
+  List<String> get _slugs => widget.controller.rankings.nationalDayList.slugs;
   bool get _loading =>
-      !widget.controller.nationalDayList.ready &&
-      widget.controller.nationalDayList.error == null;
-  bool get _saving => widget.controller.nationalDayList.saving;
+      !widget.controller.rankings.nationalDayList.ready &&
+      widget.controller.rankings.nationalDayList.error == null;
+  bool get _saving => widget.controller.rankings.nationalDayList.saving;
   bool _sharing = false;
-  String? get _loadError => widget.controller.nationalDayList.error;
+  String? get _loadError => widget.controller.rankings.nationalDayList.error;
 
   @override
   void initState() {
     super.initState();
     unawaited(_load());
-    unawaited(widget.controller.gameVotes.sync());
+    unawaited(widget.controller.rankings.gameVotes.sync());
   }
 
   @override
@@ -59,10 +59,10 @@ class _DesktopNationalDayPageState extends State<DesktopNationalDayPage> {
     super.dispose();
   }
 
-  List<GameInfo> get _games => widget.controller.nationalDayGames;
+  List<GameInfo> get _games => widget.controller.rankings.nationalDayGames;
 
   Future<void> _load() async {
-    await widget.controller.nationalDayList.load();
+    await widget.controller.rankings.nationalDayList.load();
   }
 
   void _notice(String text) {
@@ -73,7 +73,7 @@ class _DesktopNationalDayPageState extends State<DesktopNationalDayPage> {
 
   Future<void> _save(List<String> next) async {
     if (_saving || _loading || _loadError != null) return;
-    final saved = await widget.controller.nationalDayList.save(next);
+    final saved = await widget.controller.rankings.nationalDayList.save(next);
     if (!saved && mounted) _notice('清单保存失败，请重试');
   }
 
@@ -106,7 +106,7 @@ class _DesktopNationalDayPageState extends State<DesktopNationalDayPage> {
     setState(() => _sharing = true);
     try {
       await Clipboard.setData(
-        ClipboardData(text: widget.controller.nationalDayShareText),
+        ClipboardData(text: widget.controller.rankings.nationalDayShareText),
       ).timeout(const Duration(seconds: 8));
       if (mounted) _notice('清单已复制，可以分享给朋友');
     } catch (_) {
@@ -120,8 +120,8 @@ class _DesktopNationalDayPageState extends State<DesktopNationalDayPage> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: Listenable.merge([
       widget.controller,
-      widget.controller.gameVotes,
-      widget.controller.nationalDayList,
+      widget.controller.rankings.gameVotes,
+      widget.controller.rankings.nationalDayList,
     ]),
     builder: (context, _) {
       final page = Stack(
@@ -286,7 +286,7 @@ class _DesktopNationalDayPageState extends State<DesktopNationalDayPage> {
   );
 
   Widget _voteSyncControl(double scale) {
-    final votes = widget.controller.gameVotes;
+    final votes = widget.controller.rankings.gameVotes;
     final (icon, label, hint) = votes.loadError != null
         ? (Icons.refresh_rounded, '读取失败', '重新读取本地投票')
         : switch (votes.status) {
@@ -425,32 +425,38 @@ class _DesktopNationalDayPageState extends State<DesktopNationalDayPage> {
                         ),
                       ),
                       Tooltip(
-                        message: widget.controller.gameVotes.hasVoted(game.slug)
+                        message:
+                            widget.controller.rankings.gameVotes.hasVoted(
+                              game.slug,
+                            )
                             ? '取消想玩投票'
                             : '投一票：想玩${game.title}',
                         child: TextButton.icon(
                           key: ValueKey('national-day-vote-${game.slug}'),
                           onPressed:
-                              widget.controller.gameVotes.saving ||
-                                  !widget.controller.gameVotes.ready
+                              widget.controller.rankings.gameVotes.saving ||
+                                  !widget.controller.rankings.gameVotes.ready
                               ? null
                               : () async {
                                   if (!requirePersonalAccount(context)) return;
                                   final saved = await widget
                                       .controller
+                                      .rankings
                                       .gameVotes
                                       .toggle(game.slug);
                                   if (!saved && mounted) _notice('投票保存失败，请重试');
                                 },
                           icon: Icon(
-                            widget.controller.gameVotes.hasVoted(game.slug)
+                            widget.controller.rankings.gameVotes.hasVoted(
+                                  game.slug,
+                                )
                                 ? Icons.thumb_up_rounded
                                 : Icons.thumb_up_outlined,
                             color: const Color(0xFFD70A27),
                             size: 29,
                           ),
                           label: Text(
-                            '${widget.controller.gameVotes.count(game.slug)}',
+                            '${widget.controller.rankings.gameVotes.count(game.slug)}',
                           ),
                           style: TextButton.styleFrom(
                             foregroundColor: _wine,

@@ -1,3 +1,5 @@
+import '../workspace_consumer.dart';
+import '../../../features/games/state/favorites_provider.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../app/state/app_controller.dart';
@@ -54,73 +56,76 @@ class SpatialRecommendationsPage extends StatelessWidget {
   final VoidCallback onBack;
   final ValueChanged<GameInfo> onOpenGame;
   @override
-  Widget build(BuildContext context) {
-    final games = controller.personalizedRecommendedGames;
-    return Material(
-      key: const ValueKey('spatial-recommendations-page'),
-      type: MaterialType.transparency,
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-          final available = math.max(1.0, box.maxWidth - 44);
-          final columns =
-              ((available + 14) / (150 * textScale.clamp(1, 2) + 14))
-                  .floor()
-                  .clamp(1, 6);
-          return CustomScrollView(
-            key: const PageStorageKey('spatial-recommendations-scroll'),
-            slivers: [
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(12, 18, 22, 14),
-                sliver: SliverToBoxAdapter(
-                  child: Row(
-                    children: [
-                      IconButton(
-                        onPressed: onBack,
-                        tooltip: '返回',
-                        icon: const Icon(Icons.arrow_back_rounded),
-                      ),
-                      const SizedBox(width: 4),
-                      const Expanded(
-                        child: Text(
-                          '推荐桌游',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700,
+  Widget build(BuildContext context) => WorkspaceConsumer(
+    container: controller.providers,
+    builder: (context, ref, _) {
+      final games = ref.watch(personalizedRecommendationsProvider);
+      return Material(
+        key: const ValueKey('spatial-recommendations-page'),
+        type: MaterialType.transparency,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+            final available = math.max(1.0, box.maxWidth - 44);
+            final columns =
+                ((available + 14) / (150 * textScale.clamp(1, 2) + 14))
+                    .floor()
+                    .clamp(1, 6);
+            return CustomScrollView(
+              key: const PageStorageKey('spatial-recommendations-scroll'),
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(12, 18, 22, 14),
+                  sliver: SliverToBoxAdapter(
+                    child: Row(
+                      children: [
+                        IconButton(
+                          onPressed: onBack,
+                          tooltip: '返回',
+                          icon: const Icon(Icons.arrow_back_rounded),
+                        ),
+                        const SizedBox(width: 4),
+                        const Expanded(
+                          child: Text(
+                            '推荐桌游',
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (games.isEmpty)
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(child: Text('暂无可推荐的桌游')),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(22, 6, 22, 28),
+                    sliver: SliverGrid.builder(
+                      itemCount: games.length,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        crossAxisSpacing: 14,
+                        mainAxisSpacing: 18,
+                        childAspectRatio: SpatialGamePoster.aspectRatio,
                       ),
-                    ],
-                  ),
-                ),
-              ),
-              if (games.isEmpty)
-                const SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(child: Text('暂无可推荐的桌游')),
-                )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(22, 6, 22, 28),
-                  sliver: SliverGrid.builder(
-                    itemCount: games.length,
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: columns,
-                      crossAxisSpacing: 14,
-                      mainAxisSpacing: 18,
-                      childAspectRatio: SpatialGamePoster.aspectRatio,
-                    ),
-                    itemBuilder: (context, index) => SpatialGamePoster(
-                      controller: controller,
-                      game: games[index],
-                      onOpen: () => onOpenGame(games[index]),
+                      itemBuilder: (context, index) => SpatialGamePoster(
+                        controller: controller,
+                        game: games[index],
+                        onOpen: () => onOpenGame(games[index]),
+                      ),
                     ),
                   ),
-                ),
-            ],
-          );
-        },
-      ),
-    );
-  }
+              ],
+            );
+          },
+        ),
+      );
+    },
+  );
 }

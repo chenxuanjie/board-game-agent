@@ -10,7 +10,9 @@ void _personalRefreshFrameTests() {
         final controller = (await tester.runAsync(() async {
           final controller = _buildController(store);
           await controller.initialize();
-          await controller.switchIdentityScope('frame-test');
+          await controller.workspaceTransition.switchIdentityScope(
+            'frame-test',
+          );
           return controller;
         }))!;
         addTearDown(controller.dispose);
@@ -55,12 +57,12 @@ void _personalRefreshFrameTests() {
           reload = controller.reloadServicePersonalState();
           await store.entered!.future.timeout(const Duration(seconds: 2));
         });
-        expect(await controller.recordSearch('不得覆盖回读快照'), isFalse);
+        expect(await controller.searches.recordSearch('不得覆盖回读快照'), isFalse);
 
         void expectStableFrame() {
           expect(controller.isSwitchingIdentityScope, isFalse);
           expect(controller.selectedConversationId, 'global');
-          expect(controller.favoriteRankingSourceReady, isTrue);
+          expect(controller.rankings.favoriteRankingSourceReady, isTrue);
           expect(find.byType(CircularProgressIndicator), findsNothing);
           expect(find.bySemanticsLabel('正在切换账号会话'), findsNothing);
           expect(find.bySemanticsLabel('正在打开助手'), findsNothing);
@@ -95,7 +97,7 @@ void _personalRefreshFrameTests() {
         ..value = _usedConversationStore().value;
       final controller = _buildController(store);
       await controller.initialize();
-      await controller.switchIdentityScope('frame-test');
+      await controller.workspaceTransition.switchIdentityScope('frame-test');
       await controller.ai.saveAiApiConfig(
         controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );

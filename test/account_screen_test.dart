@@ -1,3 +1,4 @@
+import 'support/riverpod_test_harness.dart';
 import 'dart:async';
 import 'package:app_identity/app_identity.dart';
 import 'package:board_game_agent/features/identity/services/account_service.dart';
@@ -6,8 +7,7 @@ import 'package:board_game_agent/ui/shared/account_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'account_service_test.dart'
-    show FixtureApp, FixtureGateway, MemoryStorage;
+import 'account_service_test.dart' show FixtureGateway, MemoryStorage;
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -21,7 +21,7 @@ void main() {
       late AccountService service;
       await tester.runAsync(() async {
         service = AccountService(
-          controller: FixtureApp(),
+          providers: createTestProviderContainer(),
           gatewayFactory: (_) async => gateway,
           savedLoginStorage: MemoryStorage(),
           switchScope: (_) async {},

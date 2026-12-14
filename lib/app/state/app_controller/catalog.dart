@@ -77,6 +77,7 @@ extension AppCatalogController on AppController {
         // Commit only a complete validated catalog. A failed fetch cannot erase
         // the last good list or masquerade as a successful empty library.
         _games = games;
+        unawaited(daily.generate());
         _selectedGameId = _resolveSelectedGameId(_selectedGameId);
         _libraryResources = _catalogLibraryResources(_games);
         _libraryLoadState = _libraryResources.isEmpty

@@ -90,7 +90,7 @@ final class AccountAiHttpClient extends http.BaseClient {
       client: transport,
       applicationId: 'board_game_agent',
       target: origin.resolve('$prefix/v1/apps/board_game_agent/ai/$route'),
-      accessToken: service.aiAccessToken,
+      accessToken: service.auth.accessToken,
       guard: () {
         if (!valid() || abort.isCompleted) {
           throw http.ClientException('Loomex request cancelled');

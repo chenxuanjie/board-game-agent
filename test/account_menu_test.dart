@@ -1,3 +1,6 @@
+import 'package:board_game_agent/features/games/state/favorites_provider.dart';
+import 'package:board_game_agent/features/games/state/browsing_history_provider.dart';
+import 'package:board_game_agent/features/games/state/rankings_provider.dart';
 import 'support/riverpod_test_harness.dart';
 import 'dart:async';
 import 'dart:io';
@@ -11,11 +14,7 @@ import 'package:board_game_agent/core/models/connectivity_status.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/core/theme/palette_registry.dart';
 import 'package:board_game_agent/features/assistant/models/ai_conversation.dart';
-import 'package:board_game_agent/features/games/models/game_info.dart';
-import 'package:board_game_agent/features/games/models/recent_game_record.dart';
 import 'package:board_game_agent/features/identity/services/account_service.dart';
-import 'package:board_game_agent/features/games/services/game_vote_service.dart';
-import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/ui/shared/account_scope.dart';
 import 'package:board_game_agent/ui/shared/account_screen.dart';
 import 'package:board_game_agent/ui/shared/account_menu.dart';
@@ -63,18 +62,12 @@ Future<void> _mount(
 class _MineFixture extends ChangeNotifier implements AppController {
   @override
   final providers = createTestProviderContainer();
-  final _votes = GameVoteService(preferences: PreferencesService());
-  final _likes = GameVoteService(preferences: PreferencesService());
   @override
-  GameVoteService get gameVotes => _votes;
+  Favorites get favorites => providers.read(favoritesProvider.notifier);
   @override
-  GameVoteService get favoriteStatistics => _likes;
+  RecentGames get recent => providers.read(recentGamesProvider.notifier);
   @override
-  void dispose() {
-    _votes.dispose();
-    _likes.dispose();
-    super.dispose();
-  }
+  Rankings get rankings => providers.read(rankingsProvider);
 
   @override
   ConnectivityStatus get assetConnectivityStatus =>
@@ -88,13 +81,7 @@ class _MineFixture extends ChangeNotifier implements AppController {
   @override
   AppCopy get copy => AppCopy(AppLanguage.zhHans);
   @override
-  List<GameInfo> get recentlyViewedGames => [];
-  @override
-  List<RecentGameRecord> get recentGameRecords => [];
-  @override
   List<AiConversation> get conversations => [];
-  @override
-  int get favoriteCount => 0;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
@@ -115,7 +102,7 @@ Future<(AccountService, _UiGateway)> _configuredService(
       ..offline = offline;
     final service = AccountService(
       savedLoginStorage: MemoryLoginStorage(),
-      controller: controller,
+      providers: controller.providers,
       gatewayFactory: (_) async => gateway,
       publicSyncFactory:
           ({
@@ -131,7 +118,7 @@ Future<(AccountService, _UiGateway)> _configuredService(
     );
     await service.connection.configureService('https://service.example.test');
     await service.restore();
-    await service.loadSavedLogins();
+    await service.auth.loadSavedLogins();
     return (service, gateway, controller);
   });
   final (service, gateway, controller) = result!;

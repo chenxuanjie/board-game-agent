@@ -147,7 +147,7 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
       'home overview aligns with banner and lists span the page at $size',
       (tester) async {
         for (final game in context.controller.games.take(8)) {
-          unawaited(context.controller.recordRecentlyViewed(game));
+          unawaited(context.controller.recent.recordRecentlyViewed(game));
         }
         await _mount(tester, context.controller, size);
         final home = tester.getRect(find.byType(DesktopHomePane));
@@ -426,9 +426,9 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
     final GameInfo first = context.controller.games[0];
     final GameInfo second = context.controller.games[1];
 
-    unawaited(context.controller.recordRecentlyViewed(first));
-    unawaited(context.controller.recordRecentlyViewed(second));
-    unawaited(context.controller.recordRecentlyViewed(first));
+    unawaited(context.controller.recent.recordRecentlyViewed(first));
+    unawaited(context.controller.recent.recordRecentlyViewed(second));
+    unawaited(context.controller.recent.recordRecentlyViewed(first));
     await _mount(
       tester,
       context.controller,
@@ -438,7 +438,7 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
     await tester.pump();
 
     expect(
-      context.controller.recentlyViewedGames.map((game) => game.slug),
+      context.controller.recent.recentlyViewedGames.map((game) => game.slug),
       <String>[first.slug, second.slug],
     );
     expect(
@@ -499,7 +499,10 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
     await tester.tap(secondTile);
     await tester.pump();
     expect(find.byType(DesktopGameDetailPane), findsOneWidget);
-    expect(context.controller.recentlyViewedGames.first.slug, second.slug);
+    expect(
+      context.controller.recent.recentlyViewedGames.first.slug,
+      second.slug,
+    );
     expect(find.byTooltip('返回首页'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

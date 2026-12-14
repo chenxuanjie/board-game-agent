@@ -57,8 +57,8 @@ void _registerContentDesignTests() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     rootBundle.clear();
     await tester.runAsync(controller.reloadGames);
-    await controller.recordRecentlyViewed(controller.games.first);
-    await controller.recordRecentlyViewed(controller.games[1]);
+    await controller.recent.recordRecentlyViewed(controller.games.first);
+    await controller.recent.recordRecentlyViewed(controller.games[1]);
     for (final width in [320.0, 390.0, 430.0, 720.0]) {
       await tester.binding.setSurfaceSize(Size(width, 1000));
 
@@ -153,7 +153,7 @@ void _registerContentDesignTests() {
           );
           final recent = find.byKey(
             ValueKey(
-              'mobile-mine-recent-${controller.recentlyViewedGames.first.id}',
+              'mobile-mine-recent-${controller.recent.recentlyViewedGames.first.id}',
             ),
           );
           await tester.scrollUntilVisible(
@@ -175,7 +175,7 @@ void _registerContentDesignTests() {
           );
           final otherRecent = find.byKey(
             ValueKey(
-              'mobile-mine-recent-${controller.recentlyViewedGames[1].id}',
+              'mobile-mine-recent-${controller.recent.recentlyViewedGames[1].id}',
             ),
           );
           expect(tester.getSize(otherRecent), recentSize);
@@ -219,7 +219,9 @@ void _registerContentDesignTests() {
             ),
             findsNothing,
           );
-          final before = controller.isFavorite(controller.games.first);
+          final before = controller.favorites.isFavorite(
+            controller.games.first,
+          );
           await tester.tap(
             find.byKey(
               ValueKey('mobile-library-game-${controller.games.first.id}'),
@@ -233,7 +235,10 @@ void _registerContentDesignTests() {
             ),
           );
           await tester.pumpAndSettle();
-          expect(controller.isFavorite(controller.games.first), !before);
+          expect(
+            controller.favorites.isFavorite(controller.games.first),
+            !before,
+          );
           expect(tester.takeException(), isNull);
           await tester.tap(find.byTooltip('返回'));
           await tester.pumpAndSettle();

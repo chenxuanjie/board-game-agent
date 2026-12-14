@@ -53,12 +53,13 @@ AgentToolDispatcher bindAppAgentTools({
             controller.gameCatalogLoadState == LibraryLoadState.empty
         ? controller.games
         : null,
-    rankings: () =>
-        controller.favoriteRankingHasData ? controller.favoriteRankings : null,
+    rankings: () => controller.rankings.favoriteRankingHasData
+        ? controller.rankings.favoriteRankings
+        : null,
     favorites: () =>
-        controller.favoriteRankingSourceReady &&
-            (controller.hasGames || controller.favoriteCount == 0)
-        ? controller.favoriteGames
+        controller.rankings.favoriteRankingSourceReady &&
+            (controller.hasGames || controller.favorites.favoriteCount == 0)
+        ? controller.favorites.favoriteGames
         : null,
     isCurrentRun: controller.isCurrentAgentRun,
     accountScope: accountScope,
@@ -208,19 +209,19 @@ AgentToolDispatcher bindAppAgentTools({
       paging,
       (args, _) async => page(
         args,
-        controller.recentlyViewedGames.map(queries.summary).toList(),
+        controller.recent.recentlyViewedGames.map(queries.summary).toList(),
         'recently_viewed',
       ),
     ),
     bind('get_vote_results', paging, (args, _) async {
-      if (!controller.gameVotes.hasCachedRemoteCounts) {
+      if (!controller.rankings.gameVotes.hasCachedRemoteCounts) {
         return const AgentToolResult.failure('vote_totals_unavailable');
       }
       return page(args, [
-        for (final game in controller.nationalDayGames)
+        for (final game in controller.rankings.nationalDayGames)
           {
             ...queries.summary(game),
-            'votes': controller.gameVotes.count(game.slug),
+            'votes': controller.rankings.gameVotes.count(game.slug),
           },
       ], 'last_synced_event_ballot_plus_local_selection');
     }),
@@ -379,17 +380,18 @@ AgentToolDispatcher bindAppAgentTools({
           bool allowed() => !stopped && current();
           bool onBallot() =>
               !kind.isVote ||
-              controller.nationalDayList.slugs.contains(game.slug);
+              controller.rankings.nationalDayList.slugs.contains(game.slug);
           if (!onBallot()) {
             return const AgentToolResult.failure('not_on_ballot');
           }
-          if (kind == AppWriteKind.addFavorite && controller.isFavorite(game) ||
+          if (kind == AppWriteKind.addFavorite &&
+                  controller.favorites.isFavorite(game) ||
               kind == AppWriteKind.removeFavorite &&
-                  !controller.isFavorite(game) ||
+                  !controller.favorites.isFavorite(game) ||
               kind == AppWriteKind.castVote &&
-                  controller.gameVotes.hasVoted(game.slug) ||
+                  controller.rankings.gameVotes.hasVoted(game.slug) ||
               kind == AppWriteKind.withdrawVote &&
-                  !controller.gameVotes.hasVoted(game.slug)) {
+                  !controller.rankings.gameVotes.hasVoted(game.slug)) {
             return const AgentToolResult.success('already_in_requested_state');
           }
           if (kind.requiresConfirmation) {
@@ -412,15 +414,23 @@ AgentToolDispatcher bindAppAgentTools({
           bool canSave() => allowed() && onBallot();
           final (saved, code) = switch (kind) {
             AppWriteKind.addFavorite => (
-              await controller.setFavorite(game, true, stillAllowed: canSave),
+              await controller.favorites.setFavorite(
+                game,
+                true,
+                stillAllowed: canSave,
+              ),
               'favorite_saved_locally',
             ),
             AppWriteKind.removeFavorite => (
-              await controller.setFavorite(game, false, stillAllowed: canSave),
+              await controller.favorites.setFavorite(
+                game,
+                false,
+                stillAllowed: canSave,
+              ),
               'favorite_removed_locally',
             ),
             AppWriteKind.castVote => (
-              await controller.gameVotes.setVote(
+              await controller.rankings.gameVotes.setVote(
                 game.slug,
                 true,
                 stillAllowed: canSave,
@@ -428,7 +438,7 @@ AgentToolDispatcher bindAppAgentTools({
               'vote_saved_locally',
             ),
             AppWriteKind.withdrawVote => (
-              await controller.gameVotes.setVote(
+              await controller.rankings.gameVotes.setVote(
                 game.slug,
                 false,
                 stillAllowed: canSave,

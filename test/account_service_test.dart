@@ -5,10 +5,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:app_client/app_client.dart';
 import 'package:app_identity/app_identity.dart';
-import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/features/identity/services/account_service.dart';
 import 'package:board_game_agent/features/community/services/board_public_sync.dart';
-import 'package:board_game_agent/features/library/models/asset_source_config.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
@@ -27,7 +25,7 @@ void main() {
         key: 'https://native.example.test',
       });
       final service = AccountService(
-        controller: FixtureApp(),
+        providers: createTestProviderContainer(),
         browserAccounts: true,
         browserOrigin: Uri.parse('https://web.example.test/subpath'),
         gatewayFactory: (_) async => FixtureGateway(),
@@ -77,7 +75,7 @@ void main() {
     () async {
       final store = FailingPreferencesStore()..install();
       final service = AccountService(
-        controller: FixtureApp(),
+        providers: createTestProviderContainer(),
         gatewayFactory: (_) async => FixtureGateway(),
         savedLoginStorage: MemoryStorage(),
         switchScope: (_) async {},
@@ -136,7 +134,7 @@ void main() {
     () async {
       var restores = 0;
       final service = AccountService(
-        controller: FixtureApp(),
+        providers: createTestProviderContainer(),
         browserAccounts: true,
         browserOrigin: Uri.parse('https://site.example.test'),
         sessionStoreFactory: (_) => MemoryStorage(),
@@ -190,7 +188,7 @@ void main() {
       final subscriptions = <FixturePublicSync>[];
       final refreshes = <Future<void> Function(bool, Set<String>)>[];
       final service = AccountService(
-        controller: FixtureApp(),
+        providers: createTestProviderContainer(),
         gatewayFactory: (_) async => FixtureGateway(),
         savedLoginStorage: MemoryStorage(),
         switchScope: (_) async {},
@@ -233,7 +231,7 @@ void main() {
     () async {
       final entered = Completer<void>(), release = Completer<void>();
       final service = AccountService(
-        controller: FixtureApp(),
+        providers: createTestProviderContainer(),
         gatewayFactory: (_) async => FixtureGateway(),
         savedLoginStorage: MemoryStorage(),
         switchScope: (scope) async {
@@ -257,10 +255,11 @@ void main() {
   test(
     'API selection, account switching and logout use isolated fresh scopes',
     () async {
-      final gateway = FixtureGateway(), app = FixtureApp();
+      final gateway = FixtureGateway(),
+          container = createTestProviderContainer();
       final scopes = <String?>[];
       final service = AccountService(
-        controller: app,
+        providers: container,
         gatewayFactory: (_) async => gateway,
         savedLoginStorage: MemoryStorage(),
         switchScope: (scope) async => scopes.add(scope),
@@ -277,13 +276,13 @@ void main() {
       expect(scopes.last, isNull);
       await service.signIn(account: 'second', password: 'fixture');
       expect(service.currentAccountScope, isNot(first));
-      expect(service.savedLogins.first.username, 'second');
+      expect(service.auth.savedLogins.first.username, 'second');
     },
   );
   test('failed scope activation stays covered until retry', () async {
     var fail = true;
     final service = AccountService(
-      controller: FixtureApp(),
+      providers: createTestProviderContainer(),
       gatewayFactory: (_) async => FixtureGateway(),
       savedLoginStorage: MemoryStorage(),
       switchScope: (_) async {
@@ -301,7 +300,7 @@ void main() {
   test('OTP and cancelled attempts never publish a late account', () async {
     final gateway = FixtureGateway()..otpRequired = true;
     final service = AccountService(
-      controller: FixtureApp(),
+      providers: createTestProviderContainer(),
       gatewayFactory: (_) async => gateway,
       savedLoginStorage: MemoryStorage(),
       switchScope: (_) async {},
@@ -339,17 +338,6 @@ class FixturePublicSync extends Fake implements BoardPublicSync {
     closes++;
     throw StateError('Public SQLite close failure');
   }
-}
-
-class FixtureApp implements AppController {
-  @override
-  final providers = createTestProviderContainer();
-  @override
-  List<AssetSourceConfig> get assetSourceConfigs => const [];
-  @override
-  dynamic noSuchMethod(Invocation invocation) => null;
-  @override
-  void dispose() {}
 }
 
 class MemoryStorage implements IdentitySessionStorage, RefreshSessionStore {

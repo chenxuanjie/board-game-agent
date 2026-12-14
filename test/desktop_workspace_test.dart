@@ -122,6 +122,7 @@ void main() {
       );
 
   setUp(() async {
+    SharedPreferences.setMockInitialValues({});
     preferences = _InMemoryPreferencesService();
     controller = await _createController(
       preferencesService: preferences,

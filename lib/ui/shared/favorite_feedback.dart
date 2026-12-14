@@ -249,7 +249,7 @@ class FavoriteToggleButton extends StatefulWidget {
 
 class _FavoriteToggleButtonState extends State<FavoriteToggleButton> {
   bool _busy = false;
-  late bool _confirmed = widget.controller.isFavorite(widget.game);
+  late bool _confirmed = widget.controller.favorites.isFavorite(widget.game);
   int _generation = 0;
   @override
   void didUpdateWidget(covariant FavoriteToggleButton oldWidget) {
@@ -259,7 +259,9 @@ class _FavoriteToggleButtonState extends State<FavoriteToggleButton> {
       ++_generation;
       _busy = false;
     }
-    if (!_busy) _confirmed = widget.controller.isFavorite(widget.game);
+    if (!_busy) {
+      _confirmed = widget.controller.favorites.isFavorite(widget.game);
+    }
   }
 
   Future<void> _toggle() async {
@@ -275,14 +277,14 @@ class _FavoriteToggleButtonState extends State<FavoriteToggleButton> {
     });
     var saved = false;
     try {
-      saved = await controller.toggleFavorite(game);
+      saved = await controller.favorites.toggleFavorite(game);
     } catch (_) {
       saved = false;
     } finally {
       if (mounted && generation == _generation) {
         setState(() {
           _busy = false;
-          _confirmed = widget.controller.isFavorite(widget.game);
+          _confirmed = widget.controller.favorites.isFavorite(widget.game);
         });
       }
     }

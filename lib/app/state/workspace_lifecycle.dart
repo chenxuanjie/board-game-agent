@@ -232,6 +232,13 @@ final activeAccountScopeProvider = Provider<ActiveAccountScope>(
   (ref) => ref.watch(workspaceLifecycleProvider.select((s) => s.scope)),
 );
 
+/// Keep old projections private while a transition drains or awaits retry.
+final workspaceIdentityUnavailableProvider = Provider<bool>(
+  (ref) => ref.watch(
+    workspaceLifecycleProvider.select((s) => s.isSwitching || s.hasFailure),
+  ),
+);
+
 final workspaceMutationsBlockedProvider = Provider<bool>(
   (ref) =>
       ref.watch(workspaceLifecycleProvider.select((s) => s.mutationsBlocked)),

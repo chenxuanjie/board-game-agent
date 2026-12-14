@@ -274,9 +274,11 @@ class _MobileMineContentState extends State<MobileMineContent> {
   @override
   Widget build(BuildContext context) {
     final copy = widget.controller.copy;
-    final recent = widget.controller.recentlyViewedGames.take(8).toList();
+    final recent = widget.controller.recent.recentlyViewedGames
+        .take(8)
+        .toList();
     final recentBySlug = <String, RecentGameRecord>{
-      for (final record in widget.controller.recentGameRecords)
+      for (final record in widget.controller.recent.items)
         record.normalizedGameSlug: record,
     };
     return Container(
@@ -690,7 +692,7 @@ class _MobileMineContentState extends State<MobileMineContent> {
                   child: Row(
                     children: [
                       _stat(
-                        '${widget.controller.favoriteCount}',
+                        '${widget.controller.favorites.favoriteCount}',
                         copy.localized('我的喜欢', 'Liked games'),
                         key: const ValueKey('mobile-mine-favorites-stat'),
                         onTap: widget.onFavorites,

@@ -59,9 +59,9 @@ class _MobileGameSearchScreenState extends State<MobileGameSearchScreen> {
     final query = _queryController.text.trim().toLowerCase();
     final games =
         (widget.favoritesOnly
-                ? widget.controller.favoriteGames
+                ? widget.controller.favorites.favoriteGames
                 : widget.recentOnly
-                ? widget.controller.recentlyViewedGames
+                ? widget.controller.recent.recentlyViewedGames
                 : widget.controller.games)
             .where(
               (game) =>

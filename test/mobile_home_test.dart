@@ -272,7 +272,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('game-ranking-screen')), findsOneWidget);
       expect(find.text('排行'), findsOneWidget);
-      final game = controller.favoriteRankings.first.game;
+      final game = controller.rankings.favoriteRankings.first.game;
       await tester.tap(find.byKey(ValueKey('ranking-game-${game.slug}')));
       await tester.pumpAndSettle();
       expect(find.byType(GameDetailScreen), findsOneWidget);
@@ -592,14 +592,19 @@ void main() {
       if (controller.games.first.mentorPitch.trim().isNotEmpty) {
         expect(find.text(controller.games.first.mentorPitch), findsNothing);
       }
-      final favoriteBefore = controller.isFavorite(controller.games.first);
+      final favoriteBefore = controller.favorites.isFavorite(
+        controller.games.first,
+      );
       await tester.tap(
         find.byKey(
           ValueKey('mobile-detail-favorite-${controller.games.first.id}'),
         ),
       );
       await tester.pumpAndSettle();
-      expect(controller.isFavorite(controller.games.first), !favoriteBefore);
+      expect(
+        controller.favorites.isFavorite(controller.games.first),
+        !favoriteBefore,
+      );
       await tester.tap(find.byKey(const ValueKey('mobile-detail-ask-ai')));
       await tester.pumpAndSettle();
       expect(find.byType(AssistantChatScreen), findsOneWidget);
@@ -640,7 +645,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('mobile-tab-mine')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('mobile-mine-profile')), findsOneWidget);
-      expect(find.text('${controller.favoriteCount}'), findsOneWidget);
+      expect(
+        find.text('${controller.favorites.favoriteCount}'),
+        findsOneWidget,
+      );
       expect(find.text('好桌游，让平凡的日子闪闪发光！'), findsNothing);
       await tester.runAsync(() async {
         await controller.ai.saveAiApiConfig(

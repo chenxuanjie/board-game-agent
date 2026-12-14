@@ -1,3 +1,5 @@
+import '../shared/workspace_consumer.dart';
+import '../../features/games/state/browsing_history_provider.dart';
 // Body layout adapted directly from the read-only Desktop reference.
 import 'dart:async';
 import 'dart:math' as math;
@@ -39,37 +41,14 @@ class DesktopHomePane extends StatefulWidget {
 }
 
 class _DesktopHomePaneState extends State<DesktopHomePane> {
-  Timer? _nextDayTimer;
-
   @override
-  void initState() {
-    super.initState();
-    _scheduleNextDay();
-  }
-
-  void _scheduleNextDay() {
-    _nextDayTimer?.cancel();
-    final now = DateTime.now();
-    final tomorrow = DateTime(now.year, now.month, now.day + 1);
-    _nextDayTimer = Timer(tomorrow.difference(now), () {
-      if (!mounted) return;
-      setState(() {});
-      _scheduleNextDay();
-    });
-  }
-
-  @override
-  void dispose() {
-    _nextDayTimer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.controller,
-    builder: (context, _) {
+  Widget build(BuildContext context) => WorkspaceConsumer(
+    container: widget.controller.providers,
+    listenable: widget.controller,
+    builder: (context, ref, _) {
       final metrics = DesktopMetricsScope.of(context);
-      final games = widget.controller.dailyRecommendedGames
+      final games = ref
+          .watch(dailyRecommendedGamesProvider)
           .map((g) => DesktopContentGame(g, widget.controller))
           .toList();
       void action(String label) {
@@ -856,7 +835,7 @@ class _RecentCard extends StatelessWidget {
     final gamesBySlug = <String, GameInfo>{
       for (final game in controller.games) game.slug.trim().toLowerCase(): game,
     };
-    final recentItems = controller.recentGameRecords
+    final recentItems = controller.recent.items
         .map(
           (record) =>
               (game: gamesBySlug[record.normalizedGameSlug], record: record),
@@ -1220,7 +1199,7 @@ class _ProfilePanel extends StatelessWidget {
     final account = AccountScope.maybeOf(context);
     final stats = [
       (
-        value: '${controller.favoriteCount}',
+        value: '${controller.favorites.favoriteCount}',
         label: '我的喜欢',
         assetPath: 'assets/desktop/home/profile_favorite.png',
         onTap: () => onNavigate('favorites'),

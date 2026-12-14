@@ -1,3 +1,4 @@
+import 'support/riverpod_test_harness.dart';
 import 'dart:convert';
 
 import 'support/memory_login_storage.dart';
@@ -5,7 +6,7 @@ import 'package:board_game_agent/features/identity/services/account_service.dart
 import 'package:board_game_agent/features/identity/services/saved_login_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'account_service_test.dart' show FixtureApp, FixtureGateway;
+import 'account_service_test.dart' show FixtureGateway;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -153,9 +154,10 @@ void main() {
   test(
     'verified saved login survives sign-out and restart without signing in',
     () async {
-      final app = FixtureApp(), memory = MemoryLoginStorage();
+      final container = createTestProviderContainer(),
+          memory = MemoryLoginStorage();
       AccountService create() => AccountService(
-        controller: app,
+        providers: container,
         savedLoginStorage: memory,
         gatewayFactory: (_) async => FixtureGateway(),
         switchScope: (_) async {},
@@ -167,30 +169,30 @@ void main() {
         password: 'synthetic',
         savePassword: true,
       );
-      expect(service.savedLogins.single.password, 'synthetic');
+      expect(service.auth.savedLogins.single.password, 'synthetic');
       await service.signOut();
 
-      expect(service.savedLogins.single.username, 'reader');
+      expect(service.auth.savedLogins.single.username, 'reader');
       service.dispose();
       service = create();
       await service.initialize();
-      await service.loadSavedLogins();
+      await service.auth.loadSavedLogins();
       expect(service.isSignedIn, isFalse);
-      expect(service.savedLogins.single.password, 'synthetic');
+      expect(service.auth.savedLogins.single.password, 'synthetic');
       await service.connection.configureService(
         'https://separate.example.test',
       );
-      expect(service.savedLogins, isEmpty);
+      expect(service.auth.savedLogins, isEmpty);
       service.dispose();
-      app.dispose();
     },
   );
 
   test('OTP challenge and cancellation never save credentials', () async {
-    final app = FixtureApp(), memory = MemoryLoginStorage();
+    final container = createTestProviderContainer(),
+        memory = MemoryLoginStorage();
     final gateway = FixtureGateway()..otpRequired = true;
     final service = AccountService(
-      controller: app,
+      providers: container,
       savedLoginStorage: memory,
       gatewayFactory: (_) async => gateway,
       switchScope: (_) async {},
@@ -206,15 +208,15 @@ void main() {
     await service.cancelSignIn();
     expect(memory.value, isNull);
     service.dispose();
-    app.dispose();
   });
 
   test(
     'history storage failure does not revoke successful authentication',
     () async {
-      final app = FixtureApp(), memory = MemoryLoginStorage()..failWrite = true;
+      final container = createTestProviderContainer(),
+          memory = MemoryLoginStorage()..failWrite = true;
       final service = AccountService(
-        controller: app,
+        providers: container,
         savedLoginStorage: memory,
         gatewayFactory: (_) async => FixtureGateway(),
         switchScope: (_) async {},
@@ -226,11 +228,10 @@ void main() {
         savePassword: true,
       );
       expect(service.isSignedIn, isTrue);
-      expect(service.savedLoginError, contains('未保存'));
-      expect(service.savedLogins, isEmpty);
+      expect(service.auth.savedLoginError, contains('未保存'));
+      expect(service.auth.savedLogins, isEmpty);
       expect(service.error, isNull);
       service.dispose();
-      app.dispose();
     },
   );
 }

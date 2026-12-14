@@ -1,3 +1,7 @@
+import 'package:board_game_agent/features/identity/state/auth_session_provider.dart';
+import 'package:board_game_agent/features/identity/state/user_profile_provider.dart';
+import 'package:board_game_agent/app/state/browse_session_provider.dart';
+import 'package:board_game_agent/features/games/state/rankings_provider.dart';
 import 'support/voice_fakes.dart';
 import 'package:board_game_agent/app/state/workspace_lifecycle.dart';
 import 'package:board_game_agent/features/community/state/game_comments_provider.dart';
@@ -37,6 +41,42 @@ void main() {
   });
   tearDown(() => h.close());
 
+  test(
+    'same-user dataset changes replace browse and ranking objects while profile writes stay pinned',
+    () async {
+      final providers = h.app.providers;
+      final old = h.store;
+      final auth = providers.read(authSessionProvider);
+      expect(auth.status, AuthStatus.signedIn);
+      expect(auth.scopeKey, h.service.currentAccountScope);
+      expect(auth.datasetId, h.store.datasetId);
+      final browse = providers.read(browseSessionProvider)
+        ..destination = 'assistant';
+      final rankings = providers.read(gameVotesProvider);
+      final list = providers.read(nationalDayListProvider);
+      final public = providers.read(favoriteRankingsProvider);
+      final hold = _Hold();
+      old.writeHold = hold;
+      final write = h.service.saveNickname('first profile');
+      await hold.entered.future.timeout(const Duration(seconds: 3));
+      h.datasetSuffix = '-second';
+      final change = h.service.restore();
+      await _until(
+        () => providers.read(workspaceLifecycleProvider).isSwitching,
+      );
+      expect(old.closed, isFalse);
+      hold.release.complete();
+      await write;
+      await change;
+      expect(old.closed, isTrue);
+      expect(providers.read(userProfileProvider), isEmpty);
+      expect(providers.read(browseSessionProvider), isNot(same(browse)));
+      expect(providers.read(browseSessionProvider).destination, 'home');
+      expect(providers.read(gameVotesProvider), isNot(same(rankings)));
+      expect(providers.read(nationalDayListProvider), isNot(same(list)));
+      expect(providers.read(favoriteRankingsProvider), isNot(same(public)));
+    },
+  );
   test(
     'installer cancellation resumes the latest identity and retains the old draft',
     () async {
@@ -163,7 +203,7 @@ void main() {
     await store.setPreference('nickname', 'collections-only');
     await _until(
       () =>
-          h.app.favoriteCount == 1 &&
+          h.app.favorites.favoriteCount == 1 &&
           h.service.displayName == 'collections-only',
     );
     expect(store.conversationReads, scans);
@@ -219,9 +259,12 @@ void main() {
       await store.addFavorite('cabo');
       await Future<void>.delayed(const Duration(milliseconds: 450));
       expect(await store.records('favorites'), hasLength(1));
-      expect(h.app.favoriteCount, 0); // captured before the new database row
+      expect(
+        h.app.favorites.favoriteCount,
+        0,
+      ); // captured before the new database row
       hold.release.complete();
-      await _until(() => h.app.favoriteCount == 1);
+      await _until(() => h.app.favorites.favoriteCount == 1);
       final reads = store.favoriteReads;
       await Future<void>.delayed(const Duration(milliseconds: 600));
       expect(
@@ -252,7 +295,9 @@ void main() {
       await store.addFavorite('cabo');
       hold.release.complete();
       await _until(
-        () => h.app.favoriteCount == 1 && h.service.displayName == 'burst-11',
+        () =>
+            h.app.favorites.favoriteCount == 1 &&
+            h.service.displayName == 'burst-11',
       );
       expect(store.maxConcurrentReads, 1);
     },
@@ -269,7 +314,9 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 450));
       hold.release.complete();
       await _until(
-        () => h.app.favoriteCount == 1 && h.service.displayName == 'retry',
+        () =>
+            h.app.favorites.favoriteCount == 1 &&
+            h.service.displayName == 'retry',
       );
       expect(store.failures, 1);
       expect(store.maxConcurrentReads, 1);
@@ -286,7 +333,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 450));
     writing.release.complete();
     await saving;
-    await _until(() => h.app.favoriteCount == 1);
+    await _until(() => h.app.favorites.favoriteCount == 1);
   });
 
   test(
@@ -300,10 +347,12 @@ void main() {
       await store.setPreference('nickname', 'background');
       await Future<void>.delayed(const Duration(milliseconds: 450));
       expect(store.favoriteReads, reads);
-      expect(h.app.favoriteCount, 0);
+      expect(h.app.favorites.favoriteCount, 0);
       h.service.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await _until(
-        () => h.app.favoriteCount == 1 && h.service.displayName == 'background',
+        () =>
+            h.app.favorites.favoriteCount == 1 &&
+            h.service.displayName == 'background',
       );
     },
   );
@@ -319,7 +368,7 @@ void main() {
       old.preferenceHold = nickname;
       hold.release.complete();
       await nickname.entered.future.timeout(const Duration(seconds: 3));
-      // The controller projection is complete; only the old nickname read waits.
+      // A blocked profile read belongs to the old epoch and cannot publish on retry.
       await h.service.signOut();
       await h.login('b' * 64);
       final current = h.store;
@@ -327,7 +376,9 @@ void main() {
       await current.setPreference('nickname', 'new');
       nickname.release.complete();
       await _until(
-        () => h.app.favoriteCount == 1 && h.service.displayName == 'new',
+        () =>
+            h.app.favorites.favoriteCount == 1 &&
+            h.service.displayName == 'new',
       );
       expect(h.app.identityUserId, h.service.currentAccountScope);
       expect((await current.records('favorites')).single['game_slug'], 'scout');
@@ -492,7 +543,7 @@ class _Harness {
     );
     final h = _Harness(directory, app);
     h.service = AccountService(
-      controller: app,
+      providers: app.providers,
       savedLoginStorage: _MemoryStorage(),
       sessionStoreFactory: (_) => _MemoryStorage(),
       httpClientFactory: () => MockClient((request) async {

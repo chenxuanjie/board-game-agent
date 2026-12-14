@@ -19,63 +19,6 @@ extension AppIdentityScopeController on AppController {
     return operation;
   }
 
-  Future<void> switchIdentityScope(
-    String? scopeKey, {
-    String? userId,
-    bool Function()? isCurrent,
-    BoardPersonalStore? personalStore,
-    Future<BoardPersonalStore> Function()? openStore,
-    String? datasetId,
-  }) async {
-    PreferencesService.validateIdentityUserId(scopeKey);
-    if (!_switchingIdentityScope &&
-        openStore == null &&
-        scopeKey == identityUserId &&
-        identical(personalStore, _preferencesService.personalStore)) {
-      return;
-    }
-    try {
-      await workspace.switchScope(
-        targetUserId: userId ?? scopeKey,
-        targetScopeKey: scopeKey,
-        targetDatasetId: datasetId ?? personalStore?.datasetId,
-        openNextScope: (epoch) async {
-          final store = openStore == null ? personalStore : await openStore();
-          try {
-            return ActiveAccountScope(
-              epoch: epoch,
-              userId: userId ?? scopeKey,
-              scopeKey: scopeKey,
-              preferences: _basePreferencesService.forIdentityScope(
-                scopeKey,
-                store: store,
-              ),
-              conversationStore: _baseConversationStore.forIdentityScope(
-                scopeKey,
-                store: store,
-              ),
-              personalStore: store,
-            );
-          } catch (_) {
-            if (!identical(store, _preferencesService.personalStore)) {
-              await store?.close();
-            }
-            rethrow;
-          }
-        },
-        isCurrent: isCurrent,
-        activateScope: _activateScope,
-      );
-    } finally {
-      _notifyListeners();
-    }
-    if (!_switchingIdentityScope &&
-        !_controllerDisposed &&
-        !ai.aiApiConfig.accountService) {
-      unawaited(ai.ensureAiModelsLoaded());
-    }
-  }
-
   Future<void> _abortLegacyWork() async {
     _identityScopeEpoch++;
     ai.invalidateAiModels();
@@ -95,12 +38,6 @@ extension AppIdentityScopeController on AppController {
     }
     _isListening = false;
     _speechLevelNotifier.value = 0;
-    final oldVotes = _gameVotes;
-
-    oldVotes.dispose();
-    _favoriteStatistics?.dispose();
-    _nationalDayList?.dispose();
-    _nationalDayList = null;
     _notifyListeners();
     await _initializationFuture?.timeout(const Duration(seconds: 15));
   }
@@ -111,11 +48,6 @@ extension AppIdentityScopeController on AppController {
     await Future.wait<void>([
       _conversationSaveQueue,
       _selectedConversationSaveQueue,
-
-      _favoriteMutationQueue,
-      _searchHistoryMutationQueue,
-      _recentGamesMutationQueue,
-      _dailyRecommendationSaveQueue,
       _preferencesService.drainPersonalWrites(),
       ..._voiceOperations,
       for (final state in _generationStates.values)
@@ -134,26 +66,12 @@ extension AppIdentityScopeController on AppController {
       stopSpeaking(),
     ]).timeout(const Duration(seconds: 8));
     await _commitConversationState();
-    if (_dailyRecommendationsDirty) {
-      await _preferencesService
-          .saveDailyRecommendations(_dailyRecommendationHistory)
-          .timeout(const Duration(seconds: 8));
-      _dailyRecommendationsDirty = false;
-    }
     await _preferencesService.drainPersonalWrites().timeout(
       const Duration(seconds: 8),
     );
-    // A queued favorite mutation or a getter may have constructed a service
-    // while the old queues were draining. Dispose those before clearing state.
-    _favoriteStatistics?.dispose();
-    _nationalDayList?.dispose();
-    _nationalDayList = null;
   }
 
   Future<void> _activateScope(ActiveAccountScope scope) async {
-    final userId = scope.scopeKey;
-    final voteRemoteProvider = _guestVoteTemplate?.remoteProvider;
-    final voteScopeProvider = _guestVoteTemplate?.scopeProvider;
     _conversations.clear();
     _pendingConversationIds.clear();
     _saveAllConversations = false;
@@ -163,18 +81,6 @@ extension AppIdentityScopeController on AppController {
     _lastPromptSaveError = null;
     _generationStates.clear();
     _runExpandedByContext.clear();
-    _favoriteCreatedAtBySlug.clear();
-    _committedFavoriteSlugs.clear();
-    _favoriteRecordsLoaded = false;
-
-    _searchHistory = [];
-    _recentGameRecords = [];
-    _dailyRecommendationHistory = [];
-    _personalizedCatalog = null;
-    _personalizedFavoriteSlugs = {};
-    _personalizedSlate = const [];
-    _searchHistoryStateVersion++;
-    _recentGamesStateVersion++;
     _selectedConversationId = null;
     _voiceReplyEnabled = false;
     _assistantMode = AssistantMode.textAndDictation;
@@ -182,20 +88,9 @@ extension AppIdentityScopeController on AppController {
     _globalAnswerMode = AiAnswerMode.knowledgeThenDirect;
     _globalUseCurrentGameKnowledge = false;
     _selectedGameId = _games.firstOrNull?.id ?? 'puerto-rico';
-    _gameGallerySelections = {};
-
-    browseSession.reset();
-    _favoriteStatistics = null;
-    _nationalDayList = null;
     _preferencesService = scope.preferences;
     _historyStorage = BoardHistoryStorage(scope.conversationStore);
-    _gameVotes = GameVoteService(
-      preferences: _preferencesService,
-      // The anonymous DAV protocol owns one device ballot. Never use it for
-      // accounts, even if a custom provider was injected by the app.
-      remoteProvider: userId == null ? voteRemoteProvider : null,
-      scopeProvider: userId == null ? voteScopeProvider : null,
-    );
+    _bindGameProviders();
     _notifyListeners();
     final commit = await _readLegacyProjection(scope, true);
     bool current() =>
@@ -203,7 +98,11 @@ extension AppIdentityScopeController on AppController {
         providers.read(activeAccountScopeProvider) == scope &&
         providers.read(workspaceLifecycleProvider).isSwitching;
     if (!current()) return;
-    await Future.wait([skins.restore(), activityLog.restore()]);
+    await Future.wait([
+      skins.restore(),
+      activityLog.restore(),
+      _restoreGameProviders(switching: true),
+    ]);
     if (current()) commit();
   }
 
@@ -215,8 +114,6 @@ extension AppIdentityScopeController on AppController {
     final staged = <VoidCallback>[];
     final preferences = scope.preferences.forProjection(staged.add);
     final historyStorage = _historyStorage;
-    final votes = _gameVotes;
-    final gallery = await _loadGameGallerySelections();
     final voiceReply = await preferences.loadVoiceReplyEnabled().timeout(
       timeout,
     );
@@ -233,25 +130,8 @@ extension AppIdentityScopeController on AppController {
     final selection = await preferences.loadSelectedConversationId().timeout(
       timeout,
     );
-    List<FavoriteGameRecord>? favorites;
-    try {
-      favorites = await preferences.loadFavoriteGames().timeout(timeout);
-    } on TimeoutException {
-      rethrow;
-    } catch (_) {
-      if (_personalReloadCommit) rethrow;
-      // During activation tolerate missing legacy guest favorites.
-    }
-    final search = await preferences.loadSearchHistory().timeout(timeout);
-    final recent = await preferences.loadRecentGames().timeout(timeout);
-    final recommendations = await preferences
-        .loadDailyRecommendations()
-        .timeout(timeout);
     final history = reloadConversations
         ? await historyStorage.readProjection(stage: staged.add)
-        : null;
-    final publishVotes = _personalReloadCommit
-        ? await votes.readForReload(preferences)
         : null;
     return () {
       if (_controllerDisposed ||
@@ -261,9 +141,6 @@ extension AppIdentityScopeController on AppController {
       for (final publish in staged) {
         publish();
       }
-      publishVotes?.call();
-      _gameGallerySelections = gallery;
-
       _voiceReplyEnabled = voiceReplyAvailable && voiceReply;
       _assistantMode =
           mode == AssistantMode.realtimeVoice && !realtimeVoiceAvailable
@@ -272,12 +149,6 @@ extension AppIdentityScopeController on AppController {
       _gameAnswerMode = gameAnswerMode;
       _globalAnswerMode = globalAnswerMode;
       _globalUseCurrentGameKnowledge = useCurrentGame;
-      if (favorites != null) _applyFavoriteRecords(favorites);
-      _searchHistory = search;
-      _recentGameRecords = recent;
-      if (!_dailyRecommendationsDirty) {
-        _dailyRecommendationHistory = recommendations;
-      }
       final removedLegacyGreetings =
           history != null && _applyConversationProjection(history);
       if (reloadConversations) _refreshConversationMetadata();
@@ -302,13 +173,9 @@ extension AppIdentityScopeController on AppController {
     bool reloadConversations = true,
   }) async {
     if (!personalDataIdle) return false;
-    try {
-      return await workspace.reloadIfIdle(
-        hint: ScopeReloadHint(reloadConversations: reloadConversations),
-      );
-    } finally {
-      _notifyListeners();
-    }
+    return workspace.reloadIfIdle(
+      hint: ScopeReloadHint(reloadConversations: reloadConversations),
+    );
   }
 
   String _providerConversationId(String localId) {
@@ -333,8 +200,6 @@ final class _LegacyPersonalWork implements ScopedWorkParticipant {
       !app._conversationDirty &&
       app._conversationWriteOperations == 0 &&
       !app._selectedConversationDirty &&
-      !app._gameVotes.saving &&
-      !(app._nationalDayList?.saving ?? false) &&
       updateBlockingReason == null;
   @override
   String? get updateBlockingReason =>
@@ -352,10 +217,6 @@ final class _LegacyPersonalWork implements ScopedWorkParticipant {
     await Future.wait([
       app._conversationSaveQueue,
       app._selectedConversationSaveQueue,
-      app._favoriteMutationQueue,
-      app._searchHistoryMutationQueue,
-      app._recentGamesMutationQueue,
-      app._dailyRecommendationSaveQueue,
       app._preferencesService.drainPersonalWrites(),
     ]);
   }

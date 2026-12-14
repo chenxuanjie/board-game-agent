@@ -8,10 +8,7 @@ void _registerMobileNationalDayTests() {
     SharedPreferences.setMockInitialValues({});
     final value = _controller(preferences: preferences);
     addTearDown(value.dispose);
-    addTearDown(() {
-      value.gameVotes.dispose();
-      value.nationalDayList.dispose();
-    });
+    addTearDown(() {});
     rootBundle.clear();
     await tester.runAsync(value.reloadGames);
     return value;
@@ -60,7 +57,7 @@ void _registerMobileNationalDayTests() {
       expect(find.text('国庆想玩'), findsOneWidget);
       expect(find.text('本次想玩'), findsOneWidget);
       expect(find.byIcon(Icons.favorite_rounded), findsNothing);
-      final first = value.nationalDayGames.first;
+      final first = value.rankings.nationalDayGames.first;
       final rect = tester.getRect(
         find.byKey(ValueKey('mobile-national-day-open-${first.slug}')),
       );
@@ -81,14 +78,14 @@ void _registerMobileNationalDayTests() {
     (tester) async {
       final value = await controller(tester);
       await mount(tester, value, const Size(390, 844));
-      final original = List<String>.of(value.nationalDayList.slugs);
+      final original = List<String>.of(value.rankings.nationalDayList.slugs);
       final target = original.last;
       final vote = find.byKey(ValueKey('mobile-national-day-vote-$target'));
       await tester.ensureVisible(vote);
       await tester.tap(vote);
       await tester.pumpAndSettle();
-      expect(value.nationalDayGames.first.slug, target);
-      expect(value.nationalDayList.slugs, original);
+      expect(value.rankings.nationalDayGames.first.slug, target);
+      expect(value.rankings.nationalDayList.slugs, original);
       expect(
         tester
             .getTopLeft(
@@ -105,17 +102,19 @@ void _registerMobileNationalDayTests() {
               .dy,
         ),
       );
-      final rankedTitles = value.nationalDayGames
+      final rankedTitles = value.rankings.nationalDayGames
           .map((game) => game.title)
           .toList();
       expect(
-        value.nationalDayShareText.indexOf(rankedTitles.first),
-        lessThan(value.nationalDayShareText.indexOf(rankedTitles.last)),
+        value.rankings.nationalDayShareText.indexOf(rankedTitles.first),
+        lessThan(
+          value.rankings.nationalDayShareText.indexOf(rankedTitles.last),
+        ),
       );
       await tester.ensureVisible(vote);
       await tester.tap(vote);
       await tester.pumpAndSettle();
-      expect(value.nationalDayGames.map((game) => game.slug), [
+      expect(value.rankings.nationalDayGames.map((game) => game.slug), [
         target,
         ...original.where((slug) => slug != target),
       ]);
@@ -135,17 +134,16 @@ void _registerMobileNationalDayTests() {
               .dy,
         ),
       );
-      value.configureAccountReactions(
+      value.rankings.configureAccountReactions(
         provider: (_) => throw StateError('Unexpected network request'),
         scope: 'seasonal-ranking-test',
       );
-      await value.gameVotes.acceptPublicCounts('seasonal-ranking-test', {
-        original.first: 1,
-        original[1]: 5,
-        target: 5,
-      });
+      await value.rankings.gameVotes.acceptPublicCounts(
+        'seasonal-ranking-test',
+        {original.first: 1, original[1]: 5, target: 5},
+      );
       await tester.pumpAndSettle();
-      expect(value.nationalDayGames.map((game) => game.slug), [
+      expect(value.rankings.nationalDayGames.map((game) => game.slug), [
         target,
         original[1],
         original.first,
@@ -155,15 +153,14 @@ void _registerMobileNationalDayTests() {
         (5, original[1]),
         (6, target),
       ]) {
-        await value.gameVotes.acceptPublicCounts('seasonal-ranking-test', {
-          original.first: 1,
-          original[1]: 5,
-          target: targetCount,
-        });
+        await value.rankings.gameVotes.acceptPublicCounts(
+          'seasonal-ranking-test',
+          {original.first: 1, original[1]: 5, target: targetCount},
+        );
         await tester.pumpAndSettle();
-        expect(value.nationalDayGames.first.slug, expectedFirst);
+        expect(value.rankings.nationalDayGames.first.slug, expectedFirst);
       }
-      expect(value.nationalDayList.slugs, original);
+      expect(value.rankings.nationalDayList.slugs, original);
       expect(tester.takeException(), isNull);
     },
   );
@@ -173,28 +170,28 @@ void _registerMobileNationalDayTests() {
     (tester) async {
       final value = await controller(tester);
       await mount(tester, value, const Size(390, 844));
-      final first = value.nationalDayGames.first;
+      final first = value.rankings.nationalDayGames.first;
       final vote = find.byKey(
         ValueKey('mobile-national-day-vote-${first.slug}'),
       );
-      final favorites = value.favoriteCount;
+      final favorites = value.favorites.favoriteCount;
       await tester.tap(vote);
       await tester.pumpAndSettle();
-      expect(value.gameVotes.hasVoted(first.slug), isTrue);
-      expect(value.gameVotes.count(first.slug), 1);
-      expect(value.favoriteCount, favorites);
+      expect(value.rankings.gameVotes.hasVoted(first.slug), isTrue);
+      expect(value.rankings.gameVotes.count(first.slug), 1);
+      expect(value.favorites.favoriteCount, favorites);
       expect(
         await PreferencesService().loadGameVoteCache(),
         contains(first.slug),
       );
       await tester.tap(vote);
       await tester.pumpAndSettle();
-      expect(value.gameVotes.count(first.slug), 0);
+      expect(value.rankings.gameVotes.count(first.slug), 0);
       await tester.tap(vote);
       await tester.pumpAndSettle();
 
       final extra = value.games.firstWhere(
-        (game) => !value.nationalDayList.slugs.contains(game.slug),
+        (game) => !value.rankings.nationalDayList.slugs.contains(game.slug),
       );
       await tester.ensureVisible(
         find.byKey(const ValueKey('mobile-national-day-add')),
@@ -217,7 +214,7 @@ void _registerMobileNationalDayTests() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(ValueKey('national-day-pick-${extra.slug}')));
       await tester.pumpAndSettle();
-      expect(value.nationalDayList.slugs, contains(extra.slug));
+      expect(value.rankings.nationalDayList.slugs, contains(extra.slug));
       tester.view.resetViewInsets();
       await tester.pumpAndSettle();
       await tester.ensureVisible(
@@ -227,8 +224,8 @@ void _registerMobileNationalDayTests() {
         find.byKey(ValueKey('mobile-national-day-remove-${first.slug}')),
       );
       await tester.pumpAndSettle();
-      expect(value.nationalDayList.slugs, isNot(contains(first.slug)));
-      expect(value.gameVotes.hasVoted(first.slug), isTrue);
+      expect(value.rankings.nationalDayList.slugs, isNot(contains(first.slug)));
+      expect(value.rankings.gameVotes.hasVoted(first.slug), isTrue);
 
       await tester.binding.setSurfaceSize(const Size(1448, 1086));
       await tester.pumpWidget(
@@ -248,15 +245,15 @@ void _registerMobileNationalDayTests() {
       );
       final reopened = _controller();
       addTearDown(reopened.dispose);
-      addTearDown(() {
-        reopened.gameVotes.dispose();
-        reopened.nationalDayList.dispose();
-      });
+      addTearDown(() {});
       await tester.runAsync(reopened.reloadGames);
-      await reopened.nationalDayList.load();
-      await reopened.gameVotes.load();
-      expect(reopened.nationalDayList.slugs, value.nationalDayList.slugs);
-      expect(reopened.gameVotes.hasVoted(first.slug), isTrue);
+      await reopened.rankings.nationalDayList.load();
+      await reopened.rankings.gameVotes.load();
+      expect(
+        reopened.rankings.nationalDayList.slugs,
+        value.rankings.nationalDayList.slugs,
+      );
+      expect(reopened.rankings.gameVotes.hasVoted(first.slug), isTrue);
       expect(tester.takeException(), isNull);
     },
   );
@@ -271,7 +268,7 @@ void _registerMobileNationalDayTests() {
       preferences.failRead = false;
       await tester.tap(find.text('重新加载'));
       await tester.pumpAndSettle();
-      final first = value.nationalDayGames.first;
+      final first = value.rankings.nationalDayGames.first;
       preferences.failSave = true;
       await tester.ensureVisible(
         find.byKey(ValueKey('mobile-national-day-remove-${first.slug}')),
@@ -280,16 +277,16 @@ void _registerMobileNationalDayTests() {
         find.byKey(ValueKey('mobile-national-day-remove-${first.slug}')),
       );
       await tester.pumpAndSettle();
-      expect(value.nationalDayList.slugs, contains(first.slug));
+      expect(value.rankings.nationalDayList.slugs, contains(first.slug));
       expect(find.text('清单保存失败，请重试'), findsOneWidget);
       preferences.failSave = false;
-      for (final slug in List.of(value.nationalDayList.slugs)) {
+      for (final slug in List.of(value.rankings.nationalDayList.slugs)) {
         final remove = find.byKey(ValueKey('mobile-national-day-remove-$slug'));
         await tester.ensureVisible(remove);
         await tester.tap(remove);
         await tester.pumpAndSettle();
       }
-      expect(value.nationalDayGames, isEmpty);
+      expect(value.rankings.nationalDayGames, isEmpty);
       expect(await preferences.loadNationalDayGameSlugs(), isEmpty);
       await tester.pumpWidget(const SizedBox());
       await mount(tester, value, const Size(320, 640));
@@ -336,8 +333,8 @@ void _registerMobileNationalDayTests() {
       expect(find.byType(MobileNationalDayScreen), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('mobile-national-day-share')));
       await tester.pumpAndSettle();
-      expect(sharedText, value.nationalDayShareText);
-      final first = value.nationalDayGames.first;
+      expect(sharedText, value.rankings.nationalDayShareText);
+      final first = value.rankings.nationalDayGames.first;
       await tester.tap(
         find.byKey(ValueKey('mobile-national-day-open-${first.slug}')),
       );
@@ -378,7 +375,7 @@ void _registerMobileNationalDayTests() {
           const AssetImage('assets/mobile/national_day/background.png'),
           context,
         ),
-        for (final game in value.nationalDayGames) ...[
+        for (final game in value.rankings.nationalDayGames) ...[
           precacheImage(AssetImage(game.coverAssetPath), context),
           if (game.bannerAssetPath.isNotEmpty)
             precacheImage(AssetImage(game.bannerAssetPath), context),

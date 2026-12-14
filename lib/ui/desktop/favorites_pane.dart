@@ -27,7 +27,7 @@ class DesktopFavoritesPane extends StatelessWidget {
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
-        final games = controller.favoriteGames;
+        final games = controller.favorites.favoriteGames;
         if (games.isEmpty) {
           return _FavoritesEmptyState(
             copy: controller.copy,

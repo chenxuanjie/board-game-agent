@@ -813,7 +813,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
   Future<void> _openRelatedGame(GameInfo game) async {
     final currentGameId = widget.game.id;
     widget.controller.selectGame(game.id);
-    await widget.controller.recordRecentlyViewed(game);
+    await widget.controller.recent.recordRecentlyViewed(game);
     if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(

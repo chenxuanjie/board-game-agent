@@ -183,8 +183,8 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await c.settings.setColorScheme(ColorSchemeOption.spatialCinema);
       await tester.runAsync(() async {
-        await c.toggleFavorite(c.games.first);
-        await c.recordRecentlyViewed(c.games.first);
+        await c.favorites.toggleFavorite(c.games.first);
+        await c.recent.recordRecentlyViewed(c.games.first);
       });
       await _mountSpatial(tester, c, size);
       for (final (page, type) in <(String, Type)>[
@@ -631,7 +631,7 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
       final slate = c.personalizedRecommendedGames;
       expect(identical(c.personalizedRecommendedGames, slate), isTrue);
       final liked = slate.first;
-      expect(await c.toggleFavorite(liked), isTrue);
+      expect(await c.favorites.toggleFavorite(liked), isTrue);
       final personalized = c.personalizedRecommendedGames;
       expect(personalized, hasLength(10));
       expect(personalized.any((g) => g.slug == liked.slug), isFalse);

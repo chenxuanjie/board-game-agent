@@ -226,7 +226,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     _coverFlight = null;
     final generation = ++_coverGeneration;
     _dismissSearch(clearQuery: true);
-    unawaited(widget.controller.recordRecentlyViewed(game));
+    unawaited(widget.controller.recent.recordRecentlyViewed(game));
     widget.controller.selectGame(game.id);
     final origin = _page == 'gameDetail' ? _gameDetailReturnPage : _page;
     setState(() {
@@ -326,12 +326,12 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     if (_favoriteSaving.contains(game.id)) return;
     setState(() {
       _favoriteSaving.add(game.id);
-      _favoritePreview[game.id] = !widget.controller.isFavorite(game);
+      _favoritePreview[game.id] = !widget.controller.favorites.isFavorite(game);
     });
     _dismissFavoriteSnackBar();
     var saved = false;
     try {
-      saved = await widget.controller.toggleFavorite(game);
+      saved = await widget.controller.favorites.toggleFavorite(game);
     } catch (_) {
       saved = false;
     } finally {
@@ -350,7 +350,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
       return;
     }
 
-    final isFavorite = widget.controller.isFavorite(game);
+    final isFavorite = widget.controller.favorites.isFavorite(game);
     // The selected heart already confirms an addition locally. Keep Undo for
     // removals and global notices only for failures requiring user action.
     if (isFavorite) return;
@@ -537,15 +537,15 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   }
 
   void _recordSearch(String value) {
-    unawaited(widget.controller.recordSearch(value));
+    unawaited(widget.controller.searches.recordSearch(value));
   }
 
   void _clearSearchHistory() {
-    unawaited(widget.controller.clearSearchHistory());
+    unawaited(widget.controller.searches.clearSearchHistory());
   }
 
   void _removeSearchHistoryEntry(String value) {
-    unawaited(widget.controller.removeSearch(value));
+    unawaited(widget.controller.searches.removeSearch(value));
   }
 
   void _submitSearch(String value) {
@@ -903,7 +903,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                           query: _search.text,
                           games: widget.controller.games,
                           controller: widget.controller,
-                          recentQueries: widget.controller.searchHistory
+                          recentQueries: widget.controller.searches.items
                               .map((record) => record.query)
                               .toList(growable: false),
                           tapRegionGroup: _searchTapRegionGroup,

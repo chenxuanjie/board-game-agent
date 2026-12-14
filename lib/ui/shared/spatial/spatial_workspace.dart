@@ -141,7 +141,7 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
 
   void _openGame(GameInfo game) {
     c.selectGame(game.id);
-    unawaited(c.recordRecentlyViewed(game));
+    unawaited(c.recent.recordRecentlyViewed(game));
     setState(() => _detail = game);
   }
 
@@ -178,11 +178,11 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
     if (_favoriteSaving.contains(game.id)) return;
     setState(() {
       _favoriteSaving.add(game.id);
-      _favoritePreview[game.id] = !c.isFavorite(game);
+      _favoritePreview[game.id] = !c.favorites.isFavorite(game);
     });
     var saved = false;
     try {
-      saved = await c.toggleFavorite(game);
+      saved = await c.favorites.toggleFavorite(game);
     } catch (_) {
       saved = false;
     } finally {

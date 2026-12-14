@@ -54,7 +54,7 @@ class DesktopGameDetailPane extends StatefulWidget {
 class _DesktopGameDetailPaneState extends State<DesktopGameDetailPane> {
   int _tab = 0;
   int get _galleryIndex =>
-      widget.controller.gameGalleryIndex(game, _galleryPaths());
+      widget.controller.gallery.gameGalleryIndex(game, _galleryPaths());
 
   static const _tabs = ['游戏介绍', '规则摘要'];
 
@@ -68,7 +68,7 @@ class _DesktopGameDetailPaneState extends State<DesktopGameDetailPane> {
 
   GameInfo get game => widget.game;
   bool get _isFavorite =>
-      widget.favoritePreview ?? widget.controller.isFavorite(game);
+      widget.favoritePreview ?? widget.controller.favorites.isFavorite(game);
   String value(String text) => desktopContentValue(text);
 
   void _selectGalleryImage(int index, int count) {
@@ -81,19 +81,19 @@ class _DesktopGameDetailPaneState extends State<DesktopGameDetailPane> {
 
   void _persistGalleryImage(String path) {
     unawaited(
-      widget.controller.rememberGameGalleryImage(game, path).catchError((
-        Object _,
-      ) {
-        if (!mounted) return;
-        final copy = widget.controller.copy;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              copy.localized('图片位置未保存', 'Image position was not saved'),
+      widget.controller.gallery.rememberGameGalleryImage(game, path).catchError(
+        (Object _) {
+          if (!mounted) return;
+          final copy = widget.controller.copy;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                copy.localized('图片位置未保存', 'Image position was not saved'),
+              ),
             ),
-          ),
-        );
-      }),
+          );
+        },
+      ),
     );
   }
 

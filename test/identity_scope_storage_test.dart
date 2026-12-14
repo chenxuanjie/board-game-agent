@@ -51,7 +51,7 @@ void main() {
       final app = await _app();
       final release = await app.workspace.prepareForAppUpdate();
       expect(await app.reloadServicePersonalState(), isFalse);
-      expect(await app.recordRecentlyViewed(app.games.first), isFalse);
+      expect(await app.recent.recordRecentlyViewed(app.games.first), isFalse);
       expect(await app.sendPrompt('blocked', useGlobalMode: true), isFalse);
       await expectLater(app.skins.checkInForSkinCoins(), throwsStateError);
       await expectLater(
@@ -59,7 +59,7 @@ void main() {
         throwsStateError,
       );
       release();
-      expect(await app.recordRecentlyViewed(app.games.first), isTrue);
+      expect(await app.recent.recordRecentlyViewed(app.games.first), isTrue);
       expect((await app.skins.checkInForSkinCoins()).succeeded, isTrue);
     },
   );
@@ -82,12 +82,12 @@ void main() {
     final second = otherGames.last;
 
     app.selectGame(first.id);
-    await app.switchIdentityScope(account);
+    await app.workspaceTransition.switchIdentityScope(account);
     expect(app.selectedConversationId, conversationId);
     expect(app.selectedGame.id, conversationGame);
 
     app.selectGame(first.id);
-    expect(await app.recordRecentlyViewed(first), isTrue);
+    expect(await app.recent.recordRecentlyViewed(first), isTrue);
     expect(
       await app.reloadServicePersonalState(reloadConversations: false),
       isTrue,
@@ -109,7 +109,7 @@ void main() {
     expect(app.selectedGame.id, second.id);
     expect(app.selectedConversationId, conversationId);
 
-    final switching = app.switchIdentityScope('b');
+    final switching = app.workspaceTransition.switchIdentityScope('b');
     app.selectGame(first.id);
     expect(app.selectedGame.id, second.id);
     await switching;
@@ -121,7 +121,7 @@ void main() {
       final faults = _StoreFaults();
       faults.snapshots['a'] = '{"conversations":{}}';
       final app = await _app(store: _FaultStore(faults));
-      await app.switchIdentityScope('a');
+      await app.workspaceTransition.switchIdentityScope('a');
       app.openGlobalAssistant();
       final session = app.assistantSession;
       final view = session.current;
@@ -143,7 +143,7 @@ void main() {
       expect(session.current.draft, draft);
       expect(session.current.reading?.offset, 120);
       for (final account in ['b', 'a']) {
-        await app.switchIdentityScope(account);
+        await app.workspaceTransition.switchIdentityScope(account);
         app.openGlobalAssistant();
         expect(session.current.id, 'global');
         session.edit(view, draft);
@@ -217,10 +217,13 @@ void main() {
       final store = FailingPreferencesStore();
       final app = await failedActivityApp(store);
       addTearDown(() => store.reject = (_) => false);
-      await expectLater(app.switchIdentityScope('next'), throwsStateError);
+      await expectLater(
+        app.workspaceTransition.switchIdentityScope('next'),
+        throwsStateError,
+      );
       expect(app.isSwitchingIdentityScope, isTrue);
       store.reject = (_) => false;
-      await app.switchIdentityScope('next');
+      await app.workspaceTransition.switchIdentityScope('next');
       expect(app.isSwitchingIdentityScope, isFalse);
       expect(app.activityLog.activities, isEmpty);
       await app.prepareForAppUpdate();
@@ -271,7 +274,7 @@ void main() {
       app.openGameAssistant(game.id);
       final sending = app.sendPrompt('规则问题');
       await assets.started.future.timeout(const Duration(seconds: 2));
-      await app
+      await app.workspaceTransition
           .switchIdentityScope('next-account')
           .timeout(const Duration(seconds: 2));
       await sending;
@@ -290,25 +293,28 @@ void main() {
       final app = await _app();
       final game = app.games.first;
       const paths = ['images/one.jpg', 'images/two.jpg', 'images/three.jpg'];
-      await app.rememberGameGalleryImage(game, paths[1]);
-      await app.switchIdentityScope('a');
-      expect(app.gameGalleryIndex(game, paths), 0);
-      await app.rememberGameGalleryImage(game, paths[2]);
-      await app.switchIdentityScope('b');
-      expect(app.gameGalleryIndex(game, paths), 0);
-      await app.rememberGameGalleryImage(game, paths[1]);
-      await app.switchIdentityScope('a');
-      expect(app.gameGalleryIndex(game, paths), 2);
-      await app.switchIdentityScope(null);
-      expect(app.gameGalleryIndex(game, paths), 1);
+      await app.gallery.rememberGameGalleryImage(game, paths[1]);
+      await app.workspaceTransition.switchIdentityScope('a');
+      expect(app.gallery.gameGalleryIndex(game, paths), 0);
+      await app.gallery.rememberGameGalleryImage(game, paths[2]);
+      await app.workspaceTransition.switchIdentityScope('b');
+      expect(app.gallery.gameGalleryIndex(game, paths), 0);
+      await app.gallery.rememberGameGalleryImage(game, paths[1]);
+      await app.workspaceTransition.switchIdentityScope('a');
+      expect(app.gallery.gameGalleryIndex(game, paths), 2);
+      await app.workspaceTransition.switchIdentityScope(null);
+      expect(app.gallery.gameGalleryIndex(game, paths), 1);
       final restored = await _app();
-      await restored.switchIdentityScope('a');
-      expect(restored.gameGalleryIndex(game, paths), 2);
+      await restored.workspaceTransition.switchIdentityScope('a');
+      expect(restored.gallery.gameGalleryIndex(game, paths), 2);
       expect(
-        restored.gameGalleryIndex(game, [paths[1], paths[2], paths[0]]),
+        restored.gallery.gameGalleryIndex(game, [paths[1], paths[2], paths[0]]),
         1,
       );
-      expect(restored.gameGalleryIndex(game, paths.take(2).toList()), 0);
+      expect(
+        restored.gallery.gameGalleryIndex(game, paths.take(2).toList()),
+        0,
+      );
     },
   );
   test('guest never displays legacy anonymous public counters', () async {
@@ -340,12 +346,12 @@ void main() {
         lastScope: 'legacy-anonymous',
       ).encode(),
     );
-    await app.gameVotes.reload();
-    expect(app.gameVotes.count(slug), 1);
-    expect(app.gameVotes.hasCachedRemoteCounts, isFalse);
-    await app.refreshFavoriteRankings();
-    expect(app.favoriteStatistics.count(slug), 0);
-    expect(app.favoriteStatistics.hasCachedRemoteCounts, isFalse);
+    await app.rankings.gameVotes.reload();
+    expect(app.rankings.gameVotes.count(slug), 1);
+    expect(app.rankings.gameVotes.hasCachedRemoteCounts, isFalse);
+    await app.rankings.refreshFavoriteRankings();
+    expect(app.rankings.favoriteStatistics.count(slug), 0);
+    expect(app.rankings.favoriteStatistics.hasCachedRemoteCounts, isFalse);
   });
 
   test('legacy personal preferences belong exclusively to guest', () async {
@@ -494,36 +500,36 @@ void main() {
       );
       app.openGlobalAssistant();
       await app.sendPrompt('guest question', useGlobalMode: true);
-      await app.recordSearch('guest search');
-      await app.recordRecentlyViewed(app.games.first);
-      await app.toggleFavorite(app.games.first);
+      await app.searches.recordSearch('guest search');
+      await app.recent.recordRecentlyViewed(app.games.first);
+      await app.favorites.toggleFavorite(app.games.first);
       final guestConversation = app.selectedConversationId;
       app.setAiRunExpandedForContext(useGlobalMode: true, expanded: true);
-      await app.switchIdentityScope('a');
+      await app.workspaceTransition.switchIdentityScope('a');
       expect(app.identityUserId, 'a');
-      expect(app.favoriteCount, 0);
-      expect(app.searchHistory, isEmpty);
-      expect(app.recentGameRecords, isEmpty);
+      expect(app.favorites.favoriteCount, 0);
+      expect(app.searches.items, isEmpty);
+      expect(app.recent.items, isEmpty);
       expect(app.activityLog.activities, isEmpty);
       expect(app.conversations, isEmpty);
       expect(app.selectedConversationId, isNull);
       expect(app.aiRunExpandedForContext(useGlobalMode: true), isNull);
       expect(app.aiRunEventsForContext(useGlobalMode: true), isEmpty);
-      await app.recordSearch('a search');
+      await app.searches.recordSearch('a search');
       await app.createConversation(useGlobalMode: true);
       await app.sendPrompt('account A question', useGlobalMode: true);
       final aConversation = app.selectedConversationId;
-      await app.switchIdentityScope('b');
-      expect(app.searchHistory, isEmpty);
+      await app.workspaceTransition.switchIdentityScope('b');
+      expect(app.searches.items, isEmpty);
       expect(app.conversations, isEmpty);
-      await app.recordSearch('b search');
-      await app.switchIdentityScope('a');
-      expect(app.searchHistory.single.query, 'a search');
+      await app.searches.recordSearch('b search');
+      await app.workspaceTransition.switchIdentityScope('a');
+      expect(app.searches.items.single.query, 'a search');
       expect(app.selectedConversationId, aConversation);
-      await app.switchIdentityScope(null);
-      expect(app.favoriteCount, 1);
-      expect(app.searchHistory.single.query, 'guest search');
-      expect(app.recentGameRecords, hasLength(1));
+      await app.workspaceTransition.switchIdentityScope(null);
+      expect(app.favorites.favoriteCount, 1);
+      expect(app.searches.items.single.query, 'guest search');
+      expect(app.recent.items, hasLength(1));
       expect(app.selectedConversationId, guestConversation);
     },
   );
@@ -533,16 +539,16 @@ void main() {
     () async {
       final prefs = _HeldPreferences();
       final app = await _app(preferences: prefs);
-      final write = app.recordSearch('old guest write');
+      final write = app.searches.recordSearch('old guest write');
       await prefs.started.future;
-      final switchScope = app.switchIdentityScope('a');
+      final switchScope = app.workspaceTransition.switchIdentityScope('a');
       expect(app.isSwitchingIdentityScope, isTrue);
-      expect(await app.recordSearch('during transition'), isFalse);
-      expect(await app.toggleFavorite(app.games.first), isFalse);
+      expect(await app.searches.recordSearch('during transition'), isFalse);
+      expect(await app.favorites.toggleFavorite(app.games.first), isFalse);
       prefs.release.complete();
       expect(await write, isTrue);
       await switchScope;
-      expect(app.searchHistory, isEmpty);
+      expect(app.searches.items, isEmpty);
       expect(await PreferencesService().loadRecentSearches(), [
         'old guest write',
       ]);
@@ -566,7 +572,7 @@ void main() {
       await ai.started.future;
       ai.events.add(const BoardGameAiStreamEvent(delta: 'old buffered delta'));
       await Future<void>.delayed(Duration.zero);
-      await app.switchIdentityScope('a');
+      await app.workspaceTransition.switchIdentityScope('a');
       await send;
       expect(ai.aborted, isTrue);
       ai.events.add(const BoardGameAiStreamEvent(delta: 'late old output'));
@@ -594,7 +600,7 @@ void main() {
       await app.startListening(onRecognizedText: recognized.add);
       speech.result!('guest words');
       expect(recognized, ['guest words']);
-      await app.switchIdentityScope('a');
+      await app.workspaceTransition.switchIdentityScope('a');
       speech.result!('stale words');
       speech.level!(12);
       expect(recognized, ['guest words']);
@@ -625,7 +631,7 @@ void main() {
       );
       await ai.started.future;
       var switched = false;
-      final transition = app
+      final transition = app.workspaceTransition
           .switchIdentityScope('a')
           .then((_) => switched = true);
       await response;
@@ -634,12 +640,15 @@ void main() {
       expect(switched, isFalse);
       expect(app.identityUserId, isNull);
       expect(app.isSwitchingIdentityScope, isTrue);
-      expect(await app.recordSearch('blocked during cleanup'), isFalse);
+      expect(
+        await app.searches.recordSearch('blocked during cleanup'),
+        isFalse,
+      );
       cleanup.complete();
       await transition;
       expect(app.identityUserId, 'a');
       expect(app.conversations, isEmpty);
-      expect(app.searchHistory, isEmpty);
+      expect(app.searches.items, isEmpty);
       expect(app.isSwitchingIdentityScope, isFalse);
     },
   );
@@ -664,26 +673,29 @@ void main() {
           return null;
         },
       );
-      await app.switchIdentityScope('a');
-      expect(app.anonymousReactionPublishingEnabled, isFalse);
-      expect(app.identityReactionSyncNotice, isNotNull);
-      await app.gameVotes.load();
+      await app.workspaceTransition.switchIdentityScope('a');
+      expect(app.rankings.anonymousReactionPublishingEnabled, isFalse);
+      expect(app.rankings.identityReactionSyncNotice, isNotNull);
+      await app.rankings.gameVotes.load();
       final game = app.games.first;
-      await app.gameVotes.toggle(game.slug);
-      await app.gameVotes.sync();
-      await app.toggleFavorite(game);
-      await app.favoriteStatistics.sync();
-      expect(app.gameVotes.status, GameVoteSyncStatus.localOnly);
-      expect(app.favoriteStatistics.status, GameVoteSyncStatus.localOnly);
+      await app.rankings.gameVotes.toggle(game.slug);
+      await app.rankings.gameVotes.sync();
+      await app.favorites.toggleFavorite(game);
+      await app.rankings.favoriteStatistics.sync();
+      expect(app.rankings.gameVotes.status, GameVoteSyncStatus.localOnly);
+      expect(
+        app.rankings.favoriteStatistics.status,
+        GameVoteSyncStatus.localOnly,
+      );
       expect(remoteRequests, 0);
-      await app.switchIdentityScope('b');
-      await app.gameVotes.load();
-      expect(app.gameVotes.hasVoted(game.slug), isFalse);
-      expect(app.favoriteCount, 0);
-      await app.switchIdentityScope(null);
-      await app.gameVotes.sync();
-      expect(app.gameVotes.hasVoted(game.slug), isFalse);
-      expect(app.anonymousReactionPublishingEnabled, isTrue);
+      await app.workspaceTransition.switchIdentityScope('b');
+      await app.rankings.gameVotes.load();
+      expect(app.rankings.gameVotes.hasVoted(game.slug), isFalse);
+      expect(app.favorites.favoriteCount, 0);
+      await app.workspaceTransition.switchIdentityScope(null);
+      await app.rankings.gameVotes.sync();
+      expect(app.rankings.gameVotes.hasVoted(game.slug), isFalse);
+      expect(app.rankings.anonymousReactionPublishingEnabled, isTrue);
       expect(remoteRequests, greaterThan(0));
     },
   );
@@ -693,8 +705,8 @@ void main() {
     () async {
       final app = await _app();
       await Future.wait([
-        app.switchIdentityScope('a'),
-        app.switchIdentityScope('b'),
+        app.workspaceTransition.switchIdentityScope('a'),
+        app.workspaceTransition.switchIdentityScope('b'),
       ]);
       expect(app.identityUserId, 'b');
       expect(app.isSwitchingIdentityScope, isFalse);
@@ -958,7 +970,10 @@ void main() {
         },
       );
       final app = await _app(ai: ai);
-      await app.switchIdentityScope('sqlite-user', personalStore: store);
+      await app.workspaceTransition.switchIdentityScope(
+        'sqlite-user',
+        personalStore: store,
+      );
       app.openGlobalAssistant();
       await app.ai.saveAiApiConfig(
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
@@ -984,7 +999,10 @@ void main() {
         isNotNull,
       ); // no network/upload acknowledgement
       final restored = await _app();
-      await restored.switchIdentityScope('sqlite-user', personalStore: store);
+      await restored.workspaceTransition.switchIdentityScope(
+        'sqlite-user',
+        personalStore: store,
+      );
       expect(
         restored
             .messagesForContext(useGlobalMode: true)
@@ -1015,7 +1033,10 @@ void main() {
       });
       final ai = _SavingAi();
       final app = await _app(ai: ai);
-      await app.switchIdentityScope('sqlite-user', personalStore: store);
+      await app.workspaceTransition.switchIdentityScope(
+        'sqlite-user',
+        personalStore: store,
+      );
       app.openGlobalAssistant();
       await app.ai.saveAiApiConfig(
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
@@ -1067,12 +1088,15 @@ void main() {
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       await app.sendPrompt('必须保存的真实提问', useGlobalMode: true);
-      await expectLater(app.switchIdentityScope('a'), throwsStateError);
+      await expectLater(
+        app.workspaceTransition.switchIdentityScope('a'),
+        throwsStateError,
+      );
       expect(app.identityUserId, isNull);
       expect(app.isSwitchingIdentityScope, isTrue);
-      expect(await app.recordSearch('blocked'), isFalse);
+      expect(await app.searches.recordSearch('blocked'), isFalse);
       faults.failWrites = false;
-      await app.switchIdentityScope('a');
+      await app.workspaceTransition.switchIdentityScope('a');
       expect(app.identityUserId, 'a');
       expect(app.isSwitchingIdentityScope, isFalse);
       expect(faults.snapshots[null], contains('global'));
@@ -1085,17 +1109,20 @@ void main() {
     () async {
       final faults = _StoreFaults()..failReadScope = 'a';
       final app = await _app(store: _FaultStore(faults));
-      await app.recordSearch('guest secret');
+      await app.searches.recordSearch('guest secret');
       app.openGlobalAssistant();
-      await expectLater(app.switchIdentityScope('a'), throwsStateError);
+      await expectLater(
+        app.workspaceTransition.switchIdentityScope('a'),
+        throwsStateError,
+      );
       expect(app.isSwitchingIdentityScope, isTrue);
-      expect(app.searchHistory, isEmpty);
+      expect(app.searches.items, isEmpty);
       expect(app.conversations, isEmpty);
       expect(app.selectedConversationId, isNull);
-      await app.switchIdentityScope('b');
+      await app.workspaceTransition.switchIdentityScope('b');
       expect(app.identityUserId, 'b');
       expect(app.isSwitchingIdentityScope, isFalse);
-      expect(app.searchHistory, isEmpty);
+      expect(app.searches.items, isEmpty);
     },
   );
 
@@ -1107,11 +1134,11 @@ void main() {
       await app.ai.saveAiApiConfig(
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      await app.switchIdentityScope('a');
+      await app.workspaceTransition.switchIdentityScope('a');
       await app.sendPrompt('A question', useGlobalMode: true);
-      await app.switchIdentityScope('b');
+      await app.workspaceTransition.switchIdentityScope('b');
       await app.sendPrompt('B question', useGlobalMode: true);
-      await app.switchIdentityScope(null);
+      await app.workspaceTransition.switchIdentityScope(null);
       await app.sendPrompt('guest question', useGlobalMode: true);
       expect(ai.ids.toSet(), hasLength(3));
       expect(
@@ -1140,11 +1167,11 @@ void main() {
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       await app.sendPrompt('你好', useGlobalMode: true);
-      await app.switchIdentityScope('a');
+      await app.workspaceTransition.switchIdentityScope('a');
       await app.sendPrompt('你好', useGlobalMode: true);
-      await app.switchIdentityScope('b');
+      await app.workspaceTransition.switchIdentityScope('b');
       await app.sendPrompt('你好', useGlobalMode: true);
-      await app.switchIdentityScope('a');
+      await app.workspaceTransition.switchIdentityScope('a');
       await app.sendPrompt('你好', useGlobalMode: true);
       expect(client.requests, hasLength(4));
       for (final request in client.requests.take(3)) {
@@ -1201,14 +1228,14 @@ void main() {
     'seasonal list services reset without reusing another account list',
     () async {
       final app = await _app();
-      await app.nationalDayList.load();
-      await app.nationalDayList.save([app.games.first.slug]);
-      await app.switchIdentityScope('a');
-      await app.nationalDayList.load();
-      expect(app.nationalDayList.slugs, hasLength(3));
-      await app.switchIdentityScope(null);
-      await app.nationalDayList.load();
-      expect(app.nationalDayList.slugs, [app.games.first.slug]);
+      await app.rankings.nationalDayList.load();
+      await app.rankings.nationalDayList.save([app.games.first.slug]);
+      await app.workspaceTransition.switchIdentityScope('a');
+      await app.rankings.nationalDayList.load();
+      expect(app.rankings.nationalDayList.slugs, hasLength(3));
+      await app.workspaceTransition.switchIdentityScope(null);
+      await app.rankings.nationalDayList.load();
+      expect(app.rankings.nationalDayList.slugs, [app.games.first.slug]);
     },
   );
 }

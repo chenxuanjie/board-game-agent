@@ -115,7 +115,7 @@ void _assistantSessionFlowTests() {
       expect(controller.selectedConversationIsGlobal, isTrue);
       expect(store.writes, 0);
       await tester.enterText(field, 'private draft');
-      final change = controller.switchIdentityScope('next');
+      final change = controller.workspaceTransition.switchIdentityScope('next');
       controller.ensureAssistantSession();
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));

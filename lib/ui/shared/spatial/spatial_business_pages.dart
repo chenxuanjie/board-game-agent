@@ -42,12 +42,20 @@ extension _SpatialBusinessPages on _SpatialWorkspaceState {
       'settings' => _settingsPage(wide: wide),
       'favorites' =>
         wide
-            ? _desktopGames('favorites', '我的喜欢', games: c.favoriteGames)
-            : _collection(c.favoriteGames, '我的喜欢'),
+            ? _desktopGames(
+                'favorites',
+                '我的喜欢',
+                games: c.favorites.favoriteGames,
+              )
+            : _collection(c.favorites.favoriteGames, '我的喜欢'),
       'recent' =>
         wide
-            ? _desktopGames('recent', '最近浏览', games: c.recentlyViewedGames)
-            : _collection(c.recentlyViewedGames, '最近浏览'),
+            ? _desktopGames(
+                'recent',
+                '最近浏览',
+                games: c.recent.recentlyViewedGames,
+              )
+            : _collection(c.recent.recentlyViewedGames, '最近浏览'),
       _ => const SizedBox.shrink(),
     };
     return ColoredBox(color: AppPalette.of(context).surface, child: body);

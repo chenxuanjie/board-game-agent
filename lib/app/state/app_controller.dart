@@ -11,12 +11,18 @@ import '../../features/skins/state/skin_shop_provider.dart';
 import '../../features/settings/state/app_settings_provider.dart';
 import '../../features/assistant/state/ai_config_provider.dart';
 import 'browse_session.dart';
+import 'browse_session_provider.dart';
+import '../../features/games/state/browsing_history_provider.dart';
+import '../../features/games/state/catalog_snapshot_provider.dart';
+import '../../features/games/state/gallery_selections_provider.dart';
+import '../../features/games/state/favorites_provider.dart';
+import '../../features/games/state/rankings_provider.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import 'package:flutter/painting.dart' show PaintingBinding;
 import 'package:app_core/canonical_json.dart' show canonicalJson;
-import '../../features/identity/services/board_personal_store.dart';
+import '../../features/identity/state/account_workspace_bridge.dart';
 
 import '../../features/assistant/models/ai_api_config.dart';
 import '../../features/assistant/models/ai_model_policy.dart';
@@ -33,29 +39,19 @@ import '../../features/library/models/cached_asset.dart';
 import '../../core/models/connectivity_status.dart';
 import '../../core/theme/color_scheme_option.dart';
 import '../../features/library/models/desktop_library_resource.dart';
-import '../../features/games/models/daily_recommendation_record.dart';
-import '../../features/games/models/favorite_game_record.dart';
 import '../../features/games/models/game_info.dart';
-import '../../features/games/models/game_ranking_entry.dart';
-import '../../features/games/models/game_vote_record.dart';
 import '../../features/library/models/game_resource.dart';
 import '../../features/library/models/remote_library_update.dart';
-import '../../features/games/models/recent_game_record.dart';
 import '../../features/library/models/resolved_document.dart';
-import '../../features/games/models/search_history_record.dart';
 import '../../features/assistant/models/rule_citation.dart';
 import '../../features/assistant/services/ai_service.dart';
 import '../../features/assistant/services/rule_evidence_client.dart';
 import '../../features/assistant/services/conversation_store.dart';
 import '../../features/assistant/services/board_history_storage.dart';
 import '../../features/settings/services/preferences_service.dart';
-import '../../features/games/services/daily_game_recommender.dart';
-import '../../features/games/services/personal_game_recommender.dart';
 import '../../features/games/services/game_manifest_service.dart';
 import '../../features/games/services/game_vote_service.dart';
-import '../../features/games/services/game_favorite_ranker.dart';
 import '../../features/games/services/remote_game_vote_store.dart';
-import '../../features/games/services/national_day_list_controller.dart';
 import '../../features/library/services/remote_asset_service.dart';
 import '../../features/assistant/services/speech_service.dart';
 import '../../features/assistant/services/tts_service.dart';
@@ -70,9 +66,6 @@ export '../../features/assistant/state/ai_config_provider.dart'
 export '../../features/assistant/state/assistant_model_catalog.dart'
     show AiModelLoadState;
 
-part 'app_controller/collections.dart';
-part 'app_controller/gallery.dart';
-part 'app_controller/rankings.dart';
 part 'app_controller/assistant.dart';
 part 'app_controller/assistant_run.dart';
 part 'app_controller/assistant_generation.dart';
@@ -97,7 +90,22 @@ class AppController extends ChangeNotifier {
   Activities get activityLog => providers.read(activitiesProvider.notifier);
   AiConfig get ai => providers.read(aiConfigProvider.notifier);
   late final assistantSession = AssistantSessionController(this);
-  final browseSession = BrowseSession();
+  WorkspaceTransition get workspaceTransition =>
+      providers.read(workspaceTransitionProvider);
+  BrowseSession get browseSession => providers.read(browseSessionProvider);
+  Favorites get favorites => providers.read(favoritesProvider.notifier);
+  RecentGames get recent => providers.read(recentGamesProvider.notifier);
+  SearchHistory get searches => providers.read(searchHistoryProvider.notifier);
+  GallerySelections get gallery =>
+      providers.read(gallerySelectionsProvider.notifier);
+  DailyRecommendations get daily =>
+      providers.read(dailyRecommendationsProvider.notifier);
+  Rankings get rankings => providers.read(rankingsProvider);
+  List<GameInfo> get dailyRecommendedGames =>
+      providers.read(dailyRecommendedGamesProvider);
+  List<GameInfo> get personalizedRecommendedGames =>
+      providers.read(personalizedRecommendationsProvider);
+
   AppController({
     required PreferencesService preferencesService,
     required AiService aiService,
@@ -113,12 +121,7 @@ class AppController extends ChangeNotifier {
     ConversationStore? conversationStore,
     List<Override> providerOverrides = const [],
   }) : _preferencesService = preferencesService,
-       _favoriteRemoteProvider = favoriteRemoteProvider,
-       _favoriteScopeProvider = favoriteScopeProvider,
-       _gameVotes =
-           gameVotes ?? GameVoteService(preferences: preferencesService),
        _basePreferencesService = preferencesService,
-       _guestVoteTemplate = gameVotes,
        _baseConversationStore = conversationStore ?? const ConversationStore(),
        _aiService = aiService,
        _gameManifestService = gameManifestService,
@@ -153,6 +156,29 @@ class AppController extends ChangeNotifier {
               _clearIncompatibleRunState(preserveActiveRuns: preserve),
           saveHistory: _queueConversationSave,
         )),
+        rankingHooksProvider.overrideWithValue((
+          guestVotes: gameVotes,
+          remote: favoriteRemoteProvider,
+          remoteScope: favoriteScopeProvider,
+          catalogFailed: () => gameCatalogFailed,
+          retryCatalog: retryGameCatalog,
+          changed: _notifyListeners,
+        )),
+        workspacePortsProvider.overrideWithValue((
+          preferences: _basePreferencesService,
+          conversations: _baseConversationStore,
+          activate: _activateScope,
+          changed: _notifyListeners,
+          selectOrigin: configureApplicationLibrary,
+          refreshLibrary: (revision) =>
+              refreshPublishedLibrary(knownRevision: revision),
+          accountChanged: (target) {
+            ai.configureAccountAi(target);
+            if (!ai.aiApiConfig.accountService) {
+              unawaited(ai.ensureAiModelsLoaded());
+            }
+          },
+        )),
         ...providerOverrides,
       ],
     );
@@ -165,10 +191,40 @@ class AppController extends ChangeNotifier {
     _historyStorage = BoardHistoryStorage(
       providers.read(activeAccountScopeProvider).conversationStore,
     );
-    if (identityUserId != null) {
-      _gameVotes.dispose();
-      _gameVotes = GameVoteService(preferences: _preferencesService);
+    _bindGameProviders();
+    // Existing shells consume these projections until their Phase 5 conversion.
+    void publishWhenReady() {
+      if (!_personalMutationsBlocked) _notifyListeners();
     }
+
+    providers.listen(favoritesProvider, (_, _) => publishWhenReady());
+    providers.listen(searchHistoryProvider, (_, _) => publishWhenReady());
+    providers.listen(recentGamesProvider, (_, _) => publishWhenReady());
+    providers.listen(workspaceLifecycleProvider.select((s) => s.isReloading), (
+      _,
+      loading,
+    ) {
+      if (!loading) _notifyListeners();
+    });
+  }
+  void _bindGameProviders() {
+    providers.read(favoritesProvider);
+    providers.read(searchHistoryProvider);
+    providers.read(recentGamesProvider);
+    providers.read(dailyRecommendationsProvider);
+    providers.read(gallerySelectionsProvider);
+    providers.read(rankingsProvider);
+  }
+
+  Future<void> _restoreGameProviders({bool switching = false}) async {
+    _bindGameProviders();
+    await Future.wait([
+      favorites.restore(),
+      searches.restore(required: switching),
+      recent.restore(required: switching),
+      daily.restore(required: switching),
+      gallery.restore(),
+    ]);
   }
 
   void _clearIncompatibleRunState({bool preserveActiveRuns = false}) {
@@ -202,22 +258,6 @@ class AppController extends ChangeNotifier {
   PreferencesService _preferencesService;
   final PreferencesService _basePreferencesService;
   final ConversationStore _baseConversationStore;
-  GameVoteService _gameVotes;
-  final GameVoteService? _guestVoteTemplate;
-  GameVoteService get gameVotes => _gameVotes
-    ..localSelectionVisibility = (() =>
-        !_requirePersonalAccount || identityUserId != null)
-    ..canMutate = (() =>
-        !_personalMutationsBlocked &&
-        (!_requirePersonalAccount || identityUserId != null))
-    ..cachedCountVisibility = (() =>
-        identityUserId != null ||
-        _gameVotes.remoteProvider != null ||
-        _accountReactionProvider != null)
-    ..accountScopeProvider = (() =>
-        _accountReactionScope ??
-        (identityUserId == null ? null : 'account-public-v1.$identityUserId'))
-    ..onSaved = _notifyListeners;
   String? get identityUserId => _preferencesService.identityUserId;
   void configureApplicationLibrary(Uri origin) {
     if (_assetSourceConfigs.length == 1 &&
@@ -251,8 +291,7 @@ class AppController extends ChangeNotifier {
 
   bool get _switchingIdentityScope =>
       !_controllerDisposed &&
-      (providers.read(workspaceLifecycleProvider).isSwitching ||
-          providers.read(workspaceLifecycleProvider).hasFailure);
+      providers.read(workspaceIdentityUnavailableProvider);
   bool get isSwitchingIdentityScope => _switchingIdentityScope;
   int _identityScopeEpoch = 0;
   Future<void>? get _personalReloadWork =>
@@ -273,8 +312,7 @@ class AppController extends ChangeNotifier {
       !_conversationDirty &&
       _conversationWriteOperations == 0 &&
       !_selectedConversationDirty &&
-      !_gameVotes.saving &&
-      !(_nationalDayList?.saving ?? false) &&
+      workspace.allParticipantsIdle &&
       !_generationStates.values.any((state) => state.isSending) &&
       !_isListening &&
       !_startingListening;
@@ -290,87 +328,6 @@ class AppController extends ChangeNotifier {
   bool _gameCatalogFailed = false, _gameCatalogNoticeDismissed = false;
   final List<Future<void>> _voiceOperations = [];
   final Set<Future<void>> _providerCleanups = {};
-  bool get anonymousReactionPublishingEnabled =>
-      identityUserId == null && !_switchingIdentityScope;
-  String? get identityReactionSyncNotice =>
-      identityUserId == null ? null : '个人收藏通过账号云同步保存；公共排行与投票统计单独计算。';
-  final RemoteGameVoteStore? Function()? _favoriteRemoteProvider;
-  final String? Function()? _favoriteScopeProvider;
-  GameVoteService? _favoriteStatistics;
-  bool _favoriteRecordsLoaded = false;
-  final Set<String> _committedFavoriteSlugs = {};
-  RemoteGameVoteStore Function(String)? _accountReactionProvider;
-  String? _accountReactionScope;
-  bool _requirePersonalAccount = false;
-  String? Function()? _accountReactionError;
-  String? Function()? _accountPublicationError;
-  Future<void> Function()? _recoverPublicReactions;
-  void configureAccountReactions({
-    RemoteGameVoteStore Function(String)? provider,
-    String? scope,
-    String? Function()? error,
-    String? Function()? publicationError,
-    Future<void> Function()? recoverRealtime,
-    bool? requireAccount,
-  }) {
-    if (requireAccount != null) _requirePersonalAccount = requireAccount;
-    _accountReactionProvider = provider;
-    _accountReactionScope = scope;
-    _accountReactionError = error;
-    _accountPublicationError = publicationError;
-    _recoverPublicReactions = recoverRealtime;
-    _gameVotes.configureRemote(
-      provider == null ? null : () => provider(GameVoteBallot.campaign),
-      () => _accountReactionScope,
-    );
-    _gameVotes.accountSyncError = error;
-    _gameVotes.accountPublicationError = publicationError;
-    _favoriteStatistics?.accountSyncError = error;
-    _favoriteStatistics?.accountPublicationError = publicationError;
-  }
-
-  GameVoteService get favoriteStatistics => _favoriteStatistics ??=
-      GameVoteService(
-          preferences: _preferencesService,
-          namespace: GameVoteBallot.favoritesNamespace,
-          remoteProvider: () =>
-              _accountReactionProvider?.call(
-                GameVoteBallot.favoritesNamespace,
-              ) ??
-              (anonymousReactionPublishingEnabled
-                  ? _favoriteRemoteProvider?.call()
-                  : null),
-          scopeProvider: () =>
-              _accountReactionScope ??
-              (identityUserId == null
-                  ? null
-                  : 'account-public-v1.$identityUserId') ??
-              (anonymousReactionPublishingEnabled
-                  ? _favoriteScopeProvider?.call()
-                  : null),
-          externalGames: () => _requirePersonalAccount && identityUserId == null
-              ? const <String>[]
-              : _favoriteRecordsLoaded
-              ? _committedFavoriteSlugs
-              : null,
-          cacheLoader: _preferencesService.loadFavoriteRankingCache,
-          cacheSaver: _preferencesService.saveFavoriteRankingCache,
-        )
-        ..accountSyncError = _accountReactionError
-        ..accountPublicationError = _accountPublicationError
-        ..cachedCountVisibility = (() =>
-            identityUserId != null ||
-            _favoriteRemoteProvider != null ||
-            _accountReactionProvider != null);
-  NationalDayListController? _nationalDayList;
-  NationalDayListController get nationalDayList => _nationalDayList ??=
-      NationalDayListController(
-          preferences: _preferencesService,
-          defaultSlugs: () =>
-              defaultNationalDayGames.map((game) => game.slug).toList(),
-        )
-        ..canMutate = (() => !_personalMutationsBlocked)
-        ..onSaved = _notifyListeners;
   final AiService _aiService;
   ConversationStore get _conversationStore => _historyStorage.store;
   final GameManifestService _gameManifestService;
@@ -393,15 +350,14 @@ class AppController extends ChangeNotifier {
   Future<void>? _listeningStopFuture;
   final _speechLevelNotifier = ValueNotifier<double>(0);
   String _selectedGameId = 'puerto-rico';
-  Map<String, String> _gameGallerySelections = {};
   AiAnswerMode _gameAnswerMode = AiAnswerMode.knowledgeOnly;
   AiAnswerMode _globalAnswerMode = AiAnswerMode.knowledgeThenDirect;
   bool _globalUseCurrentGameKnowledge = false;
   List<AssetSourceConfig> _assetSourceConfigs = [];
-  List<GameInfo> _games = <GameInfo>[];
-  List<GameInfo>? _personalizedCatalog;
-  Set<String> _personalizedFavoriteSlugs = {};
-  List<GameInfo> _personalizedSlate = const [];
+  List<GameInfo> get _games =>
+      _resourcesDisposed ? const [] : providers.read(catalogSnapshotProvider);
+  set _games(List<GameInfo> value) =>
+      providers.read(catalogSnapshotProvider.notifier).replace(value);
   List<DesktopLibraryResource> _libraryResources = <DesktopLibraryResource>[];
   LibraryLoadState _libraryLoadState = LibraryLoadState.idle;
   String? _libraryLoadError;
@@ -449,19 +405,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> _selectedConversationSaveQueue = Future<void>.value();
   bool _selectedConversationDirty = false;
-  Future<void> _favoriteMutationQueue = Future<void>.value();
-  Future<void> _searchHistoryMutationQueue = Future<void>.value();
-  Future<void> _recentGamesMutationQueue = Future<void>.value();
-  int _searchHistoryStateVersion = 0;
-  int _recentGamesStateVersion = 0;
-  final Map<String, DateTime> _favoriteCreatedAtBySlug = <String, DateTime>{};
   final Map<String, AiConversation> _conversations = <String, AiConversation>{};
-  List<SearchHistoryRecord> _searchHistory = <SearchHistoryRecord>[];
-  List<RecentGameRecord> _recentGameRecords = <RecentGameRecord>[];
-  List<DailyRecommendationRecord> _dailyRecommendationHistory =
-      <DailyRecommendationRecord>[];
-  Future<void> _dailyRecommendationSaveQueue = Future<void>.value();
-  bool _dailyRecommendationsDirty = false;
   String? _selectedConversationId;
   final Map<String, _ChatGenerationState> _generationStates =
       <String, _ChatGenerationState>{};
@@ -541,103 +485,6 @@ class AppController extends ChangeNotifier {
       _resolvedAssetPaths[remotePath];
   AppCopy get copy => settings.copy;
   List<GameInfo> get games => List<GameInfo>.unmodifiable(_games);
-  List<GameInfo> get personalizedRecommendedGames {
-    if (_switchingIdentityScope) return const [];
-    final favorites = _favoriteCreatedAtBySlug.keys.toSet();
-    if (!identical(_personalizedCatalog, _games) ||
-        !setEquals(favorites, _personalizedFavoriteSlugs)) {
-      _personalizedSlate = const PersonalGameRecommender().recommend(
-        catalog: _games,
-        favoriteSlugs: favorites,
-      );
-      _personalizedCatalog = _games;
-      _personalizedFavoriteSlugs = favorites;
-    }
-    return _personalizedSlate;
-  }
-
-  List<GameInfo> get dailyRecommendedGames {
-    // Missing catalog data must not rewrite an existing daily recommendation
-    // history as an empty selection during a recoverable startup failure.
-    if (_switchingIdentityScope || _games.isEmpty) return const <GameInfo>[];
-    final today = DailyGameRecommender.localDateKey(DateTime.now());
-    final before = _dailyRecommendationHistory
-        .where((record) => record.date == today)
-        .firstOrNull;
-    final next = const DailyGameRecommender().update(
-      now: DateTime.now(),
-      games: _games,
-      history: _dailyRecommendationHistory,
-      favoriteSlugs: _favoriteCreatedAtBySlug.keys.toSet(),
-      recentlyViewed: _recentGameRecords,
-    );
-    final current = next.where((record) => record.date == today).firstOrNull;
-    if (!_personalMutationsBlocked &&
-        current != null &&
-        (before == null || !listEquals(before.gameIds, current.gameIds))) {
-      _dailyRecommendationHistory = next;
-      _dailyRecommendationsDirty = true;
-      final preferences = _preferencesService;
-      _dailyRecommendationSaveQueue = _dailyRecommendationSaveQueue
-          .then((_) async {
-            await preferences.saveDailyRecommendations(next);
-            _dailyRecommendationsDirty = false;
-          })
-          .catchError((Object error) {
-            debugPrint('[recommendations] save failed: $error');
-          });
-    }
-    final gamesById = <String, GameInfo>{
-      for (final game in _games) game.id: game,
-    };
-    return List<GameInfo>.unmodifiable(
-      current?.gameIds.map((id) => gamesById[id]).whereType<GameInfo>() ??
-          const <GameInfo>[],
-    );
-  }
-
-  List<GameInfo> get favoriteGames {
-    final result = _games.where(isFavorite).toList(growable: true)
-      ..sort((left, right) {
-        final leftCreatedAt =
-            _favoriteCreatedAtBySlug[left.slug] ??
-            DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
-        final rightCreatedAt =
-            _favoriteCreatedAtBySlug[right.slug] ??
-            DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
-        return rightCreatedAt.compareTo(leftCreatedAt);
-      });
-    return List<GameInfo>.unmodifiable(result);
-  }
-
-  int get favoriteCount => _requirePersonalAccount && identityUserId == null
-      ? 0
-      : _favoriteCreatedAtBySlug.length;
-  List<SearchHistoryRecord> get searchHistory =>
-      List<SearchHistoryRecord>.unmodifiable(_searchHistory);
-
-  List<RecentGameRecord> get recentGameRecords =>
-      List<RecentGameRecord>.unmodifiable(_recentGameRecords);
-
-  List<GameInfo> get recentlyViewedGames {
-    final gamesBySlug = <String, GameInfo>{
-      for (final game in _games) game.slug.trim().toLowerCase(): game,
-    };
-    return List<GameInfo>.unmodifiable(
-      _recentGameRecords
-          .map((record) => gamesBySlug[record.normalizedGameSlug])
-          .whereType<GameInfo>(),
-    );
-  }
-
-  int get recentlyViewedCount => _recentGameRecords.length;
-
-  bool isFavorite(GameInfo game) {
-    if (_requirePersonalAccount && identityUserId == null) return false;
-    final slug = game.slug.trim();
-    return slug.isNotEmpty && _favoriteCreatedAtBySlug.containsKey(slug);
-  }
-
   GameInfo get featuredGame => selectedGame;
   GameInfo get selectedGame {
     if (_games.isEmpty) {
@@ -809,48 +656,10 @@ class AppController extends ChangeNotifier {
     _selectedConversationId = await _preferencesService
         .loadSelectedConversationId();
     await activityLog.restore();
-    try {
-      final records = await _preferencesService.loadFavoriteGames();
-      _favoriteCreatedAtBySlug
-        ..clear()
-        ..addEntries(
-          records.map(
-            (record) => MapEntry(record.gameSlug.trim(), record.createdAt),
-          ),
-        )
-        ..removeWhere((slug, _) => slug.isEmpty);
-      _favoriteRecordsLoaded = true;
-      _committedFavoriteSlugs
-        ..clear()
-        ..addAll(_favoriteCreatedAtBySlug.keys);
-    } catch (error) {
-      debugPrint('[favorites] load failed: $error');
-      _favoriteCreatedAtBySlug.clear();
-      _favoriteRecordsLoaded = false;
-    }
-    try {
-      _searchHistory = await _preferencesService.loadSearchHistory();
-    } catch (error) {
-      debugPrint('[search-history] load failed: $error');
-      _searchHistory = <SearchHistoryRecord>[];
-    }
-    try {
-      _recentGameRecords = await _preferencesService.loadRecentGames();
-    } catch (error) {
-      debugPrint('[recent-games] load failed: $error');
-      _recentGameRecords = <RecentGameRecord>[];
-    }
-    try {
-      _dailyRecommendationHistory = await _preferencesService
-          .loadDailyRecommendations();
-    } catch (error) {
-      debugPrint('[recommendations] load failed: $error');
-      _dailyRecommendationHistory = <DailyRecommendationRecord>[];
-    }
+    await _restoreGameProviders();
     if (_remoteAssetService.serviceOrigin case final origin?) {
       configureApplicationLibrary(origin);
     }
-    await _restoreGameGallerySelections();
     await _remoteAssetService.restoreCatalog();
     // Restore an origin-scoped SQL snapshot before loading public metadata.
     // Network refresh must not gate accounts, settings or chat.
@@ -934,11 +743,6 @@ class AppController extends ChangeNotifier {
     await Future.wait<void>([
       _conversationSaveQueue,
       _selectedConversationSaveQueue,
-
-      _favoriteMutationQueue,
-      _searchHistoryMutationQueue,
-      _recentGamesMutationQueue,
-      _dailyRecommendationSaveQueue,
     ]).timeout(const Duration(seconds: 15));
     await _commitConversationState();
 
@@ -952,9 +756,6 @@ class AppController extends ChangeNotifier {
     _controllerDisposed = true;
     ai.resetDiscovery();
     _cancelGameCatalogRequest();
-    gameVotes.dispose();
-    _favoriteStatistics?.dispose();
-    _nationalDayList?.dispose();
     _stopAllGenerations();
     Object? saveFailure;
     StackTrace? saveStack;
@@ -973,8 +774,14 @@ class AppController extends ChangeNotifier {
     await ai.drain();
     await settings.drain();
     await _selectedConversationSaveQueue;
-    await _searchHistoryMutationQueue;
-    await _recentGamesMutationQueue;
+    await Future.wait([
+      favorites.drainLocalWrites(),
+      recent.drainLocalWrites(),
+      searches.drainLocalWrites(),
+      gallery.drainLocalWrites(),
+      daily.drainLocalWrites(),
+      rankings.drainLocalWrites(),
+    ]);
     await _speechService.cancelListening();
     await _ttsService.stop();
     _aiService.dispose();
@@ -1010,7 +817,6 @@ class AppController extends ChangeNotifier {
     _speechLevelNotifier.dispose();
     _cancelGameCatalogRequest();
     _invalidateAssetAccessStatus();
-    _favoriteStatistics?.dispose();
     providers.dispose();
     super.dispose();
     _remoteAssetService.dispose();

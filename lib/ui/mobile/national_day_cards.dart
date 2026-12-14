@@ -18,7 +18,7 @@ class _HolidayGameCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final voted = controller.gameVotes.hasVoted(game.slug);
+    final voted = controller.rankings.gameVotes.hasVoted(game.slug);
     final image = ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
@@ -146,7 +146,9 @@ class _HolidayGameCard extends StatelessWidget {
       message: voted ? '取消想玩投票' : '投票想玩',
       child: TextButton.icon(
         key: ValueKey('mobile-national-day-vote-${game.slug}'),
-        onPressed: controller.gameVotes.ready && !controller.gameVotes.saving
+        onPressed:
+            controller.rankings.gameVotes.ready &&
+                !controller.rankings.gameVotes.saving
             ? onVote
             : null,
         style: TextButton.styleFrom(
@@ -159,7 +161,7 @@ class _HolidayGameCard extends StatelessWidget {
           size: featured ? 23 : 17,
         ),
         label: Text(
-          '${controller.gameVotes.count(game.slug)}',
+          '${controller.rankings.gameVotes.count(game.slug)}',
           style: TextStyle(
             fontFamily: 'Noto Sans SC',
             fontSize: featured ? 21 : 14,
