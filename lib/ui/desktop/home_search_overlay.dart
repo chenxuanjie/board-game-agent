@@ -1,22 +1,23 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/games/models/game_info.dart';
 import '../../features/games/models/game_metadata_text.dart';
-import '../../app/state/app_controller.dart';
+import '../../features/settings/state/app_settings_provider.dart';
 import 'content_primitives.dart';
 import 'theme.dart';
 
 typedef SearchGameSelection = void Function(GameInfo game, String query);
 
 /// Search suggestions and results backed by the active game catalog.
-class DesktopHomeSearchOverlay extends StatelessWidget {
+class DesktopHomeSearchOverlay extends ConsumerWidget {
   const DesktopHomeSearchOverlay({
     super.key,
     required this.query,
     required this.games,
-    required this.controller,
+
     required this.recentQueries,
     required this.tapRegionGroup,
     required this.onSelectQuery,
@@ -31,7 +32,7 @@ class DesktopHomeSearchOverlay extends StatelessWidget {
 
   final String query;
   final List<GameInfo> games;
-  final AppController controller;
+
   final List<String> recentQueries;
   final Object tapRegionGroup;
   final ValueChanged<String> onSelectQuery;
@@ -63,7 +64,7 @@ class DesktopHomeSearchOverlay extends StatelessWidget {
   List<GameInfo> get _results => _findGames(query, games);
 
   @override
-  Widget build(BuildContext context) => TapRegion(
+  Widget build(BuildContext context, WidgetRef ref) => TapRegion(
     groupId: tapRegionGroup,
     onTapOutside: (_) => onTapOutside(),
     child: Material(
@@ -186,7 +187,7 @@ class DesktopHomeSearchOverlay extends StatelessWidget {
                     width: itemWidth,
                     child: _RecommendationCard(
                       game: game,
-                      controller: controller,
+
                       onTap: () => onOpenGame(game, query),
                     ),
                   ),
@@ -218,7 +219,7 @@ class DesktopHomeSearchOverlay extends StatelessWidget {
         for (final GameInfo game in results.take(8))
           _SearchResultRow(
             game: game,
-            controller: controller,
+
             onOpen: () => onOpenGame(game, query),
             onOpenRules: () => onOpenRules(game),
             onAskAi: () => onAskAi(game),
@@ -418,57 +419,59 @@ class _QueryChip extends StatelessWidget {
   );
 }
 
-class _RecommendationCard extends StatelessWidget {
-  const _RecommendationCard({
-    required this.game,
-    required this.controller,
-    required this.onTap,
-  });
+class _RecommendationCard extends ConsumerWidget {
+  const _RecommendationCard({required this.game, required this.onTap});
 
   final GameInfo game;
-  final AppController controller;
+
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(8),
-    child: Padding(
-      padding: EdgeInsets.only(bottom: 2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          ClipRRect(
-            borderRadius: BorderRadius.circular(7),
-            child: AspectRatio(
-              aspectRatio: 1,
-              child: DesktopContentGame(game, controller).cover(),
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appPaletteProvider);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: EdgeInsets.only(bottom: 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(7),
+              child: AspectRatio(
+                aspectRatio: 1,
+                child: DesktopContentGame(
+                  game,
+                  ref.read(appPaletteProvider),
+                ).cover(),
+              ),
             ),
-          ),
-          SizedBox(height: 4),
-          Text(
-            game.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: desktopColors(context).text,
+            SizedBox(height: 4),
+            Text(
+              game.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: desktopColors(context).text,
+              ),
             ),
-          ),
-          Text(
-            game.subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 10,
-              color: desktopColors(context).secondaryText,
+            Text(
+              game.subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10,
+                color: desktopColors(context).secondaryText,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _SuggestionRow extends StatelessWidget {
@@ -497,109 +500,115 @@ class _SuggestionRow extends StatelessWidget {
   );
 }
 
-class _SearchResultRow extends StatelessWidget {
+class _SearchResultRow extends ConsumerWidget {
   const _SearchResultRow({
     required this.game,
-    required this.controller,
+
     required this.onOpen,
     required this.onOpenRules,
     required this.onAskAi,
   });
 
   final GameInfo game;
-  final AppController controller;
+
   final VoidCallback onOpen;
   final VoidCallback onOpenRules;
   final VoidCallback onAskAi;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.symmetric(vertical: 3),
-    child: Material(
-      color: Colors.transparent,
-      child: InkWell(
-        key: ValueKey<String>('desktop-search-result-${game.id}'),
-        onTap: onOpen,
-        borderRadius: BorderRadius.circular(9),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          child: Row(
-            children: <Widget>[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: SizedBox(
-                  width: 42,
-                  height: 56,
-                  child: DesktopContentGame(game, controller).cover(),
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appPaletteProvider);
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 3),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: ValueKey<String>('desktop-search-result-${game.id}'),
+          onTap: onOpen,
+          borderRadius: BorderRadius.circular(9),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            child: Row(
+              children: <Widget>[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: SizedBox(
+                    width: 42,
+                    height: 56,
+                    child: DesktopContentGame(
+                      game,
+                      ref.read(appPaletteProvider),
+                    ).cover(),
+                  ),
                 ),
-              ),
-              SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      game.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: desktopColors(context).text,
-                      ),
-                    ),
-                    SizedBox(height: 2),
-                    if (game.subtitle.trim().isNotEmpty &&
-                        game.subtitle.trim() != game.title.trim())
+                SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
                       Text(
-                        game.subtitle,
+                        game.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: _metaStyle(context),
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: desktopColors(context).text,
+                        ),
                       ),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 2,
-                      children: <Widget>[
-                        if (game.playerCount.trim().isNotEmpty)
-                          Text(
-                            GameMetadataText.players(game.playerCount),
-                            style: _metaStyle(context),
-                          ),
-                        if (game.playTime.trim().isNotEmpty)
-                          Text(
-                            GameMetadataText.playTime(game.playTime),
-                            style: _metaStyle(context),
-                          ),
-                      ],
-                    ),
-                  ],
+                      SizedBox(height: 2),
+                      if (game.subtitle.trim().isNotEmpty &&
+                          game.subtitle.trim() != game.title.trim())
+                        Text(
+                          game.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _metaStyle(context),
+                        ),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 2,
+                        children: <Widget>[
+                          if (game.playerCount.trim().isNotEmpty)
+                            Text(
+                              GameMetadataText.players(game.playerCount),
+                              style: _metaStyle(context),
+                            ),
+                          if (game.playTime.trim().isNotEmpty)
+                            Text(
+                              GameMetadataText.playTime(game.playTime),
+                              style: _metaStyle(context),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              if (game.score.trim().isNotEmpty &&
-                  game.score != '—') ...<Widget>[
-                Icon(Icons.star_rounded, size: 16, color: Color(0xFFFFA400)),
-                SizedBox(width: 2),
-                Text(game.score, style: TextStyle(fontSize: 12)),
+                if (game.score.trim().isNotEmpty &&
+                    game.score != '—') ...<Widget>[
+                  Icon(Icons.star_rounded, size: 16, color: Color(0xFFFFA400)),
+                  SizedBox(width: 2),
+                  Text(game.score, style: TextStyle(fontSize: 12)),
+                ],
+                IconButton(
+                  tooltip: '查看规则资料',
+                  onPressed: onOpenRules,
+                  icon: Icon(Icons.menu_book_outlined, size: 18),
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  tooltip: '询问 AI',
+                  onPressed: onAskAi,
+                  icon: Icon(Icons.smart_toy_outlined, size: 18),
+                  visualDensity: VisualDensity.compact,
+                ),
               ],
-              IconButton(
-                tooltip: '查看规则资料',
-                onPressed: onOpenRules,
-                icon: Icon(Icons.menu_book_outlined, size: 18),
-                visualDensity: VisualDensity.compact,
-              ),
-              IconButton(
-                tooltip: '询问 AI',
-                onPressed: onAskAi,
-                icon: Icon(Icons.smart_toy_outlined, size: 18),
-                visualDensity: VisualDensity.compact,
-              ),
-            ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _EmptyResult extends StatelessWidget {

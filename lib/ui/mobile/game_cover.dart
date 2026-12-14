@@ -1,46 +1,49 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../features/games/models/game_info.dart';
+import '../../features/library/state/library_resources_provider.dart';
 import '../shared/game_cover_motion.dart';
 import '../shared/image_reveal.dart';
 
-import '../../features/games/models/game_info.dart';
-import '../../app/state/app_controller.dart';
-
-class MobileGameCover extends StatefulWidget {
+class MobileGameCover extends ConsumerStatefulWidget {
   const MobileGameCover({
     super.key,
-    required this.controller,
     required this.game,
     this.fit = BoxFit.cover,
   });
 
-  final AppController controller;
   final GameInfo game;
   final BoxFit fit;
 
   @override
-  State<MobileGameCover> createState() => _MobileGameCoverState();
+  ConsumerState<MobileGameCover> createState() => _MobileGameCoverState();
 }
 
-class _MobileGameCoverState extends State<MobileGameCover> {
+class _MobileGameCoverState extends ConsumerState<MobileGameCover> {
   String? _resolvedPath;
   bool _resolving = false;
   bool _resolutionAttempted = false;
   int _resolutionGeneration = 0;
-  int _revision = 0;
+  late ProviderSubscription<int> _revision;
+  void _listenForRevisions() {
+    _revision = ref.listenManual(
+      libraryResourcesProvider.select((s) => s.revision),
+      (_, _) => _refreshContent(),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
-    _revision = widget.controller.libraryContentRevision;
-    widget.controller.addListener(_refreshContent);
+    _listenForRevisions();
     _resolveRemote();
   }
 
   void _refreshContent() {
-    if (_revision == widget.controller.libraryContentRevision) return;
-    _revision = widget.controller.libraryContentRevision;
+    setState(() => _resolvedPath = null);
     _resolutionAttempted = false;
     _resolving = false;
     _resolutionGeneration++;
@@ -49,19 +52,14 @@ class _MobileGameCoverState extends State<MobileGameCover> {
 
   @override
   void dispose() {
-    widget.controller.removeListener(_refreshContent);
+    _revision.close();
     super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant MobileGameCover oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.game.coverAssetPath != widget.game.coverAssetPath ||
-        oldWidget.controller != widget.controller) {
-      if (oldWidget.controller != widget.controller) {
-        oldWidget.controller.removeListener(_refreshContent);
-        widget.controller.addListener(_refreshContent);
-      }
+    if (oldWidget.game.coverAssetPath != widget.game.coverAssetPath) {
       _resolvedPath = null;
       _resolving = false;
       _resolutionAttempted = false;
@@ -76,9 +74,9 @@ class _MobileGameCoverState extends State<MobileGameCover> {
     final generation = _resolutionGeneration;
     String? path;
     try {
-      path = await widget.controller.resolveImagePath(
-        widget.game.coverAssetPath,
-      );
+      path = await ref
+          .read(libraryResourcesProvider.notifier)
+          .resolveImagePath(widget.game.coverAssetPath);
     } catch (_) {
       path = null;
     }
@@ -91,8 +89,12 @@ class _MobileGameCoverState extends State<MobileGameCover> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      GameCoverSource(path: widget.game.coverAssetPath, child: _image(context));
+  Widget build(BuildContext context) {
+    return GameCoverSource(
+      path: widget.game.coverAssetPath,
+      child: _image(context),
+    );
+  }
 
   Widget _image(BuildContext context) {
     if (_resolvedPath == null) _resolveRemote();

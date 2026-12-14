@@ -1,14 +1,16 @@
 import 'dart:async';
-import '../shared/personal_account_access.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/state/app_controller.dart';
+import '../../app/state/workspace_lifecycle.dart';
 import '../../features/games/models/game_info.dart';
 import '../../features/games/services/game_vote_service.dart';
+import '../../features/games/state/rankings_provider.dart';
 import '../shared/national_day_game_picker.dart';
+import '../shared/personal_account_access.dart';
 import 'game_cover.dart';
 
 part 'national_day_artwork.dart';
@@ -20,28 +22,25 @@ const _brown = Color(0xFF8D4D2D);
 const _orange = Color(0xFFFF6232);
 
 /// The compact seasonal route uses the same durable list and votes as desktop.
-class MobileNationalDayScreen extends StatefulWidget {
-  const MobileNationalDayScreen({
-    super.key,
-    required this.controller,
-    required this.onOpenGame,
-  });
-  final AppController controller;
+class MobileNationalDayScreen extends ConsumerStatefulWidget {
+  const MobileNationalDayScreen({super.key, required this.onOpenGame});
+
   final ValueChanged<GameInfo> onOpenGame;
 
   @override
-  State<MobileNationalDayScreen> createState() =>
+  ConsumerState<MobileNationalDayScreen> createState() =>
       _MobileNationalDayScreenState();
 }
 
-class _MobileNationalDayScreenState extends State<MobileNationalDayScreen> {
+class _MobileNationalDayScreenState
+    extends ConsumerState<MobileNationalDayScreen> {
   bool _sharing = false;
 
   @override
   void initState() {
     super.initState();
-    unawaited(widget.controller.nationalDayList.load());
-    unawaited(widget.controller.gameVotes.sync());
+    unawaited(ref.read(rankingsProvider).nationalDayList.load());
+    unawaited(ref.read(rankingsProvider).gameVotes.sync());
   }
 
   void _notice(String text) {
@@ -51,25 +50,27 @@ class _MobileNationalDayScreenState extends State<MobileNationalDayScreen> {
   }
 
   Future<void> _save(Iterable<String> slugs) async {
-    final saved = await widget.controller.nationalDayList.save(slugs);
+    final saved = await ref.read(rankingsProvider).nationalDayList.save(slugs);
     if (!saved && mounted) _notice('清单保存失败，请重试');
   }
 
   Future<void> _add() async {
     final game = await showNationalDayGamePicker(
       context,
-      controller: widget.controller,
-      selected: widget.controller.nationalDayList.slugs.toSet(),
-      coverBuilder: (game) =>
-          MobileGameCover(controller: widget.controller, game: game),
+
+      selected: ref.read(rankingsProvider).nationalDayList.slugs.toSet(),
+      coverBuilder: (game) => MobileGameCover(game: game),
     );
     if (!mounted || game == null) return;
-    await _save([...widget.controller.nationalDayList.slugs, game.slug]);
+    await _save([
+      ...ref.read(rankingsProvider).nationalDayList.slugs,
+      game.slug,
+    ]);
   }
 
   Future<void> _vote(GameInfo game) async {
     if (!requirePersonalAccount(context)) return;
-    final saved = await widget.controller.gameVotes.toggle(game.slug);
+    final saved = await ref.read(rankingsProvider).gameVotes.toggle(game.slug);
     if (!saved && mounted) _notice('投票保存失败，请重试');
   }
 
@@ -78,7 +79,7 @@ class _MobileNationalDayScreenState extends State<MobileNationalDayScreen> {
     setState(() => _sharing = true);
     try {
       await Clipboard.setData(
-        ClipboardData(text: widget.controller.nationalDayShareText),
+        ClipboardData(text: ref.read(rankingsProvider).nationalDayShareText),
       ).timeout(const Duration(seconds: 8));
       if (mounted) _notice('清单已复制，可以分享给朋友');
     } catch (_) {
@@ -89,82 +90,86 @@ class _MobileNationalDayScreenState extends State<MobileNationalDayScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Theme(
-    data: Theme.of(context).copyWith(
-      textTheme: Theme.of(context).textTheme.apply(fontFamily: 'Noto Sans SC'),
-      primaryTextTheme: Theme.of(
-        context,
-      ).primaryTextTheme.apply(fontFamily: 'Noto Sans SC'),
-    ),
-    child: AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.copyWith(
-        statusBarColor: Colors.transparent,
+  Widget build(BuildContext context) {
+    ref.watch(rankingsProvider);
+    return Theme(
+      data: Theme.of(context).copyWith(
+        textTheme: Theme.of(
+          context,
+        ).textTheme.apply(fontFamily: 'Noto Sans SC'),
+        primaryTextTheme: Theme.of(
+          context,
+        ).primaryTextTheme.apply(fontFamily: 'Noto Sans SC'),
       ),
-      child: Scaffold(
-        key: const ValueKey('mobile-national-day-root'),
-        backgroundColor: const Color(0xFF7A2916),
-        body: AnimatedBuilder(
-          animation: Listenable.merge([
-            widget.controller,
-            widget.controller.nationalDayList,
-            widget.controller.gameVotes,
-          ]),
-          builder: (context, _) => Stack(
-            fit: StackFit.expand,
-            children: [
-              Image.asset(
-                'assets/mobile/national_day/background.png',
-                fit: BoxFit.cover,
-                filterQuality: FilterQuality.high,
-              ),
-              SafeArea(
-                child: LayoutBuilder(
-                  builder: (context, constraints) => SingleChildScrollView(
-                    key: const ValueKey('mobile-national-day-scroll'),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: 560,
-                          minHeight: constraints.maxHeight,
-                        ),
-                        child: Column(
-                          children: [
-                            _header(),
-                            LayoutBuilder(
-                              builder: (context, constraints) => SizedBox(
-                                height: constraints.maxWidth * .47,
-                                child: const _HolidayTitle(),
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light.copyWith(
+          statusBarColor: Colors.transparent,
+        ),
+        child: Scaffold(
+          key: const ValueKey('mobile-national-day-root'),
+          backgroundColor: const Color(0xFF7A2916),
+          body: AnimatedBuilder(
+            animation: Listenable.merge([
+              ref.read(rankingsProvider).nationalDayList,
+              ref.read(rankingsProvider).gameVotes,
+            ]),
+            builder: (context, _) => Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.asset(
+                  'assets/mobile/national_day/background.png',
+                  fit: BoxFit.cover,
+                  filterQuality: FilterQuality.high,
+                ),
+                SafeArea(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => SingleChildScrollView(
+                      key: const ValueKey('mobile-national-day-scroll'),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: 560,
+                            minHeight: constraints.maxHeight,
+                          ),
+                          child: Column(
+                            children: [
+                              _header(),
+                              LayoutBuilder(
+                                builder: (context, constraints) => SizedBox(
+                                  height: constraints.maxWidth * .47,
+                                  child: const _HolidayTitle(),
+                                ),
                               ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
+                                child: _panel(),
                               ),
-                              child: _panel(),
-                            ),
-                            const SizedBox(height: 68),
-                          ],
+                              const SizedBox(height: 68),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _header() {
-    final votes = widget.controller.gameVotes;
+    final votes = ref.read(rankingsProvider).gameVotes;
     final syncing = votes.status == GameVoteSyncStatus.syncing;
     final label =
         votes.loadError ??
         switch (votes.status) {
           GameVoteSyncStatus.localOnly =>
-            widget.controller.identityUserId == null
+            ref.read(activeAccountScopeProvider).scopeKey == null
                 ? '登录后参与公共投票'
                 : '公共投票尚未连接，点此重试',
           GameVoteSyncStatus.syncing => '正在同步投票',
@@ -219,7 +224,8 @@ class _MobileNationalDayScreenState extends State<MobileNationalDayScreen> {
           IconButton(
             key: const ValueKey('mobile-national-day-share'),
             tooltip: '分享清单',
-            onPressed: _sharing || !widget.controller.nationalDayList.ready
+            onPressed:
+                _sharing || !ref.read(rankingsProvider).nationalDayList.ready
                 ? null
                 : _share,
             icon: const Icon(Icons.ios_share_rounded, color: Colors.white),
@@ -230,8 +236,8 @@ class _MobileNationalDayScreenState extends State<MobileNationalDayScreen> {
   }
 
   Widget _panel() {
-    final list = widget.controller.nationalDayList;
-    final games = widget.controller.nationalDayGames;
+    final list = ref.read(rankingsProvider).nationalDayList;
+    final games = ref.read(rankingsProvider).nationalDayGames;
     return ClipPath(
       clipper: const _CloudPanelClipper(),
       child: DecoratedBox(
@@ -328,17 +334,18 @@ class _MobileNationalDayScreenState extends State<MobileNationalDayScreen> {
   }
 
   Widget _card(GameInfo game, {bool featured = false}) => _HolidayGameCard(
-    controller: widget.controller,
     game: game,
     featured: featured,
     onOpen: () => widget.onOpenGame(game),
     onVote: () => _vote(game),
-    onRemove: widget.controller.nationalDayList.saving
+    onRemove: ref.read(rankingsProvider).nationalDayList.saving
         ? null
         : () => _save(
-            widget.controller.nationalDayList.slugs.where(
-              (slug) => slug != game.slug,
-            ),
+            ref
+                .read(rankingsProvider)
+                .nationalDayList
+                .slugs
+                .where((slug) => slug != game.slug),
           ),
   );
 }

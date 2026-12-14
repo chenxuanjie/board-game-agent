@@ -1,19 +1,23 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/color_scheme_option.dart';
-import '../../core/theme/app_motion.dart';
 import '../../features/community/models/game_comment.dart';
 import '../../features/community/services/game_comments_service.dart';
-import 'account_scope.dart';
+import '../../features/community/state/game_comments_provider.dart';
+import '../../features/identity/state/account_runtime.dart';
 import 'account_screen.dart';
-import 'app_modals.dart';
 import 'app_failure_notice.dart';
+import 'app_modals.dart';
 import 'favorite_feedback.dart';
 
 /// Both platforms share comment state and actions; only entry/composition vary.
-class GameCommentsPanel extends StatefulWidget {
+class GameCommentsPanel extends ConsumerWidget {
   const GameCommentsPanel({
     super.key,
     required this.gameSlug,
@@ -29,11 +33,49 @@ class GameCommentsPanel extends StatefulWidget {
   final GameCommentsService? service;
   final String? recentCommentId;
   @override
-  State<GameCommentsPanel> createState() => _GameCommentsPanelState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(accountStatusProvider)?.actions;
+    if (service != null || account == null) {
+      return _CommentBody(
+        panel: this,
+        source: service,
+        key: ObjectKey(service),
+      );
+    }
+    return Consumer(
+      builder: (context, ref, _) {
+        final source = ref.watch(commentsControllerProvider);
+        final page = ref.watch(gameCommentsProvider(gameSlug));
+        return ValueListenableBuilder(
+          valueListenable: page,
+          builder: (_, rows, _) => _CommentBody(
+            key: ObjectKey(source),
+            panel: this,
+            source: source,
+            publicRows: rows,
+          ),
+        );
+      },
+    );
+  }
 }
 
-class _GameCommentsPanelState extends State<GameCommentsPanel> {
-  GameCommentsService? _service;
+class _CommentBody extends ConsumerStatefulWidget {
+  const _CommentBody({
+    super.key,
+    required this.panel,
+    required this.source,
+    this.publicRows,
+  });
+  final GameCommentsPanel panel;
+  final GameCommentsService? source;
+  final List<GameComment>? publicRows;
+  @override
+  ConsumerState<_CommentBody> createState() => _GameCommentsPanelState();
+}
+
+class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
+  GameCommentsService? get _service => widget.source;
   bool _latest = false;
   bool _refreshRequested = false;
   int _limit = 20;
@@ -42,16 +84,26 @@ class _GameCommentsPanelState extends State<GameCommentsPanel> {
   final Map<String, String> _likeErrors = {};
   int _actionEpoch = 0;
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _bind(widget.service ?? AccountScope.maybeOf(context)?.comments);
+  void initState() {
+    super.initState();
+    _service?.addListener(_changed);
+    _subscribe();
+  }
+
+  void _subscribe() {
+    // Explicitly injected services run standalone, outside the app container.
+    widget.panel.service?.watchGame(widget.panel.gameSlug);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_service?.synchronize());
+    });
   }
 
   @override
-  void didUpdateWidget(covariant GameCommentsPanel oldWidget) {
+  void didUpdateWidget(covariant _CommentBody oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.gameSlug != widget.gameSlug ||
-        oldWidget.rootId != widget.rootId) {
+    final old = oldWidget.panel;
+    final next = widget.panel;
+    if (old.gameSlug != next.gameSlug || old.rootId != next.rootId) {
       ++_actionEpoch;
       _liking.clear();
       _likeErrors.clear();
@@ -59,39 +111,13 @@ class _GameCommentsPanelState extends State<GameCommentsPanel> {
       _limit = 20;
       _freshId = null;
     }
-    final next = widget.service ?? AccountScope.maybeOf(context)?.comments;
-    if (oldWidget.gameSlug != widget.gameSlug && identical(next, _service)) {
-      _service?.unwatchGame(oldWidget.gameSlug);
-      _service?.watchGame(widget.gameSlug);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && identical(_service, next)) {
-          unawaited(next?.synchronize());
-        }
-      });
+    if (old.gameSlug != next.gameSlug) {
+      old.service?.unwatchGame(old.gameSlug);
+      _subscribe();
     }
-    _bind(next, previousGame: oldWidget.gameSlug);
-    if (oldWidget.recentCommentId != widget.recentCommentId) {
-      _freshId = widget.recentCommentId;
+    if (old.recentCommentId != next.recentCommentId) {
+      _freshId = next.recentCommentId;
     }
-  }
-
-  void _bind(GameCommentsService? service, {String? previousGame}) {
-    if (identical(service, _service)) return;
-    ++_actionEpoch;
-    _service?.removeListener(_changed);
-    _service?.unwatchGame(previousGame ?? widget.gameSlug);
-    _service = service;
-    _refreshRequested = false;
-    service?.watchGame(widget.gameSlug);
-    _freshId = null;
-    _liking.clear();
-    _likeErrors.clear();
-    service?.addListener(_changed);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && identical(_service, service)) {
-        unawaited(service?.synchronize());
-      }
-    });
   }
 
   void _changed() {
@@ -118,7 +144,7 @@ class _GameCommentsPanelState extends State<GameCommentsPanel> {
   @override
   void dispose() {
     _service?.removeListener(_changed);
-    _service?.unwatchGame(widget.gameSlug);
+    widget.panel.service?.unwatchGame(widget.panel.gameSlug);
     super.dispose();
   }
 
@@ -197,10 +223,10 @@ class _GameCommentsPanelState extends State<GameCommentsPanel> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => GameCommentsPage(
-          gameSlug: widget.gameSlug,
-          gameTitle: widget.gameTitle,
+          gameSlug: widget.panel.gameSlug,
+          gameTitle: widget.panel.gameTitle,
           rootId: comment.operation.root ?? comment.id,
-          service: widget.service,
+          service: widget.panel.service,
         ),
       ),
     );
@@ -224,7 +250,7 @@ class _GameCommentsPanelState extends State<GameCommentsPanel> {
           child: _CommentComposer(
             key: ValueKey('${service.scope}|${reply?.id ?? 'root'}'),
             service: service,
-            game: widget.gameSlug,
+            game: widget.panel.gameSlug,
             reply: reply,
             onSent: (id) {
               if (mounted) setState(() => _freshId = id);
@@ -383,10 +409,12 @@ class _GameCommentsPanelState extends State<GameCommentsPanel> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(accountStatusProvider);
+
     final palette = AppPalette.of(context);
     final service = _service;
     if (service == null) {
-      final account = AccountScope.maybeOf(context);
+      final account = ref.read(accountStatusProvider)?.actions;
       final unavailable = account != null && !account.supportsSignIn;
       final webUnavailable = account?.usesWebAccount == true;
       return Padding(
@@ -434,10 +462,17 @@ class _GameCommentsPanelState extends State<GameCommentsPanel> {
       for (final issue in issues)
         if (issue.action == 'publish') issue.commentId,
     };
-    final comments = projection
-        .forGame(widget.gameSlug, service.pendingIds, latest: _latest)
-        .where((comment) => !rejectedPublishes.contains(comment.id))
-        .toList();
+    final publicRows = widget.publicRows;
+    final comments =
+        (service.readOnly && publicRows != null && !_latest
+                ? publicRows
+                : projection.forGame(
+                    widget.panel.gameSlug,
+                    service.pendingIds,
+                    latest: _latest,
+                  ))
+            .where((comment) => !rejectedPublishes.contains(comment.id))
+            .toList();
     final roots = comments.where((c) => c.operation.root == null).toList();
     final fresh = roots.where((c) => c.id == _freshId).firstOrNull;
     if (fresh != null) {
@@ -445,22 +480,25 @@ class _GameCommentsPanelState extends State<GameCommentsPanel> {
       roots.insert(0, fresh);
     }
     final root =
-        widget.rootId == null || rejectedPublishes.contains(widget.rootId)
+        widget.panel.rootId == null ||
+            rejectedPublishes.contains(widget.panel.rootId)
         ? null
-        : projection.comments[widget.rootId];
+        : projection.comments[widget.panel.rootId];
     final replies =
         comments
             .where(
-              (c) => c.operation.root == widget.rootId && widget.rootId != null,
+              (c) =>
+                  c.operation.root == widget.panel.rootId &&
+                  widget.panel.rootId != null,
             )
             .toList()
           ..sort((a, b) => a.operation.at.compareTo(b.operation.at));
     final mobile = MediaQuery.sizeOf(context).width < 760;
-    final visible = widget.rootId == null ? roots : replies;
-    final displayed = visible.take(widget.preview ? 3 : _limit).toList();
+    final visible = widget.panel.rootId == null ? roots : replies;
+    final displayed = visible.take(widget.panel.preview ? 3 : _limit).toList();
     final showSkeleton =
         service.loading && (visible.isEmpty || _refreshRequested);
-    if (widget.rootId != null) {
+    if (widget.panel.rootId != null) {
       final freshReply = visible.where((c) => c.id == _freshId).firstOrNull;
       if (freshReply != null && !displayed.contains(freshReply)) {
         displayed.add(freshReply);
@@ -478,7 +516,7 @@ class _GameCommentsPanelState extends State<GameCommentsPanel> {
           runSpacing: 4,
           children: [
             Text(
-              widget.rootId == null
+              widget.panel.rootId == null
                   ? '评论 ${roots.where((c) => !c.deleted).length}'
                   : '回复 ${replies.where((c) => !c.deleted).length}',
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
@@ -486,7 +524,7 @@ class _GameCommentsPanelState extends State<GameCommentsPanel> {
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (widget.rootId == null && !widget.preview) ...[
+                if (widget.panel.rootId == null && !widget.panel.preview) ...[
                   TextButton(
                     onPressed: () => setState(() {
                       _latest = false;
@@ -529,7 +567,7 @@ class _GameCommentsPanelState extends State<GameCommentsPanel> {
         ),
         const SizedBox(height: 12),
         for (final issue in issues.where(
-          (issue) => issue.game == widget.gameSlug,
+          (issue) => issue.game == widget.panel.gameSlug,
         ))
           _issueCard(issue, service),
         if (service.error != null &&
@@ -549,7 +587,7 @@ class _GameCommentsPanelState extends State<GameCommentsPanel> {
               ],
             ),
           ),
-        if (service.readOnly && !widget.preview)
+        if (service.readOnly && !widget.panel.preview)
           TextButton.icon(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const AccountScreen()),
@@ -559,15 +597,15 @@ class _GameCommentsPanelState extends State<GameCommentsPanel> {
           ),
         if (!service.readOnly &&
             !mobile &&
-            !widget.preview &&
-            (widget.rootId == null ||
+            !widget.panel.preview &&
+            (widget.panel.rootId == null ||
                 root != null && !projection.deleted.contains(root.id)))
           _CommentComposer(
             key: ValueKey(
-              '${service.scope}|${widget.gameSlug}|${widget.rootId}',
+              '${service.scope}|${widget.panel.gameSlug}|${widget.panel.rootId}',
             ),
             service: service,
-            game: widget.gameSlug,
+            game: widget.panel.gameSlug,
             reply: root == null
                 ? null
                 : comments.where((c) => c.id == root.id).firstOrNull,
@@ -619,27 +657,27 @@ class _GameCommentsPanelState extends State<GameCommentsPanel> {
           )
         else
           _commentList(visible, displayed, comments),
-        if (widget.preview &&
+        if (widget.panel.preview &&
             (palette.scheme != ColorSchemeOption.warmwoodStudy ||
                 visible.length > displayed.length))
           TextButton(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => GameCommentsPage(
-                  gameSlug: widget.gameSlug,
-                  gameTitle: widget.gameTitle,
-                  service: widget.service,
+                  gameSlug: widget.panel.gameSlug,
+                  gameTitle: widget.panel.gameTitle,
+                  service: widget.panel.service,
                 ),
               ),
             ),
             child: const Text('查看全部评论'),
           ),
-        if (!widget.preview && visible.length > _limit)
+        if (!widget.panel.preview && visible.length > _limit)
           TextButton(
             onPressed: () => setState(() => _limit += 20),
             child: const Text('加载更多'),
           ),
-        if (widget.preview)
+        if (widget.panel.preview)
           OutlinedButton.icon(
             onPressed: service.canWrite
                 ? () => _compose()
@@ -678,7 +716,7 @@ class _GameCommentsPanelState extends State<GameCommentsPanel> {
             child: Text(
               service.loading
                   ? '正在加载评论…'
-                  : widget.rootId == null
+                  : widget.panel.rootId == null
                   ? '还没有评论，聊聊你的桌游体验吧'
                   : '还没有回复',
               textAlign: TextAlign.center,
@@ -815,7 +853,9 @@ class _GameCommentsPanelState extends State<GameCommentsPanel> {
                       ),
                   ],
                 ),
-              if (!rootContext && widget.rootId == null && replies.isNotEmpty)
+              if (!rootContext &&
+                  widget.panel.rootId == null &&
+                  replies.isNotEmpty)
                 Material(
                   color: palette.surfaceContainer.withValues(alpha: .6),
                   borderRadius: BorderRadius.circular(8),
@@ -1094,7 +1134,7 @@ class _CommentLoadingPlaceholderState extends State<_CommentLoadingPlaceholder>
   }
 }
 
-class GameCommentsPage extends StatefulWidget {
+class GameCommentsPage extends ConsumerStatefulWidget {
   const GameCommentsPage({
     super.key,
     required this.gameSlug,
@@ -1106,10 +1146,10 @@ class GameCommentsPage extends StatefulWidget {
   final String? rootId;
   final GameCommentsService? service;
   @override
-  State<GameCommentsPage> createState() => _GameCommentsPageState();
+  ConsumerState<GameCommentsPage> createState() => _GameCommentsPageState();
 }
 
-class _GameCommentsPageState extends State<GameCommentsPage> {
+class _GameCommentsPageState extends ConsumerState<GameCommentsPage> {
   String? _freshId;
   final _scroll = ScrollController();
   @override
@@ -1124,7 +1164,11 @@ class _GameCommentsPageState extends State<GameCommentsPage> {
   GameCommentsService? get service => widget.service;
   @override
   Widget build(BuildContext context) {
-    final active = service ?? AccountScope.maybeOf(context)?.comments;
+    ref.watch(accountStatusProvider);
+
+    final active =
+        service ??
+        ref.read(accountStatusProvider)?.actions.commentController.service;
     final replyTarget = rootId == null
         ? null
         : active?.projection

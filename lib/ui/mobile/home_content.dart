@@ -2,26 +2,27 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import '../../core/theme/app_motion.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/localization/app_copy.dart';
+import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/ui_tokens.dart';
-
 import '../../features/assistant/models/ai_conversation.dart';
+import '../../features/assistant/state/conversations_provider.dart';
 import '../../features/games/models/game_info.dart';
-import '../../app/state/app_controller.dart';
-import '../../core/localization/app_copy.dart';
-import '../shared/content_cards.dart';
-import 'game_content_card.dart';
-import '../shared/hover_carousel_controls.dart';
-import '../shared/content_entrance.dart';
-import '../shared/library_catalog_status.dart';
+import '../../features/games/state/browsing_history_provider.dart';
+import '../../features/settings/state/app_settings_provider.dart';
 import '../shared/catalog_empty_state.dart';
+import '../shared/content_cards.dart';
+import '../shared/content_entrance.dart';
+import '../shared/hover_carousel_controls.dart';
+import '../shared/library_catalog_status.dart';
+import 'game_content_card.dart';
 
-class MobileHomeContent extends StatefulWidget {
+class MobileHomeContent extends ConsumerStatefulWidget {
   const MobileHomeContent({
     super.key,
-    required this.controller,
     required this.onSearch,
     required this.onOpenGame,
     required this.onOpenConversation,
@@ -32,7 +33,6 @@ class MobileHomeContent extends StatefulWidget {
     required this.onOpenNationalDay,
   });
 
-  final AppController controller;
   final VoidCallback onSearch;
   final ValueChanged<GameInfo> onOpenGame;
   final ValueChanged<AiConversation> onOpenConversation;
@@ -43,10 +43,10 @@ class MobileHomeContent extends StatefulWidget {
   final VoidCallback onOpenNationalDay;
 
   @override
-  State<MobileHomeContent> createState() => _MobileHomeContentState();
+  ConsumerState<MobileHomeContent> createState() => _MobileHomeContentState();
 }
 
-class _MobileHomeContentState extends State<MobileHomeContent> {
+class _MobileHomeContentState extends ConsumerState<MobileHomeContent> {
   final PageController _bannerController = PageController();
   Timer? _bannerTimer;
   int _banner = 0;
@@ -76,13 +76,17 @@ class _MobileHomeContentState extends State<MobileHomeContent> {
 
   @override
   Widget build(BuildContext context) {
-    final copy = widget.controller.copy;
+    ref.watch(appLanguageProvider);
+    ref.watch(conversationListProvider);
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     final recentConversations =
-        widget.controller.conversations
+        ref
+            .read(conversationListProvider)
+            .conversations
             .where((conversation) => conversation.hasUserMessages)
             .toList()
           ..sort((left, right) => right.updatedAt.compareTo(left.updatedAt));
-    final recommended = widget.controller.dailyRecommendedGames;
+    final recommended = ref.watch(dailyRecommendedGamesProvider);
     final ordered = recommended.isEmpty
         ? const <GameInfo>[]
         : <GameInfo>[
@@ -98,7 +102,7 @@ class _MobileHomeContentState extends State<MobileHomeContent> {
           children: [
             _header(copy),
             const SizedBox(height: 18),
-            LibraryCatalogStatus(controller: widget.controller, home: true),
+            LibraryCatalogStatus(home: true),
             _carousel(copy),
             const SizedBox(height: 22),
             _shortcuts(copy),
@@ -146,7 +150,7 @@ class _MobileHomeContentState extends State<MobileHomeContent> {
                   animate: index < 6,
                   child: GameContentCard(
                     key: ValueKey('mobile-recommendation-${ordered[index].id}'),
-                    controller: widget.controller,
+
                     game: ordered[index],
                     metrics: metrics,
                     onTap: () => widget.onOpenGame(ordered[index]),
@@ -570,7 +574,6 @@ class _MobileHomeContentState extends State<MobileHomeContent> {
       border: Border.all(color: AppPalette.of(context).outline),
     ),
     child: CatalogEmptyState(
-      controller: widget.controller,
       emptyMessage: copy.localized('暂无推荐桌游', 'No recommendations yet'),
       failureMessage: copy.localized(
         '暂时无法加载推荐桌游',

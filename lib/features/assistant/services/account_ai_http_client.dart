@@ -2,9 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:app_ai_assistant_services/app_ai_assistant_services.dart';
-import 'package:http/http.dart' as http;
 import 'package:app_core/http_client.dart';
-import '../../identity/services/account_service.dart';
+import 'package:http/http.dart' as http;
+
+import '../../identity/state/account_runtime.dart';
 import '../models/ai_api_config.dart';
 
 /// Account requests use the application API; BYOK keeps its existing transport.
@@ -12,7 +13,7 @@ import '../models/ai_api_config.dart';
 final class AccountAiHttpClient extends http.BaseClient {
   AccountAiHttpClient({required this.account, required http.Client byok})
     : _byok = byok;
-  final AccountService Function() account;
+  final AccountRuntime Function() account;
   final http.Client _byok;
   final _cancel = <void Function()>{};
   bool _closed = false;
@@ -25,7 +26,7 @@ final class AccountAiHttpClient extends http.BaseClient {
     }
     final service = account();
     final scope = service.currentAccountScope;
-    final origin = service.serviceConfiguration?.origin;
+    final origin = service.connection.configuration?.origin;
     if (scope == null ||
         origin == null ||
         !service.dataScopeReady ||
@@ -72,16 +73,19 @@ final class AccountAiHttpClient extends http.BaseClient {
       if (!valid()) cancel();
     }
 
+    final subscription = service.providers.listen(
+      accountStatusProvider,
+      (_, _) => changed(),
+    );
     var cleaned = false;
     cleanup = () {
       if (cleaned) return;
       cleaned = true;
-      service.removeListener(changed);
+      subscription.close();
       _cancel.remove(cancel);
       transport.close();
     };
     _cancel.add(cancel);
-    service.addListener(changed);
     final sourceAbort = request is http.Abortable ? request.abortTrigger : null;
     if (sourceAbort != null) unawaited(sourceAbort.then((_) => cancel()));
     final prefix = service.usesWebAccount ? '/api' : '';
@@ -90,7 +94,7 @@ final class AccountAiHttpClient extends http.BaseClient {
       client: transport,
       applicationId: 'board_game_agent',
       target: origin.resolve('$prefix/v1/apps/board_game_agent/ai/$route'),
-      accessToken: service.aiAccessToken,
+      accessToken: service.auth.accessToken,
       guard: () {
         if (!valid() || abort.isCompleted) {
           throw http.ClientException('Loomex request cancelled');

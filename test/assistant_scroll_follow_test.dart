@@ -1,12 +1,11 @@
-import 'support/voice_fakes.dart';
-import 'dart:collection';
-
-import 'package:board_game_agent/app/state/app_controller.dart';
+import 'package:board_game_agent/app/state/workspace_lifecycle.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'support/catalog_fixture.dart';
+import 'package:board_game_agent/features/assistant/state/ai_run_provider.dart';
+import 'package:board_game_agent/features/assistant/state/assistant_domain.dart';
+import 'package:board_game_agent/features/assistant/state/streaming_reply_provider.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/ui/desktop/business_panes.dart';
@@ -15,8 +14,13 @@ import 'package:board_game_agent/ui/shared/assistant/message_bubble.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/catalog_fixture.dart';
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -34,7 +38,7 @@ void main() {
       'drag hides keyboard and a new conversation drops inertia desktop=$desktop',
       (tester) async {
         final controller = await _mount(tester, desktop: desktop);
-        await tester.runAsync(controller.reloadGames);
+        await tester.runAsync(controller.catalog.reloadGames);
         await tester.pump();
         final field = find.byKey(const ValueKey('assistant-draft'));
         await tester.tap(field);
@@ -47,7 +51,11 @@ void main() {
         await tester.pump();
         expect(focus.hasFocus, isFalse);
         expect(old.isScrollingNotifier.value, isTrue);
-        expect(controller.openGameAssistant(controller.games.first.id), isTrue);
+        expect(
+          controller.history.openGameAssistant(controller.games.first.id),
+          isTrue,
+        );
+        controller.seed(global: false);
         await tester.pump();
         expect(tester.widget<ListView>(_messageList(desktop)).key, isNot(key));
         expect(_position(tester, desktop), isNot(same(old)));
@@ -60,7 +68,9 @@ void main() {
     testWidgets(
       'reading anchor survives reflow and new content desktop=$desktop',
       (tester) async {
-        final controller = _HistoryController()..openGlobalAssistant();
+        final controller = _createHistoryWorkspace()
+          ..history.openGlobalAssistant()
+          ..seed();
         addTearDown(controller.dispose);
         for (var i = 0; i < controller._history.length; i++) {
           final message = controller._history[i];
@@ -214,27 +224,34 @@ void main() {
   }
 }
 
-Future<_HistoryController> _mount(
+Future<ProviderContainer> _mount(
   WidgetTester tester, {
   required bool desktop,
-  _HistoryController? existing,
+  ProviderContainer? existing,
 }) async {
-  final controller = existing ?? (_HistoryController()..openGlobalAssistant());
+  final controller =
+      existing ??
+      (_createHistoryWorkspace()
+        ..history.openGlobalAssistant()
+        ..seed());
   if (existing == null) addTearDown(controller.dispose);
   await tester.binding.setSurfaceSize(
     desktop ? const Size(1280, 800) : const Size(390, 844),
   );
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
-    MaterialApp(
-      theme: AppTheme.buildTheme(controller.palette),
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(disableAnimations: true),
-        child: child!,
+    UncontrolledProviderScope(
+      container: controller,
+      child: MaterialApp(
+        theme: AppTheme.buildTheme(controller.palette),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: desktop
+            ? Scaffold(body: DesktopAssistantPane())
+            : AssistantChatScreen(useGlobalMode: true),
       ),
-      home: desktop
-          ? Scaffold(body: DesktopAssistantPane(controller: controller))
-          : AssistantChatScreen(controller: controller, useGlobalMode: true),
     ),
   );
   await tester.pumpAndSettle();
@@ -274,44 +291,68 @@ Future<void> _frames(WidgetTester tester) async {
   }
 }
 
-class _HistoryController extends AppController {
-  _HistoryController()
-    : super(
-        preferencesService: PreferencesService(),
-        aiService: _UnusedAi(),
-        gameManifestService: FixtureGameManifestService(),
-        remoteAssetService: RemoteAssetService(),
-        speechService: SpeechService(),
-        ttsService: NoopStopTts(),
-      );
-  bool _sending = false;
-  final _history = <ChatMessage>[
-    for (var i = 0; i < 60; i++)
-      ChatMessage(
-        id: 'history-$i',
-        role: i.isEven ? ChatRole.user : ChatRole.assistant,
-        text: '消息 $i\n${List.filled(i % 5 + 1, '用于验证阅读旧消息时的滚动。').join('\n')}',
-        timestamp: DateTime(2026).add(Duration(seconds: i)),
+ProviderContainer _createHistoryWorkspace() => createTestWorkspace(
+  preferencesService: PreferencesService(),
+  aiService: _UnusedAi(),
+  gameManifestService: FixtureGameManifestService(),
+  remoteAssetService: RemoteAssetService(),
+  speechService: SpeechService(),
+  ttsService: NoopStopTts(),
+  providerOverrides: [
+    aiRunControllerProvider.overrideWith(
+      (ref) => _HistoryRuns(
+        ref,
+        ref.watch(activeAccountScopeProvider),
+        ref.watch(assistantServicesProvider),
       ),
-  ];
-  @override
-  UnmodifiableListView<ChatMessage> messagesForContext({
-    required bool useGlobalMode,
-  }) => UnmodifiableListView(_history);
-  @override
-  bool isSendingForContext({required bool useGlobalMode}) => _sending;
-  void setSending(bool value) {
-    _sending = value;
-    notifyListeners();
+    ),
+  ],
+);
+
+extension _HistoryControllerFixture on ProviderContainer {
+  List<ChatMessage> get _history =>
+      history.editableMessages(useGlobalMode: true);
+  void seed({bool global = true}) {
+    history.editableMessages(useGlobalMode: global).addAll([
+      for (var i = 0; i < 60; i++)
+        ChatMessage(
+          id: 'history-$i',
+          role: i.isEven ? ChatRole.user : ChatRole.assistant,
+          text: '消息 $i\n${List.filled(i % 5 + 1, '用于验证阅读旧消息时的滚动。').join('\n')}',
+          timestamp: DateTime(2026).add(Duration(seconds: i)),
+        ),
+    ]);
+    history.publish();
   }
 
-  void unrelatedChange() => notifyListeners();
+  void setSending(bool value) {
+    (runs as _HistoryRuns).sending = value;
+    _history.last = _history.last.copyWith(
+      state: value ? ChatMessageState.streaming : ChatMessageState.complete,
+    );
+    history.publish();
+    runs.publish();
+  }
+
+  void unrelatedChange() => history.publish();
   void appendDelta() {
     _history[_history.length - 1] = _history.last.copyWith(
       text: '${_history.last.text}追加内容',
     );
-    assistantContentChanges.notifyListeners();
+    final provider = streamingReplyProvider(history.selectedConversationId!);
+    if (exists(provider)) {
+      read(provider.notifier).replace(_history.last);
+    }
   }
 }
 
 class _UnusedAi extends Fake implements AiService {}
+
+class _HistoryRuns extends AiRunController {
+  _HistoryRuns(super.ref, super.scope, super.services);
+  bool sending = false;
+  @override
+  bool isConversationRunning(String conversationId) => sending;
+  @override
+  bool isSendingForContext({required bool useGlobalMode}) => sending;
+}

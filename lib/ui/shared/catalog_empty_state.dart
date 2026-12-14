@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/state/app_controller.dart';
+import '../../features/games/state/catalog_provider.dart';
+import '../../features/library/state/library_source_provider.dart';
+import '../../features/settings/state/app_settings_provider.dart';
 
 /// An empty result must not be mistaken for a successfully loaded catalogue.
-class CatalogEmptyState extends StatelessWidget {
+class CatalogEmptyState extends ConsumerWidget {
   const CatalogEmptyState({
     super.key,
-    required this.controller,
     required this.emptyMessage,
     this.onClear,
     this.clearLabel,
@@ -14,7 +16,6 @@ class CatalogEmptyState extends StatelessWidget {
     this.failureMessage,
   });
 
-  final AppController controller;
   final String emptyMessage;
   final VoidCallback? onClear;
   final String? clearLabel;
@@ -22,17 +23,14 @@ class CatalogEmptyState extends StatelessWidget {
   final String? failureMessage;
 
   @override
-  Widget build(BuildContext context) {
-    final copy = controller.copy;
-    final noCatalog = !controller.hasGames;
-    final loading =
-        noCatalog &&
-        controller.gameCatalogLoadState == LibraryLoadState.loading;
-    final failure = noCatalog && controller.gameCatalogFailed;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final catalog = ref.watch(catalogProvider);
+    final copy = ref.watch(appCopyProvider);
+    final noCatalog = catalog.games.isEmpty;
+    final loading = noCatalog && catalog.phase == LibraryLoadState.loading;
+    final failure = noCatalog && catalog.failed;
     final idle =
-        noCatalog &&
-        controller.gameCatalogLoadState == LibraryLoadState.idle &&
-        !failure;
+        noCatalog && catalog.phase == LibraryLoadState.idle && !failure;
     final message = loading
         ? copy.localized('正在加载桌游资料…', 'Loading game data…')
         : failure
@@ -59,7 +57,7 @@ class CatalogEmptyState extends StatelessWidget {
             if (failure || idle)
               TextButton.icon(
                 key: const ValueKey('catalog-empty-retry'),
-                onPressed: controller.retryGameCatalog,
+                onPressed: ref.read(catalogProvider.notifier).retryGameCatalog,
                 icon: const Icon(Icons.refresh_rounded),
                 label: Text(
                   copy.localized(

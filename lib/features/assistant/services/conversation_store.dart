@@ -60,8 +60,9 @@ class ConversationStore {
     return File('$folder${Platform.pathSeparator}chat_conversations.json');
   }
 
-  Future<({Map<String, dynamic> updated, Set<String> deleted})?>
-  loadChanges() async => personalStore?.loadConversationChanges();
+  Future<({Map<String, dynamic> updated, Set<String> deleted})?> loadChanges({
+    void Function(VoidCallback)? stage,
+  }) async => personalStore?.loadConversationChanges(stage: stage);
 
   Future<bool> saveChanges(
     Map<String, dynamic> updated,

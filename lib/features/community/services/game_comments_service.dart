@@ -15,16 +15,28 @@ final class GameCommentsService extends ChangeNotifier {
     required this.scope,
     required this.isActive,
     required this.displayName,
+    this.writesBlocked,
+    this.onPublicRows,
     this.token,
     this.uid = '',
   });
   final AppJsonClient client;
   final String scope, uid;
   final bool Function() isActive;
+  final bool Function()? writesBlocked;
+  final void Function(String)? onPublicRows;
+  List<GameComment> publicComments(String slug) => List.unmodifiable(
+    CommentProjection(
+      _rows.values
+          .where((row) => row['game_slug'] == slug)
+          .map((row) => {...row, 'liked_by_me': false}),
+    ).forGame(slug, const {}),
+  );
   final String Function() displayName;
   final Future<String> Function()? token;
   bool get readOnly => token == null;
-  bool get canWrite => !readOnly && !_disposed && isActive();
+  bool get canWrite =>
+      !readOnly && !_disposed && isActive() && writesBlocked?.call() != true;
   final _games = <String>{};
   final _watchCounts = <String, int>{};
   final _requestedGames = <String>{};
@@ -223,6 +235,7 @@ final class GameCommentsService extends ChangeNotifier {
   }) async {
     await initialize();
     await _local(() async {
+      if (writesBlocked?.call() == true) throw StateError('正在准备安装更新，请稍后重试');
       if (!canWrite) throw StateError('请先登录');
       if (stillAllowed?.call() == false) throw StateError('操作已取消');
       final old = _commands.where((c) => c['id'] == command['id']).firstOrNull;
@@ -442,6 +455,7 @@ final class GameCommentsService extends ChangeNotifier {
         }
         _rows.removeWhere((_, r) => r['game_slug'] == game);
         _rows.addAll(next);
+        onPublicRows?.call(game);
         _optimistic.removeWhere(
           (id, r) => r['game_slug'] == game && !pendingIds.contains(id),
         );
@@ -595,6 +609,7 @@ final class GameCommentsService extends ChangeNotifier {
   ) async {
     await initialize();
     _check();
+    if (writesBlocked?.call() == true) throw StateError('正在准备安装更新，请稍后重试');
     final key = _draft(game, parent);
     // Freeze accepted input before queueing; retain it through failed writes
     // and identity invalidation. Only this instance's namespace is retried.

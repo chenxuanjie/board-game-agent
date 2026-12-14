@@ -1,43 +1,48 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:app_identity/app_identity.dart';
+import 'package:board_game_agent/app/state/app_bootstrap.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/core/models/app_activity.dart';
+import 'package:board_game_agent/core/models/connectivity_status.dart';
 import 'package:board_game_agent/core/theme/color_scheme_option.dart';
 import 'package:board_game_agent/features/assistant/models/ai_answer_mode.dart';
-import 'package:board_game_agent/features/assistant/models/chat_message.dart';
 import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
+import 'package:board_game_agent/features/assistant/models/chat_message.dart';
+import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
 import 'package:board_game_agent/features/assistant/services/tts_service.dart';
+import 'package:board_game_agent/features/assistant/state/voice_provider.dart';
 import 'package:board_game_agent/features/games/models/game_info.dart';
 import 'package:board_game_agent/features/identity/services/board_personal_store.dart';
-import 'package:powersync/powersync.dart';
-
-import 'support/memory_conversation_store.dart';
-import 'support/voice_fakes.dart';
-import 'support/catalog_fixture.dart';
-import 'dart:convert';
+import 'package:board_game_agent/features/identity/state/account_runtime.dart';
+import 'package:board_game_agent/features/library/models/asset_source_config.dart';
+import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
+import 'package:board_game_agent/features/settings/services/preferences_service.dart';
+import 'package:board_game_agent/features/settings/state/app_settings_provider.dart';
+import 'package:board_game_agent/app/board_game_agent_app.dart';
+import 'package:board_game_agent/ui/desktop/window_controls.dart';
+import 'package:board_game_agent/ui/desktop/workspace.dart';
+import 'package:board_game_agent/ui/shared/account_screen.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'dart:async';
-import 'package:app_identity/app_identity.dart';
-import 'package:board_game_agent/app/state/app_controller.dart';
-import 'package:board_game_agent/features/assistant/services/ai_service.dart';
-import 'package:board_game_agent/features/identity/services/account_service.dart';
-import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
-import 'package:board_game_agent/features/library/models/asset_source_config.dart';
-import 'package:board_game_agent/core/models/connectivity_status.dart';
-import 'package:board_game_agent/features/settings/services/preferences_service.dart';
-import 'package:board_game_agent/main.dart';
-import 'package:board_game_agent/ui/desktop/workspace.dart';
-import 'package:board_game_agent/ui/desktop/window_controls.dart';
-import 'package:board_game_agent/ui/shared/account_screen.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
-import 'package:flutter/services.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:powersync/powersync.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:webdav_settings/webdav_settings.dart';
+
+import 'support/catalog_fixture.dart';
+import 'support/memory_conversation_store.dart';
 import 'support/memory_login_storage.dart';
+import 'support/pump_local_commit.dart';
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
 
 void main() {
   setUp(() {
@@ -57,14 +62,14 @@ void main() {
     'AI failure, dictation and sync heartbeat do not rebuild MaterialApp',
     (tester) async {
       final speech = _LevelSpeech();
-      final controller = _Controller(
+      final controller = _createWorkspace(
         ai: _FailingAi(),
         speech: speech,
         store: MemoryConversationStore(),
         tts: SilentTts(),
       );
-      final account = AccountService(
-        controller: controller,
+      final account = bindAccount(
+        providers: controller,
         savedLoginStorage: MemoryLoginStorage(),
       );
       final store = (await tester.runAsync(() async {
@@ -84,16 +89,9 @@ void main() {
       var storeNotifications = 0;
       store.addListener(() => storeNotifications++);
 
-      await tester.pumpWidget(
-        BoardGameAgentApp(
-          controller: controller,
-          accountService: account,
-          updateSettingsController: WebDavSettingsController(
-            store: _Store(),
-            connectionTester: _Tester(),
-          ),
-        ),
-      );
+      final bootstrap = controller.read(appBootstrapProvider) as _TestBootstrap;
+
+      await tester.pumpWidget(BoardGameAgentApp(providers: controller));
       for (var frame = 0; frame < 5; frame++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
@@ -106,15 +104,15 @@ void main() {
       };
       addTearDown(() => debugOnRebuildDirtyWidget = originalCallback);
 
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       await tester.pump();
-      final sending = controller.sendPrompt('AI 故障', useGlobalMode: true);
+      final sending = controller.runs.sendPrompt('AI 故障', useGlobalMode: true);
       await tester.pump();
       await sending;
       expect(
-        controller.activities.any(
+        controller.activityLog.activities.any(
           (entry) => entry.kind == AppActivityKind.aiFailed,
         ),
         isTrue,
@@ -122,17 +120,22 @@ void main() {
       await tester.pump();
       expect(rootBuilds, 0);
 
-      final listening = controller.startListening(onRecognizedText: (_) {});
+      final listening = controller.voice.startListening(
+        onRecognizedText: (_) {},
+      );
       await tester.pump();
       await listening;
       var inputLevelChanges = 0;
-      controller.speechLevelListenable.addListener(() => inputLevelChanges++);
+      controller.listen(speechLevelProvider, (_, _) => inputLevelChanges++);
       var generalNotifications = 0;
-      controller.addListener(() => generalNotifications++);
+      controller.listen(
+        voiceControllerProvider,
+        (_, _) => generalNotifications++,
+      );
       for (var frame = 0; frame < 20; frame++) {
         speech.emitLevel(frame.isEven ? 0 : 8);
         store.acceptSyncStatus(_status(downloading: frame.isEven));
-        await account.loadSavedLogins();
+        await account.auth.loadSavedLogins();
         await tester.pump(const Duration(milliseconds: 16));
         expect(rootBuilds, 0);
       }
@@ -151,14 +154,14 @@ void main() {
       expect(store.syncError, isNull);
       expect(storeNotifications, 2);
       expect(rootBuilds, 0);
-      await controller.stopListening();
-      expect(controller.speechLevel, 0);
+      await controller.voice.stopListening();
+      expect(controller.voice.speechLevel, 0);
 
       final oldScheme = controller.colorScheme;
       final scheme = ColorSchemeOption.values.firstWhere(
         (value) => value != oldScheme,
       );
-      await controller.setColorScheme(scheme);
+      await controller.settings.setColorScheme(scheme);
       await tester.pump();
       expect(rootBuilds, 1);
       final app = find.byType(MaterialApp);
@@ -170,7 +173,7 @@ void main() {
       final nextLanguage = controller.language == AppLanguage.en
           ? AppLanguage.zhHans
           : AppLanguage.en;
-      await controller.setLanguage(nextLanguage);
+      await controller.settings.setLanguage(nextLanguage);
       await tester.pump();
       expect(rootBuilds, 2);
       expect(
@@ -179,6 +182,7 @@ void main() {
       );
 
       await tester.pumpWidget(const SizedBox.shrink());
+      await bootstrap.verifyDisposal(tester);
     },
   );
 
@@ -192,30 +196,24 @@ void main() {
       );
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final remote = _ProbeRemote();
-      final controller = _Controller(remote: remote);
+      final controller = _createWorkspace(remote: remote);
       final gateway = _Gateway()..current = null;
-      final settings = WebDavSettingsController(
-        store: _Store(),
-        connectionTester: _Tester(),
-      );
-      late AccountService account;
+
+      late AccountRuntime account;
       await tester.runAsync(() async {
-        account = AccountService(
-          controller: controller,
+        account = bindAccount(
+          providers: controller,
           savedLoginStorage: MemoryLoginStorage(),
 
           gatewayFactory: (_) async => gateway,
           switchScope: (_) async {},
         );
-        await account.configureService('https://service.example.test');
+        await account.connection.configureService(
+          'https://service.example.test',
+        );
       });
-      await tester.pumpWidget(
-        BoardGameAgentApp(
-          controller: controller,
-          accountService: account,
-          updateSettingsController: settings,
-        ),
-      );
+      final bootstrap = controller.read(appBootstrapProvider) as _TestBootstrap;
+      await tester.pumpWidget(BoardGameAgentApp(providers: controller));
       // Drain native storage replies between frames without waiting for the
       // empty fixture's content loading animation to settle.
       for (var attempt = 0; attempt < 20; attempt++) {
@@ -253,7 +251,7 @@ void main() {
       expect(remote.resourceEvents, isNotEmpty);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
-      controller.dispose();
+      await bootstrap.verifyDisposal(tester);
       await gateway.events.close();
     },
     variant: TargetPlatformVariant({
@@ -267,14 +265,14 @@ void main() {
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(1280, 800));
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        late _Controller controller;
+        late ProviderContainer controller;
         late _Gateway gateway;
-        late AccountService account;
+        late AccountRuntime account;
         Completer<void>? scopeGate;
         await tester.runAsync(() async {
-          controller = _Controller();
+          controller = _createWorkspace();
           gateway = _Gateway();
-          account = AccountService(
+          account = bindAccount(
             httpClientFactory: () => MockClient(
               (_) async => http.Response(
                 jsonEncode({
@@ -286,7 +284,7 @@ void main() {
                 200,
               ),
             ),
-            controller: controller,
+            providers: controller,
             savedLoginStorage: MemoryLoginStorage(),
 
             gatewayFactory: (_) async => gateway,
@@ -294,19 +292,14 @@ void main() {
               if (scope == null) await scopeGate?.future;
             },
           );
-          await account.configureService('https://service.example.test');
+          await account.connection.configureService(
+            'https://service.example.test',
+          );
         });
-        final settings = WebDavSettingsController(
-          store: _Store(),
-          connectionTester: _Tester(),
-        );
-        await tester.pumpWidget(
-          BoardGameAgentApp(
-            controller: controller,
-            accountService: account,
-            updateSettingsController: settings,
-          ),
-        );
+
+        final bootstrap =
+            controller.read(appBootstrapProvider) as _TestBootstrap;
+        await tester.pumpWidget(BoardGameAgentApp(providers: controller));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 30)),
         );
@@ -436,7 +429,7 @@ void main() {
         expect(find.byType(AccountScreen), findsNothing);
         expect(find.byType(DesktopWorkspace), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
-        controller.dispose();
+        await bootstrap.verifyDisposal(tester);
         await gateway.events.close();
       },
       variant: TargetPlatformVariant.only(TargetPlatform.windows),
@@ -444,28 +437,61 @@ void main() {
   }
 }
 
-class _Controller extends AppController {
-  _Controller({
-    RemoteAssetService? remote,
-    AiService? ai,
-    SpeechService? speech,
-    MemoryConversationStore? store,
-    TtsService? tts,
-  }) : super(
-         preferencesService: PreferencesService(),
-         aiService: ai ?? _Ai(),
-         gameManifestService: FixtureGameManifestService(),
-         remoteAssetService: remote ?? RemoteAssetService(),
-         speechService: speech ?? NoopCancelSpeech(),
-         ttsService: tts ?? NoopStopTts(),
-         conversationStore: store,
-       );
+ProviderContainer _createWorkspace({
+  RemoteAssetService? remote,
+  AiService? ai,
+  SpeechService? speech,
+  MemoryConversationStore? store,
+  TtsService? tts,
+}) => createTestWorkspace(
+  preferencesService: PreferencesService(),
+  aiService: ai ?? _Ai(),
+  gameManifestService: FixtureGameManifestService(),
+  remoteAssetService: remote ?? RemoteAssetService(),
+  speechService: speech ?? NoopCancelSpeech(),
+  ttsService: tts ?? NoopStopTts(),
+  conversationStore: store,
+  providerOverrides: [
+    appBootstrapProvider.overrideWith((ref) => _TestBootstrap(ref)),
+  ],
+);
+
+class _TestBootstrap extends AppBootstrap {
+  _TestBootstrap(Ref ref) : super(ref) {
+    ref.onDispose(() {
+      _disposedEarly |= !_servicesFinished;
+      _disposals++;
+    });
+  }
+  bool _servicesFinished = false;
+  bool _disposedEarly = false;
+  int _disposals = 0;
+  Object? _disposalError;
+
   @override
-  Future<void> initialize() async {}
+  Future<void> disposeServices() async {
+    try {
+      await super.disposeServices();
+    } catch (error) {
+      _disposalError = error;
+      rethrow;
+    } finally {
+      _servicesFinished = true;
+    }
+  }
+
+  // The application owns shutdown. Pump both clocks until its completion
+  // callback releases the provider container, including the slow logout case.
+  Future<void> verifyDisposal(WidgetTester tester) async {
+    await pumpUntilLocalCommit(tester, () => _disposals > 0);
+    expect(_disposedEarly, isFalse);
+    expect(_disposals, 1);
+    expect(_disposalError, isNull);
+  }
+
   @override
-  Future<void> reloadGames() async {}
-  @override
-  bool get checkForUpdates => false;
+  Future<void> initialize() =>
+      providers.read(appSettingsProvider.notifier).setCheckForUpdates(false);
 }
 
 class _ProbeRemote extends RemoteAssetService {
@@ -497,19 +523,6 @@ class _ProbeRemote extends RemoteAssetService {
 class _Ai extends Fake implements AiService {
   @override
   void dispose() {}
-}
-
-class _Store implements WebDavSettingsStore {
-  @override
-  Future<WebDavSettings?> load() async => null;
-  @override
-  Future<void> save(WebDavSettings settings) async {}
-}
-
-class _Tester implements WebDavConnectionTester {
-  @override
-  Future<WebDavConnectionTestResult> test(WebDavSettings settings) async =>
-      const WebDavConnectionTestResult.success();
 }
 
 class _Gateway implements IdentityGateway, IdentityLocalSessionCleanup {

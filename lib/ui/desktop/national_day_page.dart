@@ -1,17 +1,20 @@
 import 'dart:async';
-import '../shared/personal_account_access.dart';
 import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import '../../core/theme/app_motion.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/state/app_controller.dart';
+import '../../app/state/workspace_lifecycle.dart';
+import '../../core/theme/app_motion.dart';
 import '../../features/games/models/game_info.dart';
 import '../../features/games/services/game_vote_service.dart';
+import '../../features/games/state/rankings_provider.dart';
+import '../../features/settings/state/app_settings_provider.dart';
 import '../shared/national_day_game_picker.dart';
+import '../shared/personal_account_access.dart';
 import 'desktop_resolved_image.dart';
 
 part 'national_day_artwork.dart';
@@ -22,35 +25,32 @@ const _brown = Color(0xFF8D4D2D);
 
 /// A full-window seasonal page. The 1448 × 1086 composition follows the
 /// supplied artwork; controls stay separate from the decorative title.
-class DesktopNationalDayPage extends StatefulWidget {
-  const DesktopNationalDayPage({
-    super.key,
-    required this.controller,
-    required this.onOpenGame,
-  });
+class DesktopNationalDayPage extends ConsumerStatefulWidget {
+  const DesktopNationalDayPage({super.key, required this.onOpenGame});
 
-  final AppController controller;
   final ValueChanged<GameInfo> onOpenGame;
 
   @override
-  State<DesktopNationalDayPage> createState() => _DesktopNationalDayPageState();
+  ConsumerState<DesktopNationalDayPage> createState() =>
+      _DesktopNationalDayPageState();
 }
 
-class _DesktopNationalDayPageState extends State<DesktopNationalDayPage> {
+class _DesktopNationalDayPageState
+    extends ConsumerState<DesktopNationalDayPage> {
   final _scroll = ScrollController();
-  List<String> get _slugs => widget.controller.nationalDayList.slugs;
+  List<String> get _slugs => ref.read(rankingsProvider).nationalDayList.slugs;
   bool get _loading =>
-      !widget.controller.nationalDayList.ready &&
-      widget.controller.nationalDayList.error == null;
-  bool get _saving => widget.controller.nationalDayList.saving;
+      !ref.read(rankingsProvider).nationalDayList.ready &&
+      ref.read(rankingsProvider).nationalDayList.error == null;
+  bool get _saving => ref.read(rankingsProvider).nationalDayList.saving;
   bool _sharing = false;
-  String? get _loadError => widget.controller.nationalDayList.error;
+  String? get _loadError => ref.read(rankingsProvider).nationalDayList.error;
 
   @override
   void initState() {
     super.initState();
     unawaited(_load());
-    unawaited(widget.controller.gameVotes.sync());
+    unawaited(ref.read(rankingsProvider).gameVotes.sync());
   }
 
   @override
@@ -59,10 +59,10 @@ class _DesktopNationalDayPageState extends State<DesktopNationalDayPage> {
     super.dispose();
   }
 
-  List<GameInfo> get _games => widget.controller.nationalDayGames;
+  List<GameInfo> get _games => ref.read(rankingsProvider).nationalDayGames;
 
   Future<void> _load() async {
-    await widget.controller.nationalDayList.load();
+    await ref.read(rankingsProvider).nationalDayList.load();
   }
 
   void _notice(String text) {
@@ -73,17 +73,16 @@ class _DesktopNationalDayPageState extends State<DesktopNationalDayPage> {
 
   Future<void> _save(List<String> next) async {
     if (_saving || _loading || _loadError != null) return;
-    final saved = await widget.controller.nationalDayList.save(next);
+    final saved = await ref.read(rankingsProvider).nationalDayList.save(next);
     if (!saved && mounted) _notice('清单保存失败，请重试');
   }
 
   Future<void> _add() async {
     final game = await showNationalDayGamePicker(
       context,
-      controller: widget.controller,
+
       selected: _slugs.toSet(),
-      coverBuilder: (game) =>
-          _GameCover(controller: widget.controller, game: game),
+      coverBuilder: (game) => _GameCover(game: game),
     );
     if (!mounted || game == null || _slugs.contains(game.slug)) return;
     await _save([..._slugs, game.slug]);
@@ -106,7 +105,7 @@ class _DesktopNationalDayPageState extends State<DesktopNationalDayPage> {
     setState(() => _sharing = true);
     try {
       await Clipboard.setData(
-        ClipboardData(text: widget.controller.nationalDayShareText),
+        ClipboardData(text: ref.read(rankingsProvider).nationalDayShareText),
       ).timeout(const Duration(seconds: 8));
       if (mounted) _notice('清单已复制，可以分享给朋友');
     } catch (_) {
@@ -117,99 +116,101 @@ class _DesktopNationalDayPageState extends State<DesktopNationalDayPage> {
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: Listenable.merge([
-      widget.controller,
-      widget.controller.gameVotes,
-      widget.controller.nationalDayList,
-    ]),
-    builder: (context, _) {
-      final page = Stack(
-        fit: StackFit.expand,
-        children: [
-          Image.asset(
-            'assets/desktop/national_day/background.png',
-            fit: BoxFit.cover,
-            filterQuality: FilterQuality.high,
-          ),
-          Positioned.fill(
-            top: 0,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final scale = math.min(
-                  constraints.maxWidth / 1448,
-                  constraints.maxHeight / 1086,
-                );
-                return Stack(
-                  children: [
-                    Center(
-                      child: FittedBox(
-                        fit: BoxFit.contain,
-                        child: SizedBox(
-                          width: 1448,
-                          height: 1086,
-                          child: Stack(
-                            children: [
-                              const Positioned(
-                                left: 210,
-                                right: 160,
-                                top: -160,
-                                height: 770,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    gradient: RadialGradient(
-                                      radius: .5,
-                                      colors: [
-                                        Color(0xFFFFEBD1),
-                                        Color(0xFFFEE6C8),
-                                        Color(0xB3FFE8CC),
-                                        Color(0x00FFE8CC),
-                                      ],
-                                      stops: [0, .35, .63, 1],
+  Widget build(BuildContext context) {
+    ref.watch(rankingsProvider);
+    return AnimatedBuilder(
+      animation: Listenable.merge([
+        ref.read(rankingsProvider).gameVotes,
+        ref.read(rankingsProvider).nationalDayList,
+      ]),
+      builder: (context, _) {
+        final page = Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(
+              'assets/desktop/national_day/background.png',
+              fit: BoxFit.cover,
+              filterQuality: FilterQuality.high,
+            ),
+            Positioned.fill(
+              top: 0,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final scale = math.min(
+                    constraints.maxWidth / 1448,
+                    constraints.maxHeight / 1086,
+                  );
+                  return Stack(
+                    children: [
+                      Center(
+                        child: FittedBox(
+                          fit: BoxFit.contain,
+                          child: SizedBox(
+                            width: 1448,
+                            height: 1086,
+                            child: Stack(
+                              children: [
+                                const Positioned(
+                                  left: 210,
+                                  right: 160,
+                                  top: -160,
+                                  height: 770,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      gradient: RadialGradient(
+                                        radius: .5,
+                                        colors: [
+                                          Color(0xFFFFEBD1),
+                                          Color(0xFFFEE6C8),
+                                          Color(0xB3FFE8CC),
+                                          Color(0x00FFE8CC),
+                                        ],
+                                        stops: [0, .35, .63, 1],
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                              const Positioned(
-                                left: 420,
-                                top: 92,
-                                width: 610,
-                                height: 342,
-                                child: _HolidayTitle(),
-                              ),
-                              Positioned(
-                                left: 234,
-                                top: 474,
-                                width: 996,
-                                height: 410,
-                                child: _tray(),
-                              ),
-                            ],
+                                const Positioned(
+                                  left: 420,
+                                  top: 92,
+                                  width: 610,
+                                  height: 342,
+                                  child: _HolidayTitle(),
+                                ),
+                                Positioned(
+                                  left: 234,
+                                  top: 474,
+                                  width: 996,
+                                  height: 410,
+                                  child: _tray(),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    Positioned(
-                      left: 60 * scale,
-                      right: 42 * scale,
-                      top: 0,
-                      height: 64 * scale,
-                      child: _navigation(scale),
-                    ),
-                  ],
-                );
-              },
+                      Positioned(
+                        left: 60 * scale,
+                        right: 42 * scale,
+                        top: 0,
+                        height: 64 * scale,
+                        child: _navigation(scale),
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
-          ),
-        ],
-      );
-      return Scaffold(
-        key: const ValueKey('desktop-national-day-page'),
-        backgroundColor: _brown,
-        body: page,
-      );
-    },
-  );
+          ],
+        );
+        return Scaffold(
+          key: const ValueKey('desktop-national-day-page'),
+          backgroundColor: _brown,
+          body: page,
+        );
+      },
+    );
+  }
 
   Widget _navigation(double scale) => Container(
     decoration: BoxDecoration(
@@ -286,14 +287,14 @@ class _DesktopNationalDayPageState extends State<DesktopNationalDayPage> {
   );
 
   Widget _voteSyncControl(double scale) {
-    final votes = widget.controller.gameVotes;
+    final votes = ref.read(rankingsProvider).gameVotes;
     final (icon, label, hint) = votes.loadError != null
         ? (Icons.refresh_rounded, '读取失败', '重新读取本地投票')
         : switch (votes.status) {
             GameVoteSyncStatus.localOnly => (
               Icons.phone_android_rounded,
               '仅本地',
-              widget.controller.identityUserId == null
+              ref.read(activeAccountScopeProvider).scopeKey == null
                   ? '登录后参与公共投票'
                   : '公共投票尚未连接，点击重试',
             ),
@@ -398,12 +399,7 @@ class _DesktopNationalDayPageState extends State<DesktopNationalDayPage> {
                 Expanded(
                   child: InkWell(
                     onTap: () => widget.onOpenGame(game),
-                    child: SizedBox.expand(
-                      child: _GameCover(
-                        controller: widget.controller,
-                        game: game,
-                      ),
-                    ),
+                    child: SizedBox.expand(child: _GameCover(game: game)),
                   ),
                 ),
                 SizedBox(
@@ -425,32 +421,39 @@ class _DesktopNationalDayPageState extends State<DesktopNationalDayPage> {
                         ),
                       ),
                       Tooltip(
-                        message: widget.controller.gameVotes.hasVoted(game.slug)
+                        message:
+                            ref
+                                .read(rankingsProvider)
+                                .gameVotes
+                                .hasVoted(game.slug)
                             ? '取消想玩投票'
                             : '投一票：想玩${game.title}',
                         child: TextButton.icon(
                           key: ValueKey('national-day-vote-${game.slug}'),
                           onPressed:
-                              widget.controller.gameVotes.saving ||
-                                  !widget.controller.gameVotes.ready
+                              ref.read(rankingsProvider).gameVotes.saving ||
+                                  !ref.read(rankingsProvider).gameVotes.ready
                               ? null
                               : () async {
                                   if (!requirePersonalAccount(context)) return;
-                                  final saved = await widget
-                                      .controller
+                                  final saved = await ref
+                                      .read(rankingsProvider)
                                       .gameVotes
                                       .toggle(game.slug);
                                   if (!saved && mounted) _notice('投票保存失败，请重试');
                                 },
                           icon: Icon(
-                            widget.controller.gameVotes.hasVoted(game.slug)
+                            ref
+                                    .read(rankingsProvider)
+                                    .gameVotes
+                                    .hasVoted(game.slug)
                                 ? Icons.thumb_up_rounded
                                 : Icons.thumb_up_outlined,
                             color: const Color(0xFFD70A27),
                             size: 29,
                           ),
                           label: Text(
-                            '${widget.controller.gameVotes.count(game.slug)}',
+                            '${ref.read(rankingsProvider).gameVotes.count(game.slug)}',
                           ),
                           style: TextButton.styleFrom(
                             foregroundColor: _wine,
@@ -534,26 +537,28 @@ class _DesktopNationalDayPageState extends State<DesktopNationalDayPage> {
   );
 }
 
-class _GameCover extends StatelessWidget {
-  const _GameCover({required this.controller, required this.game});
-  final AppController controller;
+class _GameCover extends ConsumerWidget {
+  const _GameCover({required this.game});
+
   final GameInfo game;
 
   @override
-  Widget build(BuildContext context) => Image.asset(
-    game.coverAssetPath,
-    width: double.infinity,
-    height: double.infinity,
-    fit: BoxFit.cover,
-    errorBuilder: (_, _, _) => kIsWeb
-        ? _placeholder(context)
-        : DesktopResolvedImage(
-            controller: controller,
-            assetPath: game.coverAssetPath,
-            palette: controller.palette,
-            placeholderBuilder: _placeholder,
-          ),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appPaletteProvider);
+    return Image.asset(
+      game.coverAssetPath,
+      width: double.infinity,
+      height: double.infinity,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => kIsWeb
+          ? _placeholder(context)
+          : DesktopResolvedImage(
+              assetPath: game.coverAssetPath,
+              palette: ref.read(appPaletteProvider),
+              placeholderBuilder: _placeholder,
+            ),
+    );
+  }
 
   Widget _placeholder(BuildContext context) => const ColoredBox(
     color: _cream,

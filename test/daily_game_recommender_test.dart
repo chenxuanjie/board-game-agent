@@ -1,3 +1,10 @@
+import 'package:board_game_agent/app/state/workspace_lifecycle.dart';
+import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
+import 'package:board_game_agent/features/games/state/browsing_history_provider.dart';
+import 'package:board_game_agent/features/games/state/catalog_provider.dart';
+import 'package:board_game_agent/features/games/state/favorites_provider.dart';
+import 'package:board_game_agent/features/settings/services/preferences_service.dart';
+import 'support/riverpod_test_harness.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:board_game_agent/features/games/models/daily_recommendation_record.dart';
 import 'package:board_game_agent/features/games/models/game_info.dart';
@@ -5,6 +12,115 @@ import 'package:board_game_agent/features/games/services/daily_game_recommender.
 
 void main() {
   const recommender = DailyGameRecommender();
+  test(
+    'reading either slate never writes and explicit generation runs once per local day',
+    () async {
+      final prefs = _SlateStore();
+      final initialScope = initialAccountScopeProvider.overrideWithValue(
+        ActiveAccountScope.guest(
+          preferences: prefs,
+          conversationStore: const ConversationStore(),
+        ),
+      );
+      final container = createTestProviderContainer(
+        overrides: [
+          catalogSnapshotProvider.overrideWithValue(const []),
+          initialScope,
+        ],
+      );
+      final daily = container.read(dailyRecommendationsProvider.notifier);
+      void replace(List<GameInfo> games) => container.updateOverrides([
+        catalogSnapshotProvider.overrideWithValue(games),
+        initialScope,
+      ]);
+      final today = DateTime(2026, 12, 14);
+      await daily.generate(now: today);
+      expect(prefs.writes, 0);
+      replace(List.generate(12, _game));
+      expect(container.read(dailyRecommendedGamesProvider), isEmpty);
+      expect(prefs.writes, 0);
+      await daily.generate(now: today);
+      final slate = container.read(dailyRecommendedGamesProvider);
+      expect(slate, hasLength(6));
+      for (var i = 0; i < 20; i++) {
+        expect(container.read(dailyRecommendedGamesProvider), same(slate));
+        container.read(personalizedRecommendationsProvider);
+      }
+      await daily.generate(now: today.add(const Duration(hours: 18)));
+      await daily.drainLocalWrites();
+      expect(prefs.writes, 1);
+      await daily.generate(now: DateTime(2026, 12, 15));
+      expect(prefs.writes, 2);
+      expect(
+        container.read(dailyRecommendedGamesProvider).where(slate.contains),
+        isEmpty,
+      );
+      replace([]);
+      expect(container.read(dailyRecommendedGamesProvider), isEmpty);
+      await daily.generate(now: DateTime(2026, 12, 16));
+      expect(prefs.writes, 2);
+    },
+  );
+  test(
+    'recommendations hide the old scope during a switch and after failure',
+    () async {
+      final container = createTestProviderContainer(
+        overrides: [
+          catalogSnapshotProvider.overrideWithValue(List.generate(12, _game)),
+          initialAccountScopeProvider.overrideWithValue(
+            ActiveAccountScope.guest(
+              preferences: _SlateStore(),
+              conversationStore: const ConversationStore(),
+            ),
+          ),
+        ],
+      );
+
+      await container.read(dailyRecommendationsProvider.notifier).generate();
+      expect(container.read(dailyRecommendedGamesProvider), isNotEmpty);
+      expect(container.read(personalizedRecommendationsProvider), isNotEmpty);
+      final switching = container
+          .read(workspaceLifecycleProvider.notifier)
+          .switchScope(
+            targetUserId: 'next',
+            targetScopeKey: 'next',
+            openNextScope: (_) async => throw StateError('unavailable'),
+          );
+      expect(container.read(dailyRecommendedGamesProvider), isEmpty);
+      expect(container.read(personalizedRecommendationsProvider), isEmpty);
+      await expectLater(switching, throwsStateError);
+      expect(container.read(workspaceLifecycleProvider).hasFailure, isTrue);
+      expect(container.read(dailyRecommendedGamesProvider), isEmpty);
+      expect(container.read(personalizedRecommendationsProvider), isEmpty);
+    },
+  );
+
+  test(
+    'failed daily writes block installation until the same snapshot is durable',
+    () async {
+      final prefs = _SlateStore()..fail = true;
+      final container = createTestProviderContainer(
+        overrides: [
+          catalogSnapshotProvider.overrideWithValue(List.generate(8, _game)),
+          initialAccountScopeProvider.overrideWithValue(
+            ActiveAccountScope.guest(
+              preferences: prefs,
+              conversationStore: const ConversationStore(),
+            ),
+          ),
+        ],
+      );
+
+      await container.read(dailyRecommendationsProvider.notifier).generate();
+      final workspace = container.read(workspaceLifecycleProvider.notifier);
+      await expectLater(workspace.prepareForAppUpdate(), throwsStateError);
+      prefs.fail = false;
+      final release = await workspace.prepareForAppUpdate();
+      release();
+      expect(prefs.writes, 3);
+      expect(container.read(workspaceLifecycleProvider).isReady, isTrue);
+    },
+  );
 
   test('30 games rotate without repeats across five consecutive days', () {
     final games = List<GameInfo>.generate(30, _game);
@@ -113,3 +229,15 @@ GameInfo _game(int index) => GameInfo(
   assistantSkills: const [],
   quickPrompts: const [],
 );
+
+class _SlateStore extends PreferencesService {
+  int writes = 0;
+  bool fail = false;
+  @override
+  Future<void> saveDailyRecommendations(
+    List<DailyRecommendationRecord> records,
+  ) async {
+    writes++;
+    if (fail) throw StateError('disk full');
+  }
+}

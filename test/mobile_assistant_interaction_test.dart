@@ -1,15 +1,19 @@
-import 'package:board_game_agent/ui/shared/assistant/message_bubble.dart';
-import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
-import 'package:app_ai_assistant/model_access.dart';
-import 'support/voice_fakes.dart';
 import 'dart:async';
-import 'dart:collection';
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
 
+import 'package:app_ai_assistant/model_access.dart';
+import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
+import 'package:board_game_agent/features/assistant/state/assistant_domain.dart';
+import 'package:board_game_agent/features/library/state/library_resources_provider.dart';
+import 'package:board_game_agent/ui/shared/assistant/message_bubble.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
+
 import 'package:app_ai_assistant/app_ai_assistant.dart'
     show AssistantRecordingBanner;
-import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
@@ -49,7 +53,7 @@ void main() {
   testWidgets('empty desktop focuses the draft and expands long input', (
     tester,
   ) async {
-    final controller = _Controller(_Speech());
+    final controller = _createWorkspace(_Speech());
     await _mount(tester, controller, desktop: true);
     final draft = find.byKey(const ValueKey('assistant-draft'));
     expect(tester.widget<TextField>(draft).focusNode!.hasFocus, isTrue);
@@ -69,7 +73,7 @@ void main() {
     'dictation follows a layout replacement and ignores late results after exit',
     (tester) async {
       final speech = _Speech();
-      final controller = _Controller(speech);
+      final controller = _createWorkspace(speech);
       await _mount(tester, controller, desktop: true);
       final field = find.byKey(const ValueKey('assistant-draft'));
       final draft = tester.widget<TextField>(field).controller!;
@@ -86,23 +90,23 @@ void main() {
       recognize('第一段');
       await tester.binding.setSurfaceSize(const Size(390, 844));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: AssistantChatScreen(
-            controller: controller,
-            useGlobalMode: true,
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: AssistantChatScreen(useGlobalMode: true),
           ),
         ),
       );
       await tester.pump(const Duration(milliseconds: 300));
-      expect(controller.isListening, isTrue);
+      expect(controller.voice.isListening, isTrue);
       recognize('完整内容');
       await tester.pump();
       expect(controller.assistantSession.current.draft.text, '前完整内容后');
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
       recognize('过期结果');
-      expect(controller.isListening, isFalse);
+      expect(controller.voice.isListening, isFalse);
       expect(controller.assistantSession.current.draft.text, '前完整内容后');
     },
   );
@@ -112,7 +116,7 @@ void main() {
       'dictation preserves selection and rejects stale results desktop=$desktop',
       (tester) async {
         final speech = _Speech();
-        final controller = _Controller(speech);
+        final controller = _createWorkspace(speech);
         await _mount(tester, controller, desktop: desktop);
         final field = find.byKey(const ValueKey('assistant-draft'));
         await tester.enterText(field, '甲乙丙丁');
@@ -137,7 +141,7 @@ void main() {
 
         await startDictation();
         await tester.pumpAndSettle();
-        expect(controller.isListening, isTrue);
+        expect(controller.voice.isListening, isTrue);
         if (desktop) {
           expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
           expect(tester.widget<IconButton>(send).onPressed, isNull);
@@ -163,29 +167,29 @@ void main() {
 
         speech.stopped!();
         await tester.pumpAndSettle();
-        expect(controller.isListening, isFalse);
+        expect(controller.voice.isListening, isFalse);
         firstResult('最终识别结果');
         await tester.pumpAndSettle();
         expect(draft.text, '甲最终识别结果丁');
         await startDictation();
         await tester.pumpAndSettle();
-        expect(controller.isListening, isTrue);
+        expect(controller.voice.isListening, isTrue);
         expect(speech.results, hasLength(2));
 
         await tester.enterText(field, '手动编辑的草稿');
         await tester.pumpAndSettle();
         firstResult('迟到结果');
         expect(draft.text, '手动编辑的草稿');
-        expect(controller.isListening, isFalse);
+        expect(controller.voice.isListening, isFalse);
 
         await startDictation();
         await tester.pumpAndSettle();
         final oldResult = speech.results.last;
-        controller.openGameAssistant(controller.games.last.id);
+        controller.history.openGameAssistant(controller.games.last.id);
         await tester.pumpAndSettle();
         oldResult('上一会话的结果');
         expect(draft.text, isEmpty);
-        expect(controller.isListening, isFalse);
+        expect(controller.voice.isListening, isFalse);
         expect(speech.stops, greaterThanOrEqualTo(2));
 
         await tester.enterText(field, '新草稿');
@@ -196,7 +200,7 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         await tester.pumpAndSettle();
         expect(() => disposedResult('页面退出后的结果'), returnsNormally);
-        expect(controller.isListening, isFalse);
+        expect(controller.voice.isListening, isFalse);
         expect(tester.takeException(), isNull);
       },
     );
@@ -206,19 +210,19 @@ void main() {
     'stopping during native speech startup invalidates its callbacks',
     () async {
       final speech = _Speech()..startGate = Completer<bool>();
-      final controller = _Controller(speech);
+      final controller = _createWorkspace(speech);
       addTearDown(controller.dispose);
       var received = '';
-      final start = controller.startListening(
+      final start = controller.voice.startListening(
         onRecognizedText: (text) => received = text,
       );
       await speech.started.future;
-      await controller.stopListening();
+      await controller.voice.stopListening();
       speech.startGate!.complete(true);
       await start;
       speech.results.last('迟到结果');
       expect(received, isEmpty);
-      expect(controller.isListening, isFalse);
+      expect(controller.voice.isListening, isFalse);
       expect(speech.cancels, 1);
     },
   );
@@ -231,8 +235,8 @@ void main() {
           bottom: 300 * tester.view.devicePixelRatio,
         );
         addTearDown(tester.view.resetViewInsets);
-        final controller = _Controller(_Speech());
-        controller.history = [
+        final controller = _createWorkspace(_Speech());
+        controller.fixtureMessages = [
           ChatMessage(
             id: 'answer',
             role: ChatRole.assistant,
@@ -240,8 +244,8 @@ void main() {
             timestamp: DateTime(2026),
           ),
         ];
-        await controller.saveAiApiConfig(
-          controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+        await controller.ai.saveAiApiConfig(
+          controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
         );
         await _mount(
           tester,
@@ -316,8 +320,8 @@ void main() {
   testWidgets(
     'desktop exposes all game documents, web links and loading for evidence',
     (tester) async {
-      final controller = _Controller(_Speech());
-      controller.history = [
+      final controller = _createWorkspace(_Speech());
+      controller.fixtureMessages = [
         ChatMessage(
           id: 'source',
           role: ChatRole.assistant,
@@ -357,7 +361,11 @@ void main() {
           DesktopLibraryResourceFormat.markdown,
         ),
       ];
-      controller.openGameAssistant(game.id);
+      controller.history.openGameAssistant(game.id);
+      controller.history
+          .editableMessages(useGlobalMode: false)
+          .addAll(controller.fixtureMessages!);
+      controller.history.publish();
       await tester.pumpAndSettle();
       final panel = find.byKey(const ValueKey('desktop-assistant-inspector'));
       expect(panel, findsOneWidget);
@@ -423,11 +431,11 @@ void main() {
     },
   );
   testWidgets('game mode appears in phone header', (tester) async {
-    final controller = _Controller(_Speech());
+    final controller = _createWorkspace(_Speech());
     await _mount(tester, controller);
-    controller.openGameAssistant(controller.games.first.id);
+    controller.history.openGameAssistant(controller.games.first.id);
     await tester.pump();
-    final label = controller.allowSmartSupplement(useGlobalMode: false)
+    final label = controller.history.allowSmartSupplement(useGlobalMode: false)
         ? controller.copy.smartSupplementLabel
         : controller.copy.knowledgeOnlyLabel;
     expect(find.text(label), findsWidgets);
@@ -436,7 +444,7 @@ void main() {
   testWidgets(
     'wide Markdown citation keeps the composer mounted and clears on session change',
     (tester) async {
-      final controller = _Controller(_Speech());
+      final controller = _createWorkspace(_Speech());
       const path = 'docs/rulebook_cn.md';
       controller.references = [
         _resource(
@@ -445,7 +453,7 @@ void main() {
           DesktopLibraryResourceFormat.markdown,
         ),
       ];
-      controller.history = [
+      controller.fixtureMessages = [
         ChatMessage(
           id: 'inline-reference',
           role: ChatRole.assistant,
@@ -499,7 +507,10 @@ void main() {
       expect(find.byType(MarkdownDocumentScreen), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(controller.openGameAssistant(controller.games.first.id), isTrue);
+      expect(
+        controller.history.openGameAssistant(controller.games.first.id),
+        isTrue,
+      );
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('assistant-rule-document-preview')),
@@ -512,14 +523,14 @@ void main() {
     tester,
   ) async {
     final ai = _ModelDiscoveryAi();
-    final controller = _Controller(_Speech(), ai: ai);
-    controller.configureAccountAi('user-a');
+    final controller = _createWorkspace(_Speech(), ai: ai);
+    controller.ai.configureAccountAi('user-a');
     expect(ai.requests, hasLength(1));
     await _mount(tester, controller, desktop: true);
     expect(ai.requests, hasLength(1));
     ai.requests.single.completeError(StateError('offline'));
     await tester.pumpAndSettle();
-    expect(controller.availableAiModels, hasLength(1));
+    expect(controller.ai.availableAiModels, hasLength(1));
     await tester.tap(find.byKey(const ValueKey('desktop-model-selector')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -529,7 +540,7 @@ void main() {
       AiModel(id: 'gpt-6.1-sol'),
     ]);
     await tester.pumpAndSettle();
-    expect(controller.hasLoadedAiModelCatalog, isTrue);
+    expect(controller.ai.hasLoadedAiModelCatalog, isTrue);
     expect(
       find.byKey(const ValueKey('desktop-model-option-gpt-5.6')),
       findsOneWidget,
@@ -548,8 +559,8 @@ void main() {
       return true;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final controller = _Controller(_Speech());
-    controller.history = [
+    final controller = _createWorkspace(_Speech());
+    controller.fixtureMessages = [
       ChatMessage(
         id: 'web-citation',
         role: ChatRole.assistant,
@@ -575,18 +586,24 @@ void main() {
   testWidgets(
     'knowledge-only mode binds the current game and switching it off restores smart mode',
     (tester) async {
-      final controller = _Controller(_Speech());
+      final controller = _createWorkspace(_Speech());
       await _mount(tester, controller);
-      expect(controller.assistantKnowledgeAvailable, isTrue);
-      await controller.setAllowSmartSupplement(false, useGlobalMode: true);
-      expect(controller.globalUseCurrentGameKnowledge, isTrue);
+      expect(controller.history.assistantKnowledgeAvailable, isTrue);
+      await controller.history.setAllowSmartSupplement(
+        false,
+        useGlobalMode: true,
+      );
+      expect(controller.history.globalUseCurrentGameKnowledge, isTrue);
       expect(
         await PreferencesService().loadGlobalUseCurrentGameKnowledge(),
         isTrue,
       );
-      await controller.setGlobalUseCurrentGameKnowledge(false);
-      expect(controller.globalUseCurrentGameKnowledge, isFalse);
-      expect(controller.allowSmartSupplement(useGlobalMode: true), isTrue);
+      await controller.history.setGlobalUseCurrentGameKnowledge(false);
+      expect(controller.history.globalUseCurrentGameKnowledge, isFalse);
+      expect(
+        controller.history.allowSmartSupplement(useGlobalMode: true),
+        isTrue,
+      );
     },
   );
 
@@ -594,7 +611,7 @@ void main() {
     testWidgets(
       'citations open PDF page and evidence opens Markdown desktop=$narrowDesktop',
       (tester) async {
-        final controller = _Controller(_Speech());
+        final controller = _createWorkspace(_Speech());
         controller.references = [
           _resource(
             'rules',
@@ -607,7 +624,7 @@ void main() {
             DesktopLibraryResourceFormat.markdown,
           ),
         ];
-        controller.history = [
+        controller.fixtureMessages = [
           ChatMessage(
             id: 'cited',
             role: ChatRole.assistant,
@@ -688,34 +705,42 @@ void main() {
 
 Future<void> _mount(
   WidgetTester tester,
-  _Controller controller, {
+  ProviderContainer controller, {
   bool desktop = false,
   Size? size,
   double scale = 1,
 }) async {
   addTearDown(controller.dispose);
-  await tester.runAsync(controller.reloadGames);
-  controller.openGlobalAssistant();
+  await tester.runAsync(controller.catalog.reloadGames);
+  controller.history.openGlobalAssistant();
+  controller.read(assistantServicesProvider).speechAvailable = true;
+  controller.history
+      .editableMessages(useGlobalMode: true)
+      .addAll(controller.fixtureMessages ?? []);
+  controller.history.publish();
   await tester.binding.setSurfaceSize(
     size ?? (desktop ? const Size(1280, 800) : const Size(390, 844)),
   );
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
-    MaterialApp(
-      theme: AppTheme.buildTheme(controller.palette),
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(
-          textScaler: TextScaler.linear(scale),
-          disableAnimations: true,
+    UncontrolledProviderScope(
+      container: controller,
+      child: MaterialApp(
+        theme: AppTheme.buildTheme(controller.palette),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(scale),
+            disableAnimations: true,
+          ),
+          child: RepaintBoundary(
+            key: const ValueKey('assistant-interaction-capture'),
+            child: child!,
+          ),
         ),
-        child: RepaintBoundary(
-          key: const ValueKey('assistant-interaction-capture'),
-          child: child!,
-        ),
+        home: desktop
+            ? Scaffold(body: DesktopAssistantPane())
+            : AssistantChatScreen(useGlobalMode: true),
       ),
-      home: desktop
-          ? Scaffold(body: DesktopAssistantPane(controller: controller))
-          : AssistantChatScreen(controller: controller, useGlobalMode: true),
     ),
   );
   await tester.pumpAndSettle();
@@ -755,27 +780,32 @@ DesktopLibraryResource _resource(
   isRemote: false,
 );
 
-class _Controller extends AppController {
-  _Controller(_Speech speech, {AiService? ai})
-    : super(
-        preferencesService: PreferencesService(),
-        aiService: ai ?? _Ai(),
-        gameManifestService: FixtureGameManifestService(),
-        remoteAssetService: _Assets(),
-        speechService: speech,
-        ttsService: NoopStopTts(),
-        conversationStore: _Store(),
-      );
-  List<ChatMessage>? history;
+ProviderContainer _createWorkspace(_Speech speech, {AiService? ai}) =>
+    createTestWorkspace(
+      preferencesService: PreferencesService(),
+      aiService: ai ?? _Ai(),
+      gameManifestService: FixtureGameManifestService(),
+      remoteAssetService: _Assets(),
+      providerOverrides: [
+        libraryResourcesProvider.overrideWith(_References.new),
+      ],
+      speechService: speech,
+      ttsService: NoopStopTts(),
+      conversationStore: _Store(),
+    );
+
+extension _ControllerFixture on ProviderContainer {
+  List<ChatMessage>? get fixtureMessages =>
+      (resources as _References).fixtureMessages;
+  set fixtureMessages(List<ChatMessage>? messages) =>
+      (resources as _References).fixtureMessages = messages;
+  set references(List<DesktopLibraryResource> items) =>
+      (resources as _References).references = items;
+}
+
+class _References extends LibraryResources {
+  List<ChatMessage>? fixtureMessages;
   List<DesktopLibraryResource>? references;
-  @override
-  bool get speechAvailable => true;
-  @override
-  UnmodifiableListView<ChatMessage> messagesForContext({
-    required bool useGlobalMode,
-  }) => history == null
-      ? super.messagesForContext(useGlobalMode: useGlobalMode)
-      : UnmodifiableListView(history!);
   @override
   List<DesktopLibraryResource> get libraryResources =>
       references ?? super.libraryResources;

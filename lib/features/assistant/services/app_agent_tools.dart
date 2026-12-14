@@ -4,17 +4,30 @@ import 'dart:convert';
 import 'package:app_ai_assistant/logic.dart'
     show AgentTool, AgentToolDispatcher, AgentToolHandler, AgentToolResult;
 import 'package:crypto/crypto.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/state/app_controller.dart';
+import '../../../app/state/workspace_lifecycle.dart';
 import '../../../core/localization/app_language.dart';
 import '../../../ui/shared/assistant/agent_write_confirmation.dart';
 import '../../../ui/shared/ranking_navigation.dart';
 import '../../community/models/game_comment.dart';
 import '../../community/services/game_comments_service.dart';
+import '../../community/state/game_comments_provider.dart';
 import '../../games/models/game_info.dart';
-import '../../identity/services/account_service.dart';
+import '../../games/state/browsing_history_provider.dart';
+import '../../games/state/catalog_provider.dart';
+import '../../games/state/favorites_provider.dart';
+import '../../games/state/rankings_provider.dart';
+import '../../identity/state/auth_session_provider.dart';
+import '../../library/models/asset_source_config.dart';
 import '../../library/services/remote_asset_service.dart';
+import '../../library/state/library_source_provider.dart';
+import '../../library/state/service_connectivity_provider.dart';
+import '../models/ai_conversation.dart';
 import '../models/chat_message.dart';
+import '../state/ai_run_provider.dart';
+import '../state/conversations_provider.dart';
+
 import 'ag_ui_conversation.dart';
 import 'app_navigation_intent.dart';
 import 'app_query_tools.dart';
@@ -22,18 +35,63 @@ import 'app_write_tools.dart';
 import 'rule_evidence_client.dart';
 import 'rule_knowledge_retriever.dart';
 
+final appAgentToolContextProvider = Provider(AppAgentToolContext._);
+
+/// A tool receives only the queries and commands used by its handlers.
+/// Recheck the live account and run on both sides of any confirmation.
+final class AppAgentToolContext {
+  AppAgentToolContext._(this._ref);
+  final Ref _ref;
+  List<GameInfo> get games => _ref.read(catalogSnapshotProvider);
+  bool get hasGames => games.isNotEmpty;
+  GameInfo get selectedGame => _ref.read(selectedGameProvider);
+  LibraryLoadState get catalogState =>
+      _ref.read(catalogProvider.notifier).gameCatalogLoadState;
+  Favorites get favorites => _ref.read(favoritesProvider.notifier);
+  Rankings get rankings => _ref.read(rankingsProvider);
+  RecentGames get recent => _ref.read(recentGamesProvider.notifier);
+  GameCommentsService? get comments => _ref.read(commentsControllerProvider);
+  AiConversation? get selectedConversation =>
+      _ref.read(conversationListProvider).selectedConversation;
+  bool get globalUseCurrentGameKnowledge =>
+      _ref.read(conversationListProvider).globalUseCurrentGameKnowledge;
+  List<AssetSourceConfig> get assetSources =>
+      _ref.read(serviceConnectivityProvider.notifier).assetSourceConfigs;
+  bool isCurrentAgentRun(String? id, {String? messageId}) =>
+      _ref.mounted &&
+      _ref
+          .read(aiRunControllerProvider)
+          .isCurrentAgentRun(id, messageId: messageId);
+  void Function()? openAssistant(String source, String? gameId) =>
+      isCurrentAgentRun(source)
+      ? _ref
+            .read(conversationListProvider)
+            .openAssistantFromAgent(source, gameId: gameId)
+      : null;
+
+  String? get accountScope {
+    if (!_ref.mounted || _ref.read(workspaceIdentityUnavailableProvider)) {
+      return null;
+    }
+    final scope = _ref.read(authSessionProvider).scopeKey;
+    return scope == _ref.read(activeAccountScopeProvider).scopeKey
+        ? scope
+        : null;
+  }
+}
+
 AgentToolDispatcher bindAppAgentTools({
-  required AppController controller,
-  required AccountService account,
+  required AppAgentToolContext context,
   required RankingNavigation navigation,
   required AgentWriteConfirmation confirmation,
-  required String? Function() accountScope,
+  required bool Function() accountReady,
   required String conversation,
   required String prompt,
   required AppLanguage language,
   required List<ChatMessage> history,
   required RemoteAssetService remoteAssets,
 }) {
+  String? accountScope() => accountReady() ? context.accountScope : null;
   final scope = accountScope();
   final userMessage = history.reversed
       .where(
@@ -45,22 +103,22 @@ AgentToolDispatcher bindAppAgentTools({
   bool current() =>
       scope != null &&
       scope == accountScope() &&
-      controller.isCurrentAgentRun(conversation, messageId: userMessage?.id);
+      context.isCurrentAgentRun(conversation, messageId: userMessage?.id);
 
   final queries = AppQueryTools(
     catalog: () =>
-        controller.hasGames ||
-            controller.gameCatalogLoadState == LibraryLoadState.empty
-        ? controller.games
+        context.hasGames || context.catalogState == LibraryLoadState.empty
+        ? context.games
         : null,
-    rankings: () =>
-        controller.favoriteRankingHasData ? controller.favoriteRankings : null,
+    rankings: () => context.rankings.favoriteRankingHasData
+        ? context.rankings.favoriteRankings
+        : null,
     favorites: () =>
-        controller.favoriteRankingSourceReady &&
-            (controller.hasGames || controller.favoriteCount == 0)
-        ? controller.favoriteGames
+        context.rankings.favoriteRankingSourceReady &&
+            (context.hasGames || context.favorites.favoriteCount == 0)
+        ? context.favorites.favoriteGames
         : null,
-    isCurrentRun: controller.isCurrentAgentRun,
+    isCurrentRun: context.isCurrentAgentRun,
     accountScope: accountScope,
   );
 
@@ -71,12 +129,12 @@ AgentToolDispatcher bindAppAgentTools({
     final resolved =
         id ??
         (name == null
-            ? controller.selectedConversation?.gameId ??
-                  (controller.globalUseCurrentGameKnowledge
-                      ? controller.selectedGame.id
+            ? context.selectedConversation?.gameId ??
+                  (context.globalUseCurrentGameKnowledge
+                      ? context.selectedGame.id
                       : navigation.gameId)
-            : AppNavigationIntent.resolveGameId(name, controller.games));
-    return controller.games.where((game) => game.id == resolved).firstOrNull;
+            : AppNavigationIntent.resolveGameId(name, context.games));
+    return context.games.where((game) => game.id == resolved).firstOrNull;
   }
 
   AgentTool bind(
@@ -177,21 +235,29 @@ AgentToolDispatcher bindAppAgentTools({
       }
       return navigationReceipt(
         await navigation.openPage(
-          controller,
           intent,
-          conversation,
           abort,
+          game: game,
+          canPresent: () =>
+              context.isCurrentAgentRun(
+                conversation,
+                messageId: userMessage?.id,
+              ) &&
+              (!intent.needsGame ||
+                  (game != null &&
+                      context.games.any((current) => current.id == game.id))),
+          prepareAssistant: () => context.openAssistant(conversation, game?.id),
           focusSearch: destination == 'focus_search',
         ),
       );
     }),
     bind('get_current_page', {}, (_, _) async {
       final id =
-          controller.selectedConversation?.gameId ??
-          (controller.globalUseCurrentGameKnowledge
-              ? controller.selectedGame.id
+          context.selectedConversation?.gameId ??
+          (context.globalUseCurrentGameKnowledge
+              ? context.selectedGame.id
               : navigation.gameId);
-      final game = controller.games.where((item) => item.id == id).firstOrNull;
+      final game = context.games.where((item) => item.id == id).firstOrNull;
       return AgentToolResult.success(
         'data_read',
         data: {
@@ -208,19 +274,19 @@ AgentToolDispatcher bindAppAgentTools({
       paging,
       (args, _) async => page(
         args,
-        controller.recentlyViewedGames.map(queries.summary).toList(),
+        context.recent.recentlyViewedGames.map(queries.summary).toList(),
         'recently_viewed',
       ),
     ),
     bind('get_vote_results', paging, (args, _) async {
-      if (!controller.gameVotes.hasCachedRemoteCounts) {
+      if (!context.rankings.gameVotes.hasCachedRemoteCounts) {
         return const AgentToolResult.failure('vote_totals_unavailable');
       }
       return page(args, [
-        for (final game in controller.nationalDayGames)
+        for (final game in context.rankings.nationalDayGames)
           {
             ...queries.summary(game),
-            'votes': controller.gameVotes.count(game.slug),
+            'votes': context.rankings.gameVotes.count(game.slug),
           },
       ], 'last_synced_event_ballot_plus_local_selection');
     }),
@@ -229,7 +295,7 @@ AgentToolDispatcher bindAppAgentTools({
       if (game == null) {
         return const AgentToolResult.failure('game_not_found_or_ambiguous');
       }
-      final comments = account.comments;
+      final comments = context.comments;
       if (comments == null) {
         return const AgentToolResult.failure('comments_unavailable');
       }
@@ -273,7 +339,7 @@ AgentToolDispatcher bindAppAgentTools({
           final chunks = await retriever.retrieveForQuery(
             game: game,
             query: args['query'] as String,
-            assetSourceConfigs: controller.assetSourceConfigs,
+            assetSourceConfigs: context.assetSources,
             remoteAssetService: remoteAssets,
           );
           if (!current()) return const AgentToolResult.failure('cancelled');
@@ -331,7 +397,7 @@ AgentToolDispatcher bindAppAgentTools({
           if (game == null) {
             return const AgentToolResult.failure('game_not_found_or_ambiguous');
           }
-          final matchingTitles = controller.games.where(
+          final matchingTitles = context.games.where(
             (candidate) => authorizesAgentWrite(
               kind,
               prompt: prompt,
@@ -351,7 +417,7 @@ AgentToolDispatcher bindAppAgentTools({
               )) {
             return const AgentToolResult.failure('user_authorization_required');
           }
-          final comments = account.comments;
+          final comments = context.comments;
           if ((kind == AppWriteKind.comment ||
                   kind == AppWriteKind.deleteComment) &&
               comments?.canWrite != true) {
@@ -379,17 +445,18 @@ AgentToolDispatcher bindAppAgentTools({
           bool allowed() => !stopped && current();
           bool onBallot() =>
               !kind.isVote ||
-              controller.nationalDayList.slugs.contains(game.slug);
+              context.rankings.nationalDayList.slugs.contains(game.slug);
           if (!onBallot()) {
             return const AgentToolResult.failure('not_on_ballot');
           }
-          if (kind == AppWriteKind.addFavorite && controller.isFavorite(game) ||
+          if (kind == AppWriteKind.addFavorite &&
+                  context.favorites.isFavorite(game) ||
               kind == AppWriteKind.removeFavorite &&
-                  !controller.isFavorite(game) ||
+                  !context.favorites.isFavorite(game) ||
               kind == AppWriteKind.castVote &&
-                  controller.gameVotes.hasVoted(game.slug) ||
+                  context.rankings.gameVotes.hasVoted(game.slug) ||
               kind == AppWriteKind.withdrawVote &&
-                  !controller.gameVotes.hasVoted(game.slug)) {
+                  !context.rankings.gameVotes.hasVoted(game.slug)) {
             return const AgentToolResult.success('already_in_requested_state');
           }
           if (kind.requiresConfirmation) {
@@ -412,15 +479,23 @@ AgentToolDispatcher bindAppAgentTools({
           bool canSave() => allowed() && onBallot();
           final (saved, code) = switch (kind) {
             AppWriteKind.addFavorite => (
-              await controller.setFavorite(game, true, stillAllowed: canSave),
+              await context.favorites.setFavorite(
+                game,
+                true,
+                stillAllowed: canSave,
+              ),
               'favorite_saved_locally',
             ),
             AppWriteKind.removeFavorite => (
-              await controller.setFavorite(game, false, stillAllowed: canSave),
+              await context.favorites.setFavorite(
+                game,
+                false,
+                stillAllowed: canSave,
+              ),
               'favorite_removed_locally',
             ),
             AppWriteKind.castVote => (
-              await controller.gameVotes.setVote(
+              await context.rankings.gameVotes.setVote(
                 game.slug,
                 true,
                 stillAllowed: canSave,
@@ -428,7 +503,7 @@ AgentToolDispatcher bindAppAgentTools({
               'vote_saved_locally',
             ),
             AppWriteKind.withdrawVote => (
-              await controller.gameVotes.setVote(
+              await context.rankings.gameVotes.setVote(
                 game.slug,
                 false,
                 stillAllowed: canSave,
@@ -437,7 +512,7 @@ AgentToolDispatcher bindAppAgentTools({
             ),
             AppWriteKind.comment ||
             AppWriteKind.deleteComment => await () async {
-              if (!identical(comments, account.comments) || !canSave()) {
+              if (!identical(comments, context.comments) || !canSave()) {
                 return (false, 'cancelled');
               }
               final key = sha256

@@ -3,11 +3,11 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:webdav_settings/webdav_settings.dart';
 
-import '../../../app/state/app_controller.dart';
 import '../../assistant/models/ai_api_config.dart';
+import '../../assistant/state/ai_config_provider.dart';
+import '../../identity/state/account_runtime.dart';
 import '../../library/services/board_game_remote_layout.dart';
 import '../models/configuration_transfer.dart';
-import '../../identity/services/account_service.dart';
 
 abstract interface class ConfigurationTransferJournal {
   Future<Map<String, dynamic>?> read();
@@ -45,13 +45,13 @@ class SecureConfigurationTransferJournal
 /// Secrets in rollback snapshots use the existing secure-storage dependency.
 class SettingsTransferService {
   SettingsTransferService({
-    required this.controller,
+    required this.aiSettings,
     this.webDav,
     this.account,
     ConfigurationTransferJournal? journal,
   }) : journal = journal ?? const SecureConfigurationTransferJournal();
-  final AccountService? account;
-  final AppController controller;
+  final AccountRuntime? account;
+  final AiConfig aiSettings;
   final WebDavSettingsController? webDav;
   final ConfigurationTransferJournal journal;
   bool _busy = false;
@@ -119,7 +119,7 @@ class SettingsTransferService {
       snapshot = {
         'version': 1,
         'committed': false,
-        if (ai != null) 'ai': controller.aiApiConfig.toMap(),
+        if (ai != null) 'ai': aiSettings.aiApiConfig.toMap(),
         if (dav != null) 'webdav': _davMap(webDav!.saved),
       };
       await journal.write(snapshot);
@@ -136,7 +136,7 @@ class SettingsTransferService {
       }
       // Last write publishes the new model while preserving any running reply.
       if (ai != null) {
-        await controller.saveAiApiConfig(
+        await aiSettings.saveAiApiConfig(
           ai,
           forNextRun: true,
           rememberPreset: false,
@@ -186,7 +186,7 @@ class SettingsTransferService {
       final values = Map<String, dynamic>.from(
         snapshot['ai'] as Map,
       ).map((key, value) => MapEntry(key, value as String));
-      await controller.saveAiApiConfig(
+      await aiSettings.saveAiApiConfig(
         ConfigurationTransfer.aiConfig(values, validate: false),
         forNextRun: true,
         rememberPreset: false,

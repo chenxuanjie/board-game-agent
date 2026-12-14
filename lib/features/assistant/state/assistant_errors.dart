@@ -1,0 +1,260 @@
+part of 'ai_run_provider.dart';
+
+extension AssistantErrors on AiRunController {
+  String _safeStatusError(Object error) {
+    return AiErrorPresentation.from(error, language: language).message;
+  }
+
+  String _streamFailureReason(
+    BoardGameAiStreamEvent event, {
+    String? fallback,
+  }) {
+    final String value = (event.errorMessage ?? fallback ?? '').trim();
+    if (value.isEmpty) {
+      return language == AppLanguage.zhHans
+          ? '服务暂时不可用'
+          : 'The service is temporarily unavailable';
+    }
+    if (value.startsWith('模型不可用') ||
+        value.startsWith('服务商暂时不可用') ||
+        value.startsWith('网络请求超时') ||
+        value.startsWith('网络连接不可用') ||
+        value.startsWith('鉴权失败') ||
+        value.startsWith('服务返回格式无法解析')) {
+      return value;
+    }
+    return AiErrorPresentation.from(value, language: language).message;
+  }
+
+  int _runAttemptCount(_ChatGenerationState generation) {
+    int attempts = 1;
+    for (final AiRunEvent event in generation.runEvents) {
+      final int reported = event.attempt ?? 0;
+      if (reported > attempts) attempts = reported;
+    }
+    return attempts;
+  }
+
+  String _failureNotice(
+    String base, {
+    required String reason,
+    required int attempts,
+    List<String> progressLines = const <String>[],
+    bool partialOutputRetained = false,
+  }) {
+    final String attemptText = language == AppLanguage.zhHans
+        ? '尝试 $attempts 次'
+        : 'Attempted $attempts time${attempts == 1 ? '' : 's'}';
+    final String reasonText = language == AppLanguage.zhHans
+        ? '失败原因：$reason'
+        : 'Reason: $reason';
+    final List<String> lines = <String>['$base\n$reasonText · $attemptText'];
+    if (partialOutputRetained) {
+      lines.add(
+        language == AppLanguage.zhHans
+            ? '已保留已生成的部分答案，可点击重试继续。'
+            : 'The generated partial answer was kept. Retry to continue.',
+      );
+    }
+    if (progressLines.isNotEmpty) {
+      lines.add(
+        '${language == AppLanguage.zhHans ? '已确认进度：' : 'Confirmed progress:'}\n'
+        '${progressLines.join('\n')}',
+      );
+    }
+    return lines.join('\n');
+  }
+
+  /// Builds user-readable progress from validated stage results only.
+  ///
+  /// Raw JSON, tool arguments and partial structured output are intentionally
+  /// excluded. This preserves useful work after a failed run without making
+  /// an unvalidated intermediate response look like an answer. The summary
+  /// line is followed by every validated source and citation detail so a
+  /// failed run does not hide work that was already confirmed.
+  List<String> _confirmedProgressLines(
+    _ChatGenerationState generation, {
+    AiRunResult? runResult,
+  }) {
+    final List<AiStageResult> stageResults = <AiStageResult>[];
+    if (runResult != null) {
+      stageResults.addAll(runResult.stages);
+    }
+    if (stageResults.isEmpty) {
+      for (final AiRunEvent event in generation.runEvents) {
+        final AiStageResult? result = event.stageResult;
+        if (event.type != AiRunEventType.stageCompleted || result == null) {
+          continue;
+        }
+        stageResults.add(result);
+      }
+    }
+
+    final Map<String, AiStageResult> latestByStage = <String, AiStageResult>{
+      for (final AiStageResult result in stageResults) result.stageId: result,
+    };
+    final List<String> lines = <String>[];
+    void addLine(String value) {
+      final String normalized = value.trimRight();
+      if (normalized.isNotEmpty && !lines.contains(normalized)) {
+        lines.add(normalized);
+      }
+    }
+
+    for (final AiStageResult result in latestByStage.values) {
+      final String label = _progressStageLabel(result.stageId);
+      final int inspected = result.inspectedSources.length;
+      final int citations = result.citations.length;
+      switch (result.status) {
+        case AiStageStatus.answered:
+          addLine(
+            citations > 0
+                ? language == AppLanguage.zhHans
+                      ? '$label：已确认 $citations 条依据'
+                      : '$label: $citations verified references'
+                : language == AppLanguage.zhHans
+                ? '$label：已得到阶段结果'
+                : '$label: stage result confirmed',
+          );
+        case AiStageStatus.insufficient:
+          addLine(
+            language == AppLanguage.zhHans
+                ? '$label：已检查 $inspected 份资料，未找到可直接引用的内容'
+                : '$label: checked $inspected source(s), no directly citable result',
+          );
+        case AiStageStatus.unavailable:
+          addLine(
+            language == AppLanguage.zhHans
+                ? '$label：资料暂时不可用'
+                : '$label: sources were temporarily unavailable',
+          );
+        case AiStageStatus.skipped:
+          addLine(
+            language == AppLanguage.zhHans
+                ? '$label：按当前知识范围跳过'
+                : '$label: skipped by the active knowledge scope',
+          );
+        case AiStageStatus.failed:
+        case AiStageStatus.incomplete:
+        case AiStageStatus.cancelled:
+          if (inspected == 0 && citations == 0) continue;
+          addLine(
+            citations > 0
+                ? language == AppLanguage.zhHans
+                      ? '$label：阶段未完成，但已确认 $citations 条依据'
+                      : '$label: incomplete, but $citations references were verified'
+                : language == AppLanguage.zhHans
+                ? '$label：阶段未完成，但已保留 $inspected 份已检查资料'
+                : '$label: incomplete, but $inspected inspected source(s) were kept',
+          );
+      }
+
+      // Keep the compact stage summary, then expose every confirmed item.
+      // These are already validated RuleCitation values, never raw provider
+      // payloads or unparsed structured output.
+      final bool canDescribeInspectedSources =
+          result.status != AiStageStatus.unavailable &&
+          result.status != AiStageStatus.skipped;
+      if (canDescribeInspectedSources && result.inspectedSources.isNotEmpty) {
+        addLine(
+          language == AppLanguage.zhHans
+              ? '$label：已检查 ${result.inspectedSources.length} 份资料'
+              : '$label: checked ${result.inspectedSources.length} source(s)',
+        );
+        for (final RuleCitation citation in result.inspectedSources) {
+          for (final String detail in _confirmedCitationLines(
+            citation,
+            confirmed: false,
+          )) {
+            addLine('  $detail');
+          }
+        }
+      }
+      if (result.citations.isNotEmpty) {
+        for (int index = 0; index < result.citations.length; index++) {
+          final RuleCitation citation = result.citations[index];
+          final List<String> citationLines = _confirmedCitationLines(
+            citation,
+            confirmed: true,
+            index: index + 1,
+          );
+          for (final String detail in citationLines) {
+            addLine('  $detail');
+          }
+        }
+      }
+    }
+    return List<String>.unmodifiable(lines);
+  }
+
+  /// Formats only fields that were supplied by a validated [RuleCitation].
+  ///
+  /// A source can be inspected without becoming a citation, so both kinds of
+  /// detail are retained. Missing title/page/section/quote fields are omitted
+  /// rather than replaced with guessed values.
+  List<String> _confirmedCitationLines(
+    RuleCitation citation, {
+    required bool confirmed,
+    int? index,
+  }) {
+    final List<String> lines = <String>[];
+    final String title = citation.title?.trim() ?? '';
+    final String path = citation.path?.trim() ?? '';
+    final String? label = title.isNotEmpty
+        ? title
+        : path.isNotEmpty
+        ? path.substring(path.lastIndexOf(RegExp(r'[\\/]')) + 1)
+        : null;
+    final String prefix = confirmed
+        ? language == AppLanguage.zhHans
+              ? '已确认依据${index == null ? '' : ' $index'}'
+              : 'Verified basis${index == null ? '' : ' $index'}'
+        : language == AppLanguage.zhHans
+        ? '已检查资料'
+        : 'Inspected source';
+    if (label != null && label.isNotEmpty) {
+      lines.add('$prefix：$label');
+    } else {
+      // A source ID is an internal join key, not a user-facing citation.
+      // Keep the confirmed item visible without leaking that identifier.
+      lines.add(prefix);
+    }
+    final String section = citation.section?.trim() ?? '';
+    if (section.isNotEmpty) {
+      lines.add(
+        language == AppLanguage.zhHans ? '章节：$section' : 'Section: $section',
+      );
+    }
+    if (citation.page != null) {
+      lines.add(
+        language == AppLanguage.zhHans
+            ? '页码：第 ${citation.page} 页'
+            : 'Page: ${citation.page}',
+      );
+    }
+    final String quote = citation.quote?.trim() ?? '';
+    if (quote.isNotEmpty) {
+      lines.add(language == AppLanguage.zhHans ? '引用：$quote' : 'Quote: $quote');
+    }
+    final Uri? uri = Uri.tryParse(citation.url?.trim() ?? '');
+    if (uri != null && uri.host.isNotEmpty) {
+      lines.add(
+        language == AppLanguage.zhHans
+            ? '来源：${uri.host}'
+            : 'Domain: ${uri.host}',
+      );
+    }
+    return lines;
+  }
+
+  String _progressStageLabel(String stageId) => switch (stageId) {
+    'official' => language == AppLanguage.zhHans ? '官方资料' : 'Official sources',
+    'community' =>
+      language == AppLanguage.zhHans ? '社区资料' : 'Community sources',
+    'web' => language == AppLanguage.zhHans ? '联网搜索' : 'Web search',
+    'general' ||
+    'fallback' ||
+    'answering' => language == AppLanguage.zhHans ? '回答整理' : 'Answer drafting',
+    _ => language == AppLanguage.zhHans ? '阶段 $stageId' : 'Stage $stageId',
+  };
+}

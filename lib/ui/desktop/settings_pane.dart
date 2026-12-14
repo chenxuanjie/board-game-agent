@@ -1,36 +1,40 @@
 import 'dart:async';
 
 import 'package:app_ai_assistant/model_access.dart';
-import 'package:flutter/material.dart';
+import 'package:app_core/settings_ui.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import '../../core/theme/app_motion.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:webdav_settings/webdav_settings.dart';
 
+import '../../core/localization/app_copy.dart';
+import '../../core/localization/app_language.dart';
+import '../../core/models/connectivity_status.dart';
+import '../../core/theme/app_motion.dart';
+import '../../core/theme/app_palette.dart';
+import '../../core/theme/color_scheme_option.dart';
 import '../../features/assistant/models/ai_api_config.dart';
 import '../../features/assistant/models/ai_model_policy.dart';
-import '../../core/localization/app_language.dart';
-import '../../core/theme/color_scheme_option.dart';
-import '../../core/models/connectivity_status.dart';
+import '../../features/assistant/state/ai_config_provider.dart';
+import '../../features/assistant/state/assistant_model_catalog.dart';
+import '../../features/assistant/state/voice_provider.dart';
+import '../../features/identity/state/account_runtime.dart';
+import '../../features/library/state/service_connectivity_provider.dart';
+import '../../features/settings/models/configuration_transfer.dart';
 import '../../features/settings/services/desktop_ai_settings_service.dart';
-import '../../app/state/app_controller.dart';
-import '../../core/theme/app_palette.dart';
-
-import '../shared/resource_access_summary.dart';
-import '../shared/account_scope.dart';
+import '../../features/settings/services/settings_transfer_service.dart';
+import '../../features/settings/state/app_settings_provider.dart';
+import '../../features/settings/state/settings_transfer_provider.dart';
+import '../../features/skins/state/skin_shop_provider.dart';
 import '../shared/account_screen.dart';
+import '../shared/library_check_actions.dart';
+import '../shared/loading_action_button.dart';
+import '../shared/resource_access_summary.dart';
 import '../shared/resource_connection_screen.dart';
 import '../shared/settings_section_focus.dart';
 import '../shared/settings_transfer_screen.dart';
-import '../shared/library_check_actions.dart';
-import '../shared/loading_action_button.dart';
-import 'package:app_core/settings_ui.dart';
 import '../shared/skin_shop_screen.dart';
 import '../shared/theme_preview_miniature.dart';
-import '../../features/settings/models/configuration_transfer.dart';
-import '../../features/settings/services/settings_transfer_service.dart';
-
-import '../../core/localization/app_copy.dart';
 import 'desktop_responsive.dart';
 import 'theme.dart';
 
@@ -40,39 +44,31 @@ part 'settings/sync_about_cards.dart';
 
 enum _DesktopSettingsTab { general, ai, data, about }
 
-class DesktopSettingsPane extends StatefulWidget {
+class DesktopSettingsPane extends ConsumerStatefulWidget {
   const DesktopSettingsPane({
     super.key,
-    required this.controller,
     required this.onOpenAbout,
     this.onCheckUpdates,
-    this.webDavSettingsController,
+
     this.focusAiSettings = false,
-    this.transferService,
   });
 
-  final AppController controller;
   final bool focusAiSettings;
   final VoidCallback onOpenAbout;
   final VoidCallback? onCheckUpdates;
-  final WebDavSettingsController? webDavSettingsController;
-  final SettingsTransferService? transferService;
 
   @override
-  State<DesktopSettingsPane> createState() => _DesktopSettingsPaneState();
+  ConsumerState<DesktopSettingsPane> createState() =>
+      _DesktopSettingsPaneState();
 }
 
-class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
-  late final SettingsTransferService _transfer =
-      widget.transferService ??
-      SettingsTransferService(
-        controller: widget.controller,
-        webDav: widget.webDavSettingsController,
-      );
+class _DesktopSettingsPaneState extends ConsumerState<DesktopSettingsPane> {
+  SettingsTransferService get _transfer =>
+      ref.read(settingsTransferServiceProvider);
 
   void _importApplied() {
     if (!mounted) return;
-    final ai = widget.controller.aiApiConfig;
+    final ai = ref.read(aiConfigProvider.notifier).aiApiConfig;
     setState(() {
       _aiProvider.text = ai.name;
       _aiModel.text = ai.model;
@@ -86,7 +82,7 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
   }
 
   Widget _transferMenu(ConfigurationScope scope) {
-    final AppCopy copy = widget.controller.copy;
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
     final bool enabled = !_savingAi && !_checkingSources;
     return SettingsTransferMenu(
       service: _transfer,
@@ -115,10 +111,7 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
 
   Future<void> _openSkinShop() async {
     await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            SkinShopScreen(controller: widget.controller, desktop: true),
-      ),
+      MaterialPageRoute<void>(builder: (_) => SkinShopScreen(desktop: true)),
     );
   }
 
@@ -147,8 +140,10 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
     _activeTab = widget.focusAiSettings
         ? _DesktopSettingsTab.ai
         : _DesktopSettingsTab.general;
-    _desktopAiSettings = DesktopAiSettingsService(widget.controller);
-    final AiApiConfig config = widget.controller.aiApiConfig;
+    _desktopAiSettings = DesktopAiSettingsService(
+      ref.read(aiConfigProvider.notifier),
+    );
+    final AiApiConfig config = ref.read(aiConfigProvider.notifier).aiApiConfig;
     _aiProvider = TextEditingController(text: config.name);
     _aiModel = TextEditingController(text: config.model);
     _aiApiKey = TextEditingController(text: config.apiKey);
@@ -181,7 +176,10 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
       final String build = info.buildNumber.trim();
       return build.isEmpty ? info.version : '${info.version} ($build)';
     } catch (_) {
-      return widget.controller.copy.localized('暂不可读取', 'Unavailable');
+      return ref
+          .read(appSettingsProvider.notifier)
+          .copy
+          .localized('暂不可读取', 'Unavailable');
     }
   }
 
@@ -196,10 +194,13 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
     } catch (_) {
       if (mounted) {
         setState(
-          () => _failure = widget.controller.copy.localized(
-            '设置未能保存，请重试。',
-            'Could not save the setting. Please try again.',
-          ),
+          () => _failure = ref
+              .read(appSettingsProvider.notifier)
+              .copy
+              .localized(
+                '设置未能保存，请重试。',
+                'Could not save the setting. Please try again.',
+              ),
         );
       }
     } finally {
@@ -214,14 +215,19 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
       _failure = null;
     });
     try {
-      await widget.controller.refreshAssetAccessStatus();
+      await ref
+          .read(serviceConnectivityProvider.notifier)
+          .refreshAssetAccessStatus();
     } catch (_) {
       if (mounted) {
         setState(
-          () => _failure = widget.controller.copy.localized(
-            '资料源检测失败，请稍后重试。',
-            'Could not check resource sources. Please try again later.',
-          ),
+          () => _failure = ref
+              .read(appSettingsProvider.notifier)
+              .copy
+              .localized(
+                '资料源检测失败，请稍后重试。',
+                'Could not check resource sources. Please try again later.',
+              ),
         );
       }
     } finally {
@@ -269,10 +275,13 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _aiFeedback = widget.controller.copy.localized(
-          'AI 配置未能保存，请重试。',
-          'Could not save the AI configuration. Please try again.',
-        );
+        _aiFeedback = ref
+            .read(appSettingsProvider.notifier)
+            .copy
+            .localized(
+              'AI 配置未能保存，请重试。',
+              'Could not save the AI configuration. Please try again.',
+            );
         _aiFeedbackSucceeded = false;
       });
     } finally {
@@ -297,11 +306,11 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
       };
 
   List<_DesktopAiProviderOption> _providerOptions() {
-    final AppCopy copy = widget.controller.copy;
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
     final List<AiApiConfig> custom = <AiApiConfig>[
-      ...widget.controller.customAiPresets,
+      ...ref.read(aiConfigProvider.notifier).customAiPresets,
     ];
-    final AiApiConfig current = widget.controller.aiApiConfig;
+    final AiApiConfig current = ref.read(aiConfigProvider.notifier).aiApiConfig;
     if (current.providerPreset == AiProviderPreset.custom &&
         current.normalizedName.isNotEmpty &&
         custom.every(
@@ -363,7 +372,7 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
       _aiFeedback = null;
       _aiFeedbackSucceeded = null;
     });
-    widget.controller.invalidateAiModels();
+    ref.read(aiConfigProvider.notifier).invalidateAiModels();
   }
 
   void _invalidateAiDiscovery(String _) {
@@ -375,7 +384,7 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
       _aiFeedback = null;
       _aiFeedbackSucceeded = null;
     });
-    widget.controller.invalidateAiModels();
+    ref.read(aiConfigProvider.notifier).invalidateAiModels();
   }
 
   void _selectAiModel(String? model) {
@@ -393,157 +402,168 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.controller,
-    builder: (context, _) {
-      final SettingsKitStyle kitStyle = _desktopSettingsKitStyle(context);
-      final AppCopy copy = widget.controller.copy;
-      final List<SettingsTabSpec> tabs = <SettingsTabSpec>[
-        SettingsTabSpec(
-          id: _DesktopSettingsTab.general.name,
-          tabKey: const ValueKey<String>('desktop-settings-tab-general'),
-          panelKey: const ValueKey<String>('desktop-settings-panel-general'),
-          label: copy.localized('常规与外观', 'General & Appearance'),
-          builder: (context) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              if (AccountScope.maybeOf(context) != null) ...<Widget>[
-                SettingsGroupCard(
-                  key: ValueKey<String>(
-                    'desktop-settings-card-${copy.localized('账户', 'Account')}',
+  Widget build(BuildContext context) {
+    ref.watch(accountStatusProvider);
+    ref.watch(serviceConnectivityProvider);
+    ref.watch(voiceControllerProvider);
+    ref.watch(appSettingsProvider);
+    ref.watch(skinShopProvider);
+    ref.watch(aiConfigProvider);
+    final SettingsKitStyle kitStyle = _desktopSettingsKitStyle(context);
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
+    final List<SettingsTabSpec> tabs = <SettingsTabSpec>[
+      SettingsTabSpec(
+        id: _DesktopSettingsTab.general.name,
+        tabKey: const ValueKey<String>('desktop-settings-tab-general'),
+        panelKey: const ValueKey<String>('desktop-settings-panel-general'),
+        label: copy.localized('常规与外观', 'General & Appearance'),
+        builder: (context) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            if (ref.read(accountStatusProvider)?.actions != null) ...<Widget>[
+              SettingsGroupCard(
+                key: ValueKey<String>(
+                  'desktop-settings-card-${copy.localized('账户', 'Account')}',
+                ),
+                padding: EdgeInsets.symmetric(
+                  horizontal: kitStyle.px(24),
+                  vertical: kitStyle.px(8),
+                ),
+                children: <Widget>[
+                  AccountEntry(
+                    title: copy.localized('个人中心', 'Account details'),
                   ),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: kitStyle.px(24),
-                    vertical: kitStyle.px(8),
-                  ),
-                  children: <Widget>[
-                    AccountEntry(
-                      title: copy.localized('个人中心', 'Account details'),
-                    ),
-                  ],
-                ),
-                SizedBox(height: kitStyle.px(20)),
-              ],
-              _GeneralCard(
-                controller: widget.controller,
-                saving: _saving,
-                onLanguage: (AppLanguage language) => unawaited(
-                  _save(() => widget.controller.setLanguage(language)),
-                ),
-                onStartupUpdates: (bool enabled) => unawaited(
-                  _save(() => widget.controller.setCheckForUpdates(enabled)),
-                ),
-                onVoiceReply: (bool enabled) => unawaited(
-                  _save(() => widget.controller.setVoiceReplyEnabled(enabled)),
-                ),
+                ],
               ),
               SizedBox(height: kitStyle.px(20)),
-              _AppearanceCard(
-                controller: widget.controller,
-                saving: _saving,
-                onSelectTheme: (ColorSchemeOption scheme) => unawaited(
-                  _save(() => widget.controller.setColorScheme(scheme)),
-                ),
-              ),
-              SizedBox(height: kitStyle.px(20)),
-              _SkinShopCard(
-                controller: widget.controller,
-                onOpenShop: _openSkinShop,
-              ),
             ],
-          ),
-        ),
-        SettingsTabSpec(
-          id: _DesktopSettingsTab.ai.name,
-          tabKey: const ValueKey<String>('desktop-settings-tab-ai'),
-          panelKey: const ValueKey<String>('desktop-settings-panel-ai'),
-          label: copy.localized('AI 服务', 'AI Service'),
-          builder: (context) => SettingsSectionFocus(
-            reveal: widget.focusAiSettings,
-            child: _AiServiceCard(
-              controller: widget.controller,
-              providerOptions: _providerOptions(),
-              selectedProviderId: _aiProviderOptionId,
-              providerController: _aiProvider,
-              modelController: _aiModel,
-              apiKeyController: _aiApiKey,
-              baseUrlController: _aiBaseUrl,
-              showApiKey: _showApiKey,
-              saving: _savingAi,
-              checkStep: _aiCheckStep,
-              reasoningEffort: _aiReasoningEffort,
-              responseSpeed: _aiResponseSpeed,
-              feedback: _aiFeedback,
-              feedbackSucceeded: _aiFeedbackSucceeded,
-              onProviderChanged: _selectAiProvider,
-              onAiFieldChanged: _invalidateAiDiscovery,
-              onModelChanged: _selectAiModel,
-              onReasoningChanged: (AiReasoningEffort value) => setState(() {
-                _aiReasoningEffort = value;
-                _aiFeedback = null;
-                _aiFeedbackSucceeded = null;
-              }),
-              onSpeedChanged: (AiResponseSpeed value) => setState(() {
-                _aiResponseSpeed = value;
-                _aiFeedback = null;
-                _aiFeedbackSucceeded = null;
-              }),
-              onToggleApiKey: () => setState(() => _showApiKey = !_showApiKey),
-              onSaveAndCheck: () => unawaited(_saveAndCheckAi()),
+            _GeneralCard(
+              saving: _saving,
+              onLanguage: (AppLanguage language) => unawaited(
+                _save(
+                  () => ref
+                      .read(appSettingsProvider.notifier)
+                      .setLanguage(language),
+                ),
+              ),
+              onStartupUpdates: (bool enabled) => unawaited(
+                _save(
+                  () => ref
+                      .read(appSettingsProvider.notifier)
+                      .setCheckForUpdates(enabled),
+                ),
+              ),
+              onVoiceReply: (bool enabled) => unawaited(
+                _save(
+                  () => ref
+                      .read(voiceControllerProvider)
+                      .setVoiceReplyEnabled(enabled),
+                ),
+              ),
             ),
+            SizedBox(height: kitStyle.px(20)),
+            _AppearanceCard(
+              saving: _saving,
+              onSelectTheme: (ColorSchemeOption scheme) => unawaited(
+                _save(
+                  () => ref
+                      .read(appSettingsProvider.notifier)
+                      .setColorScheme(scheme),
+                ),
+              ),
+            ),
+            SizedBox(height: kitStyle.px(20)),
+            _SkinShopCard(onOpenShop: _openSkinShop),
+          ],
+        ),
+      ),
+      SettingsTabSpec(
+        id: _DesktopSettingsTab.ai.name,
+        tabKey: const ValueKey<String>('desktop-settings-tab-ai'),
+        panelKey: const ValueKey<String>('desktop-settings-panel-ai'),
+        label: copy.localized('AI 服务', 'AI Service'),
+        builder: (context) => SettingsSectionFocus(
+          reveal: widget.focusAiSettings,
+          child: _AiServiceCard(
+            providerOptions: _providerOptions(),
+            selectedProviderId: _aiProviderOptionId,
+            providerController: _aiProvider,
+            modelController: _aiModel,
+            apiKeyController: _aiApiKey,
+            baseUrlController: _aiBaseUrl,
+            showApiKey: _showApiKey,
+            saving: _savingAi,
+            checkStep: _aiCheckStep,
+            reasoningEffort: _aiReasoningEffort,
+            responseSpeed: _aiResponseSpeed,
+            feedback: _aiFeedback,
+            feedbackSucceeded: _aiFeedbackSucceeded,
+            onProviderChanged: _selectAiProvider,
+            onAiFieldChanged: _invalidateAiDiscovery,
+            onModelChanged: _selectAiModel,
+            onReasoningChanged: (AiReasoningEffort value) => setState(() {
+              _aiReasoningEffort = value;
+              _aiFeedback = null;
+              _aiFeedbackSucceeded = null;
+            }),
+            onSpeedChanged: (AiResponseSpeed value) => setState(() {
+              _aiResponseSpeed = value;
+              _aiFeedback = null;
+              _aiFeedbackSucceeded = null;
+            }),
+            onToggleApiKey: () => setState(() => _showApiKey = !_showApiKey),
+            onSaveAndCheck: () => unawaited(_saveAndCheckAi()),
           ),
         ),
-        SettingsTabSpec(
-          id: _DesktopSettingsTab.data.name,
-          tabKey: const ValueKey<String>('desktop-settings-tab-data'),
-          panelKey: const ValueKey<String>('desktop-settings-panel-data'),
-          label: copy.localized('资料与连接', 'Library & Connections'),
-          builder: (context) => _LibraryConnectionsCard(
-            onManageConnections: _transfer.webDav == null
-                ? null
-                : () => _editResourceConnection(),
-            controller: widget.controller,
-            settingsController: widget.webDavSettingsController,
-            checking: _checkingSources,
-            onCheckSources: _checkResourceSources,
-          ),
-        ),
-        SettingsTabSpec(
-          id: _DesktopSettingsTab.about.name,
-          tabKey: const ValueKey<String>('desktop-settings-tab-about'),
-          panelKey: const ValueKey<String>('desktop-settings-panel-about'),
-          label: kIsWeb
-              ? copy.localized('关于', 'About')
-              : copy.localized('关于与更新', 'About & Updates'),
-          builder: (context) => _AboutUpdatesCard(
-            controller: widget.controller,
-            version: _version,
-            onOpenAbout: widget.onOpenAbout,
-            onCheckUpdates: widget.onCheckUpdates ?? widget.onOpenAbout,
-          ),
-        ),
-      ];
+      ),
+      SettingsTabSpec(
+        id: _DesktopSettingsTab.data.name,
+        tabKey: const ValueKey<String>('desktop-settings-tab-data'),
+        panelKey: const ValueKey<String>('desktop-settings-panel-data'),
+        label: copy.localized('资料与连接', 'Library & Connections'),
+        builder: (context) => _LibraryConnectionsCard(
+          onManageConnections: _transfer.webDav == null
+              ? null
+              : () => _editResourceConnection(),
 
-      return SettingsKitScope(
-        style: kitStyle,
-        child: SettingsPageScaffold(
-          title: copy.localized('设置', 'Settings'),
-          tabBarKey: const ValueKey<String>('desktop-settings-tab-bar'),
-          tabs: tabs,
-          activeTabId: _activeTab.name,
-          onSelectTab: (String id) => setState(
-            () => _activeTab = _DesktopSettingsTab.values.firstWhere(
-              (_DesktopSettingsTab item) => item.name == id,
-              orElse: () => _DesktopSettingsTab.general,
-            ),
-          ),
-          headerTrailing: _transferMenu(ConfigurationScope.all),
-          saving: _saving,
-          errorMessage: _failure,
+          checking: _checkingSources,
+          onCheckSources: _checkResourceSources,
         ),
-      );
-    },
-  );
+      ),
+      SettingsTabSpec(
+        id: _DesktopSettingsTab.about.name,
+        tabKey: const ValueKey<String>('desktop-settings-tab-about'),
+        panelKey: const ValueKey<String>('desktop-settings-panel-about'),
+        label: kIsWeb
+            ? copy.localized('关于', 'About')
+            : copy.localized('关于与更新', 'About & Updates'),
+        builder: (context) => _AboutUpdatesCard(
+          version: _version,
+          onOpenAbout: widget.onOpenAbout,
+          onCheckUpdates: widget.onCheckUpdates ?? widget.onOpenAbout,
+        ),
+      ),
+    ];
+
+    return SettingsKitScope(
+      style: kitStyle,
+      child: SettingsPageScaffold(
+        title: copy.localized('设置', 'Settings'),
+        tabBarKey: const ValueKey<String>('desktop-settings-tab-bar'),
+        tabs: tabs,
+        activeTabId: _activeTab.name,
+        onSelectTab: (String id) => setState(
+          () => _activeTab = _DesktopSettingsTab.values.firstWhere(
+            (_DesktopSettingsTab item) => item.name == id,
+            orElse: () => _DesktopSettingsTab.general,
+          ),
+        ),
+        headerTrailing: _transferMenu(ConfigurationScope.all),
+        saving: _saving,
+        errorMessage: _failure,
+      ),
+    );
+  }
 }
 
 SettingsKitStyle _desktopSettingsKitStyle(BuildContext context) {

@@ -1,11 +1,13 @@
+import 'package:app_core/settings_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/platform/android_public_reminders.dart';
 import '../../features/identity/models/service_configuration.dart';
-import '../shared/account_scope.dart';
-import 'package:app_core/settings_ui.dart';
+import '../../features/identity/state/account_runtime.dart';
 
 /// Optional system-scheduled public reminders; available to guests as well.
-class AndroidPublicRemindersTile extends StatefulWidget {
+class AndroidPublicRemindersTile extends ConsumerStatefulWidget {
   const AndroidPublicRemindersTile({
     super.key,
     required this.checkUpdates,
@@ -16,11 +18,12 @@ class AndroidPublicRemindersTile extends StatefulWidget {
   final bool isChinese;
   final bool compact;
   @override
-  State<AndroidPublicRemindersTile> createState() =>
+  ConsumerState<AndroidPublicRemindersTile> createState() =>
       _AndroidPublicRemindersTileState();
 }
 
-class _AndroidPublicRemindersTileState extends State<AndroidPublicRemindersTile>
+class _AndroidPublicRemindersTileState
+    extends ConsumerState<AndroidPublicRemindersTile>
     with WidgetsBindingObserver {
   bool _enabled = false, _allowed = false, _busy = true, _changing = false;
   int _generation = 0;
@@ -65,7 +68,12 @@ class _AndroidPublicRemindersTileState extends State<AndroidPublicRemindersTile>
   Future<void> _change(bool enabled) async {
     if (_busy) return;
     final origin =
-        AccountScope.maybeOf(context)?.serviceConfiguration?.origin ??
+        ref
+            .read(accountStatusProvider)
+            ?.actions
+            .connection
+            .configuration
+            ?.origin ??
         Uri.parse(ServiceConfiguration.defaultUpdateOrigin);
     ++_generation;
     setState(() {
@@ -114,6 +122,8 @@ class _AndroidPublicRemindersTileState extends State<AndroidPublicRemindersTile>
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(accountStatusProvider);
+
     final bool permissionDenied = _enabled && !_allowed;
     final Widget? subtitleWidget = widget.compact
         ? (permissionDenied

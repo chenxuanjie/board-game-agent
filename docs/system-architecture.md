@@ -2,19 +2,24 @@
 
 [返回 README](../README.md) · [系统全景](#system) · [跨应用分工](assistant-ag-ui.md#shared-agent) · [助手现状](#assistant-current) · [交互与验收](#assistant-target)
 
-更新于 2026-12-13。三张图分别展示系统全景、助手状态归属和发送与重试流程。Web 构建与部署流程另见 [Web 交付说明](web-ghcr.md)。
+更新于 2026-12-14。三张图分别展示系统全景、助手状态归属和发送与重试流程。Web 构建与部署流程另见 [Web 交付说明](web-ghcr.md)。
 
 <a id="system"></a>
 ## 1. 当前系统全景
 
-[main.dart](../lib/main.dart) 创建应用控制器、配置服务并选择界面。桌面、手机和空间影院共用同一个 [AppController](../lib/app/state/app_controller.dart)。下图的箭头表示调用方向。
+[main.dart](../lib/main.dart) 调用 [createWorkspace](../lib/app/state/app_bootstrap.dart) 创建根容器，通过 [bindAccount](../lib/features/identity/state/account_runtime.dart) 接入账号。桌面、手机和空间影院在同一个 `UncontrolledProviderScope` 内读取业务状态。[应用根组件](../lib/app/board_game_agent_app.dart) 等待工作区排空后释放容器。
 
 ```mermaid
 flowchart TD
-    UI["Flutter 界面 · 桌面 / 手机 / 空间影院"] --> App["AppController · 应用状态与操作入口"]
-    App --> Library["目录与资料读取"]
-    App --> Personal["账号与个人数据"]
-    App --> AI["BoardGameAiService · 规则问答"]
+    Entry["main.dart"] --> Root["ProviderContainer · 应用根作用域"]
+    Root --> Startup["AppBootstrap · 启动、恢复与关闭"]
+    Root --> UI["Flutter 界面 · 桌面 / 手机 / 空间影院"]
+    UI --> Library["游戏目录与资料 Provider"]
+    UI --> Personal["账号、个人数据和同步 Provider"]
+    UI --> Assistant["会话、生成与语音 Provider"]
+    Personal --> Lifecycle["WorkspaceLifecycleCoordinator · 切换和回刷"]
+    Lifecycle -->|取消任务、排空写入、激活新账号| Assistant
+    Assistant --> AI["BoardGameAiService · 规则问答"]
     Library --> Catalog["公开目录 API 与资源缓存"]
     Personal --> Store["登录用户的 PowerSync 本机库"]
     Store --> Sync["应用 API 上传与 PowerSync 同步"]
@@ -31,7 +36,7 @@ flowchart TD
 
 | 要了解的问题 | 从哪里看 |
 | --- | --- |
-| 桌游列表和规则书从哪里来？ | [目录恢复](../lib/app/state/app_controller/catalog.dart) 读取已发布目录，[RemoteAssetService](../lib/features/library/services/remote_asset_service.dart) 按需读取和校验资源。游客也能浏览[公开资料](catalog-client.md)。 |
+| 桌游列表和规则书从哪里来？ | [目录恢复](../lib/features/games/state/catalog_provider.dart) 读取已发布目录，[RemoteAssetService](../lib/features/library/services/remote_asset_service.dart) 按需读取和校验资源。游客也能浏览[公开资料](catalog-client.md)。 |
 | 会话保存在哪里？ | [ConversationStore](../lib/features/assistant/services/conversation_store.dart) 将游客会话保存在本机文件或浏览器存储中。登录后通过 [BoardPersonalStore](../lib/features/identity/services/board_personal_store.dart) 读写个人库。本机提交与远端同步分开进行。 |
 | 模型请求走哪条路？ | [BoardGameAiService](../lib/features/assistant/services/board_game_ai_service.dart) 根据回答模式、资料和模型配置选择路径。账号模型走 [AG-UI](assistant-ag-ui.md)，自带密钥的请求在 Web 上经[同源代理](web-ai.md)转发，原生端使用应用 HTTP 客户端。 |
 
@@ -40,7 +45,7 @@ flowchart TD
 
 本节的 `AssistantWorkspace` 是桌游应用内的界面逻辑。小车使用的同名类来自公共包。两端共用协议层、会话交互状态和聊天界面组件。桌游控制器继承公共包的 `AssistantSessionState`，小车的公共工作区持有这个类的实例。两端还共用[可选服务](assistant-ag-ui.md#shared-services)，保留自己的数据库和业务规则。详见[阶段 2 的边界和验收](assistant-ag-ui.md#session-state)。
 
-[AppController](../lib/app/state/app_controller.dart) 持有 [AssistantSessionController](../lib/app/state/assistant_session_controller.dart)，与 [BrowseSession](../lib/app/state/browse_session.dart) 同级。桌面、空间影院和手机通过 [ensureAssistantSession](../lib/app/state/app_controller/assistant.dart) 返回当前会话。没有可用会话时，助手在账号切换完成后创建未保存的通用草稿。切换宽窄屏、返回首页或浏览其他桌游时，原会话和生成任务继续存在。桌游会话按绑定的游戏回答，通用会话开启“参考当前桌游资料”后，下一轮提问才使用新浏览的桌游。切换或新建会话后，原会话在应用内继续生成。不同会话可以同时提问，同一会话一次只生成一条回复。每次请求按发出时的会话 ID 保存回答，只有当前选中的会话可以触发自动朗读。退出应用或切换账号会终止仍在运行的请求。
+[assistantSessionProvider](../lib/features/assistant/state/assistant_session_provider.dart) 管理 `AssistantSessionController`，与 [BrowseSession](../lib/app/state/browse_session.dart) 分开保存聊天和浏览状态。桌面、空间影院和手机通过 [ensureAssistantSession](../lib/features/assistant/state/conversations_provider.dart) 确保当前会话可用。没有可用会话时，助手在账号切换完成后创建未保存的通用草稿。切换宽窄屏、返回首页或浏览其他桌游时，原会话和生成任务继续存在。桌游会话按绑定的游戏回答，通用会话开启“参考当前桌游资料”后，下一轮提问才使用新浏览的桌游。切换或新建会话后，原会话在应用内继续生成。不同会话可以同时提问，同一会话一次只生成一条回复。每次请求按发出时的会话 ID 保存回答，只有当前选中的会话可以触发自动朗读。退出应用或切换账号会终止仍在运行的请求。
 
 ```mermaid
 flowchart TD
@@ -54,12 +59,15 @@ flowchart TD
     Session -->|继承| Shared["app_ai_assistant · AssistantSessionState<br/>草稿、选区、阅读位置、听写与搜索"]
     Car["小车 · 公共 AssistantWorkspace"] -->|持有| Shared
     History["会话历史 / 通知定位"] --> Session
-    App["AppController<br/>当前会话、消息、生成任务"] -->|持有并同步选择| Session
-    Session -->|发送、重试、取消、会话操作| App
-    App --> Catalog["AssistantModelCatalog · 模型列表"]
-    App --> HistoryStore["BoardHistoryStorage · 会话增量和本机快照"]
+    Binding -->|订阅| HistoryState["conversationListProvider · 历史与选择"]
+    HistoryState -->|同步选择| Session
+    Session -->|会话操作| HistoryState
+    Session -->|发送、重试、取消| Runs["aiRunControllerProvider · 生成任务"]
+    Runs --> Catalog["AssistantModelCatalog · 模型列表"]
+    Runs -->|提交消息| HistoryState
+    HistoryState --> HistoryStore["BoardHistoryStorage · 会话增量和本机快照"]
     HistoryStore --> Save["ConversationStore · 个人库或游客存储"]
-    App --> AI["BoardGameAiService · 流式回答"]
+    Runs --> AI["BoardGameAiService · 流式回答"]
 ```
 
 - **切换布局**。[普通 Web 外壳](../lib/main.dart) 根据[宽、高和宽高比](../lib/ui/desktop/desktop_responsive.dart)切换桌面与手机首页。[空间影院](../lib/ui/shared/spatial/spatial_business_pages.dart) 在 760 逻辑像素处切换助手组件。两处都由用户主动选择会话，页面初始化不会强制打开全局助手。
@@ -73,14 +81,14 @@ flowchart TD
 
 ### 模型、语音和历史记录由谁维护
 
-[AssistantModelCatalog](../lib/app/state/assistant_model_catalog.dart) 负责桌游模型列表、过滤与错误状态。[BoardHistoryStorage](../lib/features/assistant/services/board_history_storage.dart) 将会话变更交给原有存储，切换账号后使用新的实例。桌游和小车从 `app_ai_assistant_services` 复用模型请求去重、语音、账号请求转发和历史增量接口。具体分工与复验方法见[阶段 4](assistant-ag-ui.md#shared-services)。
+[AssistantModelCatalog](../lib/features/assistant/state/assistant_model_catalog.dart) 负责桌游模型列表、过滤与错误状态。[BoardHistoryStorage](../lib/features/assistant/services/board_history_storage.dart) 将会话变更交给原有存储，切换账号后使用新的实例。桌游和小车从 `app_ai_assistant_services` 复用模型请求去重、语音、账号请求转发和历史增量接口。具体分工与复验方法见[阶段 4](assistant-ag-ui.md#shared-services)。
 
 两端的消息滚动、阅读锚点和搜索定位由公共 `AssistantScrollFollowController` 处理，顶栏、录音条、回答设置与会话内搜索由公共 `AssistantHeaderTitle`、`AssistantRecordingBanner`、`showAssistantContextMenu` 和 `showAssistantMessageSearchDialog` 提供。桌游与公共模型客户端通过 `app_core/http_client.dart` 创建默认 HTTP 客户端。各应用保留的业务差异和本地包路径检查见[阶段 5](assistant-ag-ui.md#cleanup)。
 
 ### 一条问题如何变成回答
 
-1. [共用输入栏](../lib/ui/shared/assistant/assistant_presentation.dart) 经共用工作区调用 `AssistantSessionController.submit`。控制器检查当前会话是否正在提交，再由[业务层](../lib/app/state/app_controller/assistant.dart)校验模型和消息，等待[本机提交](../lib/app/state/app_controller/conversations.dart)成功后才启动回答。
-2. 模型返回的文字增量合批刷新。[MessageBubble](../lib/ui/shared/assistant/message_bubble.dart) 将桌游消息交给公共 `AssistantMessageBubble`，由 `AssistantMarkdown` 渲染正文，复用已完成的段落，生成结束后统一渲染全文。
+1. [共用输入栏](../lib/ui/shared/assistant/assistant_presentation.dart) 经共用工作区调用 `AssistantSessionController.submit`。控制器检查当前会话是否正在提交，再由[业务层](../lib/features/assistant/state/ai_run_provider.dart)校验模型和消息，等待[本机提交](../lib/features/assistant/state/conversations_provider.dart)成功后才启动回答。
+2. 模型返回的文字按会话 [每 40 ms 合批](../lib/features/assistant/state/streaming_reply_provider.dart)，消息气泡独立订阅正文。[MessageBubble](../lib/ui/shared/assistant/message_bubble.dart) 将桌游消息交给公共 `AssistantMessageBubble`，由 `AssistantMarkdown` 渲染正文，复用已完成的段落，生成结束后统一渲染全文。
 3. 手动朗读或开启自动语音回复时，[TtsService](../lib/features/assistant/services/tts_service.dart) 将语言和消息传给公共语音服务。公共包的 `AssistantSpeechText` 从 Markdown 语法树提取可读文本，保留消息原文。
 
 <a id="assistant-target"></a>
@@ -103,10 +111,10 @@ flowchart TD
 | --- | --- |
 | 输入动作 | `AssistantComposerActionSpec` 判定发送、停止与听写动作，`AssistantInputState` 负责长文编辑。桌面独立麦克风和手机单按钮共用这套规则。 |
 | 规则依据 | [规则面板](../lib/ui/desktop/assistant/rule_sources_panel.dart)复用公共 `AssistantReferenceFrame` 和 `AssistantCitationLink`，宿主负责游戏资料、文档打开和 PDF 定位。 |
-| 提交与取消 | [生成状态](../lib/app/state/app_controller/assistant_generation.dart)记录首个停止原因。手动停止已发出的请求时，保留部分正文或显示可重试提示。发送后可输入下一条，旧请求失败时不会覆盖新草稿。重试成功复用配对问题的 ID，保留输入栏中尚未发送的内容。 |
+| 提交与取消 | [生成状态](../lib/features/assistant/state/assistant_generation.dart)记录首个停止原因。手动停止已发出的请求时，保留部分正文或显示可重试提示。发送后可输入下一条，旧请求失败时不会覆盖新草稿。重试成功复用配对问题的 ID，保留输入栏中尚未发送的内容。 |
 | 模型选择 | [桌游适配器](../lib/ui/shared/assistant/model_selector.dart)将账号服务、自带密钥预设及支持的模型能力传给公共 `AssistantModelMenu`。服务保存和请求配置仍由宿主管理。 |
 | 会话操作 | [历史抽屉和桌面侧栏](../lib/ui/shared/assistant/conversation_drawer.dart)共用公共 `AssistantHistoryView`，通过桌游会话控制器操作会话。删除确认仍由界面展示，保存失败保留会话。侧栏用进度圈、抽屉用“生成中”标识运行中的会话。手动停止只影响当前会话。 |
-| 听写 | 识别结果替换原选区。宽窄屏交接时沿用同一次听写，手动编辑、切换会话或退出助手后，旧结果失效。切账号仍由[原有流程](../lib/app/state/app_controller/identity_scope.dart)排空语音与写入任务。 |
+| 听写 | 识别结果替换原选区。宽窄屏交接时沿用同一次听写，手动编辑、切换会话或退出助手后，旧结果失效。切账号仍由[工作区协调器](../lib/app/state/workspace_lifecycle.dart)排空语音与写入任务。 |
 | 查找与通知 | [桌面](../lib/ui/desktop/workspace.dart)和[空间影院](../lib/ui/shared/spatial/spatial_workspace.dart)直接向会话控制器传递目标消息 ID。当前布局负责滚动，定位成功后高亮 3 秒。旧定位回调无法清除更新的高亮。 |
 | 皮肤 | 壁炉、霜雪、晴空与阿马尔菲海岸复用同一个输入框。皮肤只消费焦点、动画信号等呈现信息，不持有草稿或输入控制器。 |
 

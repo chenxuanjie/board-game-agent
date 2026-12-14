@@ -34,6 +34,7 @@ String savedGameConversationSnapshot({
 
 /// Keeps validated v4 snapshots in this instance only.
 class MemoryConversationStore extends ConversationStore {
+  MemoryConversationStore({super.identityUserId});
   String? value;
   bool fail = false;
   int writes = 0;

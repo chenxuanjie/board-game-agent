@@ -1,24 +1,37 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:flutter/material.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:board_game_agent/app/state/app_controller.dart';
+
+import 'package:board_game_agent/core/models/app_activity.dart';
+import 'package:board_game_agent/core/models/connectivity_status.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
-import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'package:board_game_agent/features/assistant/services/tts_service.dart';
+import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
 import 'package:board_game_agent/features/games/services/game_manifest_service.dart';
+import 'package:board_game_agent/features/games/state/catalog_provider.dart';
+import 'package:board_game_agent/features/identity/state/service_connection_provider.dart';
+import 'package:board_game_agent/features/library/models/asset_source_config.dart';
+import 'package:board_game_agent/features/library/models/cached_asset.dart';
+import 'package:board_game_agent/features/library/models/published_catalog.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
+import 'package:board_game_agent/features/library/state/library_source_provider.dart';
+import 'package:board_game_agent/features/library/state/library_updates_provider.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/ui/shared/library_update_review.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'support/catalog_http_fixture.dart';
+import 'support/riverpod_test_harness.dart';
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory directory;
   late CatalogHttpFixture fixture;
   late RemoteAssetService remote;
-  late AppController controller;
+  late ProviderContainer controller;
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     directory = await Directory.systemTemp.createTemp('board-library-flow-');
@@ -29,7 +42,7 @@ void main() {
       serviceOrigin: () => Uri.parse('https://api.test'),
     );
     controller = createController(remote);
-    await controller.reloadGames();
+    await controller.catalog.reloadGames();
   });
   tearDown(() async {
     controller.dispose();
@@ -38,14 +51,14 @@ void main() {
   test(
     'published metadata updates games and document lists without downloading documents',
     () async {
-      await controller.refreshLibraryResources();
+      await controller.resources.refreshLibraryResources();
       fixture.requests.clear();
       fixture.put('cabo', title: '新的卡波', text: 'new rules', bump: true);
-      await controller.checkForLibraryUpdates();
+      await controller.updates.checkForLibraryUpdates();
       expect(controller.games.single.title, '新的卡波');
-      expect(controller.libraryResources, hasLength(2));
-      expect(controller.lastLibraryUpdate!.changedGameTitles, ['新的卡波']);
-      expect(controller.libraryUpdateError, isNull);
+      expect(controller.resources.libraryResources, hasLength(2));
+      expect(controller.updates.lastLibraryUpdate!.changedGameTitles, ['新的卡波']);
+      expect(controller.updates.libraryUpdateError, isNull);
       expect(
         fixture.requests.any((r) => r.url.path.contains('/content')),
         isFalse,
@@ -62,12 +75,12 @@ void main() {
       fixture.put('cabo', title: 'Published', bump: true);
       fixture.offline = true;
       await expectLater(
-        controller.refreshPublishedLibrary(knownRevision: 2),
+        controller.updates.refreshPublishedLibrary(knownRevision: 2),
         throwsStateError,
       );
       expect(remote.catalog!.revision, 1);
       fixture.offline = false;
-      await controller.refreshPublishedLibrary(knownRevision: 2);
+      await controller.updates.refreshPublishedLibrary(knownRevision: 2);
       expect(remote.catalog!.revision, 2);
       expect(controller.games.single.title, 'Published');
       expect(
@@ -82,10 +95,12 @@ void main() {
   );
   test('new publication arriving during a check is not lost', () async {
     fixture.gate = Completer<void>();
-    final first = controller.checkForLibraryUpdatesQuick(knownRevision: 1);
+    final first = controller.updates.checkForLibraryUpdatesQuick(
+      knownRevision: 1,
+    );
     await Future<void>.delayed(const Duration(milliseconds: 5));
     fixture.put('cabo', title: 'Concurrent', bump: true);
-    final next = controller.refreshPublishedLibrary(knownRevision: 2);
+    final next = controller.updates.refreshPublishedLibrary(knownRevision: 2);
     fixture.gate!.complete();
     await Future.wait([first, next]);
     expect(remote.catalog!.revision, 2);
@@ -95,10 +110,10 @@ void main() {
     'an unpublished edition disappears atomically without retaining bundled cards',
     () async {
       fixture.remove('cabo');
-      await controller.checkForLibraryUpdates();
+      await controller.updates.checkForLibraryUpdates();
       expect(controller.games, isEmpty);
-      expect(controller.libraryResources, isEmpty);
-      expect(controller.gameCatalogLoadState, LibraryLoadState.empty);
+      expect(controller.resources.libraryResources, isEmpty);
+      expect(controller.catalog.gameCatalogLoadState, LibraryLoadState.empty);
     },
   );
   test(
@@ -106,16 +121,16 @@ void main() {
     () async {
       fixture.put('cabo', title: 'Broken', bump: true);
       fixture.editions['cabo']!['locales'] = {};
-      await controller.checkForLibraryUpdates();
+      await controller.updates.checkForLibraryUpdates();
       expect(controller.games.single.title, 'cabo');
       expect(remote.catalog!.revision, 1);
-      expect(controller.libraryUpdateError, isNotNull);
+      expect(controller.updates.libraryUpdateError, isNotNull);
       fixture.editions['cabo']!['locales'] = {
         'en': {'title': 'Recovered'},
       };
-      await controller.checkForLibraryUpdates();
+      await controller.updates.checkForLibraryUpdates();
       expect(controller.games.single.title, 'Recovered');
-      expect(controller.libraryUpdateError, isNull);
+      expect(controller.updates.libraryUpdateError, isNull);
     },
   );
   test(
@@ -123,13 +138,13 @@ void main() {
     () async {
       fixture.gate = Completer<void>();
       fixture.requests.clear();
-      final a = controller.checkForLibraryUpdatesQuick();
+      final a = controller.updates.checkForLibraryUpdatesQuick();
       await Future<void>.delayed(const Duration(milliseconds: 5));
-      final b = controller.checkForLibraryUpdates();
-      expect(controller.checkingLibraryUpdate, isTrue);
+      final b = controller.updates.checkForLibraryUpdates();
+      expect(controller.updates.checkingLibraryUpdate, isTrue);
       fixture.gate!.complete();
       await Future.wait([a, b]);
-      expect(controller.checkingLibraryUpdate, isFalse);
+      expect(controller.updates.checkingLibraryUpdate, isFalse);
       expect(
         fixture.requests.every((r) => r.url.path.endsWith('/revision')),
         isTrue,
@@ -140,10 +155,9 @@ void main() {
   test(
     'availability uses a revision probe rather than downloading a JSON file',
     () async {
-      controller.configureApplicationLibrary(Uri.parse('https://api.test'));
       fixture.requests.clear();
-      await controller.refreshAssetAccessStatus();
-      await controller.checkForLibraryUpdates();
+      await controller.connectivity.refreshAssetAccessStatus();
+      await controller.updates.checkForLibraryUpdates();
       expect(
         fixture.requests.every((r) => !r.url.path.endsWith('.json')),
         isTrue,
@@ -157,26 +171,170 @@ void main() {
   );
   test(
     'changing the configured service clears old visible metadata before the next result',
-    () {
-      controller.configureApplicationLibrary(Uri.parse('https://other.test'));
+    () async {
+      await _changeOrigin(controller, 'https://other.test');
       expect(controller.games, isEmpty);
-      expect(controller.libraryResources, isEmpty);
-      expect(controller.lastLibraryUpdate, isNull);
+      expect(controller.resources.libraryResources, isEmpty);
+      expect(controller.updates.lastLibraryUpdate, isNull);
     },
   );
+  test(
+    'same-origin account changes keep the publication but do not redirect its activity',
+    () async {
+      final games = controller.games;
+      final revision = controller.catalog.gameCatalogRequestRevision;
+      fixture.gate = Completer<void>();
+      fixture.put('cabo', title: 'Shared', bump: true);
+      final update = controller.updates.refreshPublishedLibrary(
+        knownRevision: 2,
+      );
+      try {
+        await controller.workspaceTransition.switchIdentityScope('another');
+        expect(controller.games, same(games));
+        expect(controller.catalog.gameCatalogRequestRevision, revision);
+        expect(controller.read(remoteAssetServiceProvider), same(remote));
+      } finally {
+        fixture.gate!.complete();
+      }
+      await update;
+      expect(controller.games.single.title, 'Shared');
+      expect(controller.read(selectedGameProvider).title, 'Shared');
+      expect(controller.resources.libraryResources.first.gameTitle, 'Shared');
+      expect(
+        controller.activityLog.activities.where(
+          (a) => a.kind == AppActivityKind.libraryUpdate,
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    'an obsolete publication cannot acknowledge a different origin',
+    () async {
+      fixture.put('cabo', title: 'Obsolete', bump: true);
+      fixture.gate = Completer<void>();
+      final pending = controller.updates.refreshPublishedLibrary(
+        knownRevision: 2,
+      );
+      final rejected = expectLater(pending, throwsStateError);
+      await _changeOrigin(controller, 'https://replacement.test');
+      expect(controller.updates.checkingLibraryUpdate, isFalse);
+      fixture.gate!.complete();
+      await rejected;
+      expect(controller.games, isEmpty);
+      expect(controller.resources.libraryResources, isEmpty);
+      expect(controller.updates.lastLibraryUpdate, isNull);
+      expect(controller.updates.libraryUpdateError, isNull);
+    },
+  );
+
+  test('late document and cover paths never enter the next origin', () async {
+    final assets = _DelayedAssets();
+    final app = createController(assets);
+    addTearDown(app.dispose);
+    final document = app.documents.cacheDocument('rules.pdf');
+    final cover = app.resources.resolveImagePath('cover.png');
+    await _changeOrigin(app, 'https://replacement.test');
+    expect(app.resources.resolvedAssetPath('cover.png'), isNull);
+    assets.complete.complete();
+    expect(await document, isNull);
+    expect(await cover, isNull);
+    expect(app.resources.resolvedAssetPath('rules.pdf'), isNull);
+    expect(app.resources.resolvedAssetPath('cover.png'), isNull);
+  });
+
+  test(
+    'changing origin aborts catalog and probes even when the old transport ignores cancellation',
+    () async {
+      final slow = _DelayedAssets()..snapshot = remote.catalog!;
+      final app = createController(slow);
+      addTearDown(app.dispose);
+      await _changeOrigin(app, 'https://old.test');
+      final catalog = app.catalog.reloadGames();
+      final access = app.connectivity.refreshAssetAccessStatus();
+      await Future.wait([
+        slow.probeStarted.future,
+        slow.catalogStarted.future,
+      ]).timeout(const Duration(seconds: 3));
+      try {
+        await _changeOrigin(app, 'https://new.test');
+        expect(app.catalog.gameCatalogLoadState, LibraryLoadState.idle);
+        expect(
+          app.connectivity.assetConnectivityStatus.state,
+          ConnectivityState.unknown,
+        );
+        expect(slow.probeAbort?.isCompleted, isTrue);
+        await Future.wait([
+          catalog,
+          access,
+        ]).timeout(const Duration(seconds: 2));
+      } finally {
+        slow.complete.complete();
+      }
+      await Future<void>.delayed(Duration.zero);
+      expect(app.games, isEmpty);
+      expect(app.catalog.gameCatalogFailed, isFalse);
+      expect(
+        app.connectivity.assetConnectivityStatus.state,
+        ConnectivityState.unknown,
+      );
+      expect(
+        app.connectivity.assetSourceConfigs.single.address,
+        'https://new.test',
+      );
+    },
+  );
+
+  test(
+    'transport follows the configured origin and releases are idempotent',
+    () async {
+      final container = createTestProviderContainer();
+      final connection = container.read(serviceConnectionProvider.notifier);
+      connection.bind(
+        web: true,
+        canChange: () => true,
+        setBusy: (_) {},
+        disconnect: () async {},
+        connect: () async {},
+      );
+      await connection.restore(Uri.parse('https://original.test'));
+      final remote = container.read(remoteAssetServiceProvider);
+      final updates = container.read(libraryUpdatesProvider.notifier);
+      final first = updates.suspendLibraryUpdatePrompts();
+      final second = updates.suspendLibraryUpdatePrompts();
+      await connection.restore(Uri.parse('https://original.test'));
+      expect(container.read(remoteAssetServiceProvider), same(remote));
+      await connection.restore(Uri.parse('https://replacement.test'));
+      final next = container.read(remoteAssetServiceProvider);
+      expect(next, isNot(same(remote)));
+      expect(remote.serviceOrigin, isNull);
+      expect(next.serviceOrigin, Uri.parse('https://replacement.test'));
+      expect(container.read(libraryUpdatesProvider).promptSuspended, isTrue);
+      first();
+      first();
+      expect(container.read(libraryUpdatesProvider).promptSuspended, isTrue);
+      second();
+      expect(container.read(libraryUpdatesProvider).promptSuspended, isFalse);
+    },
+  );
+
   testWidgets(
     'update review reports applied metadata and stays usable on a narrow large-text screen',
     (tester) async {
       fixture.put('cabo', title: '新的卡波', bump: true);
-      await tester.runAsync(() => controller.checkForLibraryUpdates());
+      await tester.runAsync(() => controller.updates.checkForLibraryUpdates());
       await tester.pumpWidget(
-        MaterialApp(
-          home: MediaQuery(
-            data: const MediaQueryData(
-              size: Size(320, 640),
-              textScaler: TextScaler.linear(2),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(320, 640),
+                textScaler: TextScaler.linear(2),
+              ),
+              child: LibraryUpdateReview(fullPage: true),
             ),
-            child: LibraryUpdateReview(controller: controller, fullPage: true),
           ),
         ),
       );
@@ -190,13 +348,74 @@ void main() {
   );
 }
 
-AppController createController(RemoteAssetService remote) => AppController(
-  preferencesService: PreferencesService(),
-  aiService: _NoAi(),
-  gameManifestService: GameManifestService(),
-  remoteAssetService: remote,
-  speechService: SpeechService(),
-  ttsService: TtsService(),
-);
+ProviderContainer createController(RemoteAssetService remote) =>
+    createTestWorkspace(
+      preferencesService: PreferencesService(),
+      aiService: _NoAi(),
+      gameManifestService: GameManifestService(),
+      remoteAssetService: remote,
+      conversationStore: const ConversationStore(browserStorage: true),
+      speechService: NoopCancelSpeech(),
+      ttsService: NoopStopTts(),
+    );
 
 class _NoAi extends Fake implements AiService {}
+
+Future<void> _changeOrigin(ProviderContainer controller, String origin) async {
+  final connection = controller.read(serviceConnectionProvider.notifier);
+  connection.bind(
+    web: true,
+    canChange: () => true,
+    setBusy: (_) {},
+    disconnect: () async {},
+    connect: () async {},
+  );
+  await connection.restore(Uri.parse(origin));
+}
+
+class _DelayedAssets extends RemoteAssetService {
+  final complete = Completer<void>();
+  final probeStarted = Completer<void>();
+  final catalogStarted = Completer<void>();
+  Completer<void>? probeAbort;
+  late PublishedCatalog snapshot;
+
+  @override
+  Future<PublishedCatalog> loadCatalog({bool refresh = false}) async {
+    catalogStarted.complete();
+    await complete.future;
+    return snapshot;
+  }
+
+  @override
+  Future<ConnectivityStatus> checkAccess(
+    AssetSourceConfig source, {
+    Completer<void>? abort,
+    void Function(int)? onRevision,
+  }) async {
+    probeAbort = abort;
+    probeStarted.complete();
+    await complete.future;
+    return ConnectivityStatus(
+      state: ConnectivityState.success,
+      message: 'old',
+      checkedAt: DateTime.now(),
+    );
+  }
+
+  @override
+  Future<CachedAsset?> ensureCached({
+    required List<AssetSourceConfig> sources,
+    required String remotePath,
+    bool forceRefresh = false,
+    bool allowCachedFallback = true,
+  }) async {
+    await complete.future;
+    return CachedAsset(
+      remotePath: remotePath,
+      localPath: 'old/$remotePath',
+      exists: true,
+      fromRemote: true,
+    );
+  }
+}

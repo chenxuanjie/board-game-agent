@@ -1,57 +1,61 @@
-import '../shared/app_modals.dart';
-
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
-import '../../core/localization/app_copy.dart';
-import '../../core/theme/app_palette.dart';
-import '../../core/theme/app_motion.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../features/assistant/models/ai_conversation.dart';
-import '../../features/games/models/game_info.dart';
+import '../../app/state/browse_session_provider.dart';
+import '../../core/localization/app_copy.dart';
 import '../../core/models/app_activity.dart';
-import '../shared/library_update_review.dart';
+import '../../core/theme/app_motion.dart';
+import '../../core/theme/app_palette.dart';
+import '../../features/activities/state/activities_provider.dart';
+import '../../features/assistant/models/ai_conversation.dart';
+import '../../features/assistant/state/assistant_session_provider.dart';
+import '../../features/assistant/state/conversations_provider.dart';
+import '../../features/games/models/game_info.dart';
+import '../../features/games/state/browsing_history_provider.dart';
+import '../../features/games/state/catalog_provider.dart';
+import '../../features/library/state/document_resolver_provider.dart';
+import '../../features/library/state/library_updates_provider.dart';
+import '../../features/settings/state/app_settings_provider.dart';
+import '../shared/app_failure_notice.dart';
+import '../shared/app_modals.dart';
+import '../shared/app_page_transition.dart';
+import '../shared/assistant/conversation_drawer.dart';
+import '../shared/game_cover_motion.dart';
 import '../shared/game_ranking_screen.dart';
-import '../../app/state/app_controller.dart';
-import '../../features/settings/services/settings_transfer_service.dart';
-import 'settings_screen.dart';
+import '../shared/library_update_review.dart';
+import 'assistant_chat_screen.dart';
 import 'game_detail_screen.dart';
 import 'game_search_screen.dart';
-import 'rule_materials_screen.dart';
 import 'home_content.dart';
 import 'library_content.dart';
 import 'mine_content.dart';
-import 'universal_ai_screen.dart';
-import 'assistant_chat_screen.dart';
 import 'national_day_screen.dart';
-import '../shared/app_page_transition.dart';
-import '../shared/game_cover_motion.dart';
-import '../shared/app_failure_notice.dart';
-import '../shared/assistant/conversation_drawer.dart';
+import 'rule_materials_screen.dart';
+import 'settings_screen.dart';
+import 'universal_ai_screen.dart';
 
 /// Compact app shell. Desktop and wide Web keep their own responsive shell.
-class HomeScreen extends StatefulWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({
     super.key,
-    required this.controller,
     required this.onOpenAbout,
     this.onCheckUpdates,
-    this.transferService,
+
     this.initialDestination,
   });
 
-  final AppController controller;
   final VoidCallback onOpenAbout;
   final VoidCallback? onCheckUpdates;
-  final SettingsTransferService? transferService;
   final String? initialDestination;
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _tab = 0;
   CoverOrigin? _coverOrigin;
   bool _showingLibraryUpdateDialog = false;
@@ -59,7 +63,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    final session = widget.controller.browseSession;
+    final session = ref.read(browseSessionProvider);
     final requestedDestination =
         widget.initialDestination ?? session.destination;
     final openingDetail = requestedDestination == 'gameDetail';
@@ -72,34 +76,19 @@ class _HomeScreenState extends State<HomeScreen> {
       'mine' || 'favorites' || 'settings' => 3,
       _ => 0,
     };
-    widget.controller.addListener(_onControllerChanged);
+
     if (openingDetail) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          _openGame(widget.controller.selectedGame, recordVisit: false);
+          _openGame(ref.read(selectedGameProvider), recordVisit: false);
         }
       });
     }
   }
 
   @override
-  void didUpdateWidget(covariant HomeScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final copy = widget.controller.copy;
+    final copy = ref.watch(appCopyProvider);
     return Scaffold(
       key: const ValueKey('mobile-home-root'),
       backgroundColor: AppPalette.of(context).pageBackground,
@@ -111,7 +100,6 @@ class _HomeScreenState extends State<HomeScreen> {
             identity: _tab,
             child: _tab == 0
                 ? MobileHomeContent(
-                    controller: widget.controller,
                     onSearch: () => _openSearch(),
                     onOpenGame: _openGame,
                     onOpenConversation: _openConversation,
@@ -124,19 +112,14 @@ class _HomeScreenState extends State<HomeScreen> {
                     onOpenNationalDay: _openNationalDay,
                   )
                 : _tab == 1
-                ? MobileLibraryContent(
-                    controller: widget.controller,
-                    onOpenGame: _openGame,
-                  )
+                ? MobileLibraryContent(onOpenGame: _openGame)
                 : _tab == 2
                 ? UniversalAiScreen(
-                    controller: widget.controller,
                     keyboardVisible:
                         MediaQuery.viewInsetsOf(context).bottom > 0,
                   )
                 : _tab == 3
                 ? MobileMineContent(
-                    controller: widget.controller,
                     onOpenGame: _openGame,
                     onFavorites: () => _openSearch(favoritesOnly: true),
                     onRecentAll: () => _openSearch(recentOnly: true),
@@ -161,16 +144,23 @@ class _HomeScreenState extends State<HomeScreen> {
             currentIndex: _tab,
             copy: copy,
             onTap: (index) {
-              if (index == 2) widget.controller.ensureAssistantSession();
+              if (index == 2) {
+                ref.read(conversationListProvider).ensureAssistantSession();
+              }
               setState(() => _tab = index);
-              widget.controller.browseSession.destination = const [
+              ref.read(browseSessionProvider).destination = const [
                 'home',
                 'games',
                 'assistant',
                 'mine',
               ][index];
-              if (index == 1 && widget.controller.libraryAccessAllowed) {
-                unawaited(widget.controller.checkForLibraryUpdatesQuick());
+              if (index == 1 &&
+                  ref.read(documentResolverProvider).libraryAccessAllowed) {
+                unawaited(
+                  ref
+                      .read(libraryUpdatesProvider.notifier)
+                      .checkForLibraryUpdatesQuick(),
+                );
               }
             },
           ),
@@ -182,10 +172,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _openNationalDay() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => MobileNationalDayScreen(
-          controller: widget.controller,
-          onOpenGame: _openGame,
-        ),
+        builder: (_) => MobileNationalDayScreen(onOpenGame: _openGame),
       ),
     );
   }
@@ -194,10 +181,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final source = _coverOrigin;
     _coverOrigin = null;
     if (recordVisit) {
-      unawaited(widget.controller.recordRecentlyViewed(game));
-      widget.controller.selectGame(game.id);
+      unawaited(
+        ref.read(recentGamesProvider.notifier).recordRecentlyViewed(game),
+      );
+      ref.read(selectedGameIdProvider.notifier).selectForBrowsing(game.id);
     }
-    widget.controller.browseSession.destination = const [
+    ref.read(browseSessionProvider).destination = const [
       'home',
       'games',
       'assistant',
@@ -206,7 +195,6 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.of(context).push(
       GameDetailRoute<void>(
         builder: (_) => GameDetailScreen(
-          controller: widget.controller,
           game: game,
           coverOrigin: source?.matches(game.coverAssetPath) == true
               ? source
@@ -218,14 +206,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openConversation(AiConversation conversation) {
     if (!mounted) return;
-    widget.controller.assistantSession.selectConversation(conversation.id);
+    ref.read(assistantSessionProvider).selectConversation(conversation.id);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => AssistantChatScreen(
-          controller: widget.controller,
           useGlobalMode: conversation.isGlobal,
           customTitle: conversation.isGlobal
-              ? widget.controller.copy.globalAiTitle
+              ? ref.read(appSettingsProvider.notifier).copy.globalAiTitle
               : null,
         ),
       ),
@@ -234,11 +221,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openConversations() {
     unawaited(
-      showConversationDrawer(
-        context,
-        controller: widget.controller,
-        onOpenConversation: _openConversation,
-      ),
+      showConversationDrawer(context, onOpenConversation: _openConversation),
     );
   }
 
@@ -246,7 +229,6 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => MobileGameSearchScreen(
-          controller: widget.controller,
           favoritesOnly: favoritesOnly,
           recentOnly: recentOnly,
           onOpenGame: _openGame,
@@ -257,109 +239,108 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openRuleMaterials() {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            MobileRuleMaterialsScreen(controller: widget.controller),
-      ),
+      MaterialPageRoute<void>(builder: (_) => MobileRuleMaterialsScreen()),
     );
   }
 
   void _openAi() {
-    widget.controller.ensureAssistantSession();
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => UniversalAiScreen(controller: widget.controller),
-      ),
-    );
+    ref.read(conversationListProvider).ensureAssistantSession();
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => UniversalAiScreen()));
   }
 
   void _openSettings() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => MobileSettingsScreen(
-          controller: widget.controller,
-          transferService: widget.transferService,
-          onOpenAbout: widget.onOpenAbout,
-        ),
+        builder: (_) => MobileSettingsScreen(onOpenAbout: widget.onOpenAbout),
       ),
     );
   }
 
   Future<void> _openActivities() async {
-    final activities = widget.controller.activities;
-    final copy = widget.controller.copy;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     AppActivity? selected;
     final sheet = showAppBottomSheet<void>(
       context: context,
       sheetAnimationStyle: AppMotion.panelStyle(context),
       showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                copy.localized('消息', 'Notifications'),
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (activities.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 30),
-                  child: Center(
-                    child: Text(copy.localized('暂无消息', 'No notifications')),
-                  ),
-                )
-              else
-                Flexible(
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: activities.length,
-                    itemBuilder: (_, index) => ListTile(
-                      title: Text(activities[index].title),
-                      subtitle: Text(activities[index].message),
-                      trailing: _activityHasAction(activities[index])
-                          ? const Icon(Icons.chevron_right_rounded)
-                          : null,
-                      onTap: _activityHasAction(activities[index])
-                          ? () {
-                              selected = activities[index];
-                              Navigator.of(sheetContext).pop();
-                            }
-                          : null,
+      builder: (sheetContext) => Consumer(
+        builder: (_, ref, _) {
+          final activities = ref.watch(activitiesProvider).items;
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    copy.localized('消息', 'Notifications'),
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                ),
-            ],
-          ),
-        ),
+                  const SizedBox(height: 12),
+                  if (activities.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 30),
+                      child: Center(
+                        child: Text(copy.localized('暂无消息', 'No notifications')),
+                      ),
+                    )
+                  else
+                    Flexible(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: activities.length,
+                        itemBuilder: (_, index) => ListTile(
+                          title: Text(activities[index].title),
+                          subtitle: Text(activities[index].message),
+                          trailing: _activityHasAction(activities[index])
+                              ? const Icon(Icons.chevron_right_rounded)
+                              : null,
+                          onTap: _activityHasAction(activities[index])
+                              ? () {
+                                  selected = activities[index];
+                                  Navigator.of(sheetContext).pop();
+                                }
+                              : null,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
-    unawaited(widget.controller.markActivitiesRead());
+    unawaited(ref.read(activitiesProvider.notifier).markActivitiesRead());
     await sheet;
     if (!mounted || selected == null) return;
-    final activity = widget.controller.resolveActivityTarget(selected!);
+    final activity = ref
+        .read(conversationListProvider)
+        .resolveActivityTarget(selected!);
     if (activity.kind == AppActivityKind.appUpdate) {
       (widget.onCheckUpdates ?? widget.onOpenAbout)();
     } else if (activity.kind == AppActivityKind.libraryUpdate) {
       await _showLibraryUpdateDialog(fromNotification: true);
     } else if (activity.kind == AppActivityKind.libraryLoadFailed) {
       setState(() => _tab = 1);
-      widget.controller.browseSession.destination = 'games';
+      ref.read(browseSessionProvider).destination = 'games';
     } else if (activity.kind == AppActivityKind.aiCompleted ||
         activity.kind == AppActivityKind.aiFailed) {
-      final conversations = widget.controller.conversations.where(
-        (item) => item.id == activity.conversationId,
-      );
+      final conversations = ref
+          .read(conversationListProvider)
+          .conversations
+          .where((item) => item.id == activity.conversationId);
       if (conversations.isEmpty) {
         showAppFailureNotice(
           context,
-          widget.controller.gameCatalogFailed && !widget.controller.hasGames
+          ref.read(catalogProvider.notifier).gameCatalogFailed &&
+                  ref.read(catalogSnapshotProvider).isEmpty
               ? copy.localized(
                   '暂时无法打开该会话，请先重试加载桌游资料。',
                   'The conversation is unavailable. Retry loading game data first.',
@@ -381,15 +362,10 @@ class _HomeScreenState extends State<HomeScreen> {
     _ => false,
   };
 
-  void _onControllerChanged() {
-    if (!mounted) return;
-    setState(() {});
-  }
-
   Future<void> _showLibraryUpdateDialog({bool fromNotification = false}) async {
     if (!mounted ||
         _showingLibraryUpdateDialog ||
-        widget.controller.appUpdateInProgress ||
+        ref.read(libraryUpdatesProvider.notifier).appUpdateInProgress ||
         (!fromNotification &&
             WidgetsBinding.instance.lifecycleState != null &&
             WidgetsBinding.instance.lifecycleState !=
@@ -399,7 +375,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     _showingLibraryUpdateDialog = true;
     try {
-      await showLibraryUpdateReview(context, widget.controller);
+      await showLibraryUpdateReview(context);
     } finally {
       _showingLibraryUpdateDialog = false;
     }

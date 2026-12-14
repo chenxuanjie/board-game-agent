@@ -5,10 +5,13 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
     testWidgets(
       'default desktop account menu opens notifications and account at $size',
       (tester) async {
-        context.controller.recordAppUpdate(version: '9.0.0', build: 900);
+        context.controller.activityLog.recordAppUpdate(
+          version: '9.0.0',
+          build: 900,
+        );
         await _mount(tester, context.controller, size);
         expect(find.byTooltip('通知'), findsNothing);
-        expect(context.controller.unreadActivityCount, 1);
+        expect(context.controller.activityLog.unreadActivityCount, 1);
         await tester.tap(find.byKey(const ValueKey('account-menu-button')));
         await tester.pumpAndSettle();
         expect(find.text('1'), findsOneWidget);
@@ -20,7 +23,7 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
           find.byKey(const ValueKey('desktop-activity-popup')),
           findsOneWidget,
         );
-        expect(context.controller.unreadActivityCount, 0);
+        expect(context.controller.activityLog.unreadActivityCount, 0);
         await tester.tap(find.byTooltip(context.controller.copy.dialogClose));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('account-menu-button')));
@@ -72,10 +75,13 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
       expect(controller.browseSession.library.anchorId, anchor);
       await tester.binding.setSurfaceSize(const Size(390, 844));
       await tester.pumpWidget(
-        MaterialApp(
-          key: UniqueKey(),
-          theme: AppTheme.buildTheme(controller.palette),
-          home: HomeScreen(controller: controller, onOpenAbout: () {}),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            key: UniqueKey(),
+            theme: AppTheme.buildTheme(controller.palette),
+            home: HomeScreen(onOpenAbout: () {}),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -108,12 +114,11 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
     controller.selectGame(game.id);
     await tester.binding.setSurfaceSize(const Size(1280, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    Widget detail() => MaterialApp(
-      theme: buildDesktopTheme(),
-      home: DesktopWorkspace(
-        controller: controller,
-        initialPage: 'gameDetail',
-        onOpenAbout: () {},
+    Widget detail() => UncontrolledProviderScope(
+      container: controller,
+      child: MaterialApp(
+        theme: buildDesktopTheme(),
+        home: DesktopWorkspace(initialPage: 'gameDetail', onOpenAbout: () {}),
       ),
     );
     await tester.pumpWidget(detail());
@@ -147,7 +152,7 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
       'home overview aligns with banner and lists span the page at $size',
       (tester) async {
         for (final game in context.controller.games.take(8)) {
-          unawaited(context.controller.recordRecentlyViewed(game));
+          unawaited(context.controller.recent.recordRecentlyViewed(game));
         }
         await _mount(tester, context.controller, size);
         final home = tester.getRect(find.byType(DesktopHomePane));
@@ -426,9 +431,9 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
     final GameInfo first = context.controller.games[0];
     final GameInfo second = context.controller.games[1];
 
-    unawaited(context.controller.recordRecentlyViewed(first));
-    unawaited(context.controller.recordRecentlyViewed(second));
-    unawaited(context.controller.recordRecentlyViewed(first));
+    unawaited(context.controller.recent.recordRecentlyViewed(first));
+    unawaited(context.controller.recent.recordRecentlyViewed(second));
+    unawaited(context.controller.recent.recordRecentlyViewed(first));
     await _mount(
       tester,
       context.controller,
@@ -438,7 +443,7 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
     await tester.pump();
 
     expect(
-      context.controller.recentlyViewedGames.map((game) => game.slug),
+      context.controller.recent.recentlyViewedGames.map((game) => game.slug),
       <String>[first.slug, second.slug],
     );
     expect(
@@ -499,7 +504,10 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
     await tester.tap(secondTile);
     await tester.pump();
     expect(find.byType(DesktopGameDetailPane), findsOneWidget);
-    expect(context.controller.recentlyViewedGames.first.slug, second.slug);
+    expect(
+      context.controller.recent.recentlyViewedGames.first.slug,
+      second.slug,
+    );
     expect(find.byTooltip('返回首页'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -705,7 +713,9 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
 
   testWidgets('English recommendation cards keep full facts', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    await tester.runAsync(() => context.controller.setLanguage(AppLanguage.en));
+    await tester.runAsync(
+      () => context.controller.settings.setLanguage(AppLanguage.en),
+    );
     await _mount(tester, context.controller, const Size(1280, 800));
     final game = context.controller.dailyRecommendedGames.first;
     final card = find.byKey(
@@ -793,10 +803,10 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
   testWidgets(
     'home library load failures are shown in notifications, not inline',
     (tester) async {
-      await context.controller.refreshLibraryResources(force: true);
-      expect(context.controller.libraryLoadError, isNotNull);
+      await context.controller.resources.refreshLibraryResources(force: true);
+      expect(context.controller.resources.libraryLoadError, isNotNull);
       expect(
-        context.controller.activities.any(
+        context.controller.activityLog.activities.any(
           (activity) => activity.kind == AppActivityKind.libraryLoadFailed,
         ),
         isTrue,
@@ -1115,18 +1125,20 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
         await tester.pumpWidget(
           RepaintBoundary(
             key: const ValueKey('desktop-test-capture'),
-            child: MaterialApp(
-              theme: buildDesktopTheme(),
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: TextScaler.linear(spec.scale)),
-                child: child!,
-              ),
-              home: DesktopWorkspace(
-                controller: controller,
-                initialPage: 'gameDetail',
-                onOpenAbout: () {},
+            child: UncontrolledProviderScope(
+              container: controller,
+              child: MaterialApp(
+                theme: buildDesktopTheme(),
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: TextScaler.linear(spec.scale)),
+                  child: child!,
+                ),
+                home: DesktopWorkspace(
+                  initialPage: 'gameDetail',
+                  onOpenAbout: () {},
+                ),
               ),
             ),
           ),

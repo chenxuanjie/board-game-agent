@@ -1,23 +1,24 @@
 part of '../settings_pane.dart';
 
-class _GeneralCard extends StatelessWidget {
+class _GeneralCard extends ConsumerWidget {
   const _GeneralCard({
-    required this.controller,
     required this.saving,
     required this.onLanguage,
     required this.onStartupUpdates,
     required this.onVoiceReply,
   });
 
-  final AppController controller;
   final bool saving;
   final ValueChanged<AppLanguage> onLanguage;
   final ValueChanged<bool> onStartupUpdates;
   final ValueChanged<bool> onVoiceReply;
 
   @override
-  Widget build(BuildContext context) {
-    final AppCopy copy = controller.copy;
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appLanguageProvider);
+    ref.watch(voiceControllerProvider);
+
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
     final SettingsKitStyle style = SettingsKitScope.of(context);
     return SettingsGroupCard(
       key: ValueKey<String>(
@@ -32,7 +33,7 @@ class _GeneralCard extends StatelessWidget {
           ),
           trailing: SettingsDropdownField<AppLanguage>(
             formFieldKey: const ValueKey<String>('desktop-settings-language'),
-            value: controller.language,
+            value: ref.read(appLanguageProvider),
             items: AppLanguage.values,
             labelOf: (AppLanguage language) => language.label,
             enabled: !saving,
@@ -52,20 +53,21 @@ class _GeneralCard extends StatelessWidget {
               '启动应用时自动检查当前平台的新版本',
               'Automatically check for updates on startup',
             ),
-            value: controller.checkForUpdates,
+            value: ref.read(appSettingsProvider.notifier).checkForUpdates,
             onChanged: saving ? null : onStartupUpdates,
           ),
         SettingsSwitchRow(
           key: const ValueKey<String>('desktop-settings-voice-reply'),
           title: copy.localized('语音朗读', 'Voice output'),
-          subtitle: controller.voiceReplyAvailable
+          subtitle: ref.read(voiceControllerProvider).voiceReplyAvailable
               ? copy.localized(
                   '回答完成后自动朗读内容',
                   'Read assistant replies aloud automatically',
                 )
               : copy.localized('当前设备不可用', 'Unavailable on this device'),
-          value: controller.voiceReplyEnabled,
-          onChanged: !saving && controller.voiceReplyAvailable
+          value: ref.read(voiceControllerProvider).voiceReplyEnabled,
+          onChanged:
+              !saving && ref.read(voiceControllerProvider).voiceReplyAvailable
               ? onVoiceReply
               : null,
         ),
@@ -74,24 +76,22 @@ class _GeneralCard extends StatelessWidget {
   }
 }
 
-class _AppearanceCard extends StatelessWidget {
-  const _AppearanceCard({
-    required this.controller,
-    required this.saving,
-    required this.onSelectTheme,
-  });
+class _AppearanceCard extends ConsumerWidget {
+  const _AppearanceCard({required this.saving, required this.onSelectTheme});
 
-  final AppController controller;
   final bool saving;
   final ValueChanged<ColorSchemeOption> onSelectTheme;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appLanguageProvider);
+    ref.watch(colorSchemeProvider);
+
     const List<ColorSchemeOption> schemes = [
       ColorSchemeOption.warmwoodStudy,
       ColorSchemeOption.spatialCinema,
     ];
-    final AppCopy copy = controller.copy;
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
     final SettingsKitStyle style = SettingsKitScope.of(context);
     return SettingsGroupCard(
       key: ValueKey<String>(
@@ -125,10 +125,13 @@ class _AppearanceCard extends StatelessWidget {
               Expanded(
                 child: _ThemePreview(
                   scheme: schemes[index],
-                  selected: controller.colorScheme == schemes[index],
+                  selected: ref.read(colorSchemeProvider) == schemes[index],
                   enabled: !saving,
-                  label: controller.copy.colorSchemeName(schemes[index]),
-                  statusText: controller.colorScheme == schemes[index]
+                  label: ref
+                      .read(appSettingsProvider.notifier)
+                      .copy
+                      .colorSchemeName(schemes[index]),
+                  statusText: ref.read(colorSchemeProvider) == schemes[index]
                       ? copy.localized('使用中', 'Active')
                       : schemes[index] == ColorSchemeOption.spatialCinema
                       ? copy.localized('深色沉浸', 'Dark cinema')
@@ -144,18 +147,24 @@ class _AppearanceCard extends StatelessWidget {
   }
 }
 
-class _SkinShopCard extends StatelessWidget {
-  const _SkinShopCard({required this.controller, required this.onOpenShop});
+class _SkinShopCard extends ConsumerWidget {
+  const _SkinShopCard({required this.onOpenShop});
 
-  final AppController controller;
   final VoidCallback onOpenShop;
 
   @override
-  Widget build(BuildContext context) {
-    final AppCopy copy = controller.copy;
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appLanguageProvider);
+    ref.watch(skinShopProvider);
+
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
     final SettingsKitStyle style = SettingsKitScope.of(context);
-    final bool hasSeasonalFree = controller.hasActiveSeasonalFreeSkin();
-    final bool canClaimFree = controller.canClaimFreeSkin;
+    final bool hasSeasonalFree = ref
+        .read(skinShopProvider.notifier)
+        .hasActiveSeasonalFreeSkin();
+    final bool canClaimFree = ref
+        .read(skinShopProvider.notifier)
+        .canClaimFreeSkin;
     return SettingsGroupCard(
       key: ValueKey<String>(
         'desktop-settings-card-${copy.localized('皮肤商店', 'Skin Shop')}',
@@ -170,8 +179,8 @@ class _SkinShopCard extends StatelessWidget {
                 : canClaimFree
                 ? copy.localized('首款免费', '1 Free Pick')
                 : copy.localized(
-                    '${controller.skinCoins} 金币',
-                    '${controller.skinCoins} coins',
+                    '${ref.read(skinShopProvider.notifier).skinCoins} 金币',
+                    '${ref.read(skinShopProvider.notifier).skinCoins} coins',
                   ),
             tone: hasSeasonalFree || canClaimFree
                 ? SettingsStatusTone.success

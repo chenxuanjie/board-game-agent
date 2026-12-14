@@ -3,28 +3,22 @@ import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
 
 import 'package:app_identity/app_identity.dart';
-import 'package:board_game_agent/app/state/app_controller.dart';
-import 'package:board_game_agent/core/localization/app_copy.dart';
-import 'package:board_game_agent/core/localization/app_language.dart';
-import 'package:board_game_agent/core/models/connectivity_status.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/core/theme/palette_registry.dart';
 import 'package:board_game_agent/features/assistant/models/ai_conversation.dart';
-import 'package:board_game_agent/features/games/models/game_info.dart';
-import 'package:board_game_agent/features/games/models/recent_game_record.dart';
-import 'package:board_game_agent/features/identity/services/account_service.dart';
-import 'package:board_game_agent/features/games/services/game_vote_service.dart';
-import 'package:board_game_agent/features/settings/services/preferences_service.dart';
-import 'package:board_game_agent/ui/shared/account_scope.dart';
-import 'package:board_game_agent/ui/shared/account_screen.dart';
+import 'package:board_game_agent/features/assistant/state/conversations_provider.dart';
+import 'package:board_game_agent/features/identity/state/account_runtime.dart';
 import 'package:board_game_agent/ui/shared/account_menu.dart';
+import 'package:board_game_agent/ui/shared/account_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:board_game_agent/features/library/models/asset_source_config.dart';
+
 import 'support/memory_login_storage.dart';
+import 'support/riverpod_test_harness.dart';
 
 part 'account/account_menu_test_cases.dart';
 
@@ -36,14 +30,14 @@ void main() {
 
 Future<void> _mount(
   WidgetTester tester,
-  AccountService service, {
+  AccountRuntime service, {
   Widget home = const AccountScreen(),
   ThemeData? theme,
   double textScale = 1,
 }) async {
   await tester.pumpWidget(
-    AccountScope(
-      service: service,
+    UncontrolledProviderScope(
+      container: service.providers,
       child: MaterialApp(
         theme: theme ?? AppTheme.buildTheme(PaletteRegistry.spatialCinema),
         builder: (context, child) => MediaQuery(
@@ -59,61 +53,26 @@ Future<void> _mount(
   await tester.pumpAndSettle();
 }
 
-class _MineFixture extends ChangeNotifier implements AppController {
-  final _votes = GameVoteService(preferences: PreferencesService());
-  final _likes = GameVoteService(preferences: PreferencesService());
-  @override
-  GameVoteService get gameVotes => _votes;
-  @override
-  GameVoteService get favoriteStatistics => _likes;
-  @override
-  void dispose() {
-    _votes.dispose();
-    _likes.dispose();
-    super.dispose();
-  }
-
-  @override
-  ConnectivityStatus get assetConnectivityStatus =>
-      ConnectivityStatus.unknown();
-  @override
-  Map<String, ConnectivityStatus> get assetSourceStatuses => {};
-  @override
-  List<AssetSourceConfig> get assetSourceConfigs => const [];
-  @override
-  bool get personalDataIdle => false;
-  @override
-  AppCopy get copy => AppCopy(AppLanguage.zhHans);
-  @override
-  List<GameInfo> get recentlyViewedGames => [];
-  @override
-  List<RecentGameRecord> get recentGameRecords => [];
-  @override
-  List<AiConversation> get conversations => [];
-  @override
-  int get favoriteCount => 0;
-  @override
-  int get unreadActivityCount => 0;
-  @override
-  dynamic noSuchMethod(Invocation invocation) => null;
-}
-
 /// Real account/controller wiring with a deterministic gateway; no live login.
-Future<(AccountService, _UiGateway)> _configuredService(
+Future<(AccountRuntime, _UiGateway)> _configuredService(
   WidgetTester tester, {
   bool signedIn = false,
   bool offline = false,
 }) async {
   final result = await tester.runAsync(() async {
-    final controller = _MineFixture();
+    final controller = createTestProviderContainer(
+      overrides: [
+        conversationListProvider.overrideWith((_) => _EmptyHistory()),
+      ],
+    );
     final gateway = _UiGateway()
       ..current = signedIn
           ? const IdentityUser(id: 'fixture-user', displayName: 'Shane')
           : null
       ..offline = offline;
-    final service = AccountService(
+    final service = bindAccount(
       savedLoginStorage: MemoryLoginStorage(),
-      controller: controller,
+      providers: controller,
       gatewayFactory: (_) async => gateway,
       publicSyncFactory:
           ({
@@ -127,15 +86,15 @@ Future<(AccountService, _UiGateway)> _configuredService(
           ),
       switchScope: (_) async {},
     );
-    await service.configureService('https://service.example.test');
+    await service.connection.configureService('https://service.example.test');
     await service.restore();
-    await service.loadSavedLogins();
+    await service.auth.loadSavedLogins();
     return (service, gateway, controller);
   });
   final (service, gateway, controller) = result!;
   addTearDown(() async {
-    service.dispose();
-    controller.dispose();
+    service.close();
+
     await gateway.events.close();
   });
   return (service, gateway);
@@ -207,4 +166,11 @@ class _UiGateway implements IdentityGateway, IdentityLocalSessionCleanup {
 
   @override
   Future<void> dispose() async {}
+}
+
+class _EmptyHistory implements Conversations {
+  @override
+  List<AiConversation> get conversations => [];
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }

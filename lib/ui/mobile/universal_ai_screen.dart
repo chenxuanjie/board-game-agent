@@ -1,23 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/state/app_controller.dart';
+import '../../features/settings/state/app_settings_provider.dart';
 import 'assistant_chat_screen.dart';
 
-class UniversalAiScreen extends StatelessWidget {
-  const UniversalAiScreen({
-    super.key,
-    required this.controller,
-    this.keyboardVisible,
-  });
+class UniversalAiScreen extends ConsumerWidget {
+  const UniversalAiScreen({super.key, this.keyboardVisible});
 
-  final AppController controller;
   final bool? keyboardVisible;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appLanguageProvider);
+
     return AssistantChatScreen(
-      controller: controller,
-      customTitle: controller.copy.globalAiTitle,
+      customTitle: ref.read(appSettingsProvider.notifier).copy.globalAiTitle,
       useGlobalMode: true,
       keyboardVisible: keyboardVisible,
     );

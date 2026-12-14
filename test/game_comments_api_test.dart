@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'support/failing_preferences_store.dart';
+import 'support/riverpod_test_harness.dart';
+import 'package:board_game_agent/features/community/state/game_comments_provider.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -17,6 +19,61 @@ void main() {
         applicationId: 'board_game_agent',
         client: MockClient(handler),
       );
+  test(
+    'public game feed excludes account likes, drafts and optimistic comments',
+    () async {
+      const id = 'c00000000000000000000000000000001';
+      final api = client((request) async {
+        if (request.method != 'GET') throw StateError('offline');
+        return http.Response(
+          jsonEncode({
+            'comments': [
+              {
+                'id': id,
+                'author_id': 'alice',
+                'author': 'Alice',
+                'game_slug': 'cabo',
+                'text': 'published',
+                'created_at': '2026-12-14T00:00:00Z',
+                'liked_by_me': true,
+                'likes': 2,
+              },
+            ],
+          }),
+          200,
+        );
+      });
+      addTearDown(api.close);
+      final container = createTestProviderContainer();
+      final controller = container.read(commentsControllerProvider.notifier);
+      controller.bind(
+        client: api,
+        scope: 'alice',
+        userId: 'alice',
+        token: () async => 'token',
+        active: () => true,
+        displayName: () => 'Alice',
+      );
+      addTearDown(controller.disconnect);
+      final feed = container.listen(gameCommentsProvider('cabo'), (_, _) {});
+      final service = controller.service!;
+      await service.synchronize();
+      expect(service.projection.forGame('cabo', {}).single.likedByMe, isTrue);
+      await service.saveDraft('cabo', null, {'text': 'private'});
+      await service.publish(game: 'cabo', text: 'pending');
+      expect(service.pending, isTrue);
+      final rows = feed.read().value;
+      expect(rows.single.operation.text, 'published');
+      expect(rows.single.likedByMe, isFalse);
+      expect(rows.single.likes, 2);
+      expect(rows.single.pending, isFalse);
+      feed.close();
+      await container.pump();
+      expect(service.watchedGames, isEmpty);
+      expect(service.pending, isTrue);
+      expect((await service.readDraft('cabo', null))?['text'], 'private');
+    },
+  );
   test(
     'agent replay keeps one persistent comment and checks the commit guard',
     () async {
@@ -70,6 +127,33 @@ void main() {
       expect(restarted.pendingIds, [id]);
     },
   );
+  test('update blocks new comment writes but retains prior drafts', () async {
+    final api = client((_) async => throw StateError('No network expected'));
+    addTearDown(api.close);
+    var blocked = false;
+    final service = GameCommentsService(
+      client: api,
+      scope: 'test',
+      token: () async => 'test',
+      isActive: () => true,
+      displayName: () => 'Test',
+      writesBlocked: () => blocked,
+    );
+    addTearDown(service.dispose);
+    await service.saveDraft('cabo', null, {'text': 'before'});
+    blocked = true;
+    expect(service.canWrite, isFalse);
+    await expectLater(service.saveDraft('cabo', null, null), throwsStateError);
+    await expectLater(
+      service.publish(game: 'cabo', text: 'new'),
+      throwsStateError,
+    );
+    await service.drain();
+    expect((await service.readDraft('cabo', null))?['text'], 'before');
+    blocked = false;
+    await service.saveDraft('cabo', null, null);
+    expect(await service.readDraft('cabo', null), isNull);
+  });
   test('failed drafts retry actual content after scope invalidation', () async {
     final store = FailingPreferencesStore()..install();
     store.reject = (key) => key.contains('.draft.');

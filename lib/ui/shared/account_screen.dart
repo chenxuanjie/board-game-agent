@@ -1,22 +1,25 @@
-import 'app_modals.dart';
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../core/theme/ui_tokens.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/color_scheme_option.dart';
-import 'account_scope.dart';
-import '../../features/identity/services/account_service.dart';
-import '../../features/identity/services/saved_login_store.dart';
+import '../../core/theme/ui_tokens.dart';
+import '../../features/community/state/public_sync_provider.dart';
 import '../../features/identity/models/service_configuration.dart';
+import '../../features/identity/services/saved_login_store.dart';
+import '../../features/identity/state/account_runtime.dart';
+import 'app_modals.dart';
 
-class AccountEntry extends StatelessWidget {
+class AccountEntry extends ConsumerWidget {
   const AccountEntry({super.key, required this.title});
   final String title;
   @override
-  Widget build(BuildContext context) {
-    final account = AccountScope.maybeOf(context);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(accountStatusProvider)?.actions;
     if (account == null) return const SizedBox.shrink();
     final english = Localizations.localeOf(context).languageCode == 'en';
     return ListTile(
@@ -41,14 +44,14 @@ class AccountEntry extends StatelessWidget {
   }
 }
 
-class AccountScreen extends StatefulWidget {
+class AccountScreen extends ConsumerStatefulWidget {
   const AccountScreen({super.key, this.onBack});
   final VoidCallback? onBack;
   @override
-  State<AccountScreen> createState() => _AccountScreenState();
+  ConsumerState<AccountScreen> createState() => _AccountScreenState();
 }
 
-class _AccountScreenState extends State<AccountScreen> {
+class _AccountScreenState extends ConsumerState<AccountScreen> {
   final _form = GlobalKey<FormState>();
   final _account = TextEditingController();
   final _password = TextEditingController();
@@ -59,7 +62,7 @@ class _AccountScreenState extends State<AccountScreen> {
   int _loginGeneration = 0;
   bool _savePassword = false, _credentialsEdited = false;
   String? _formEnvironment, _prefilledUsername;
-  AccountService? _historyService;
+  AccountRuntime? _historyService;
   String? _failure;
   String _text(String zh, String en) =>
       Localizations.localeOf(context).languageCode == 'en' ? en : zh;
@@ -67,16 +70,16 @@ class _AccountScreenState extends State<AccountScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final service = AccountScope.maybeOf(context);
+    final service = ref.read(accountStatusProvider)?.actions;
     if (service != null && service != _historyService) {
       _historyService = service;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(service.loadSavedLogins());
+        if (mounted) unawaited(service.auth.loadSavedLogins());
       });
     }
   }
 
-  void _fillSavedLogin(SavedLogin entry, AccountService service) {
+  void _fillSavedLogin(SavedLogin entry, AccountRuntime service) {
     _account.text = entry.username;
     _password.text = entry.password ?? '';
     _savePassword = entry.hasPassword;
@@ -85,7 +88,9 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Future<void> _run(Future<void> Function() operation, String failure) async {
-    if (_working || AccountScope.maybeOf(context)?.isBusy == true) return;
+    if (_working || ref.read(accountStatusProvider)?.actions.isBusy == true) {
+      return;
+    }
     setState(() {
       _working = true;
       _failure = null;
@@ -100,7 +105,7 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Future<void> _signIn() async {
-    final service = AccountScope.maybeOf(context);
+    final service = ref.read(accountStatusProvider)?.actions;
     if (service == null ||
         _working ||
         _canceling ||
@@ -116,8 +121,8 @@ class _AccountScreenState extends State<AccountScreen> {
     try {
       await _run(() async {
         if (!service.usesWebAccount &&
-            _customServer.text.trim() != service.serviceAddress) {
-          await service.configureService(_customServer.text);
+            _customServer.text.trim() != service.connection.serviceAddress) {
+          await service.connection.configureService(_customServer.text);
         }
         if (!mounted || generation != _loginGeneration) return;
         await service.signIn(
@@ -144,7 +149,7 @@ class _AccountScreenState extends State<AccountScreen> {
   Future<void> _cancel() async {
     if (_canceling) return;
     ++_loginGeneration;
-    final service = AccountScope.maybeOf(context);
+    final service = ref.read(accountStatusProvider)?.actions;
     setState(() {
       _canceling = true;
       _failure = null;
@@ -179,7 +184,7 @@ class _AccountScreenState extends State<AccountScreen> {
     super.dispose();
   }
 
-  Future<void> _editNickname(AccountService service) async {
+  Future<void> _editNickname(AccountRuntime service) async {
     final value = await showAppDialog<String>(
       context: context,
       builder: (_) => _AccountNicknameDialog(
@@ -199,20 +204,20 @@ class _AccountScreenState extends State<AccountScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final service = AccountScope.maybeOf(context);
+    final service = ref.watch(accountStatusProvider)?.actions;
     final theme = Theme.of(context), colors = Theme.of(context).colorScheme;
     final signedIn = service?.isSignedIn ?? false;
     final busy = _working || _canceling || (service?.isBusy ?? false);
     final signingIn = (_signingIn || _canceling) && !signedIn;
     final otp = _otpShown || (service?.needsOtp ?? false);
     final error = _failure ?? service?.error;
-    final environment = service?.serviceConfiguration?.environmentId;
+    final environment = service?.connection.configuration?.environmentId;
     if (!signedIn &&
         !otp &&
         environment != null &&
         _formEnvironment != environment) {
       _formEnvironment = environment;
-      _customServer.text = service!.serviceAddress;
+      _customServer.text = service!.connection.serviceAddress;
       _account.clear();
       _password.clear();
       _savePassword = false;
@@ -223,8 +228,8 @@ class _AccountScreenState extends State<AccountScreen> {
         !_credentialsEdited &&
         _prefilledUsername == null &&
         service != null &&
-        service.savedLogins.isNotEmpty) {
-      _fillSavedLogin(service.savedLogins.first, service);
+        service.auth.savedLogins.isNotEmpty) {
+      _fillSavedLogin(service.auth.savedLogins.first, service);
     }
     final fieldDecoration = InputDecoration(
       filled: true,
@@ -300,11 +305,18 @@ class _AccountScreenState extends State<AccountScreen> {
                       color: colors.error,
                     ),
                   ),
-                if (service?.publicSyncError != null)
-                  TextButton.icon(
-                    onPressed: busy ? null : service!.retryPublicSync,
-                    icon: const Icon(Icons.refresh),
-                    label: Text(_text('公共数据更新未完成，重试', 'Retry public updates')),
+                if (service != null)
+                  Consumer(
+                    builder: (_, ref, _) =>
+                        ref.watch(publicSyncProvider) == null
+                        ? const SizedBox.shrink()
+                        : TextButton.icon(
+                            onPressed: busy ? null : service.publicSync.retry,
+                            icon: const Icon(Icons.refresh),
+                            label: Text(
+                              _text('公共数据更新未完成，重试', 'Retry public updates'),
+                            ),
+                          ),
                   ),
                 if (!signedIn && service != null && service.supportsSignIn) ...[
                   if (!service.usesWebAccount) ...[
@@ -324,7 +336,7 @@ class _AccountScreenState extends State<AccountScreen> {
                           onPressed: busy || otp
                               ? null
                               : () => _run(
-                                  () => service.configureService(
+                                  () => service.connection.configureService(
                                     _customServer.text,
                                   ),
                                   _text(
@@ -359,12 +371,12 @@ class _AccountScreenState extends State<AccountScreen> {
                     decoration: fieldDecoration.copyWith(
                       labelText: _text('账号', 'Account'),
                       prefixIcon: const Icon(Icons.person_outline_rounded),
-                      suffixIcon: service.savedLogins.isEmpty
+                      suffixIcon: service.auth.savedLogins.isEmpty
                           ? null
                           : Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                if (service.savedLogins.any(
+                                if (service.auth.savedLogins.any(
                                   (e) => e.username == _account.text.trim(),
                                 ))
                                   IconButton(
@@ -379,13 +391,15 @@ class _AccountScreenState extends State<AccountScreen> {
                                     onPressed: busy || otp
                                         ? null
                                         : () async {
-                                            final entry = service.savedLogins
+                                            final entry = service
+                                                .auth
+                                                .savedLogins
                                                 .firstWhere(
                                                   (e) =>
                                                       e.username ==
                                                       _account.text.trim(),
                                                 );
-                                            await service.forgetSavedLogin(
+                                            await service.auth.forgetSavedLogin(
                                               entry,
                                             );
                                             if (!mounted) return;
@@ -393,7 +407,7 @@ class _AccountScreenState extends State<AccountScreen> {
                                                     entry.username &&
                                                 _formEnvironment ==
                                                     entry.environment &&
-                                                !service.savedLogins.any(
+                                                !service.auth.savedLogins.any(
                                                   (e) =>
                                                       e.username ==
                                                       entry.username,
@@ -418,7 +432,8 @@ class _AccountScreenState extends State<AccountScreen> {
                                     _fillSavedLogin(entry, service);
                                   }),
                                   itemBuilder: (_) => [
-                                    for (final entry in service.savedLogins)
+                                    for (final entry
+                                        in service.auth.savedLogins)
                                       PopupMenuItem(
                                         value: entry,
                                         child: Text(entry.username),
@@ -656,14 +671,14 @@ class _AccountScreenState extends State<AccountScreen> {
                           ),
                     child: Text(_text('重试连接', 'Reconnect')),
                   ),
-                if (service?.savedLoginError != null) ...[
+                if (service?.auth.savedLoginError != null) ...[
                   Text(
-                    service!.savedLoginError!,
+                    service!.auth.savedLoginError!,
                     style: TextStyle(color: colors.error),
                   ),
-                  if (service.savedLoginNeedsReload)
+                  if (service.auth.savedLoginNeedsReload)
                     TextButton(
-                      onPressed: busy ? null : service.loadSavedLogins,
+                      onPressed: busy ? null : service.auth.loadSavedLogins,
                       child: Text(_text('重试', 'Retry')),
                     ),
                 ],

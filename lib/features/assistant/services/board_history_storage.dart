@@ -13,7 +13,7 @@ typedef BoardHistoryProjection = ({
 });
 
 /// Uses the existing personal database for accounts and v4 JSON for local
-/// snapshots. AppController retains the save queue and identity drain barrier.
+/// snapshots. Conversations retains the save queue and identity drain barrier.
 final class BoardHistoryStorage
     implements
         AssistantHistoryStorage<Map<String, dynamic>, BoardHistoryProjection?> {
@@ -22,9 +22,11 @@ final class BoardHistoryStorage
   final _encoded = <String, String>{};
 
   @override
-  Future<BoardHistoryProjection?> readProjection() async {
+  Future<BoardHistoryProjection?> readProjection({
+    void Function(void Function())? stage,
+  }) async {
     const timeout = Duration(seconds: 8);
-    final changes = await store.loadChanges().timeout(timeout);
+    final changes = await store.loadChanges(stage: stage).timeout(timeout);
     if (changes != null) {
       return (
         updated: changes.updated,

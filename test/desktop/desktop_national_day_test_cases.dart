@@ -34,12 +34,13 @@ void _registerDesktopNationalDayTests(_DesktopWorkspaceTestContext context) {
             const AssetImage('assets/desktop/national_day/background.png'),
             pageContext,
           ),
-          for (final game in context.controller.defaultNationalDayGames)
+          for (final game
+              in context.controller.rankings.defaultNationalDayGames)
             precacheImage(FileImage(File(game.coverAssetPath)), pageContext),
         ]),
       );
       await tester.pumpAndSettle();
-      for (final game in context.controller.defaultNationalDayGames) {
+      for (final game in context.controller.rankings.defaultNationalDayGames) {
         final rect = tester.getRect(
           find.byKey(ValueKey('national-day-game-${game.slug}')),
         );
@@ -63,13 +64,15 @@ void _registerDesktopNationalDayTests(_DesktopWorkspaceTestContext context) {
     (tester) async {
       await open(tester, const Size(1448, 1086));
       final controller = context.controller;
-      final original = List<String>.of(controller.nationalDayList.slugs);
+      final original = List<String>.of(
+        controller.rankings.nationalDayList.slugs,
+      );
       final target = original.last;
       final vote = find.byKey(ValueKey('national-day-vote-$target'));
       await tester.tap(vote);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pumpAndSettle();
-      expect(controller.nationalDayGames.first.slug, target);
+      expect(controller.rankings.nationalDayGames.first.slug, target);
       expect(
         tester.getTopLeft(find.byKey(ValueKey('national-day-game-$target'))).dx,
         lessThan(
@@ -83,7 +86,7 @@ void _registerDesktopNationalDayTests(_DesktopWorkspaceTestContext context) {
       await tester.tap(vote);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pumpAndSettle();
-      expect(controller.nationalDayGames.map((game) => game.slug), [
+      expect(controller.rankings.nationalDayGames.map((game) => game.slug), [
         target,
         ...original.where((slug) => slug != target),
       ]);
@@ -97,19 +100,18 @@ void _registerDesktopNationalDayTests(_DesktopWorkspaceTestContext context) {
               .dx,
         ),
       );
-      controller.configureAccountReactions(
+      controller.rankings.configureAccountReactions(
         provider: (_) => throw StateError('Unexpected network request'),
         scope: 'seasonal-ranking-test',
       );
       await tester.runAsync(
-        () => controller.gameVotes.acceptPublicCounts('seasonal-ranking-test', {
-          original.first: 1,
-          original[1]: 3,
-          target: 9,
-        }),
+        () => controller.rankings.gameVotes.acceptPublicCounts(
+          'seasonal-ranking-test',
+          {original.first: 1, original[1]: 3, target: 9},
+        ),
       );
       await tester.pumpAndSettle();
-      expect(controller.nationalDayGames.map((game) => game.slug), [
+      expect(controller.rankings.nationalDayGames.map((game) => game.slug), [
         target,
         original[1],
         original.first,
@@ -121,15 +123,15 @@ void _registerDesktopNationalDayTests(_DesktopWorkspaceTestContext context) {
         (4, target),
       ]) {
         await tester.runAsync(
-          () => controller.gameVotes.acceptPublicCounts(
+          () => controller.rankings.gameVotes.acceptPublicCounts(
             'seasonal-ranking-test',
             {original.first: 1, original[1]: 3, target: targetCount},
           ),
         );
         await tester.pumpAndSettle();
-        expect(controller.nationalDayGames.first.slug, expectedFirst);
+        expect(controller.rankings.nationalDayGames.first.slug, expectedFirst);
       }
-      expect(controller.nationalDayList.slugs, original);
+      expect(controller.rankings.nationalDayList.slugs, original);
       expect(tester.takeException(), isNull);
     },
   );
@@ -148,7 +150,7 @@ void _registerDesktopNationalDayTests(_DesktopWorkspaceTestContext context) {
     tester,
   ) async {
     await open(tester, const Size(1448, 1086));
-    final game = context.controller.defaultNationalDayGames.first;
+    final game = context.controller.rankings.defaultNationalDayGames.first;
     final key = ValueKey('national-day-remove-${game.slug}');
     context.preferences.failNationalDaySave = true;
     await tester.tap(find.byKey(key));
@@ -221,23 +223,23 @@ void _registerDesktopNationalDayTests(_DesktopWorkspaceTestContext context) {
         ),
       );
       await open(tester, const Size(1448, 1086));
-      final game = context.controller.defaultNationalDayGames.first;
+      final game = context.controller.rankings.defaultNationalDayGames.first;
       await tester.tap(find.byKey(const ValueKey('national-day-share')));
       await tester.pumpAndSettle();
       expect(copied, contains(game.title));
       expect(copied, contains(game.playerCount));
-      final likedBefore = context.controller.isFavorite(game);
+      final likedBefore = context.controller.favorites.isFavorite(game);
       await tester.tap(find.byKey(ValueKey('national-day-vote-${game.slug}')));
       // The controller's serialized queue was created in the real setUp zone.
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pumpAndSettle();
-      expect(context.controller.isFavorite(game), likedBefore);
-      expect(context.controller.gameVotes.hasVoted(game.slug), isTrue);
-      expect(context.controller.gameVotes.count(game.slug), 1);
+      expect(context.controller.favorites.isFavorite(game), likedBefore);
+      expect(context.controller.rankings.gameVotes.hasVoted(game.slug), isTrue);
+      expect(context.controller.rankings.gameVotes.count(game.slug), 1);
       await tester.tap(find.byKey(ValueKey('national-day-vote-${game.slug}')));
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pumpAndSettle();
-      expect(context.controller.gameVotes.count(game.slug), 0);
+      expect(context.controller.rankings.gameVotes.count(game.slug), 0);
       final card = tester.getRect(
         find.byKey(ValueKey('national-day-game-${game.slug}')),
       );

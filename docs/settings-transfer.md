@@ -53,7 +53,7 @@ WebDAV 来源只替换 `configured_webdav` 条目，保留其他来源及其相�
 
 ## 保存与恢复
 
-`SettingsTransferService` 复用 AppController、PreferencesService 和 WebDavSettingsController。保存前将选中配置的原值写入现有 `FlutterSecureStorage` 恢复记录；先保存 WebDAV 和来源，再保存 AI，最后标记已提交并清理记录。
+`SettingsTransferService` 复用 AiConfig、AccountRuntime 和 WebDavSettingsController。保存前将选中配置的原值写入现有 `FlutterSecureStorage` 恢复记录；先保存 WebDAV 和来源，再保存 AI，最后标记已提交并清理记录。
 
 多个存储并非数据库原子事务。写入失败会恢复选中配置；进程中断后，在主控制器初始化前恢复未提交记录。已提交但清理失败的记录只清理，不回滚。如果恢复也失败，保留记录并提供重试；启动恢复失败由既有启动错误页提供重试。恢复记录不打印凭据或原始内容，解析错误也不附带敏感 JSON。
 
@@ -84,4 +84,4 @@ WebDAV 来源只替换 `configured_webdav` 条目，保留其他来源及其相�
 
 配置码与可读文本的 WebDAV 部分增加 connections 字符串，内容为 v4 公共服务器配置 JSON，包含两组地址、各自登录/WebDAV 端口、目录及顺序。导入预览列出两个入口，应用时重算本地身份环境，不采用外部提供的账号范围、活动会话或凭据。导出服务器配置不含登录密码，“包含密钥”仅针对 AI。旧 BGA1 代码仍可导入，只有 baseUrl 时更新当前入口并保留其他入口。
 
-恢复日志新增可选 account 公共配置快照；账号连接、派生来源和 AI 在失败或中断时恢复，不导入未经验证的共享账户。独立共享包消费者仍可使用原 WebDAV 导入 API；本应用统一入口通过 AccountService 接入。
+恢复日志新增可选 account 公共配置快照；账号连接、派生来源和 AI 在失败或中断时恢复，不导入未经验证的共享账户。独立共享包消费者仍可使用原 WebDAV 导入 API；本应用统一入口通过 `AccountRuntime` 接入。

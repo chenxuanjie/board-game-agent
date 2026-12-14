@@ -6,14 +6,12 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
   ) async {
     final first = context.controller.games[0];
     final second = context.controller.games[1];
-    await context.controller.refreshLibraryResources();
-    final firstResource = context.controller.libraryResources.firstWhere(
-      (r) => r.gameSlug == first.slug,
-    );
-    final secondResource = context.controller.libraryResources.firstWhere(
-      (r) => r.gameSlug == second.slug,
-    );
-    expect(context.controller.libraryResources, isNotEmpty);
+    await context.controller.resources.refreshLibraryResources();
+    final firstResource = context.controller.resources.libraryResources
+        .firstWhere((r) => r.gameSlug == first.slug);
+    final secondResource = context.controller.resources.libraryResources
+        .firstWhere((r) => r.gameSlug == second.slug);
+    expect(context.controller.resources.libraryResources, isNotEmpty);
     await _mount(tester, context.controller, const Size(1280, 800));
     final search = find.byKey(const ValueKey('desktop-home-search-field'));
     await tester.tap(search);
@@ -51,7 +49,9 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
       isNull,
     );
     expect(
-      context.controller.libraryResources.any((r) => r.id == secondResource.id),
+      context.controller.resources.libraryResources.any(
+        (r) => r.id == secondResource.id,
+      ),
       isTrue,
     );
     expect(tester.takeException(), isNull);
@@ -84,16 +84,16 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
 
   test('favorite state is persisted and can be toggled repeatedly', () async {
     final game = context.controller.games.first;
-    expect(await context.controller.toggleFavorite(game), isTrue);
-    expect(context.controller.isFavorite(game), isTrue);
-    expect(context.controller.favoriteCount, 1);
+    expect(await context.controller.favorites.toggleFavorite(game), isTrue);
+    expect(context.controller.favorites.isFavorite(game), isTrue);
+    expect(context.controller.favorites.favoriteCount, 1);
     final stored = await context.preferences.loadFavoriteGames();
     expect(stored, hasLength(1));
     expect(stored.single.gameSlug, game.slug);
     expect(stored.single.createdAt, isNotNull);
-    expect(await context.controller.toggleFavorite(game), isTrue);
-    expect(context.controller.isFavorite(game), isFalse);
-    expect(context.controller.favoriteCount, 0);
+    expect(await context.controller.favorites.toggleFavorite(game), isTrue);
+    expect(context.controller.favorites.isFavorite(game), isFalse);
+    expect(context.controller.favorites.favoriteCount, 0);
   });
 
   testWidgets('desktop detail survives a delayed personal data refresh', (
@@ -115,7 +115,7 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
       return app;
     }))!;
     addTearDown(controller.dispose);
-    expect(controller.selectedConversationId, conversationId);
+    expect(controller.history.selectedConversationId, conversationId);
     expect(controller.selectedGame.id, conversationGame);
 
     await _mount(tester, controller, const Size(1440, 800));
@@ -147,7 +147,7 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
     expect(tester.widget<DesktopGameDetailPane>(detail).game.id, game.id);
 
     controller.selectGame(conversationGame);
-    await tester.pump();
+    await tester.pump(Duration.zero);
     expect(tester.widget<DesktopGameDetailPane>(detail).game.id, game.id);
   });
 
@@ -172,7 +172,9 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
 
     await tester.runAsync(() async {
       expect(
-        await context.controller.toggleFavorite(context.controller.games.first),
+        await context.controller.favorites.toggleFavorite(
+          context.controller.games.first,
+        ),
         isTrue,
       );
     });
@@ -197,7 +199,7 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump();
     expect(tester.getSize(button), const Size(144, 56));
-    expect(context.controller.isFavorite(game), isTrue);
+    expect(context.controller.favorites.isFavorite(game), isTrue);
     expect(tester.takeException(), isNull);
   });
 
@@ -221,14 +223,17 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
             await tester.pumpAndSettle();
           } else {
             await tester.pumpWidget(
-              MaterialApp(
-                theme: AppTheme.buildTheme(c.palette),
-                home: Scaffold(
-                  body: Center(
-                    child: FavoriteToggleButton(
-                      key: const ValueKey('favorite-toggle'),
-                      controller: c,
-                      game: game,
+              UncontrolledProviderScope(
+                container: c,
+                child: MaterialApp(
+                  theme: AppTheme.buildTheme(c.palette),
+                  home: Scaffold(
+                    body: Center(
+                      child: FavoriteToggleButton(
+                        key: const ValueKey('favorite-toggle'),
+
+                        game: game,
+                      ),
                     ),
                   ),
                 ),
@@ -270,7 +275,7 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
           await tester.runAsync(() => Future<void>.delayed(Duration.zero));
           await tester.pumpAndSettle();
           expect(feedback().selected, !fail);
-          expect(c.isFavorite(game), !fail);
+          expect(c.favorites.isFavorite(game), !fail);
           expect(prefs.favoriteWrites - writes, 1);
           expect(
             find.byKey(const ValueKey('app-failure-notice')),

@@ -2,15 +2,15 @@ part of '../desktop_workspace_test.dart';
 
 class _DesktopSettingsTestContext {
   const _DesktopSettingsTestContext({
-    required AppController Function() controller,
+    required ProviderContainer Function() controller,
     required _InMemoryPreferencesService Function() preferences,
   }) : _controller = controller,
        _preferences = preferences;
 
-  final AppController Function() _controller;
+  final ProviderContainer Function() _controller;
   final _InMemoryPreferencesService Function() _preferences;
 
-  AppController get controller => _controller();
+  ProviderContainer get controller => _controller();
   _InMemoryPreferencesService get preferences => _preferences();
 }
 
@@ -84,8 +84,8 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
   testWidgets(
     'settings controls reflect real state and disable unsupported actions',
     (tester) async {
-      await context.controller.saveAiApiConfig(
-        context.controller.aiApiConfig.copyWith(
+      await context.controller.ai.saveAiApiConfig(
+        context.controller.ai.aiApiConfig.copyWith(
           apiKey: 'test-secret-key',
           model: 'gpt-5.6-sol',
         ),
@@ -105,7 +105,7 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
         find.descendant(of: updateSwitchRow, matching: find.byType(Switch)),
       );
       await tester.pumpAndSettle();
-      expect(context.controller.checkForUpdates, isFalse);
+      expect(context.controller.settings.checkForUpdates, isFalse);
       expect(context.preferences._checkForUpdates, isFalse);
 
       final Finder voiceSwitchRow = find.byKey(
@@ -214,12 +214,9 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
     );
     await webDav.load();
     addTearDown(webDav.dispose);
-    await _mount(
-      tester,
-      context.controller,
-      const Size(1280, 800),
-      webDavSettingsController: webDav,
-    );
+    final providers = await _createController(webDav: webDav);
+    addTearDown(providers.dispose);
+    await _mount(tester, providers, const Size(1280, 800));
     await _navigate(tester, '设置');
     await _selectDesktopSettingsTab(tester, 'data');
     final entry = find.byKey(const ValueKey('desktop-settings-webdav-config'));
@@ -244,7 +241,7 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
     () async {
       final List<DesktopAiCheckStep> steps = <DesktopAiCheckStep>[];
       final DesktopAiSettingsResult result =
-          await DesktopAiSettingsService(context.controller).saveAndCheck(
+          await DesktopAiSettingsService(context.controller.ai).saveAndCheck(
             const DesktopAiSettingsDraft(
               provider: 'Desktop Provider',
               model: 'gpt-5.6-sol',
@@ -257,15 +254,15 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
           );
 
       expect(result.connected, isTrue);
-      expect(context.controller.aiApiConfig.name, 'Desktop Provider');
-      expect(context.controller.aiApiConfig.model, 'gpt-5.6-sol');
-      expect(context.controller.aiApiConfig.apiKey, 'desktop-secret');
+      expect(context.controller.ai.aiApiConfig.name, 'Desktop Provider');
+      expect(context.controller.ai.aiApiConfig.model, 'gpt-5.6-sol');
+      expect(context.controller.ai.aiApiConfig.apiKey, 'desktop-secret');
       expect(
-        context.controller.aiApiConfig.reasoningEffort,
+        context.controller.ai.aiApiConfig.reasoningEffort,
         AiReasoningEffort.high,
       );
       expect(
-        context.controller.aiApiConfig.responseSpeed,
+        context.controller.ai.aiApiConfig.responseSpeed,
         AiResponseSpeed.fast,
       );
       expect(steps, <DesktopAiCheckStep>[
@@ -274,12 +271,12 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
         DesktopAiCheckStep.probingChat,
       ]);
       expect(
-        context.controller.aiApiConfig.baseUrl,
+        context.controller.ai.aiApiConfig.baseUrl,
         'https://desktop.example/v1',
       );
       expect(context.preferences._aiApiConfig?.name, 'Desktop Provider');
       expect(
-        context.controller.aiConnectivityStatus.state,
+        context.controller.ai.aiConnectivityStatus.state,
         ConnectivityState.success,
       );
     },
@@ -288,8 +285,8 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
   testWidgets('desktop AI card shows model-specific effort and Fast controls', (
     tester,
   ) async {
-    await context.controller.saveAiApiConfig(
-      context.controller.aiApiConfig.copyWith(model: 'gpt-6-astra'),
+    await context.controller.ai.saveAiApiConfig(
+      context.controller.ai.aiApiConfig.copyWith(model: 'gpt-6-astra'),
     );
     await _mount(tester, context.controller, const Size(1280, 800));
     await _navigate(tester, '设置');
@@ -334,7 +331,7 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
     tester,
   ) async {
     final _GatedDesktopAiService aiService = _GatedDesktopAiService();
-    final AppController local = AppController(
+    final ProviderContainer local = createTestWorkspace(
       preferencesService: _InMemoryPreferencesService(),
       aiService: aiService,
       gameManifestService: FixtureGameManifestService(),
@@ -343,18 +340,20 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
       ttsService: UnavailableTts(),
     );
     addTearDown(local.dispose);
-    await local.saveAiApiConfig(
-      local.aiApiConfig.copyWith(model: 'gpt-5.6-sol', apiKey: 'test-key'),
+    await local.ai.saveAiApiConfig(
+      local.ai.aiApiConfig.copyWith(model: 'gpt-5.6-sol', apiKey: 'test-key'),
     );
     await tester.pumpWidget(
-      MaterialApp(
-        theme: buildDesktopTheme(),
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: DesktopSettingsPane(
-              controller: local,
-              focusAiSettings: true,
-              onOpenAbout: () {},
+      UncontrolledProviderScope(
+        container: local,
+        child: MaterialApp(
+          theme: buildDesktopTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: DesktopSettingsPane(
+                focusAiSettings: true,
+                onOpenAbout: () {},
+              ),
             ),
           ),
         ),
@@ -404,7 +403,7 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
 
   test('desktop AI settings discovers models before one is selected', () async {
     final DesktopAiSettingsResult result =
-        await DesktopAiSettingsService(context.controller).saveAndCheck(
+        await DesktopAiSettingsService(context.controller.ai).saveAndCheck(
           const DesktopAiSettingsDraft(
             provider: 'Desktop Provider',
             model: '',
@@ -415,10 +414,10 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
 
     expect(result.connected, isFalse);
     expect(result.modelCount, 1);
-    expect(context.controller.availableAiModels.single.id, 'gpt-5.6-sol');
-    expect(context.controller.aiApiConfig.model, isEmpty);
+    expect(context.controller.ai.availableAiModels.single.id, 'gpt-5.6-sol');
+    expect(context.controller.ai.aiApiConfig.model, isEmpty);
     expect(
-      context.controller.aiConnectivityStatus.state,
+      context.controller.ai.aiConnectivityStatus.state,
       ConnectivityState.warning,
     );
   });
@@ -426,23 +425,24 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
   test(
     'discovery filters old models without deleting a saved selection',
     () async {
-      await context.controller.saveAiApiConfig(
-        context.controller.aiApiConfig.copyWith(
+      await context.controller.ai.saveAiApiConfig(
+        context.controller.ai.aiApiConfig.copyWith(
           model: 'gpt-5.5',
           reasoningEffort: AiReasoningEffort.high,
         ),
       );
 
-      final List<AiModel> visible = await context.controller.refreshAiModels();
+      final List<AiModel> visible = await context.controller.ai
+          .refreshAiModels();
 
       expect(visible.map((AiModel model) => model.id), <String>['gpt-5.6-sol']);
-      expect(context.controller.aiApiConfig.model, 'gpt-5.5');
-      expect(context.controller.selectedAiModelResolution.isUsable, isFalse);
-      await context.controller.setAiReasoningEffort(
+      expect(context.controller.ai.aiApiConfig.model, 'gpt-5.5');
+      expect(context.controller.ai.selectedAiModelResolution.isUsable, isFalse);
+      await context.controller.ai.setAiReasoningEffort(
         AiReasoningEffort.automatic,
       );
       expect(
-        context.controller.aiApiConfig.reasoningEffort,
+        context.controller.ai.aiApiConfig.reasoningEffort,
         AiReasoningEffort.automatic,
       );
     },
@@ -451,19 +451,19 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
   test(
     'changing reasoning keeps discovery and resets unsupported effort',
     () async {
-      await context.controller.saveAiApiConfig(
-        context.controller.aiApiConfig.copyWith(model: 'gpt-5.6-sol'),
+      await context.controller.ai.saveAiApiConfig(
+        context.controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-sol'),
       );
-      await context.controller.refreshAiModels();
-      await context.controller.setAiReasoningEffort(AiReasoningEffort.none);
+      await context.controller.ai.refreshAiModels();
+      await context.controller.ai.setAiReasoningEffort(AiReasoningEffort.none);
 
-      expect(context.controller.availableAiModels, hasLength(1));
-      await context.controller.setAiModel('gpt-6-astra');
+      expect(context.controller.ai.availableAiModels, hasLength(1));
+      await context.controller.ai.setAiModel('gpt-6-astra');
       expect(
-        context.controller.aiApiConfig.reasoningEffort,
+        context.controller.ai.aiApiConfig.reasoningEffort,
         AiReasoningEffort.automatic,
       );
-      expect(context.controller.availableAiModels, hasLength(1));
+      expect(context.controller.ai.availableAiModels, hasLength(1));
     },
   );
 
@@ -525,21 +525,24 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
       );
       await webDav.load();
       addTearDown(webDav.dispose);
+      final providers = await _createController(webDav: webDav);
+      addTearDown(providers.dispose);
       await tester.binding.setSurfaceSize(const Size(1280, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: buildDesktopTheme(),
-          home: Scaffold(
-            body: DesktopMetricsScope(
-              metrics: DesktopResponsive.metricsFor(const Size(1280, 800)),
-              child: SingleChildScrollView(
-                child: DesktopSettingsPane(
-                  controller: context.controller,
-                  focusAiSettings: true,
-                  webDavSettingsController: webDav,
-                  onOpenAbout: () {},
-                  onCheckUpdates: () {},
+        UncontrolledProviderScope(
+          container: providers,
+          child: MaterialApp(
+            theme: buildDesktopTheme(),
+            home: Scaffold(
+              body: DesktopMetricsScope(
+                metrics: DesktopResponsive.metricsFor(const Size(1280, 800)),
+                child: SingleChildScrollView(
+                  child: DesktopSettingsPane(
+                    focusAiSettings: true,
+                    onOpenAbout: () {},
+                    onCheckUpdates: () {},
+                  ),
                 ),
               ),
             ),
@@ -620,7 +623,9 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
       }
 
       // Spatial Cinema keeps LoadingActionButton parity on AI Save & check.
-      await context.controller.setColorScheme(ColorSchemeOption.spatialCinema);
+      await context.controller.settings.setColorScheme(
+        ColorSchemeOption.spatialCinema,
+      );
       await tester.pumpAndSettle();
       await _selectDesktopSettingsTab(tester, 'ai');
       final spatialSaveSurface = tester.widget<Container>(

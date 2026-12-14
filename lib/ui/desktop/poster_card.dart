@@ -1,23 +1,20 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import '../../core/theme/app_motion.dart';
 
+import '../../core/theme/app_motion.dart';
+import '../../core/theme/app_palette.dart';
 import '../../features/games/models/game_info.dart';
 import '../../features/games/models/game_metadata_text.dart';
-import '../../app/state/app_controller.dart';
-import '../../core/theme/app_palette.dart';
 import 'desktop_resolved_image.dart';
 
 class DesktopLibraryPosterCard extends StatefulWidget {
   const DesktopLibraryPosterCard({
     super.key,
-    required this.controller,
     required this.game,
     required this.onTap,
   });
 
-  final AppController controller;
   final GameInfo game;
   final VoidCallback onTap;
 
@@ -122,7 +119,6 @@ class _DesktopPosterCardState extends State<DesktopLibraryPosterCard> {
               child: Material(
                 type: MaterialType.transparency,
                 child: _DesktopGameHoverPreview(
-                  controller: widget.controller,
                   game: widget.game,
                   enterFromRight: _previewOnLeft,
                 ),
@@ -211,7 +207,6 @@ class _DesktopPosterCardState extends State<DesktopLibraryPosterCard> {
                       fit: StackFit.expand,
                       children: <Widget>[
                         DesktopResolvedImage(
-                          controller: widget.controller,
                           assetPath: game.coverAssetPath,
                           palette: palette,
                           fit: BoxFit.cover,
@@ -351,12 +346,10 @@ class _ViewportClampedPreviewDelegate extends SingleChildLayoutDelegate {
 
 class _DesktopGameHoverPreview extends StatelessWidget {
   const _DesktopGameHoverPreview({
-    required this.controller,
     required this.game,
     required this.enterFromRight,
   });
 
-  final AppController controller;
   final GameInfo game;
   final bool enterFromRight;
 
@@ -462,7 +455,6 @@ class _DesktopGameHoverPreview extends StatelessWidget {
                           ),
                         ),
                         DesktopResolvedImage(
-                          controller: controller,
                           assetPath: bannerPath,
                           palette: palette,
                           fit: BoxFit.cover,

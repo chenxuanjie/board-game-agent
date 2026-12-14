@@ -1,66 +1,76 @@
 import 'dart:async';
-import '../personal_account_access.dart';
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../app/state/browse_session_provider.dart';
+import '../../../features/activities/state/activities_provider.dart';
+import '../../../features/assistant/state/assistant_session_provider.dart';
+import '../../../features/assistant/state/conversations_provider.dart';
+import '../../../features/games/state/browsing_history_provider.dart';
+import '../../../features/games/state/catalog_provider.dart';
+import '../../../features/games/state/favorites_provider.dart';
+import '../../../features/library/state/library_source_provider.dart';
+import '../../../features/library/state/library_updates_provider.dart';
+import '../../../features/settings/state/app_settings_provider.dart';
+import '../personal_account_access.dart';
+
 import 'package:flutter/foundation.dart'
     show kIsWeb, defaultTargetPlatform, TargetPlatform;
-import '../../../app/state/app_controller.dart';
 import '../../../app/state/browse_session.dart';
-import '../../../core/theme/app_palette.dart';
 import '../../../core/models/app_activity.dart';
+import '../../../core/theme/app_palette.dart';
 import '../../../features/games/models/game_info.dart';
-import '../../../features/settings/services/settings_transfer_service.dart';
+import '../../desktop/business_panes.dart';
+import '../../desktop/desktop_responsive.dart';
+import '../../desktop/game_detail_pane.dart';
+import '../../desktop/games_pane.dart';
+import '../../desktop/national_day_page.dart';
+import '../../desktop/settings_pane.dart';
 import '../../mobile/game_detail_screen.dart';
 import '../../mobile/library_content.dart';
-import '../../mobile/settings_screen.dart';
 import '../../mobile/national_day_screen.dart';
-import '../../mobile/universal_ai_screen.dart';
 import '../../mobile/rule_materials_screen.dart';
-import '../account_screen.dart';
-import '../library_catalog_status.dart';
+import '../../mobile/settings_screen.dart';
+import '../../mobile/universal_ai_screen.dart';
 import '../account_menu.dart';
-import '../game_ranking_screen.dart';
-import '../ranking_navigation.dart';
-import '../library_update_review.dart';
+import '../account_screen.dart';
+import '../app_failure_notice.dart';
 import '../app_modals.dart';
 import '../assistant/desktop_assistant_colors.dart';
-import '../app_failure_notice.dart';
-import '../../desktop/business_panes.dart';
-import '../../desktop/games_pane.dart';
-import '../../desktop/game_detail_pane.dart';
-import '../../desktop/settings_pane.dart';
-import '../../desktop/national_day_page.dart';
-import '../../desktop/desktop_responsive.dart';
+import '../game_ranking_screen.dart';
+import '../library_catalog_status.dart';
+import '../library_update_review.dart';
+import '../ranking_navigation.dart';
+import 'spatial_banner.dart';
 import 'spatial_material.dart';
 import 'spatial_primitives.dart';
-import 'spatial_banner.dart';
 import 'spatial_recommendations.dart';
 
 part 'spatial_business_pages.dart';
 
 /// Fourth theme: a separate presentation shell, never DesktopWorkspace repaint.
 /// Business pages select desktop or touch compositions inside the same shell.
-class SpatialWorkspace extends StatefulWidget {
+class SpatialWorkspace extends ConsumerStatefulWidget {
   const SpatialWorkspace({
     super.key,
-    required this.controller,
     required this.onOpenAbout,
     this.onCheckUpdates,
-    this.transferService,
+
     this.navigatorKey,
     this.onGenerateRoute,
   });
-  final AppController controller;
+
   final VoidCallback onOpenAbout;
   final VoidCallback? onCheckUpdates;
-  final SettingsTransferService? transferService;
   final GlobalKey<NavigatorState>? navigatorKey;
   final RouteFactory? onGenerateRoute;
   @override
-  State<SpatialWorkspace> createState() => _SpatialWorkspaceState();
+  ConsumerState<SpatialWorkspace> createState() => _SpatialWorkspaceState();
 }
 
-class _SpatialWorkspaceState extends State<SpatialWorkspace> {
+class _SpatialWorkspaceState extends ConsumerState<SpatialWorkspace> {
   final _localNavigator = GlobalKey<NavigatorState>();
   GlobalKey<NavigatorState> get _navigator =>
       widget.navigatorKey ?? _localNavigator;
@@ -74,30 +84,27 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
   final _favoritePreview = <String, bool>{};
   bool _restoringSearch = false;
   bool? _compactLayout;
-  AppController get c => widget.controller;
+
   @override
   void initState() {
     super.initState();
-    c.addListener(_refresh);
-    _search.addListener(_searchChanged);
-  }
 
-  void _refresh() {
-    if (mounted) setState(() {});
+    _search.addListener(_searchChanged);
   }
 
   void _searchChanged() {
     if (_restoringSearch) return;
-    if (_page == 'games' && c.browseSession.library.query != _search.text) {
-      c.browseSession.library
+    if (_page == 'games' &&
+        ref.read(browseSessionProvider).library.query != _search.text) {
+      ref.read(browseSessionProvider).library
         ..query = _search.text
         ..resetPosition();
     }
-    _refresh();
+    if (mounted) setState(() {});
   }
 
   void _restoreLibrarySearch() {
-    final query = c.browseSession.library.query;
+    final query = ref.read(browseSessionProvider).library.query;
     if (_search.text == query) return;
     _restoringSearch = true;
     _search.value = TextEditingValue(
@@ -108,17 +115,7 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
   }
 
   @override
-  void didUpdateWidget(covariant SpatialWorkspace oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != c) {
-      oldWidget.controller.removeListener(_refresh);
-      c.addListener(_refresh);
-    }
-  }
-
-  @override
   void dispose() {
-    c.removeListener(_refresh);
     _search.dispose();
     for (final scroll in _pageScrolls.values) {
       scroll.dispose();
@@ -133,13 +130,21 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
       _page = menu == 'home' ? null : menu;
       if (menu == 'games') _restoreLibrarySearch();
     });
-    if (menu == 'games') unawaited(c.checkForLibraryUpdatesQuick());
-    if (menu == 'assistant') c.ensureAssistantSession();
+    if (menu == 'games') {
+      unawaited(
+        ref.read(libraryUpdatesProvider.notifier).checkForLibraryUpdatesQuick(),
+      );
+    }
+    if (menu == 'assistant') {
+      ref.read(conversationListProvider).ensureAssistantSession();
+    }
   }
 
   void _openGame(GameInfo game) {
-    c.selectGame(game.id);
-    unawaited(c.recordRecentlyViewed(game));
+    ref.read(selectedGameIdProvider.notifier).selectForBrowsing(game.id);
+    unawaited(
+      ref.read(recentGamesProvider.notifier).recordRecentlyViewed(game),
+    );
     setState(() => _detail = game);
   }
 
@@ -155,7 +160,7 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
   }
 
   void _askSpatialAi(GameInfo game) {
-    if (!c.openGameAssistant(game.id)) return;
+    if (!ref.read(conversationListProvider).openGameAssistant(game.id)) return;
     setState(() {
       _detail = null;
       _page = _menu = 'assistant';
@@ -166,7 +171,7 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
     MaterialPageRoute(
       builder: (context) => Scaffold(
         appBar: AppBar(title: Text(game.title)),
-        body: DesktopLibraryPane(controller: c, gameSlug: game.slug),
+        body: DesktopLibraryPane(gameSlug: game.slug),
       ),
     ),
   );
@@ -176,11 +181,13 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
     if (_favoriteSaving.contains(game.id)) return;
     setState(() {
       _favoriteSaving.add(game.id);
-      _favoritePreview[game.id] = !c.isFavorite(game);
+      _favoritePreview[game.id] = !ref
+          .read(favoritesProvider.notifier)
+          .isFavorite(game);
     });
     var saved = false;
     try {
-      saved = await c.toggleFavorite(game);
+      saved = await ref.read(favoritesProvider.notifier).toggleFavorite(game);
     } catch (_) {
       saved = false;
     } finally {
@@ -189,7 +196,12 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
           _favoriteSaving.remove(game.id);
           _favoritePreview.remove(game.id);
         });
-        if (!saved) showAppFailureNotice(context, c.copy.favoriteSaveFailed);
+        if (!saved) {
+          showAppFailureNotice(
+            context,
+            ref.read(appSettingsProvider.notifier).copy.favoriteSaveFailed,
+          );
+        }
       }
     }
   }
@@ -203,7 +215,11 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
         if (!displayed) {
           displayed = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) unawaited(c.markActivitiesRead());
+            if (mounted) {
+              unawaited(
+                ref.read(activitiesProvider.notifier).markActivitiesRead(),
+              );
+            }
           });
         }
         final size = MediaQuery.sizeOf(dialogContext);
@@ -213,7 +229,6 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
             width: math.min(420, size.width - 32),
             child: SingleChildScrollView(
               child: DesktopActivityPopup(
-                controller: c,
                 maxHeight: math.min(520, size.height - 64),
                 onClose: () => Navigator.of(dialogContext).pop(),
                 onActivityTap: (activity) {
@@ -227,7 +242,9 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
       },
     );
     if (!mounted || selected == null) return;
-    final activity = c.resolveActivityTarget(selected!);
+    final activity = ref
+        .read(conversationListProvider)
+        .resolveActivityTarget(selected!);
     if (activity.kind == AppActivityKind.appUpdate) {
       (widget.onCheckUpdates ?? widget.onOpenAbout)();
       return;
@@ -235,163 +252,186 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
     if (activity.kind == AppActivityKind.libraryUpdate) {
       await showLibraryUpdateReview(
         _navigator.currentState?.overlay?.context ?? context,
-        c,
       );
     } else if (activity.kind == AppActivityKind.libraryLoadFailed) {
       _select('downloads');
     } else if (activity.conversationId case final id?) {
-      if (!c.conversations.any((item) => item.id == id)) {
-        showAppFailureNotice(context, c.copy.activityConversationUnavailable);
+      if (!ref
+          .read(conversationListProvider)
+          .conversations
+          .any((item) => item.id == id)) {
+        showAppFailureNotice(
+          context,
+          ref
+              .read(appSettingsProvider.notifier)
+              .copy
+              .activityConversationUnavailable,
+        );
         return;
       }
-      c.assistantSession.selectConversation(id, messageId: activity.messageId);
+      ref
+          .read(assistantSessionProvider)
+          .selectConversation(id, messageId: activity.messageId);
       setState(() {
         _detail = null;
         _menu = _page = 'assistant';
       });
     } else if (activity.kind == AppActivityKind.aiCompleted ||
         activity.kind == AppActivityKind.aiFailed) {
-      showAppFailureNotice(context, c.copy.activityConversationUnavailable);
+      showAppFailureNotice(
+        context,
+        ref
+            .read(appSettingsProvider.notifier)
+            .copy
+            .activityConversationUnavailable,
+      );
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    key: const ValueKey('spatial-workspace'),
-    backgroundColor: Colors.transparent,
-    body: LayoutBuilder(
-      builder: (context, box) {
-        final mobile = box.maxWidth < 760,
-            tablet = box.maxWidth >= 760 && box.maxWidth < 1020;
-        if (_compactLayout != mobile) {
-          _compactLayout = mobile;
-          if (_page == 'games') _restoreLibrarySearch();
-        }
-        final assistantRail =
-            !mobile && _page == 'assistant' && _detail == null;
-        final width = mobile
-            ? box.maxWidth * .95
-            : tablet
-            ? box.maxWidth * .94
-            : math.min(assistantRail ? 1480.0 : 1160.0, box.maxWidth - 32);
-        final height = mobile
-            ? box.maxHeight * .94
-            : math.min(tablet ? 720.0 : 710.0, box.maxHeight - 64);
-        final nativeDesktop =
-            !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
-        final panel = SpatialGlass(
-          key: const ValueKey('spatial-glass-window'),
-          embedded: nativeDesktop,
-          child: Row(
-            children: [
-              if (assistantRail)
-                _assistantRail()
-              else if (!mobile)
-                _sidebar(tablet),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, contentBox) => DesktopMetricsScope(
-                    metrics: DesktopResponsive.metricsFor(contentBox.biggest),
-                    child: NavigatorPopHandler<void>(
-                      onPopWithResult: (_) => _navigator.currentState?.pop(),
-                      child: Navigator(
-                        key: _navigator,
-                        onGenerateRoute: (settings) {
-                          if (settings.name == '/settings/ai') {
-                            return MaterialPageRoute<void>(
-                              settings: settings,
-                              builder: (context) => LayoutBuilder(
-                                builder: (_, box) => _settingsPage(
-                                  wide: MediaQuery.sizeOf(context).width >= 760,
-                                  focusAi: true,
+  Widget build(BuildContext context) {
+    ref.watch(appLanguageProvider);
+    ref.watch(catalogProvider);
+    ref.watch(catalogSnapshotProvider);
+    ref.watch(favoritesProvider);
+    ref.watch(personalizedRecommendationsProvider);
+    ref.watch(recentGamesProvider);
+    return Scaffold(
+      key: const ValueKey('spatial-workspace'),
+      backgroundColor: Colors.transparent,
+      body: LayoutBuilder(
+        builder: (context, box) {
+          final mobile = box.maxWidth < 760,
+              tablet = box.maxWidth >= 760 && box.maxWidth < 1020;
+          if (_compactLayout != mobile) {
+            _compactLayout = mobile;
+            if (_page == 'games') _restoreLibrarySearch();
+          }
+          final assistantRail =
+              !mobile && _page == 'assistant' && _detail == null;
+          final width = mobile
+              ? box.maxWidth * .95
+              : tablet
+              ? box.maxWidth * .94
+              : math.min(assistantRail ? 1480.0 : 1160.0, box.maxWidth - 32);
+          final height = mobile
+              ? box.maxHeight * .94
+              : math.min(tablet ? 720.0 : 710.0, box.maxHeight - 64);
+          final nativeDesktop =
+              !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+          final panel = SpatialGlass(
+            key: const ValueKey('spatial-glass-window'),
+            embedded: nativeDesktop,
+            child: Row(
+              children: [
+                if (assistantRail)
+                  _assistantRail()
+                else if (!mobile)
+                  _sidebar(tablet),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, contentBox) => DesktopMetricsScope(
+                      metrics: DesktopResponsive.metricsFor(contentBox.biggest),
+                      child: NavigatorPopHandler<void>(
+                        onPopWithResult: (_) => _navigator.currentState?.pop(),
+                        child: Navigator(
+                          key: _navigator,
+                          onGenerateRoute: (settings) {
+                            if (settings.name == '/settings/ai') {
+                              return MaterialPageRoute<void>(
+                                settings: settings,
+                                builder: (context) => LayoutBuilder(
+                                  builder: (_, box) => _settingsPage(
+                                    wide:
+                                        MediaQuery.sizeOf(context).width >= 760,
+                                    focusAi: true,
+                                  ),
+                                ),
+                              );
+                            }
+                            if (settings.name == GameRankingScreen.routeName) {
+                              return MaterialPageRoute<void>(
+                                settings: settings,
+                                builder: (context) =>
+                                    RankingPresentation.observe(
+                                      context,
+                                      GameRankingScreen(onOpenGame: _openGame),
+                                    ),
+                              );
+                            }
+                            return widget.onGenerateRoute?.call(settings);
+                          },
+                          pages: [
+                            MaterialPage<void>(
+                              key: const ValueKey('spatial-home-route'),
+                              child: _home(mobile: mobile, tablet: tablet),
+                            ),
+                            if (_page != null)
+                              MaterialPage<void>(
+                                key: ValueKey('spatial-$_page-route'),
+                                child: _businessPage(
+                                  wide: !mobile,
+                                  viewportWidth: box.maxWidth,
                                 ),
                               ),
-                            );
-                          }
-                          if (settings.name == GameRankingScreen.routeName) {
-                            return MaterialPageRoute<void>(
-                              settings: settings,
-                              builder: (context) => RankingPresentation.observe(
-                                context,
-                                GameRankingScreen(
-                                  controller: c,
-                                  onOpenGame: _openGame,
-                                ),
+                            if (_detail != null)
+                              MaterialPage<void>(
+                                key: ValueKey('spatial-detail-${_detail!.id}'),
+                                child: _detailPage(wide: !mobile),
                               ),
-                            );
-                          }
-                          return widget.onGenerateRoute?.call(settings);
-                        },
-                        pages: [
-                          MaterialPage<void>(
-                            key: const ValueKey('spatial-home-route'),
-                            child: _home(mobile: mobile, tablet: tablet),
-                          ),
-                          if (_page != null)
-                            MaterialPage<void>(
-                              key: ValueKey('spatial-$_page-route'),
-                              child: _businessPage(
-                                wide: !mobile,
-                                viewportWidth: box.maxWidth,
-                              ),
-                            ),
-                          if (_detail != null)
-                            MaterialPage<void>(
-                              key: ValueKey('spatial-detail-${_detail!.id}'),
-                              child: _detailPage(wide: !mobile),
-                            ),
-                        ],
-                        onDidRemovePage: (page) {
-                          if (!mounted) return;
-                          if (_detail != null &&
-                              page.key ==
-                                  ValueKey('spatial-detail-${_detail!.id}')) {
-                            setState(() => _detail = null);
-                          } else if (_page != null &&
-                              page.key == ValueKey('spatial-$_page-route')) {
-                            setState(() {
-                              _page = null;
-                              _menu = 'home';
-                            });
-                          }
-                        },
+                          ],
+                          onDidRemovePage: (page) {
+                            if (!mounted) return;
+                            if (_detail != null &&
+                                page.key ==
+                                    ValueKey('spatial-detail-${_detail!.id}')) {
+                              setState(() => _detail = null);
+                            } else if (_page != null &&
+                                page.key == ValueKey('spatial-$_page-route')) {
+                              setState(() {
+                                _page = null;
+                                _menu = 'home';
+                              });
+                            }
+                          },
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        );
-        if (nativeDesktop) {
-          return SizedBox.expand(
-            key: const ValueKey('spatial-native-panel'),
-            child: panel,
-          );
-        }
-        return Stack(
-          children: [
-            const Positioned.fill(child: SpatialScene()),
-            Positioned(
-              top: 20,
-              right: mobile ? 20 : 45,
-              child: const SpatialCapsule(),
+              ],
             ),
-            Center(
-              child: Padding(
-                padding: EdgeInsets.only(bottom: mobile ? 12 : 28),
-                child: SizedBox(
-                  width: width,
-                  height: math.max(200, height),
-                  child: panel,
+          );
+          if (nativeDesktop) {
+            return SizedBox.expand(
+              key: const ValueKey('spatial-native-panel'),
+              child: panel,
+            );
+          }
+          return Stack(
+            children: [
+              const Positioned.fill(child: SpatialScene()),
+              Positioned(
+                top: 20,
+                right: mobile ? 20 : 45,
+                child: const SpatialCapsule(),
+              ),
+              Center(
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: mobile ? 12 : 28),
+                  child: SizedBox(
+                    width: width,
+                    height: math.max(200, height),
+                    child: panel,
+                  ),
                 ),
               ),
-            ),
-          ],
-        );
-      },
-    ),
-  );
+            ],
+          );
+        },
+      ),
+    );
+  }
 
   static const _mainItems = [
     ('home', '首页', Icons.home_rounded),
@@ -410,7 +450,7 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
   Widget _assistantRail() {
     final palette = DesktopAssistantColors.palette(context);
     final items = [..._mainItems, ..._collectionItems];
-    final copy = c.copy;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     final english = <String, String>{
       'home': 'Home',
       'games': 'Game Library',
@@ -541,14 +581,20 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
             child: Padding(
               padding: const EdgeInsets.only(left: 6),
               child: Text(
-                c.copy.appTitle,
+                ref.read(appSettingsProvider.notifier).copy.appTitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: const Color(0xFFE50914),
-                  fontSize: c.copy.isChinese ? 24 : 18,
+                  fontSize:
+                      ref.read(appSettingsProvider.notifier).copy.isChinese
+                      ? 24
+                      : 18,
                   fontWeight: FontWeight.w900,
-                  letterSpacing: c.copy.isChinese ? -1.2 : -0.4,
+                  letterSpacing:
+                      ref.read(appSettingsProvider.notifier).copy.isChinese
+                      ? -1.2
+                      : -0.4,
                 ),
               ),
             ),
@@ -572,7 +618,7 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
                   key: const ValueKey('spatial-search'),
                   controller: _search,
                   onSubmitted: (query) {
-                    c.browseSession.library
+                    ref.read(browseSessionProvider).library
                       ..query = query
                       ..resetPosition();
                     _select('games');
@@ -656,23 +702,28 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
         },
       );
 
-  Widget _accountMenu() => AccountMenuButton(
-    unreadCount: c.unreadActivityCount,
-    onOpenAccount: () => _select('account'),
-    onOpenNotifications: _activities,
+  Widget _accountMenu() => Consumer(
+    builder: (context, ref, _) => AccountMenuButton(
+      unreadCount: ref.watch(unreadActivityCountProvider),
+      onOpenAccount: () => _select('account'),
+      onOpenNotifications: _activities,
+    ),
   );
 
   Widget _home({required bool mobile, required bool tablet}) {
     final query = _search.text.trim().toLowerCase();
-    final games = (query.isEmpty ? c.personalizedRecommendedGames : c.games)
-        .where(
-          (game) =>
-              query.isEmpty ||
-              '${game.title} ${game.subtitle} ${game.categoryLine}'
-                  .toLowerCase()
-                  .contains(query),
-        )
-        .toList();
+    final games =
+        (query.isEmpty
+                ? ref.read(personalizedRecommendationsProvider)
+                : ref.read(catalogSnapshotProvider))
+            .where(
+              (game) =>
+                  query.isEmpty ||
+                  '${game.title} ${game.subtitle} ${game.categoryLine}'
+                      .toLowerCase()
+                      .contains(query),
+            )
+            .toList();
     return Material(
       type: MaterialType.transparency,
       child: LayoutBuilder(
@@ -765,7 +816,6 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
             ],
           );
           final shelf = _SpatialShelf(
-            controller: c,
             games: games,
             onOpenGame: _openGame,
             count: mobile
@@ -776,16 +826,17 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
           );
           if (largeText ||
               box.maxHeight < 560 ||
-              c.showGameCatalogNotice ||
-              (!c.hasGames &&
-                  c.gameCatalogLoadState == LibraryLoadState.loading)) {
+              ref.read(catalogProvider.notifier).showGameCatalogNotice ||
+              (ref.read(catalogSnapshotProvider).isEmpty &&
+                  ref.read(catalogProvider.notifier).gameCatalogLoadState ==
+                      LibraryLoadState.loading)) {
             return SingleChildScrollView(
               padding: EdgeInsets.all(inset),
               child: Column(
                 children: [
                   header,
                   const SizedBox(height: 12),
-                  LibraryCatalogStatus(controller: c, home: true),
+                  LibraryCatalogStatus(home: true),
                   top,
                   const SizedBox(height: 18),
                   title,
@@ -801,7 +852,7 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
               children: [
                 header,
                 const SizedBox(height: 12),
-                LibraryCatalogStatus(controller: c, home: true),
+                LibraryCatalogStatus(home: true),
                 top,
                 const SizedBox(height: 18),
                 title,
@@ -835,19 +886,18 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
   );
 }
 
-class _SpatialShelf extends StatelessWidget {
+class _SpatialShelf extends ConsumerWidget {
   const _SpatialShelf({
-    required this.controller,
     required this.games,
     required this.onOpenGame,
     required this.count,
   });
-  final AppController controller;
+
   final List<GameInfo> games;
   final ValueChanged<GameInfo> onOpenGame;
   final int count;
   @override
-  Widget build(BuildContext context) => games.isEmpty
+  Widget build(BuildContext context, WidgetRef ref) => games.isEmpty
       ? const Center(child: Text('没有匹配的桌游'))
       : LayoutBuilder(
           builder: (context, box) {
@@ -868,7 +918,6 @@ class _SpatialShelf extends StatelessWidget {
                       child: SizedBox(
                         height: width * 216 / 141,
                         child: SpatialGamePoster(
-                          controller: controller,
                           game: visible[i],
                           onOpen: () => onOpenGame(visible[i]),
                         ),

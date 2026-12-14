@@ -1,78 +1,82 @@
-import 'support/asset_fakes.dart';
-import 'support/memory_conversation_store.dart';
-import 'support/voice_fakes.dart';
-import 'support/pump_local_commit.dart';
-import 'support/catalog_fixture.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat, PointerDeviceKind;
-import 'package:flutter/foundation.dart';
 
 import 'package:app_ai_assistant/model_access.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:board_game_agent/core/theme/app_theme.dart';
-import 'package:board_game_agent/ui/mobile/home_screen.dart';
-import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
-import 'package:board_game_agent/ui/shared/assistant/message_bubble.dart';
 import 'package:app_core/settings_ui.dart';
-import 'package:board_game_agent/ui/mobile/library_content.dart';
-import 'package:board_game_agent/ui/mobile/settings_screen.dart';
-import 'package:board_game_agent/ui/mobile/game_detail_screen.dart';
-import 'package:board_game_agent/ui/shared/spatial/spatial_workspace.dart';
-import 'package:board_game_agent/ui/shared/spatial/spatial_material.dart';
-import 'package:board_game_agent/ui/shared/spatial/spatial_primitives.dart';
-import 'package:board_game_agent/ui/shared/spatial/spatial_recommendations.dart';
-import 'package:webdav_settings/webdav_settings.dart';
-
-import 'package:board_game_agent/features/assistant/models/ai_answer_mode.dart';
-import 'package:board_game_agent/features/assistant/models/ai_run.dart';
-import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
-import 'package:board_game_agent/features/assistant/models/answer_source.dart';
-import 'package:board_game_agent/core/models/app_activity.dart';
-import 'package:board_game_agent/features/library/models/asset_source_config.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
-import 'package:board_game_agent/features/assistant/models/board_game_ai_answer.dart';
-import 'package:board_game_agent/features/library/models/cached_asset.dart';
-import 'package:board_game_agent/features/assistant/models/chat_message.dart';
-import 'package:board_game_agent/core/theme/color_scheme_option.dart';
+import 'package:board_game_agent/core/models/app_activity.dart';
 import 'package:board_game_agent/core/models/connectivity_status.dart';
-import 'package:board_game_agent/features/library/models/desktop_library_resource.dart';
+import 'package:board_game_agent/core/theme/app_palette.dart';
+import 'package:board_game_agent/core/theme/app_theme.dart';
+import 'package:board_game_agent/core/theme/color_scheme_option.dart';
+import 'package:board_game_agent/features/assistant/models/ai_answer_mode.dart';
+import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
+import 'package:board_game_agent/features/assistant/models/ai_run.dart';
+import 'package:board_game_agent/features/assistant/models/answer_source.dart';
+import 'package:board_game_agent/features/assistant/models/board_game_ai_answer.dart';
+import 'package:board_game_agent/features/assistant/models/chat_message.dart';
+import 'package:board_game_agent/features/assistant/services/ai_service.dart';
+import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
+import 'package:board_game_agent/features/assistant/services/speech_service.dart';
+import 'package:board_game_agent/features/assistant/services/tts_service.dart';
+import 'package:board_game_agent/features/assistant/state/conversations_provider.dart';
+import 'package:board_game_agent/features/assistant/state/streaming_reply_provider.dart';
 import 'package:board_game_agent/features/games/models/favorite_game_record.dart';
 import 'package:board_game_agent/features/games/models/game_info.dart';
 import 'package:board_game_agent/features/games/models/game_metadata_text.dart';
 import 'package:board_game_agent/features/games/models/recent_game_record.dart';
 import 'package:board_game_agent/features/games/models/search_history_record.dart';
-import 'package:board_game_agent/features/assistant/services/ai_service.dart';
-import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
+import 'package:board_game_agent/features/library/models/asset_source_config.dart';
+import 'package:board_game_agent/features/library/models/cached_asset.dart';
+import 'package:board_game_agent/features/library/models/desktop_library_resource.dart';
+import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/desktop_ai_settings_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
-import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
-import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'package:board_game_agent/features/assistant/services/tts_service.dart';
-import 'package:board_game_agent/app/state/app_controller.dart';
-import 'package:board_game_agent/core/theme/app_palette.dart';
+import 'package:board_game_agent/features/settings/state/settings_transfer_provider.dart';
 import 'package:board_game_agent/ui/desktop/business_panes.dart';
 import 'package:board_game_agent/ui/desktop/desktop_resolved_image.dart';
-import 'package:board_game_agent/ui/desktop/workspace.dart';
-import 'package:board_game_agent/ui/desktop/theme.dart';
-import 'package:board_game_agent/ui/desktop/sidebar.dart';
-import 'package:board_game_agent/ui/desktop/home_pane.dart';
-import 'package:board_game_agent/ui/desktop/national_day_page.dart';
-import 'package:board_game_agent/ui/shared/assistant/model_selector.dart';
-import 'package:board_game_agent/ui/desktop/games_pane.dart';
-import 'package:board_game_agent/ui/desktop/favorites_pane.dart';
-import 'package:board_game_agent/ui/desktop/game_detail_pane.dart';
-import 'package:board_game_agent/ui/desktop/settings_pane.dart';
 import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
 import 'package:board_game_agent/ui/desktop/desktop_window_frame.dart';
-import 'package:board_game_agent/ui/shared/game_cover_motion.dart';
-import 'package:board_game_agent/ui/shared/favorite_feedback.dart';
+import 'package:board_game_agent/ui/desktop/favorites_pane.dart';
+import 'package:board_game_agent/ui/desktop/game_detail_pane.dart';
+import 'package:board_game_agent/ui/desktop/games_pane.dart';
+import 'package:board_game_agent/ui/desktop/home_pane.dart';
+import 'package:board_game_agent/ui/desktop/national_day_page.dart';
+import 'package:board_game_agent/ui/desktop/settings_pane.dart';
+import 'package:board_game_agent/ui/desktop/sidebar.dart';
+import 'package:board_game_agent/ui/desktop/theme.dart';
+import 'package:board_game_agent/ui/desktop/workspace.dart';
+import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
+import 'package:board_game_agent/ui/mobile/game_detail_screen.dart';
+import 'package:board_game_agent/ui/mobile/home_screen.dart';
+import 'package:board_game_agent/ui/mobile/library_content.dart';
+import 'package:board_game_agent/ui/mobile/settings_screen.dart';
 import 'package:board_game_agent/ui/shared/account_screen.dart';
+import 'package:board_game_agent/ui/shared/assistant/message_bubble.dart';
+import 'package:board_game_agent/ui/shared/assistant/model_selector.dart';
+import 'package:board_game_agent/ui/shared/favorite_feedback.dart';
+import 'package:board_game_agent/ui/shared/game_cover_motion.dart';
+import 'package:board_game_agent/ui/shared/spatial/spatial_material.dart';
+import 'package:board_game_agent/ui/shared/spatial/spatial_primitives.dart';
+import 'package:board_game_agent/ui/shared/spatial/spatial_recommendations.dart';
+import 'package:board_game_agent/ui/shared/spatial/spatial_workspace.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:webdav_settings/webdav_settings.dart';
+
+import 'support/asset_fakes.dart';
+import 'support/catalog_fixture.dart';
+import 'support/memory_conversation_store.dart';
+import 'support/pump_local_commit.dart';
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
 
 part 'desktop/desktop_settings_test_cases.dart';
 part 'desktop/desktop_shell_test_cases.dart';
@@ -86,15 +90,15 @@ part 'desktop/spatial_artwork_fixture.dart';
 
 class _DesktopWorkspaceTestContext {
   const _DesktopWorkspaceTestContext({
-    required AppController Function() controller,
+    required ProviderContainer Function() controller,
     required _InMemoryPreferencesService Function() preferences,
   }) : _controller = controller,
        _preferences = preferences;
 
-  final AppController Function() _controller;
+  final ProviderContainer Function() _controller;
   final _InMemoryPreferencesService Function() _preferences;
 
-  AppController get controller => _controller();
+  ProviderContainer get controller => _controller();
   _InMemoryPreferencesService get preferences => _preferences();
 }
 
@@ -113,7 +117,7 @@ void main() {
       ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
     await icons.load();
   });
-  late AppController controller;
+  late ProviderContainer controller;
   late _InMemoryPreferencesService preferences;
   final _DesktopWorkspaceTestContext workspaceContext =
       _DesktopWorkspaceTestContext(
@@ -122,6 +126,7 @@ void main() {
       );
 
   setUp(() async {
+    SharedPreferences.setMockInitialValues({});
     preferences = _InMemoryPreferencesService();
     controller = await _createController(
       preferencesService: preferences,
@@ -144,27 +149,30 @@ void main() {
   _registerSpatialTests(workspaceContext);
 
   test('opening a new assistant does not create a fake reply', () {
-    controller.openGlobalAssistant();
-    expect(controller.selectedConversation?.messages, isEmpty);
-    expect(controller.messagesForContext(useGlobalMode: true), isEmpty);
+    controller.history.openGlobalAssistant();
+    expect(controller.history.selectedConversation?.messages, isEmpty);
+    expect(controller.history.messagesForContext(useGlobalMode: true), isEmpty);
   });
 
   testWidgets(
     'desktop assistant shows the keyword notice for Exploding Kittens',
     (tester) async {
-      expect(controller.openGameAssistant('exploding-kittens'), isTrue);
+      expect(controller.history.openGameAssistant('exploding-kittens'), isTrue);
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.binding.setSurfaceSize(const Size(1280, 800));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: buildDesktopTheme(),
-          home: Scaffold(body: DesktopAssistantPane(controller: controller)),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: buildDesktopTheme(),
+            home: Scaffold(body: DesktopAssistantPane()),
+          ),
         ),
       );
       await tester.pumpAndSettle();
       final notice = find.text('当前使用新版 RAG，通过关键词检索规则资料。');
       expect(notice.hitTestable(), findsOneWidget);
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await tester.pumpAndSettle();
       expect(notice, findsNothing);
       expect(tester.takeException(), isNull);
@@ -253,14 +261,14 @@ void main() {
     testWidgets('model picker stays compact and updates effort at $size', (
       tester,
     ) async {
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(
           apiKey: 'test-key',
           model: 'gpt-6-astra',
           reasoningEffort: AiReasoningEffort.max,
         ),
       );
-      await controller.refreshAiModels();
+      await controller.ai.refreshAiModels();
       await _mount(tester, controller, size);
       await _navigate(tester, 'AI助手');
       await tester.tap(find.byKey(const ValueKey('assistant-draft')));
@@ -296,7 +304,7 @@ void main() {
         find.byKey(const ValueKey<String>('desktop-model-option-gpt-5.6-sol')),
       );
       await tester.pumpAndSettle();
-      expect(controller.aiApiConfig.model, 'gpt-5.6-sol');
+      expect(controller.ai.aiApiConfig.model, 'gpt-5.6-sol');
       expect(
         find.byKey(const ValueKey<String>('desktop-reasoning-option-none')),
         findsNothing,
@@ -312,13 +320,13 @@ void main() {
         find.byKey(const ValueKey<String>('desktop-reasoning-option-high')),
       );
       await tester.pumpAndSettle();
-      expect(controller.aiApiConfig.reasoningEffort, AiReasoningEffort.high);
+      expect(controller.ai.aiApiConfig.reasoningEffort, AiReasoningEffort.high);
       expect(panel, findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('assistant-service-tier-fast')),
       );
       await tester.pumpAndSettle();
-      expect(controller.aiApiConfig.responseSpeed, AiResponseSpeed.fast);
+      expect(controller.ai.aiApiConfig.responseSpeed, AiResponseSpeed.fast);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(panel, findsNothing);
@@ -354,12 +362,11 @@ void main() {
 
 Future<void> _mount(
   WidgetTester tester,
-  AppController controller,
+  ProviderContainer controller,
   Size size, {
   VoidCallback? onOpenAbout,
   VoidCallback? onCheckUpdates,
   bool settle = true,
-  WebDavSettingsController? webDavSettingsController,
   TextScaler textScaler = TextScaler.noScaling,
   bool? disableAnimations,
 }) async {
@@ -368,22 +375,23 @@ Future<void> _mount(
   await tester.pumpWidget(
     RepaintBoundary(
       key: const ValueKey<String>('desktop-test-capture'),
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: buildDesktopTheme(),
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(
-            textScaler: textScaler,
-            disableAnimations:
-                disableAnimations ?? MediaQuery.of(context).disableAnimations,
+      child: UncontrolledProviderScope(
+        container: controller,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: buildDesktopTheme(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: textScaler,
+              disableAnimations:
+                  disableAnimations ?? MediaQuery.of(context).disableAnimations,
+            ),
+            child: child!,
           ),
-          child: child!,
-        ),
-        home: DesktopWorkspace(
-          controller: controller,
-          webDavSettingsController: webDavSettingsController,
-          onOpenAbout: onOpenAbout ?? () {},
-          onCheckUpdates: onCheckUpdates,
+          home: DesktopWorkspace(
+            onOpenAbout: onOpenAbout ?? () {},
+            onCheckUpdates: onCheckUpdates,
+          ),
         ),
       ),
     ),
@@ -451,8 +459,9 @@ Future<void> _navigate(
   }
 }
 
-Future<AppController> _createController({
+Future<ProviderContainer> _createController({
   PreferencesService? preferencesService,
+  WebDavSettingsController? webDav,
   ConversationStore? conversationStore,
   TtsService? ttsService,
   AiService? aiService,
@@ -461,20 +470,32 @@ Future<AppController> _createController({
   if (preferencesService == null) {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   }
-  final AppController controller = AppController(
+  final ProviderContainer controller = createTestWorkspace(
     preferencesService: preferencesService ?? PreferencesService(),
     aiService: aiService ?? _FakeAiService(),
     conversationStore: conversationStore ?? MemoryConversationStore(),
     gameManifestService: FixtureGameManifestService(),
     remoteAssetService: remoteAssetService ?? OfflineAssets(),
     speechService: SpeechService(),
+    providerOverrides: [
+      if (webDav != null)
+        webDavSettingsControllerProvider.overrideWithValue(webDav),
+    ],
     ttsService: ttsService ?? TtsService(),
   );
-  await controller.reloadGames();
+  await controller.catalog.reloadGames();
   return controller;
 }
 
 class _InMemoryPreferencesService extends PreferencesService {
+  AppLanguage _language = AppLanguage.zhHans;
+  @override
+  Future<void> saveLanguage(AppLanguage value) async {
+    _language = value;
+  }
+
+  @override
+  Future<AppLanguage> loadLanguage() async => _language;
   final gallerySelections = <String, String>{};
   @override
   Future<Map<String, String>> loadGameGallerySelections() async =>

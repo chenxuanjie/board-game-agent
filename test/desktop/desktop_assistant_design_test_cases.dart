@@ -44,18 +44,18 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         );
         addTearDown(() => tester.binding.setSurfaceSize(null));
         await tester.pumpWidget(
-          MaterialApp(
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(disableAnimations: true),
-              child: child!,
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(disableAnimations: true),
+                child: child!,
+              ),
+              theme: AppTheme.buildTheme(controller.palette),
+              home: mobile
+                  ? AssistantChatScreen(useGlobalMode: true)
+                  : Scaffold(body: DesktopAssistantPane()),
             ),
-            theme: AppTheme.buildTheme(controller.palette),
-            home: mobile
-                ? AssistantChatScreen(
-                    controller: controller,
-                    useGlobalMode: true,
-                  )
-                : Scaffold(body: DesktopAssistantPane(controller: controller)),
           ),
         );
         await tester.pumpAndSettle();
@@ -70,7 +70,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         final scrollable = find.descendant(
           of: find.byKey(
             ValueKey(
-              'assistant-message-list-${controller.selectedConversationId}',
+              'assistant-message-list-${controller.history.selectedConversationId}',
             ),
           ),
           matching: find.byType(Scrollable),
@@ -112,22 +112,28 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         ),
       );
       addTearDown(controller!.dispose);
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(
           apiKey: 'test-only',
           model: 'gpt-6-sol',
           baseUrl: 'https://test.example/v1',
         ),
       );
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await _mount(tester, controller, const Size(1280, 800));
       await _navigate(tester, 'AI助手');
-      final sending = controller.sendPrompt('stream test', useGlobalMode: true);
+      final sending = controller.runs.sendPrompt(
+        'stream test',
+        useGlobalMode: true,
+      );
       await pumpUntilLocalCommit(tester, () => ai.streams.isNotEmpty);
       await tester.pump(const Duration(milliseconds: 100));
       var globalChanges = 0, contentChanges = 0;
-      controller.addListener(() => globalChanges++);
-      controller.assistantContentChanges.addListener(() => contentChanges++);
+      controller.listen(conversationListProvider, (_, _) => globalChanges++);
+      controller.listen(
+        streamingReplyProvider(controller.history.selectedConversationId!),
+        (_, _) => contentChanges++,
+      );
       ai.streams.single.add(
         BoardGameAiStreamEvent(
           runEvent: AiRunEvent(
@@ -160,25 +166,25 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       expect(globalChanges, 0);
       expect(contentChanges, inInclusiveRange(8, 10));
       expect(
-        controller.selectedConversation!.messages.last.text,
+        controller.history.selectedConversation!.messages.last.text,
         List.filled(160, 'word ').join(),
       );
       expect(
-        controller
+        controller.runs
             .aiRunEventsForContext(useGlobalMode: true)
             .any((event) => event.type == AiRunEventType.textDelta),
         isFalse,
       );
       ai.streams.single.add(const BoardGameAiStreamEvent(delta: 'tail'));
       await tester.pump(); // Still buffered; stopping must flush it.
-      await controller.stopGenerating(useGlobalMode: true);
+      await controller.runs.stopGenerating(useGlobalMode: true);
       await tester.pump();
       await sending;
       expect(
-        controller.selectedConversation!.messages.last.text,
+        controller.history.selectedConversation!.messages.last.text,
         endsWith('tail'),
       );
-      expect(controller.isSendingForContext(useGlobalMode: true), isFalse);
+      expect(controller.runs.isSendingForContext(useGlobalMode: true), isFalse);
       expect(globalChanges, greaterThan(0));
       expect(tester.takeException(), isNull);
     },
@@ -196,7 +202,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
             ),
           );
           addTearDown(controller!.dispose);
-          await controller.saveAiApiConfig(
+          await controller.ai.saveAiApiConfig(
             AiApiConfig.defaultOpenAi.copyWith(
               apiKey: 'test-only',
               baseUrl: 'https://models.example.test/v1',
@@ -207,15 +213,17 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
           addTearDown(() => tester.binding.setSurfaceSize(null));
           var configureCalls = 0;
           await tester.pumpWidget(
-            MaterialApp(
-              theme: AppTheme.buildTheme(controller.palette),
-              home: Scaffold(
-                body: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: AssistantModelSelector(
-                    controller: controller,
-                    enabled: true,
-                    onConfigureAi: () => configureCalls++,
+            UncontrolledProviderScope(
+              container: controller,
+              child: MaterialApp(
+                theme: AppTheme.buildTheme(controller.palette),
+                home: Scaffold(
+                  body: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: AssistantModelSelector(
+                      enabled: true,
+                      onConfigureAi: () => configureCalls++,
+                    ),
                   ),
                 ),
               ),
@@ -276,7 +284,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         ),
       );
       addTearDown(controller!.dispose);
-      await controller.saveAiApiConfig(
+      await controller.ai.saveAiApiConfig(
         AiApiConfig.defaultCustom.copyWith(
           name: 'Personal service',
           baseUrl: 'https://example.test/v1',
@@ -284,7 +292,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
           model: 'gpt-6-sol',
         ),
       );
-      await controller.saveAiApiConfig(
+      await controller.ai.saveAiApiConfig(
         AiApiConfig.defaultOpenAi.copyWith(
           apiKey: 'builtin-key',
           model: 'gpt-6-astra',
@@ -302,8 +310,8 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Personal service · gpt-6-sol'));
       await tester.pumpAndSettle();
-      expect(controller.aiApiConfig.name, 'OpenAI');
-      expect(controller.aiApiConfig.apiKey, 'builtin-key');
+      expect(controller.ai.aiApiConfig.name, 'OpenAI');
+      expect(controller.ai.aiApiConfig.apiKey, 'builtin-key');
       expect(find.text('当前服务配置尚未保存为独立方案，请先在 AI 设置中处理，再切换服务。'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -320,19 +328,22 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         ),
       );
       addTearDown(controller!.dispose);
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(
           model: 'gpt-6-astra',
           apiKey: 'test-only',
           baseUrl: 'https://test.example/v1',
         ),
       );
-      await controller.setAllowSmartSupplement(true, useGlobalMode: true);
-      controller.openGlobalAssistant();
-      await controller.refreshAiModels();
+      await controller.history.setAllowSmartSupplement(
+        true,
+        useGlobalMode: true,
+      );
+      controller.history.openGlobalAssistant();
+      await controller.ai.refreshAiModels();
       await _mount(tester, controller, const Size(1280, 800));
       await _navigate(tester, 'AI助手');
-      final sending = controller.sendPrompt('第一个问题', useGlobalMode: true);
+      final sending = controller.runs.sendPrompt('第一个问题', useGlobalMode: true);
       await pumpUntilLocalCommit(tester, () => ai.configs.isNotEmpty);
       await tester.pump();
       expect(ai.configs.single.model, 'gpt-6-astra');
@@ -345,7 +356,10 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(controller.allowSmartSupplement(useGlobalMode: true), isFalse);
+      expect(
+        controller.history.allowSmartSupplement(useGlobalMode: true),
+        isFalse,
+      );
       Navigator.of(
         tester.element(
           find.byKey(const ValueKey('assistant-context-knowledge')),
@@ -364,20 +378,20 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(controller.aiApiConfig.model, 'gpt-5.6-sol');
-      final changingEffort = controller.setAiReasoningEffort(
+      expect(controller.ai.aiApiConfig.model, 'gpt-5.6-sol');
+      final changingEffort = controller.ai.setAiReasoningEffort(
         AiReasoningEffort.high,
       );
       // Drain fake-zone completion callbacks before awaiting the queued write.
       await tester.pump();
       await changingEffort;
-      final changingSpeed = controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(responseSpeed: AiResponseSpeed.fast),
+      final changingSpeed = controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(responseSpeed: AiResponseSpeed.fast),
         forNextRun: true,
       );
       await tester.pump();
       await changingSpeed;
-      expect(controller.isSendingForContext(useGlobalMode: true), isTrue);
+      expect(controller.runs.isSendingForContext(useGlobalMode: true), isTrue);
       expect(ai.aborts, 0);
       ai.streams.first.add(const BoardGameAiStreamEvent(delta: '原请求继续完成'));
       ai.streams.first.add(
@@ -393,10 +407,16 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 80));
       await sending;
-      expect(controller.selectedConversation!.messages.last.text, '原请求继续完成');
-      expect(controller.selectedConversation!.lastRun!.model, 'gpt-6-astra');
       expect(
-        controller
+        controller.history.selectedConversation!.messages.last.text,
+        '原请求继续完成',
+      );
+      expect(
+        controller.history.selectedConversation!.lastRun!.model,
+        'gpt-6-astra',
+      );
+      expect(
+        controller.runs
             .aiRunEventsForContext(useGlobalMode: true)
             .where((event) => event.model != null)
             .every((event) => event.model == 'gpt-6-astra'),
@@ -409,14 +429,14 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       ).pop();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      final next = controller.sendPrompt('下一个问题', useGlobalMode: true);
+      final next = controller.runs.sendPrompt('下一个问题', useGlobalMode: true);
       await pumpUntilLocalCommit(tester, () => ai.configs.length == 2);
       await tester.pump();
       expect(ai.configs.last.model, 'gpt-5.6-sol');
       expect(ai.configs.last.reasoningEffort, AiReasoningEffort.high);
       expect(ai.configs.last.responseSpeed, AiResponseSpeed.fast);
       expect(ai.modes.last, AiAnswerMode.knowledgeOnly);
-      await controller.stopGenerating(useGlobalMode: true);
+      await controller.runs.stopGenerating(useGlobalMode: true);
       await tester.pump();
       await next;
       expect(ai.aborts, 1);
@@ -427,8 +447,6 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
   _assistantDesignTest(
     'resource access shows the application service on demand',
     (tester) async {
-      final controller = _SourcePreviewController();
-      addTearDown(controller.dispose);
       final webDav = WebDavSettingsController(
         store: _MemoryWebDavSettingsStore(
           const WebDavSettings(
@@ -440,12 +458,10 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       );
       await webDav.load();
       addTearDown(webDav.dispose);
-      await _mount(
-        tester,
-        controller,
-        const Size(1280, 800),
-        webDavSettingsController: webDav,
-      );
+      final controller = _createSourcePreviewWorkspace(webDav);
+      await controller.connectivity.refreshAssetAccessStatus();
+      addTearDown(controller.dispose);
+      await _mount(tester, controller, const Size(1280, 800));
       await _navigate(tester, '设置');
       await _selectDesktopSettingsTab(tester, 'data');
       final summary = find.byKey(const ValueKey('resource-access-summary'));
@@ -496,7 +512,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
     _assistantDesignTest(
       'unconfigured model picker shrinks to its notice at $size',
       (tester) async {
-        await context.controller.saveAiApiConfig(AiApiConfig.defaultOpenAi);
+        await context.controller.ai.saveAiApiConfig(AiApiConfig.defaultOpenAi);
         await _mount(tester, context.controller, size);
         await _navigate(tester, 'AI助手');
         await tester.tap(find.byKey(const ValueKey('assistant-draft')));
@@ -541,8 +557,8 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
   _assistantDesignTest(
     'model picker fits one model without a blank list area',
     (tester) async {
-      await context.controller.saveAiApiConfig(
-        context.controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await context.controller.ai.saveAiApiConfig(
+        context.controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       await _mount(tester, context.controller, const Size(1280, 800));
       await _navigate(tester, 'AI助手');
@@ -577,19 +593,19 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         () => _createController(preferencesService: preferences),
       );
       addTearDown(controller!.dispose);
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-6-astra'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-6-astra'),
       );
       preferences.fail = true;
       await expectLater(
-        controller.setAiModel('gpt-5.6-luna'),
+        controller.ai.setAiModel('gpt-5.6-luna'),
         throwsStateError,
       );
-      expect(controller.aiApiConfig.model, 'gpt-6-astra');
+      expect(controller.ai.aiApiConfig.model, 'gpt-6-astra');
       expect((await preferences.loadAiApiConfig()).model, 'gpt-6-astra');
       preferences.fail = false;
-      await controller.setAiModel('gpt-5.6-luna');
-      expect(controller.aiApiConfig.model, 'gpt-5.6-luna');
+      await controller.ai.setAiModel('gpt-5.6-luna');
+      expect(controller.ai.aiApiConfig.model, 'gpt-5.6-luna');
       expect((await preferences.loadAiApiConfig()).model, 'gpt-5.6-luna');
     },
   );
@@ -597,8 +613,8 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
   _assistantDesignTest(
     'assistant header is explicit and model summary has uniform type',
     (tester) async {
-      await context.controller.saveAiApiConfig(
-        context.controller.aiApiConfig.copyWith(
+      await context.controller.ai.saveAiApiConfig(
+        context.controller.ai.aiApiConfig.copyWith(
           model: 'gpt-6-astra',
           reasoningEffort: AiReasoningEffort.max,
         ),
@@ -712,7 +728,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
     'answer choice persists, rolls back failure and allows retry',
     (tester) async {
       final preferences = _ControlledAnswerPreferences();
-      final controller = AppController(
+      final controller = createTestWorkspace(
         preferencesService: preferences,
         aiService: _FakeAiService(),
         conversationStore: MemoryConversationStore(),
@@ -722,8 +738,8 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         ttsService: UnavailableTts(),
       );
       addTearDown(controller.dispose);
-      await tester.runAsync(controller.reloadGames);
-      controller.openGlobalAssistant();
+      await tester.runAsync(controller.catalog.reloadGames);
+      controller.history.openGlobalAssistant();
       await _mount(tester, controller, const Size(1280, 800));
       await _navigate(tester, 'AI助手');
       expect(find.text('通用 · 智能补充'), findsOneWidget);
@@ -749,17 +765,17 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         find.text('${controller.selectedGame.title} · 仅知识库'),
         findsOneWidget,
       );
-      expect(controller.globalUseCurrentGameKnowledge, isTrue);
+      expect(controller.history.globalUseCurrentGameKnowledge, isTrue);
       expect(preferences.savedUseContext, isTrue);
-      expect(controller.globalAnswerMode, AiAnswerMode.knowledgeOnly);
-      expect(controller.gameAnswerMode, AiAnswerMode.knowledgeOnly);
+      expect(controller.history.globalAnswerMode, AiAnswerMode.knowledgeOnly);
+      expect(controller.history.gameAnswerMode, AiAnswerMode.knowledgeOnly);
       preferences.completion = Completer<void>();
       preferences.fail = true;
       await tester.tap(smart);
       await tester.pump(const Duration(milliseconds: 180));
       preferences.completion.complete();
       await tester.pumpAndSettle();
-      expect(controller.globalAnswerMode, AiAnswerMode.knowledgeOnly);
+      expect(controller.history.globalAnswerMode, AiAnswerMode.knowledgeOnly);
       expect(preferences.saved, AiAnswerMode.knowledgeOnly);
       expect(find.text('设置未保存，请重试'), findsOneWidget);
       expect(tester.widget<ListTile>(smart).enabled, isTrue);
@@ -769,9 +785,12 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       await tester.pump(const Duration(milliseconds: 180));
       preferences.completion.complete();
       await tester.pumpAndSettle();
-      expect(controller.globalAnswerMode, AiAnswerMode.knowledgeThenDirect);
+      expect(
+        controller.history.globalAnswerMode,
+        AiAnswerMode.knowledgeThenDirect,
+      );
       expect(preferences.saved, AiAnswerMode.knowledgeThenDirect);
-      expect(controller.gameAnswerMode, AiAnswerMode.knowledgeOnly);
+      expect(controller.history.gameAnswerMode, AiAnswerMode.knowledgeOnly);
       expect(preferences.calls, 3);
       expect(tester.takeException(), isNull);
     },
@@ -811,7 +830,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
     'favorite feedback shows intent immediately, guards duplicate presses and reports rollback',
     (tester) async {
       final preferences = _ControlledFavoritePreferences();
-      final controller = AppController(
+      final controller = createTestWorkspace(
         preferencesService: preferences,
         aiService: _FakeAiService(),
         conversationStore: MemoryConversationStore(),
@@ -820,18 +839,15 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         speechService: SpeechService(),
         ttsService: UnavailableTts(),
       );
-      await tester.runAsync(controller.reloadGames);
+      await tester.runAsync(controller.catalog.reloadGames);
       addTearDown(controller.dispose);
       final game = controller.games.first;
       await tester.pumpWidget(
-        MaterialApp(
-          theme: buildDesktopTheme(),
-          home: Scaffold(
-            body: AnimatedBuilder(
-              animation: controller,
-              builder: (context, _) =>
-                  FavoriteToggleButton(controller: controller, game: game),
-            ),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: buildDesktopTheme(),
+            home: Scaffold(body: FavoriteToggleButton(game: game)),
           ),
         ),
       );
@@ -880,7 +896,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       await tester.pump();
       preferences.completion.complete();
       await tester.pumpAndSettle();
-      expect(controller.isFavorite(game), isTrue);
+      expect(controller.favorites.isFavorite(game), isTrue);
       expect(find.text(controller.copy.favoriteSaveFailed), findsOneWidget);
       expect(tester.widget<IconButton>(button).onPressed, isNotNull);
       expect(preferences.calls, 2);
@@ -934,21 +950,22 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       (tester) async {
         await tester.binding.setSurfaceSize(size);
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        context.controller.openGlobalAssistant();
-        await context.controller.saveAiApiConfig(
-          context.controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+        context.controller.history.openGlobalAssistant();
+        await context.controller.ai.saveAiApiConfig(
+          context.controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
         );
         await tester.pumpWidget(
-          MaterialApp(
-            theme: buildDesktopTheme(),
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(1.25)),
-              child: child!,
-            ),
-            home: Scaffold(
-              body: DesktopAssistantPane(controller: context.controller),
+          UncontrolledProviderScope(
+            container: context.controller,
+            child: MaterialApp(
+              theme: buildDesktopTheme(),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(1.25)),
+                child: child!,
+              ),
+              home: Scaffold(body: DesktopAssistantPane()),
             ),
           ),
         );
@@ -988,10 +1005,16 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       );
       expect(draft.controller!.text, '帮我梳理一遍回合流程');
       expect(draft.focusNode!.hasFocus, isTrue);
-      expect(context.controller.selectedConversation!.messages, isEmpty);
+      expect(
+        context.controller.history.selectedConversation!.messages,
+        isEmpty,
+      );
       await tester.tap(find.byKey(const ValueKey('desktop-composer-send')));
       await tester.pump();
-      expect(context.controller.selectedConversation!.messages, isEmpty);
+      expect(
+        context.controller.history.selectedConversation!.messages,
+        isEmpty,
+      );
       expect(draft.controller!.text, '帮我梳理一遍回合流程');
       expect(
         find.text(context.controller.copy.aiApiModelRequired),
@@ -1004,7 +1027,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
   _assistantDesignTest('new chat isolates a draft and history restores it', (
     tester,
   ) async {
-    final controller = AppController(
+    final controller = createTestWorkspace(
       preferencesService: _InMemoryPreferencesService(),
       aiService: _FakeAiService(),
       conversationStore: MemoryConversationStore(),
@@ -1013,18 +1036,18 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       speechService: SpeechService(),
       ttsService: UnavailableTts(),
     );
-    await tester.runAsync(controller.reloadGames);
+    await tester.runAsync(controller.catalog.reloadGames);
     addTearDown(controller.dispose);
     await _mount(tester, controller, const Size(1280, 800));
     await _navigate(tester, 'AI助手');
     await tester.runAsync(() async {
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      await controller.sendPrompt('已有对话用于草稿恢复', useGlobalMode: true);
+      await controller.runs.sendPrompt('已有对话用于草稿恢复', useGlobalMode: true);
     });
     await tester.pumpAndSettle();
-    final original = controller.selectedConversationId!;
+    final original = controller.history.selectedConversationId!;
     await tester.enterText(
       find.byKey(const ValueKey('assistant-draft')),
       '原会话草稿',
@@ -1033,7 +1056,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       find.byKey(const ValueKey('assistant-header-new-conversation')),
     );
     await tester.pumpAndSettle();
-    expect(controller.selectedConversationId, isNot(original));
+    expect(controller.history.selectedConversationId, isNot(original));
     expect(
       tester
           .widget<TextField>(find.byKey(const ValueKey('assistant-draft')))
@@ -1069,7 +1092,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     await tester.pump();
-    expect(context.controller.selectedConversation!.messages, isEmpty);
+    expect(context.controller.history.selectedConversation!.messages, isEmpty);
     expect(find.text(context.controller.copy.aiApiModelRequired), findsNothing);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
@@ -1186,30 +1209,31 @@ class _NextSendAi extends _FakeAiService {
   }
 }
 
-class _SourcePreviewController extends AppController {
-  _SourcePreviewController()
-    : super(
-        preferencesService: _InMemoryPreferencesService(),
-        aiService: _FakeAiService(),
-        gameManifestService: FixtureGameManifestService(),
-        speechService: SpeechService(),
-        ttsService: UnavailableTts(),
-        remoteAssetService: OfflineAssets(),
-      ) {
-    configureApplicationLibrary(Uri.parse('https://catalog.example'));
-  }
+ProviderContainer _createSourcePreviewWorkspace(
+  WebDavSettingsController webDav,
+) => createTestWorkspace(
+  providerOverrides: [
+    webDavSettingsControllerProvider.overrideWithValue(webDav),
+  ],
+  preferencesService: _InMemoryPreferencesService(),
+  aiService: _FakeAiService(),
+  gameManifestService: FixtureGameManifestService(),
+  speechService: SpeechService(),
+  ttsService: UnavailableTts(),
+  remoteAssetService: _PreviewAssets(),
+);
+
+class _PreviewAssets extends OfflineAssets {
   @override
-  ConnectivityStatus get assetConnectivityStatus => ConnectivityStatus(
+  Uri get serviceOrigin => Uri.parse('https://catalog.example');
+  @override
+  Future<ConnectivityStatus> checkAccess(
+    AssetSourceConfig source, {
+    Completer<void>? abort,
+    void Function(int)? onRevision,
+  }) async => ConnectivityStatus(
     state: ConnectivityState.success,
     message: '资源可用',
     checkedAt: DateTime.now(),
   );
-  @override
-  Map<String, ConnectivityStatus> get assetSourceStatuses => {
-    'application_service': ConnectivityStatus(
-      state: ConnectivityState.success,
-      message: 'test',
-      checkedAt: DateTime.now(),
-    ),
-  };
 }

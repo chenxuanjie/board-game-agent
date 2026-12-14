@@ -1,33 +1,36 @@
 part of 'business_panes.dart';
 
-class DesktopActivityPopup extends StatefulWidget {
+class DesktopActivityPopup extends ConsumerStatefulWidget {
   const DesktopActivityPopup({
     super.key,
-    required this.controller,
     required this.maxHeight,
     required this.onClose,
     required this.onActivityTap,
   });
 
-  final AppController controller;
   final double maxHeight;
   final VoidCallback onClose;
   final ValueChanged<AppActivity> onActivityTap;
 
   @override
-  State<DesktopActivityPopup> createState() => DesktopActivityPopupState();
+  ConsumerState<DesktopActivityPopup> createState() =>
+      DesktopActivityPopupState();
 }
 
-class DesktopActivityPopupState extends State<DesktopActivityPopup> {
+class DesktopActivityPopupState extends ConsumerState<DesktopActivityPopup> {
   @override
   Widget build(BuildContext context) {
+    ref.watch(appLanguageProvider);
+    ref.watch(conversationListProvider);
+
     final AppPalette palette = AppPalette.of(context);
-    final AppCopy copy = widget.controller.copy;
-    return AnimatedBuilder(
-      animation: widget.controller,
-      builder: (BuildContext context, Widget? child) {
-        final List<AppActivity> activities = widget.controller.activities
-            .map(widget.controller.resolveActivityTarget)
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
+    return Consumer(
+      builder: (context, ref, child) {
+        final List<AppActivity> activities = ref
+            .watch(activitiesProvider)
+            .items
+            .map(ref.read(conversationListProvider).resolveActivityTarget)
             .toList(growable: false);
         return LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
@@ -149,7 +152,7 @@ class DesktopActivityPopupState extends State<DesktopActivityPopup> {
                                   _DesktopActivityTile(
                                     activity: activities[index],
                                     compact: false,
-                                    controller: widget.controller,
+
                                     onTap: () =>
                                         widget.onActivityTap(activities[index]),
                                   ),
@@ -168,23 +171,23 @@ class DesktopActivityPopupState extends State<DesktopActivityPopup> {
   }
 }
 
-class _DesktopActivityTile extends StatelessWidget {
+class _DesktopActivityTile extends ConsumerWidget {
   const _DesktopActivityTile({
-    required this.controller,
     required this.activity,
     required this.compact,
     this.onTap,
   });
 
-  final AppController controller;
   final AppActivity activity;
   final bool compact;
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appLanguageProvider);
+
     final AppPalette palette = AppPalette.of(context);
-    final AppCopy copy = controller.copy;
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
     final Color accent = _activityColor(palette, activity.kind);
     final Widget content = Container(
       padding: EdgeInsets.symmetric(

@@ -1,55 +1,63 @@
-import 'support/asset_fakes.dart';
-import 'support/voice_fakes.dart';
-import 'support/catalog_fixture.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
 
+import 'package:board_game_agent/app/state/workspace_lifecycle.dart';
+import 'package:board_game_agent/features/assistant/state/ai_run_provider.dart';
+import 'package:board_game_agent/features/assistant/state/assistant_domain.dart';
+import 'package:board_game_agent/features/assistant/state/conversations_provider.dart';
+import 'package:board_game_agent/features/assistant/state/voice_provider.dart';
+import 'package:board_game_agent/features/settings/state/app_settings_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'support/asset_fakes.dart';
+import 'support/catalog_fixture.dart';
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
+
 import 'package:flutter/foundation.dart'
     show kIsWeb, debugDefaultTargetPlatformOverride;
 import 'package:app_ai_assistant/model_access.dart';
+import 'package:app_core/settings_ui.dart';
+import 'package:board_game_agent/core/localization/app_copy.dart';
+import 'package:board_game_agent/core/localization/app_language.dart';
+import 'package:board_game_agent/core/models/app_activity.dart';
+import 'package:board_game_agent/core/theme/app_theme.dart';
+import 'package:board_game_agent/core/theme/color_scheme_option.dart';
+import 'package:board_game_agent/core/theme/palette_registry.dart';
+import 'package:board_game_agent/core/theme/ui_tokens.dart';
+import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
+import 'package:board_game_agent/features/assistant/models/ai_conversation.dart';
+import 'package:board_game_agent/features/assistant/models/chat_message.dart';
+import 'package:board_game_agent/features/assistant/services/ai_service.dart';
+import 'package:board_game_agent/features/assistant/services/speech_service.dart';
+import 'package:board_game_agent/features/assistant/services/tts_service.dart';
+import 'package:board_game_agent/features/games/models/favorite_game_record.dart';
+import 'package:board_game_agent/features/games/models/recent_game_record.dart';
+import 'package:board_game_agent/features/games/services/related_game_recommender.dart';
+import 'package:board_game_agent/features/library/models/asset_source_config.dart';
+import 'package:board_game_agent/features/library/models/cached_asset.dart';
+import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
+import 'package:board_game_agent/features/settings/services/preferences_service.dart';
+import 'package:board_game_agent/ui/desktop/national_day_page.dart';
+import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
+import 'package:board_game_agent/ui/mobile/game_cover.dart';
+import 'package:board_game_agent/ui/mobile/game_detail_screen.dart';
+import 'package:board_game_agent/ui/mobile/game_search_screen.dart';
+import 'package:board_game_agent/ui/mobile/home_screen.dart';
+import 'package:board_game_agent/ui/mobile/library_content.dart';
+import 'package:board_game_agent/ui/mobile/national_day_screen.dart';
+import 'package:board_game_agent/ui/mobile/rule_materials_screen.dart';
+import 'package:board_game_agent/ui/mobile/settings_screen.dart';
+import 'package:board_game_agent/ui/shared/assistant/assistant_presentation.dart';
+import 'package:board_game_agent/ui/shared/content_cards.dart';
+import 'package:board_game_agent/ui/shared/game_cover_motion.dart';
+import 'package:board_game_agent/ui/shared/game_ranking_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
-import 'package:board_game_agent/features/assistant/services/ai_service.dart';
-import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
-import 'package:board_game_agent/features/library/models/asset_source_config.dart';
-import 'package:board_game_agent/features/library/models/cached_asset.dart';
-import 'package:board_game_agent/features/games/services/related_game_recommender.dart';
-import 'package:board_game_agent/features/settings/services/preferences_service.dart';
-import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
-import 'package:board_game_agent/features/assistant/services/speech_service.dart';
-import 'package:board_game_agent/features/assistant/services/tts_service.dart';
-import 'package:board_game_agent/app/state/app_controller.dart';
-import 'package:board_game_agent/core/theme/app_theme.dart';
-import 'package:board_game_agent/ui/mobile/home_screen.dart';
-import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
-import 'package:board_game_agent/ui/mobile/game_search_screen.dart';
-import 'package:board_game_agent/ui/mobile/game_detail_screen.dart';
-import 'package:board_game_agent/ui/mobile/rule_materials_screen.dart';
-import 'package:board_game_agent/ui/mobile/settings_screen.dart';
-import 'package:app_core/settings_ui.dart';
-import 'package:board_game_agent/ui/mobile/game_cover.dart';
-import 'package:board_game_agent/ui/shared/game_cover_motion.dart';
-import 'package:board_game_agent/ui/shared/game_ranking_screen.dart';
-import 'package:board_game_agent/ui/mobile/national_day_screen.dart';
-import 'package:board_game_agent/ui/desktop/national_day_page.dart';
-import 'package:board_game_agent/core/localization/app_language.dart';
-import 'package:board_game_agent/core/localization/app_copy.dart';
-import 'package:board_game_agent/core/models/app_activity.dart';
-import 'package:board_game_agent/core/theme/color_scheme_option.dart';
-import 'package:board_game_agent/core/theme/palette_registry.dart';
-import 'package:board_game_agent/core/theme/ui_tokens.dart';
-import 'package:board_game_agent/features/games/models/favorite_game_record.dart';
-import 'package:board_game_agent/features/games/models/recent_game_record.dart';
-import 'package:board_game_agent/features/assistant/models/ai_conversation.dart';
-import 'package:board_game_agent/features/assistant/models/chat_message.dart';
-import 'package:board_game_agent/ui/mobile/library_content.dart';
-import 'package:board_game_agent/ui/shared/content_cards.dart';
-import 'package:board_game_agent/ui/shared/assistant/assistant_presentation.dart';
 
 part 'mobile/mobile_national_day_test_cases.dart';
 part 'mobile/mobile_content_design_test_cases.dart';
@@ -105,9 +113,12 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.binding.setSurfaceSize(Size(width, 844));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: HomeScreen(controller: controller, onOpenAbout: () {}),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: HomeScreen(onOpenAbout: () {}),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -143,14 +154,16 @@ void main() {
       final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
       var opened = false;
-      controller.recordAppUpdate(version: '9.0.0', build: 900);
+      controller.activityLog.recordAppUpdate(version: '9.0.0', build: 900);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: HomeScreen(
-            controller: controller,
-            onOpenAbout: () {},
-            onCheckUpdates: () => opened = true,
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: HomeScreen(
+              onOpenAbout: () {},
+              onCheckUpdates: () => opened = true,
+            ),
           ),
         ),
       );
@@ -177,9 +190,12 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: HomeScreen(controller: controller, onOpenAbout: () {}),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: HomeScreen(onOpenAbout: () {}),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -211,12 +227,15 @@ void main() {
       final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      controller.recordAppUpdate(version: '9.0.0', build: 900);
+      controller.activityLog.recordAppUpdate(version: '9.0.0', build: 900);
       await tester.binding.setSurfaceSize(Size(width, 844));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: HomeScreen(controller: controller, onOpenAbout: () {}),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: HomeScreen(onOpenAbout: () {}),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -224,10 +243,10 @@ void main() {
         find.byKey(const ValueKey('mobile-home-activities')),
         findsNothing,
       );
-      expect(controller.unreadActivityCount, 1);
+      expect(controller.activityLog.unreadActivityCount, 1);
       await _openMobileNotifications(tester);
       expect(find.text('发现新版本'), findsOneWidget);
-      expect(controller.unreadActivityCount, 0);
+      expect(controller.activityLog.unreadActivityCount, 0);
       Navigator.of(tester.element(find.text('发现新版本'))).pop();
       await tester.pumpAndSettle();
       await _openMobileProfile(tester);
@@ -243,28 +262,29 @@ void main() {
       final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
       addTearDown(rootBundle.clear);
-      await tester.runAsync(controller.reloadGames);
+      await tester.runAsync(controller.catalog.reloadGames);
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(size: const Size(390, 844)),
-            child: child!,
-          ),
-          routes: {
-            GameRankingScreen.routeName: (context) => GameRankingScreen(
-              controller: controller,
-              onOpenGame: (game) => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) =>
-                      GameDetailScreen(controller: controller, game: game),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(size: const Size(390, 844)),
+              child: child!,
+            ),
+            routes: {
+              GameRankingScreen.routeName: (context) => GameRankingScreen(
+                onOpenGame: (game) => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => GameDetailScreen(game: game),
+                  ),
                 ),
               ),
-            ),
-          },
-          home: HomeScreen(controller: controller, onOpenAbout: () {}),
+            },
+            home: HomeScreen(onOpenAbout: () {}),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -272,7 +292,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('game-ranking-screen')), findsOneWidget);
       expect(find.text('排行'), findsOneWidget);
-      final game = controller.favoriteRankings.first.game;
+      final game = controller.rankings.favoriteRankings.first.game;
       await tester.tap(find.byKey(ValueKey('ranking-game-${game.slug}')));
       await tester.pumpAndSettle();
       expect(find.byType(GameDetailScreen), findsOneWidget);
@@ -299,17 +319,19 @@ void main() {
     for (final width in [320.0, 390.0]) {
       await tester.binding.setSurfaceSize(Size(width, 800));
       await tester.pumpWidget(
-        MaterialApp(
-          key: UniqueKey(),
-          theme: AppTheme.buildTheme(controller.palette),
-          routes: {
-            '/settings/ai': (_) => MobileSettingsScreen(
-              controller: controller,
-              focusAiSettings: true,
-              onOpenAbout: () {},
-            ),
-          },
-          home: AssistantChatScreen(controller: controller),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            key: UniqueKey(),
+            theme: AppTheme.buildTheme(controller.palette),
+            routes: {
+              '/settings/ai': (_) => MobileSettingsScreen(
+                focusAiSettings: true,
+                onOpenAbout: () {},
+              ),
+            },
+            home: AssistantChatScreen(),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -346,7 +368,7 @@ void main() {
       assets: _CachedImageAssetService(),
     );
     addTearDown(controller.dispose);
-    await controller.reloadGames();
+    await controller.catalog.reloadGames();
     final squareGame = controller.games.firstWhere(
       (game) => game.id == 'exploding-kittens',
     );
@@ -354,38 +376,39 @@ void main() {
       (game) => game.id == 'castles_of_burgundy_2019',
     );
     await tester.pumpWidget(
-      MaterialApp(
-        key: UniqueKey(),
-        home: Scaffold(
-          body: SizedBox(
-            height: 154,
-            child: Row(
-              children: [
-                ConstrainedBox(
-                  key: const ValueKey('square-cover'),
-                  constraints: const BoxConstraints(
-                    maxWidth: 124,
-                    maxHeight: 124,
+      UncontrolledProviderScope(
+        container: controller,
+        child: MaterialApp(
+          key: UniqueKey(),
+          home: Scaffold(
+            body: SizedBox(
+              height: 154,
+              child: Row(
+                children: [
+                  ConstrainedBox(
+                    key: const ValueKey('square-cover'),
+                    constraints: const BoxConstraints(
+                      maxWidth: 124,
+                      maxHeight: 124,
+                    ),
+                    child: MobileGameCover(
+                      game: squareGame,
+                      fit: BoxFit.contain,
+                    ),
                   ),
-                  child: MobileGameCover(
-                    controller: controller,
-                    game: squareGame,
-                    fit: BoxFit.contain,
+                  ConstrainedBox(
+                    key: const ValueKey('portrait-cover'),
+                    constraints: const BoxConstraints(
+                      maxWidth: 124,
+                      maxHeight: 124,
+                    ),
+                    child: MobileGameCover(
+                      game: portraitGame,
+                      fit: BoxFit.contain,
+                    ),
                   ),
-                ),
-                ConstrainedBox(
-                  key: const ValueKey('portrait-cover'),
-                  constraints: const BoxConstraints(
-                    maxWidth: 124,
-                    maxHeight: 124,
-                  ),
-                  child: MobileGameCover(
-                    controller: controller,
-                    game: portraitGame,
-                    fit: BoxFit.contain,
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -424,9 +447,12 @@ void main() {
     for (final size in [const Size(390, 844), const Size(320, 640)]) {
       await tester.binding.setSurfaceSize(size);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: HomeScreen(controller: controller, onOpenAbout: () {}),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: HomeScreen(onOpenAbout: () {}),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -438,7 +464,9 @@ void main() {
       expect(find.text('查看更多'), findsNothing);
       expect(
         find.text('向 AI 提一个问题'),
-        controller.conversations.isEmpty ? findsOneWidget : findsNothing,
+        controller.history.conversations.isEmpty
+            ? findsOneWidget
+            : findsNothing,
       );
       if (size.width == 390) {
         expect(find.text('推荐桌游'), findsOneWidget);
@@ -592,22 +620,27 @@ void main() {
       if (controller.games.first.mentorPitch.trim().isNotEmpty) {
         expect(find.text(controller.games.first.mentorPitch), findsNothing);
       }
-      final favoriteBefore = controller.isFavorite(controller.games.first);
+      final favoriteBefore = controller.favorites.isFavorite(
+        controller.games.first,
+      );
       await tester.tap(
         find.byKey(
           ValueKey('mobile-detail-favorite-${controller.games.first.id}'),
         ),
       );
       await tester.pumpAndSettle();
-      expect(controller.isFavorite(controller.games.first), !favoriteBefore);
+      expect(
+        controller.favorites.isFavorite(controller.games.first),
+        !favoriteBefore,
+      );
       await tester.tap(find.byKey(const ValueKey('mobile-detail-ask-ai')));
       await tester.pumpAndSettle();
       expect(find.byType(AssistantChatScreen), findsOneWidget);
       expect(
-        controller.selectedConversation?.gameId,
+        controller.history.selectedConversation?.gameId,
         controller.games.first.id,
       );
-      final gameChatId = controller.selectedConversationId!;
+      final gameChatId = controller.history.selectedConversationId!;
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('返回'));
@@ -630,9 +663,9 @@ void main() {
       );
       expect(find.byIcon(Icons.delete_sweep_rounded), findsNothing);
       expect(find.text('语音已准备好'), findsNothing);
-      expect(controller.selectedConversationId, gameChatId);
+      expect(controller.history.selectedConversationId, gameChatId);
       expect(
-        controller.selectedConversation?.gameId,
+        controller.history.selectedConversation?.gameId,
         controller.games.first.id,
       );
       expect(find.text('打开现有 AI 助手'), findsNothing);
@@ -640,18 +673,21 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('mobile-tab-mine')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('mobile-mine-profile')), findsOneWidget);
-      expect(find.text('${controller.favoriteCount}'), findsOneWidget);
+      expect(
+        find.text('${controller.favorites.favoriteCount}'),
+        findsOneWidget,
+      );
       expect(find.text('好桌游，让平凡的日子闪闪发光！'), findsNothing);
       await tester.runAsync(() async {
-        await controller.saveAiApiConfig(
-          controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+        await controller.ai.saveAiApiConfig(
+          controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
         );
-        controller.openGlobalAssistant();
-        await controller.sendPrompt('已有对话用于历史导航', useGlobalMode: true);
+        controller.history.openGlobalAssistant();
+        await controller.runs.sendPrompt('已有对话用于历史导航', useGlobalMode: true);
       });
       await tester.pumpAndSettle();
-      final conversationCount = controller.conversations.length;
-      final conversation = controller.conversations.first;
+      final conversationCount = controller.history.conversations.length;
+      final conversation = controller.history.conversations.first;
       await tester.tap(
         find.byKey(const ValueKey('mobile-mine-conversations-stat')),
       );
@@ -660,14 +696,14 @@ void main() {
         find.byKey(const ValueKey('assistant-conversation-drawer')),
         findsOneWidget,
       );
-      expect(controller.conversations.length, conversationCount);
+      expect(controller.history.conversations.length, conversationCount);
       await tester.tap(
         find.byKey(ValueKey('assistant-conversation-${conversation.id}')),
       );
       await tester.pumpAndSettle();
       expect(find.byType(AssistantChatScreen), findsOneWidget);
-      expect(controller.selectedConversationId, conversation.id);
-      expect(controller.conversations.length, conversationCount);
+      expect(controller.history.selectedConversationId, conversation.id);
+      expect(controller.history.conversations.length, conversationCount);
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('mobile-mine-profile')), findsOneWidget);
@@ -697,11 +733,11 @@ void main() {
     var aboutOpened = false;
     await tester.binding.setSurfaceSize(const Size(720, 844));
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.buildTheme(controller.palette),
-        home: HomeScreen(
-          controller: controller,
-          onOpenAbout: () => aboutOpened = true,
+      UncontrolledProviderScope(
+        container: controller,
+        child: MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          home: HomeScreen(onOpenAbout: () => aboutOpened = true),
         ),
       ),
     );
@@ -787,7 +823,10 @@ void main() {
       }
     }
 
-    controller.addListener(onLanguageChanged);
+    final languageSubscription = controller.listen(
+      appLanguageProvider,
+      (_, _) => onLanguageChanged(),
+    );
     final languageRow = find.byKey(const ValueKey('mobile-settings-language'));
     await tester.ensureVisible(languageRow);
     await tester.tap(languageRow);
@@ -796,7 +835,7 @@ void main() {
     await tester.runAsync(
       () => languageChanged.future.timeout(const Duration(seconds: 5)),
     );
-    controller.removeListener(onLanguageChanged);
+    languageSubscription.close();
     await tester.pumpAndSettle();
     expect(controller.language, AppLanguage.en);
     expect(find.byType(MobileSettingsScreen), findsOneWidget);
@@ -881,13 +920,16 @@ void main() {
     final controller = _controller(ttsService: UnavailableTts());
     addTearDown(controller.dispose);
     rootBundle.clear();
-    await tester.runAsync(controller.reloadGames);
+    await tester.runAsync(controller.catalog.reloadGames);
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.buildTheme(controller.palette),
-        home: HomeScreen(controller: controller, onOpenAbout: () {}),
+      UncontrolledProviderScope(
+        container: controller,
+        child: MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          home: HomeScreen(onOpenAbout: () {}),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -929,16 +971,19 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final controller = _controller(ttsService: UnavailableTts());
     addTearDown(controller.dispose);
-    await tester.runAsync(controller.reloadGames);
+    await tester.runAsync(controller.catalog.reloadGames);
     final game = controller.games.firstWhere(
       (game) => game.id == 'exploding-kittens',
     );
     await tester.binding.setSurfaceSize(const Size(320, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.buildTheme(controller.palette),
-        home: GameDetailScreen(controller: controller, game: game),
+      UncontrolledProviderScope(
+        container: controller,
+        child: MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          home: GameDetailScreen(game: game),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -948,7 +993,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AssistantChatScreen), findsOneWidget);
     expect(find.text('当前使用新版 RAG，通过关键词检索规则资料。').hitTestable(), findsOneWidget);
-    expect(controller.messagesForContext(useGlobalMode: false), isEmpty);
+    expect(
+      controller.history.messagesForContext(useGlobalMode: false),
+      isEmpty,
+    );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
@@ -959,16 +1007,19 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final controller = _controller(ttsService: UnavailableTts());
     addTearDown(controller.dispose);
-    await tester.runAsync(controller.reloadGames);
+    await tester.runAsync(controller.catalog.reloadGames);
     final game = controller.games.firstWhere(
       (game) => {game.coverAssetPath, ...game.galleryAssetPaths}.length > 1,
     );
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.buildTheme(controller.palette),
-        home: GameDetailScreen(controller: controller, game: game),
+      UncontrolledProviderScope(
+        container: controller,
+        child: MaterialApp(
+          theme: AppTheme.buildTheme(controller.palette),
+          home: GameDetailScreen(game: game),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -999,15 +1050,15 @@ void main() {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
-      await tester.runAsync(controller.reloadGames);
+      await tester.runAsync(controller.catalog.reloadGames);
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: GameDetailScreen(
-            controller: controller,
-            game: controller.games.first,
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: GameDetailScreen(game: controller.games.first),
           ),
         ),
       );
@@ -1053,13 +1104,16 @@ void main() {
       final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
       rootBundle.clear();
-      await tester.runAsync(controller.reloadGames);
+      await tester.runAsync(controller.catalog.reloadGames);
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: HomeScreen(controller: controller, onOpenAbout: () {}),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: HomeScreen(onOpenAbout: () {}),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -1102,7 +1156,7 @@ void main() {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
-      await tester.runAsync(controller.reloadGames);
+      await tester.runAsync(controller.catalog.reloadGames);
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -1115,9 +1169,12 @@ void main() {
       expect(enCopy.desktopAboutApp, 'About Board Game Agent');
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: HomeScreen(controller: controller, onOpenAbout: () {}),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: HomeScreen(onOpenAbout: () {}),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -1179,7 +1236,7 @@ void main() {
       expect(find.text('桌游伙伴'), findsNothing);
 
       // English language unifies to Board Game Agent.
-      await controller.setLanguage(AppLanguage.en);
+      await controller.settings.setLanguage(AppLanguage.en);
       await tester.pumpAndSettle();
       expect(find.text('Board Game Agent'), findsOneWidget);
       expect(find.text('Board Game Buddy'), findsNothing);
@@ -1193,17 +1250,17 @@ void main() {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
-      await tester.runAsync(controller.reloadGames);
-      await controller.setColorScheme(ColorSchemeOption.warmwoodStudy);
+      await tester.runAsync(controller.catalog.reloadGames);
+      await controller.settings.setColorScheme(ColorSchemeOption.warmwoodStudy);
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: GameDetailScreen(
-            controller: controller,
-            game: controller.games.first,
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: GameDetailScreen(game: controller.games.first),
           ),
         ),
       );
@@ -1265,11 +1322,11 @@ void main() {
   );
 }
 
-AppController _controller({
+ProviderContainer _controller({
   TtsService? ttsService,
   PreferencesService? preferences,
   RemoteAssetService? assets,
-}) => AppController(
+}) => createTestWorkspace(
   preferencesService: preferences ?? PreferencesService(),
   aiService: _UnusedAiService(),
   gameManifestService: FixtureGameManifestService(),

@@ -9,6 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/riverpod_test_harness.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('board_game_agent/public_reminders');
@@ -43,10 +45,12 @@ void main() {
       throw MissingPluginException();
     });
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.buildTheme(PaletteRegistry.warmwoodStudy),
-        home: const Scaffold(
-          body: AndroidPublicRemindersTile(checkUpdates: true),
+      wrapWithTestProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.buildTheme(PaletteRegistry.warmwoodStudy),
+          home: const Scaffold(
+            body: AndroidPublicRemindersTile(checkUpdates: true),
+          ),
         ),
       ),
     );
@@ -82,10 +86,12 @@ void main() {
       return null;
     });
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.buildTheme(PaletteRegistry.warmwoodStudy),
-        home: const Scaffold(
-          body: AndroidPublicRemindersTile(checkUpdates: false),
+      wrapWithTestProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.buildTheme(PaletteRegistry.warmwoodStudy),
+          home: const Scaffold(
+            body: AndroidPublicRemindersTile(checkUpdates: false),
+          ),
         ),
       ),
     );
@@ -107,8 +113,10 @@ void main() {
       (_) => pending.future,
     );
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(body: AndroidPublicRemindersTile(checkUpdates: true)),
+      wrapWithTestProviderScope(
+        child: const MaterialApp(
+          home: Scaffold(body: AndroidPublicRemindersTile(checkUpdates: true)),
+        ),
       ),
     );
     await tester.pumpWidget(const SizedBox());

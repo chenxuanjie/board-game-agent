@@ -1,21 +1,21 @@
 import 'dart:io';
-import 'package:flutter/foundation.dart' show kIsWeb;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/theme/app_palette.dart';
+import '../../features/library/state/library_resources_provider.dart';
 import '../shared/game_cover_motion.dart';
 import '../shared/image_reveal.dart';
 
-import '../../app/state/app_controller.dart';
-import '../../core/theme/app_palette.dart';
-
-/// Resolves a logical asset path through the controller's remote/cache layer.
+/// Resolves a logical asset path through the current library cache.
 ///
 /// Native workspaces use the verified file cache; Web uses public same-origin
 /// resource URLs. Both resolve through the current SQL publication.
-class DesktopResolvedImage extends StatefulWidget {
+class DesktopResolvedImage extends ConsumerStatefulWidget {
   const DesktopResolvedImage({
     super.key,
-    required this.controller,
     required this.assetPath,
     required this.palette,
     this.placeholderBuilder,
@@ -23,7 +23,6 @@ class DesktopResolvedImage extends StatefulWidget {
     this.alignment = Alignment.center,
   });
 
-  final AppController controller;
   final String assetPath;
   final AppPalette palette;
   final WidgetBuilder? placeholderBuilder;
@@ -31,52 +30,57 @@ class DesktopResolvedImage extends StatefulWidget {
   final AlignmentGeometry alignment;
 
   @override
-  State<DesktopResolvedImage> createState() => _DesktopResolvedImageState();
+  ConsumerState<DesktopResolvedImage> createState() =>
+      _DesktopResolvedImageState();
 }
 
-class _DesktopResolvedImageState extends State<DesktopResolvedImage> {
+class _DesktopResolvedImageState extends ConsumerState<DesktopResolvedImage> {
   late Future<String?> _pathFuture;
-  int _revision = 0;
+  late ProviderSubscription<int> _revision;
+  void _listenForRevisions() {
+    _revision = ref.listenManual(
+      libraryResourcesProvider.select((s) => s.revision),
+      (_, _) => _refreshContent(),
+    );
+  }
+
   void _refreshContent() {
-    final next = widget.controller.libraryContentRevision;
-    if (next == _revision) return;
-    _revision = next;
     setState(
-      () => _pathFuture = widget.controller.resolveImagePath(widget.assetPath),
+      () => _pathFuture = ref
+          .read(libraryResourcesProvider.notifier)
+          .resolveImagePath(widget.assetPath),
     );
   }
 
   @override
   void initState() {
     super.initState();
-    _revision = widget.controller.libraryContentRevision;
-    widget.controller.addListener(_refreshContent);
-    _pathFuture = widget.controller.resolveImagePath(widget.assetPath);
+    _listenForRevisions();
+    _pathFuture = ref
+        .read(libraryResourcesProvider.notifier)
+        .resolveImagePath(widget.assetPath);
   }
 
   @override
   void didUpdateWidget(covariant DesktopResolvedImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller ||
-        oldWidget.assetPath != widget.assetPath) {
-      if (oldWidget.controller != widget.controller) {
-        oldWidget.controller.removeListener(_refreshContent);
-        widget.controller.addListener(_refreshContent);
-      }
-      _revision = widget.controller.libraryContentRevision;
-      _pathFuture = widget.controller.resolveImagePath(widget.assetPath);
+    if (oldWidget.assetPath != widget.assetPath) {
+      _pathFuture = ref
+          .read(libraryResourcesProvider.notifier)
+          .resolveImagePath(widget.assetPath);
     }
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_refreshContent);
+    _revision.close();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) =>
-      GameCoverSource(path: widget.assetPath, child: _image(context));
+  Widget build(BuildContext context) {
+    return GameCoverSource(path: widget.assetPath, child: _image(context));
+  }
 
   Widget _image(BuildContext context) {
     return SizedBox.expand(

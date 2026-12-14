@@ -1,28 +1,31 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/color_scheme_option.dart';
-
 import '../../features/games/models/game_info.dart';
 import '../../features/games/models/game_metadata_text.dart';
 import '../../features/games/services/related_game_recommender.dart';
-import '../../app/state/app_controller.dart';
-import 'desktop_resolved_image.dart';
+import '../../features/games/state/catalog_provider.dart';
+import '../../features/games/state/favorites_provider.dart';
+import '../../features/games/state/gallery_selections_provider.dart';
+import '../../features/settings/state/app_settings_provider.dart';
+import '../shared/content_entrance.dart';
+import '../shared/favorite_feedback.dart';
+import '../shared/game_comments.dart';
+import '../shared/hover_horizontal_scrollbar.dart';
 import 'content_primitives.dart';
+import 'desktop_resolved_image.dart';
 import 'desktop_responsive.dart';
 import 'theme.dart';
 
-import '../shared/hover_horizontal_scrollbar.dart';
-import '../shared/favorite_feedback.dart';
-import '../shared/content_entrance.dart';
-import '../shared/game_comments.dart';
-
-class DesktopGameDetailPane extends StatefulWidget {
+class DesktopGameDetailPane extends ConsumerStatefulWidget {
   const DesktopGameDetailPane({
     super.key,
-    required this.controller,
     required this.game,
     required this.backTooltip,
     required this.onBack,
@@ -35,7 +38,6 @@ class DesktopGameDetailPane extends StatefulWidget {
     this.favoritePreview,
   });
 
-  final AppController controller;
   final GameInfo game;
   final String backTooltip;
   final VoidCallback onBack;
@@ -48,13 +50,15 @@ class DesktopGameDetailPane extends StatefulWidget {
   final bool? favoritePreview;
 
   @override
-  State<DesktopGameDetailPane> createState() => _DesktopGameDetailPaneState();
+  ConsumerState<DesktopGameDetailPane> createState() =>
+      _DesktopGameDetailPaneState();
 }
 
-class _DesktopGameDetailPaneState extends State<DesktopGameDetailPane> {
+class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
   int _tab = 0;
-  int get _galleryIndex =>
-      widget.controller.gameGalleryIndex(game, _galleryPaths());
+  int get _galleryIndex => ref
+      .read(gallerySelectionsProvider.notifier)
+      .gameGalleryIndex(game, _galleryPaths());
 
   static const _tabs = ['游戏介绍', '规则摘要'];
 
@@ -68,7 +72,8 @@ class _DesktopGameDetailPaneState extends State<DesktopGameDetailPane> {
 
   GameInfo get game => widget.game;
   bool get _isFavorite =>
-      widget.favoritePreview ?? widget.controller.isFavorite(game);
+      widget.favoritePreview ??
+      ref.read(favoritesProvider.notifier).isFavorite(game);
   String value(String text) => desktopContentValue(text);
 
   void _selectGalleryImage(int index, int count) {
@@ -81,19 +86,20 @@ class _DesktopGameDetailPaneState extends State<DesktopGameDetailPane> {
 
   void _persistGalleryImage(String path) {
     unawaited(
-      widget.controller.rememberGameGalleryImage(game, path).catchError((
-        Object _,
-      ) {
-        if (!mounted) return;
-        final copy = widget.controller.copy;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              copy.localized('图片位置未保存', 'Image position was not saved'),
-            ),
-          ),
-        );
-      }),
+      ref
+          .read(gallerySelectionsProvider.notifier)
+          .rememberGameGalleryImage(game, path)
+          .catchError((Object _) {
+            if (!mounted) return;
+            final copy = ref.read(appSettingsProvider.notifier).copy;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  copy.localized('图片位置未保存', 'Image position was not saved'),
+                ),
+              ),
+            );
+          }),
     );
   }
 
@@ -105,6 +111,12 @@ class _DesktopGameDetailPaneState extends State<DesktopGameDetailPane> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(appLanguageProvider);
+    ref.watch(appPaletteProvider);
+    ref.watch(catalogSnapshotProvider);
+    ref.watch(favoritesProvider);
+    ref.watch(gallerySelectionsProvider);
+
     return Column(
       key: ValueKey<String>('desktop-game-detail'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -194,9 +206,9 @@ class _DesktopGameDetailPaneState extends State<DesktopGameDetailPane> {
                   key: ValueKey<String>(
                     'desktop-detail-gallery-image-$galleryIndex',
                   ),
-                  controller: widget.controller,
+
                   assetPath: heroPath,
-                  palette: widget.controller.palette,
+                  palette: ref.read(appPaletteProvider),
                 ),
                 DecoratedBox(
                   decoration: BoxDecoration(
@@ -408,7 +420,9 @@ class _DesktopGameDetailPaneState extends State<DesktopGameDetailPane> {
                                       ? null
                                       : () => widget.onToggleFavorite(game),
                                   busy: widget.favoriteSaving,
-                                  pendingLabel: widget.controller.copy
+                                  pendingLabel: ref
+                                      .read(appSettingsProvider.notifier)
+                                      .copy
                                       .localized('保存中', 'Saving'),
                                   width: condensed ? 128 : 144,
                                   compact: condensed,
@@ -472,7 +486,6 @@ class _DesktopGameDetailPaneState extends State<DesktopGameDetailPane> {
               minScale: 1,
               maxScale: 4,
               child: DesktopResolvedImage(
-                controller: widget.controller,
                 assetPath: path,
                 palette: AppPalette.of(context),
                 fit: BoxFit.contain,
@@ -553,9 +566,8 @@ class _DesktopGameDetailPaneState extends State<DesktopGameDetailPane> {
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(6),
                     child: DesktopResolvedImage(
-                      controller: widget.controller,
                       assetPath: paths[index],
-                      palette: widget.controller.palette,
+                      palette: ref.read(appPaletteProvider),
                     ),
                   ),
                 ),
@@ -776,7 +788,7 @@ class _DesktopGameDetailPaneState extends State<DesktopGameDetailPane> {
   Widget _relatedGames() {
     final results = RelatedGameRecommender().recommend(
       source: game,
-      catalog: widget.controller.games,
+      catalog: ref.read(catalogSnapshotProvider),
     );
     if (results.isEmpty) {
       return SizedBox(height: 120, child: Center(child: Text('暂无其他游戏')));
@@ -829,9 +841,8 @@ class _DesktopGameDetailPaneState extends State<DesktopGameDetailPane> {
                                   width: 62,
                                   height: 82,
                                   child: DesktopResolvedImage(
-                                    controller: widget.controller,
                                     assetPath: result.game.coverAssetPath,
-                                    palette: widget.controller.palette,
+                                    palette: ref.read(appPaletteProvider),
                                   ),
                                 ),
                               ),
@@ -903,7 +914,6 @@ class _DesktopGameDetailPaneState extends State<DesktopGameDetailPane> {
         title: game.title,
         description: description,
         game: game,
-        controller: widget.controller,
       );
       final highlights = _Highlights(game: game);
       if (constraints.maxWidth < 760) {
@@ -980,84 +990,85 @@ class _DesktopGameDetailPaneState extends State<DesktopGameDetailPane> {
   }
 }
 
-class _IntroCopy extends StatelessWidget {
+class _IntroCopy extends ConsumerWidget {
   const _IntroCopy({
     required this.title,
     required this.description,
     required this.game,
-    required this.controller,
   });
   final String title;
   final String description;
   final GameInfo game;
-  final AppController controller;
+
   @override
-  Widget build(BuildContext context) => Container(
-    padding: EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: desktopTone(context, Color(0xFFFFFCF9), DesktopToneRole.card),
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: desktopColors(context).line),
-    ),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: SizedBox(
-            width: 112,
-            height: 150,
-            child: DesktopResolvedImage(
-              controller: controller,
-              assetPath: game.coverAssetPath,
-              palette: controller.palette,
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appPaletteProvider);
+    return Container(
+      padding: EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: desktopTone(context, Color(0xFFFFFCF9), DesktopToneRole.card),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: desktopColors(context).line),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(
+              width: 112,
+              height: 150,
+              child: DesktopResolvedImage(
+                assetPath: game.coverAssetPath,
+                palette: ref.read(appPaletteProvider),
+              ),
             ),
           ),
-        ),
-        SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '$title · 游戏介绍',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
-              ),
-              SizedBox(height: 10),
-              Text(
-                description,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  height: 1.75,
-                  color: desktopTone(
-                    context,
-                    Color(0xFF625851),
-                    DesktopToneRole.secondary,
+          SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$title · 游戏介绍',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                ),
+                SizedBox(height: 10),
+                Text(
+                  description,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.75,
+                    color: desktopTone(
+                      context,
+                      Color(0xFF625851),
+                      DesktopToneRole.secondary,
+                    ),
                   ),
                 ),
-              ),
-              SizedBox(height: 12),
-              Text(
-                '设计师：${game.designers.isEmpty ? '-' : game.designers.join('、')}',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: desktopColors(context).secondaryText,
+                SizedBox(height: 12),
+                Text(
+                  '设计师：${game.designers.isEmpty ? '-' : game.designers.join('、')}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: desktopColors(context).secondaryText,
+                  ),
                 ),
-              ),
-              SizedBox(height: 4),
-              Text(
-                '发行：${game.publishers.isEmpty ? '-' : game.publishers.join('、')}',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: desktopColors(context).secondaryText,
+                SizedBox(height: 4),
+                Text(
+                  '发行：${game.publishers.isEmpty ? '-' : game.publishers.join('、')}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: desktopColors(context).secondaryText,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 class _Highlights extends StatelessWidget {

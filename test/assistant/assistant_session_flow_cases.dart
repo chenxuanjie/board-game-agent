@@ -10,30 +10,33 @@ Future<void> _settleAssistant(WidgetTester tester) async {
 
 Future<void> _mountResponsiveAssistant(
   WidgetTester tester,
-  AppController controller, {
+  ProviderContainer controller, {
   required bool spatial,
 }) async {
   addTearDown(() => tester.binding.setSurfaceSize(null));
   if (spatial) {
-    await controller.setColorScheme(ColorSchemeOption.spatialCinema);
+    await controller.settings.setColorScheme(ColorSchemeOption.spatialCinema);
   }
-  await controller.saveAiApiConfig(
-    controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+  await controller.ai.saveAiApiConfig(
+    controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
   );
   controller.browseSession.destination = 'assistant';
-  controller.openGlobalAssistant();
+  controller.history.openGlobalAssistant();
   await tester.binding.setSurfaceSize(const Size(1280, 800));
   await tester.pumpWidget(
-    MaterialApp(
-      theme: AppTheme.buildTheme(controller.palette),
-      home: spatial
-          ? SpatialWorkspace(controller: controller, onOpenAbout: () {})
-          : LayoutBuilder(
-              builder: (_, box) =>
-                  DesktopResponsive.supportsDesktopViewport(box.biggest)
-                  ? DesktopWorkspace(controller: controller, onOpenAbout: () {})
-                  : HomeScreen(controller: controller, onOpenAbout: () {}),
-            ),
+    UncontrolledProviderScope(
+      container: controller,
+      child: MaterialApp(
+        theme: AppTheme.buildTheme(controller.palette),
+        home: spatial
+            ? SpatialWorkspace(onOpenAbout: () {})
+            : LayoutBuilder(
+                builder: (_, box) =>
+                    DesktopResponsive.supportsDesktopViewport(box.biggest)
+                    ? DesktopWorkspace(onOpenAbout: () {})
+                    : HomeScreen(onOpenAbout: () {}),
+              ),
+      ),
     ),
   );
   await _settleAssistant(tester);
@@ -48,7 +51,7 @@ class _AccountDraftStore extends MemoryConversationStore {
   ConversationStore forIdentityScope(
     String? userId, {
     BoardPersonalStore? store,
-  }) => MemoryConversationStore();
+  }) => MemoryConversationStore(identityUserId: userId);
 }
 
 void _assistantSessionFlowTests() {
@@ -58,23 +61,26 @@ void _assistantSessionFlowTests() {
     final ai = _SessionStreams();
     final controller = await _controller(MemoryConversationStore(), ai: ai);
     addTearDown(controller.dispose);
-    await controller.saveAiApiConfig(
-      controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+    await controller.ai.saveAiApiConfig(
+      controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
     );
-    controller.ensureAssistantSession();
-    final id = controller.selectedConversationId;
-    await controller.setGlobalUseCurrentGameKnowledge(true);
+    controller.history.ensureAssistantSession();
+    final id = controller.history.selectedConversationId;
+    await controller.history.setGlobalUseCurrentGameKnowledge(true);
     final original = controller.selectedGame.id;
     final other = controller.games.firstWhere((g) => g.id != original);
     for (final game in [original, other.id]) {
-      final run = controller.sendPrompt('about $game', useGlobalMode: true);
+      final run = controller.runs.sendPrompt(
+        'about $game',
+        useGlobalMode: true,
+      );
       await tester.pump(const Duration(milliseconds: 250));
       expect(ai.gameIds.last, game);
       expect(ai.usesGameKnowledge.last, isTrue);
       controller.selectGame(other.id);
-      controller.ensureAssistantSession();
-      expect(controller.selectedConversationId, id);
-      expect(controller.isSendingForContext(useGlobalMode: true), isTrue);
+      controller.history.ensureAssistantSession();
+      expect(controller.history.selectedConversationId, id);
+      expect(controller.runs.isSendingForContext(useGlobalMode: true), isTrue);
       final stream = ai.requests.last.events;
       stream.add(
         BoardGameAiStreamEvent(
@@ -100,23 +106,26 @@ void _assistantSessionFlowTests() {
       addTearDown(controller.dispose);
       addTearDown(() => tester.binding.setSurfaceSize(null));
       controller.browseSession.destination = 'assistant';
-      expect(controller.selectedConversation, isNull);
+      expect(controller.history.selectedConversation, isNull);
       await tester.binding.setSurfaceSize(const Size(1280, 800));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: DesktopWorkspace(controller: controller, onOpenAbout: () {}),
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: DesktopWorkspace(onOpenAbout: () {}),
+          ),
         ),
       );
       await _settleAssistant(tester);
       final field = find.byKey(const ValueKey('assistant-draft'));
       expect(field, findsOneWidget);
-      expect(controller.selectedConversation?.isDraft, isTrue);
-      expect(controller.selectedConversationIsGlobal, isTrue);
+      expect(controller.history.selectedConversation?.isDraft, isTrue);
+      expect(controller.history.selectedConversationIsGlobal, isTrue);
       expect(store.writes, 0);
       await tester.enterText(field, 'private draft');
-      final change = controller.switchIdentityScope('next');
-      controller.ensureAssistantSession();
+      final change = controller.workspaceTransition.switchIdentityScope('next');
+      controller.history.ensureAssistantSession();
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(controller.isSwitchingIdentityScope, isFalse);
@@ -124,8 +133,8 @@ void _assistantSessionFlowTests() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       expect(controller.identityUserId, 'next');
-      expect(controller.selectedConversation?.isDraft, isTrue);
-      expect(controller.selectedConversationIsGlobal, isTrue);
+      expect(controller.history.selectedConversation?.isDraft, isTrue);
+      expect(controller.history.selectedConversationIsGlobal, isTrue);
       expect(tester.widget<TextField>(field).controller!.text, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -143,11 +152,11 @@ void _assistantSessionFlowTests() {
         await tester.binding.setSurfaceSize(const Size(390, 844));
         await _settleAssistant(tester);
       }
-      controller.openGameAssistant('puerto-rico');
+      controller.history.openGameAssistant('puerto-rico');
       await _settleAssistant(tester);
-      final id = controller.selectedConversationId;
+      final id = controller.history.selectedConversationId;
       final field = find.byKey(const ValueKey('assistant-draft'));
-      final run = controller.sendPrompt('question');
+      final run = controller.runs.sendPrompt('question');
       await tester.pump(const Duration(milliseconds: 250));
       final stream = ai.requests.single.events;
       stream.add(const BoardGameAiStreamEvent(delta: 'first'));
@@ -168,15 +177,15 @@ void _assistantSessionFlowTests() {
       final other = controller.games.firstWhere((g) => g.id != 'puerto-rico');
       controller.selectGame(other.id);
       expect(controller.selectedGame.id, other.id);
-      expect(controller.selectedConversationId, id);
-      expect(controller.isSendingForContext(useGlobalMode: false), isTrue);
+      expect(controller.history.selectedConversationId, id);
+      expect(controller.runs.isSendingForContext(useGlobalMode: false), isTrue);
       stream.add(const BoardGameAiStreamEvent(delta: ' second'));
       await navigate(spatial ? 'assistant' : 'ai');
-      expect(controller.selectedConversationId, id);
-      expect(controller.isSendingForContext(useGlobalMode: false), isTrue);
+      expect(controller.history.selectedConversationId, id);
+      expect(controller.runs.isSendingForContext(useGlobalMode: false), isTrue);
       expect(tester.widget<TextField>(field).controller!.text, 'draft');
       expect(
-        controller.messagesForContext(useGlobalMode: false).last.text,
+        controller.history.messagesForContext(useGlobalMode: false).last.text,
         'first second',
       );
       BoardGameAiStreamEvent finish(String text) => BoardGameAiStreamEvent(
@@ -191,10 +200,10 @@ void _assistantSessionFlowTests() {
       await tester.pump(const Duration(milliseconds: 300));
       await run;
       expect(
-        controller.messagesForContext(useGlobalMode: false).last.text,
+        controller.history.messagesForContext(useGlobalMode: false).last.text,
         'first second',
       );
-      final next = controller.sendPrompt('next');
+      final next = controller.runs.sendPrompt('next');
       await tester.pump(const Duration(milliseconds: 250));
       expect(ai.gameIds.last, 'puerto-rico');
       expect(ai.requests, hasLength(2));
@@ -255,9 +264,9 @@ void _assistantSessionFlowTests() {
           selection: TextSelection.collapsed(offset: 2),
         );
         editor().value = globalDraft;
-        expect(controller.openGameAssistant('puerto-rico'), isTrue);
+        expect(controller.history.openGameAssistant('puerto-rico'), isTrue);
         await _settleAssistant(tester);
-        final gameId = controller.selectedConversationId!;
+        final gameId = controller.history.selectedConversationId!;
         await ask('游戏问题');
         final game = ai.requests.last.events;
         const gameDraft = TextEditingValue(
@@ -269,7 +278,10 @@ void _assistantSessionFlowTests() {
         await resize(narrow);
         expect(find.byType(AssistantChatScreen), findsOneWidget);
         expect(editor().value, gameDraft);
-        expect(controller.isSendingForContext(useGlobalMode: false), isTrue);
+        expect(
+          controller.runs.isSendingForContext(useGlobalMode: false),
+          isTrue,
+        );
         await tester.tap(
           find.byKey(const ValueKey('assistant-conversations-trigger')),
         );
@@ -282,11 +294,14 @@ void _assistantSessionFlowTests() {
           find.byKey(const ValueKey('assistant-conversation-global')),
         );
         await tester.pump();
-        expect(controller.selectedConversationId, 'global');
+        expect(controller.history.selectedConversationId, 'global');
         await _settleAssistant(tester);
         expect(editor().value, globalDraft);
-        expect(controller.selectedConversation!.messages.last.text, '通用回答');
-        expect(controller.isConversationRunning(gameId), isTrue);
+        expect(
+          controller.history.selectedConversation!.messages.last.text,
+          '通用回答',
+        );
+        expect(controller.runs.isConversationRunning(gameId), isTrue);
         game.add(const BoardGameAiStreamEvent(delta: '后台继续'));
         await resize(wide);
         expect(find.byType(DesktopAssistantPane), findsOneWidget);
@@ -303,18 +318,18 @@ void _assistantSessionFlowTests() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         expect(editor().value, gameDraft);
-        final live = controller.selectedConversation!.messages.last;
+        final live = controller.history.selectedConversation!.messages.last;
         expect(live.text, '开头未刷新的末尾后台继续');
         expect(live.isStreaming, isTrue);
         await tester.tap(find.byKey(const ValueKey('desktop-composer-send')));
         await _settleAssistant(tester);
         unawaited(game.close());
-        final partial = controller.selectedConversation!.messages.last;
+        final partial = controller.history.selectedConversation!.messages.last;
         expect(partial.text, live.text);
         expect(partial.canRetry, isTrue);
         expect(partial.isStreaming, isFalse);
         expect(
-          controller.selectedConversation!.lastRun!.status.name,
+          controller.history.selectedConversation!.lastRun!.status.name,
           'cancelled',
         );
         expect(find.byTooltip(controller.copy.retry), findsOneWidget);
@@ -328,11 +343,17 @@ void _assistantSessionFlowTests() {
         expect(editor().value, gameDraft);
         await tester.tap(find.byKey(const ValueKey('assistant-composer-send')));
         await _settleAssistant(tester);
-        expect(controller.isSendingForContext(useGlobalMode: false), isFalse);
+        expect(
+          controller.runs.isSendingForContext(useGlobalMode: false),
+          isFalse,
+        );
         unawaited(retry.close());
         await resize(wide);
-        expect(controller.selectedConversation!.messages, hasLength(2));
-        expect(controller.selectedConversation!.messages.last.text, '重试中');
+        expect(controller.history.selectedConversation!.messages, hasLength(2));
+        expect(
+          controller.history.selectedConversation!.messages.last.text,
+          '重试中',
+        );
         expect(editor().value, gameDraft);
         expect(ai.requests, hasLength(3));
         await tester.pumpWidget(const SizedBox.shrink());

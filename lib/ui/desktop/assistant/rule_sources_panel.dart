@@ -1,8 +1,7 @@
 part of '../business_panes.dart';
 
-class _DesktopRuleSourcesPanel extends StatefulWidget {
+class _DesktopRuleSourcesPanel extends ConsumerStatefulWidget {
   const _DesktopRuleSourcesPanel({
-    required this.controller,
     required this.closeFocus,
     required this.game,
     required this.message,
@@ -14,7 +13,6 @@ class _DesktopRuleSourcesPanel extends StatefulWidget {
     this.onOpenGame,
   });
 
-  final AppController controller;
   final FocusNode closeFocus;
   final GameInfo? game;
   final ChatMessage? message;
@@ -26,11 +24,12 @@ class _DesktopRuleSourcesPanel extends StatefulWidget {
   final ValueChanged<GameInfo>? onOpenGame;
 
   @override
-  State<_DesktopRuleSourcesPanel> createState() =>
+  ConsumerState<_DesktopRuleSourcesPanel> createState() =>
       _DesktopRuleSourcesPanelState();
 }
 
-class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
+class _DesktopRuleSourcesPanelState
+    extends ConsumerState<_DesktopRuleSourcesPanel> {
   final _target = GlobalKey();
   bool _opening = false;
   bool _expanded = false;
@@ -71,27 +70,32 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
     DocumentHighlightTarget? target,
   }) async {
     if (_opening) return;
-    final controller = widget.controller;
-    final conversation = controller.selectedConversationId;
-    final identity = controller.identityUserId;
+
+    final conversation = ref
+        .read(conversationListProvider)
+        .selectedConversationId;
+    final identity = ref.read(activeAccountScopeProvider).scopeKey;
     setState(() => _opening = true);
     bool current() =>
         mounted &&
-        controller.selectedConversationId == conversation &&
-        controller.identityUserId == identity &&
-        !controller.isSwitchingIdentityScope;
+        ref.read(conversationListProvider).selectedConversationId ==
+            conversation &&
+        ref.read(activeAccountScopeProvider).scopeKey == identity &&
+        !ref.read(workspaceIdentityUnavailableProvider);
     try {
-      final document = await controller.resolveLibraryResource(resource);
+      final document = await ref
+          .read(documentResolverProvider)
+          .resolveLibraryResource(resource);
       if (!mounted || !current()) return;
       if (document == null) throw StateError('Resource unavailable');
       await DocumentViewerLauncher.open(
         context,
-        controller: controller,
+
         document: document,
         title: ruleDocumentTitle(
           resource.remotePath,
           title: resource.title,
-          language: controller.language,
+          language: ref.read(appLanguageProvider),
         ),
         target: target,
       );
@@ -99,10 +103,13 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
       if (mounted && current()) {
         showAppFailureNotice(
           context,
-          controller.copy.localized(
-            '无法打开规则资料，请重试。',
-            'Could not open the source. Try again.',
-          ),
+          ref
+              .read(appSettingsProvider.notifier)
+              .copy
+              .localized(
+                '无法打开规则资料，请重试。',
+                'Could not open the source. Try again.',
+              ),
         );
       }
     } finally {
@@ -112,10 +119,17 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final copy = widget.controller.copy;
+    ref.watch(appLanguageProvider);
+    ref.watch(conversationListProvider);
+    ref.watch(libraryResourcesProvider);
+    ref.watch(workspaceIdentityUnavailableProvider);
+
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     final palette = AppPalette.of(context);
     final game = widget.game;
-    final resources = widget.controller.libraryResources
+    final resources = ref
+        .read(libraryResourcesProvider.notifier)
+        .libraryResources
         .where((resource) => resource.enabled && resource.canOpen)
         .toList();
     final rules = game == null
@@ -246,10 +260,13 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
     if (!mounted) return;
     showAppFailureNotice(
       context,
-      widget.controller.copy.localized(
-        '无法打开链接，请复制后在浏览器中打开。',
-        'Could not open link. Copy it into a browser.',
-      ),
+      ref
+          .read(appSettingsProvider.notifier)
+          .copy
+          .localized(
+            '无法打开链接，请复制后在浏览器中打开。',
+            'Could not open link. Copy it into a browser.',
+          ),
     );
   }
 
@@ -259,7 +276,7 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
     DocumentHighlightTarget? target,
   }) {
     if (resource == null) return null;
-    final copy = widget.controller.copy;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     return _link(
       context,
       resource.format == DesktopLibraryResourceFormat.pdf
@@ -276,7 +293,7 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
     int index,
     List<DesktopLibraryResource> resources,
   ) {
-    final copy = widget.controller.copy;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     final rawPath = citation.path?.trim().replaceAll('\\', '/');
     final resource = findAssistantReferenceResource(
       resources,
@@ -362,7 +379,7 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
               AssistantCitationLink(
                 url: url,
                 onOpen: _openUrl,
-                copy: widget.controller.copy.assistantCopy,
+                copy: ref.read(appSettingsProvider.notifier).copy.assistantCopy,
               ),
             ?link,
           ],

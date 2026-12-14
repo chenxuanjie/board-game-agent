@@ -1,16 +1,18 @@
-import 'support/voice_fakes.dart';
-import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
+import 'package:board_game_agent/features/games/services/game_manifest_service.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/ui/desktop/business_panes.dart';
 import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:board_game_agent/features/games/services/game_manifest_service.dart';
+
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
 
 class _NoRequests extends Fake implements AiService {}
 
@@ -20,32 +22,32 @@ void main() {
     testWidgets(
       'draft geometry stays stable at 1.5x width=$width',
       (tester) async {
-        final controller = AppController(
+        final controller = createTestWorkspace(
           preferencesService: PreferencesService(),
           aiService: _NoRequests(),
           gameManifestService: GameManifestService(),
           remoteAssetService: RemoteAssetService(),
           speechService: SpeechService(),
           ttsService: SilentTts(),
-        )..openGlobalAssistant();
+        )..history.openGlobalAssistant();
         addTearDown(controller.dispose);
         await tester.binding.setSurfaceSize(Size(width, 800));
         addTearDown(() => tester.binding.setSurfaceSize(null));
         await tester.pumpWidget(
-          MaterialApp(
-            theme: AppTheme.buildTheme(controller.palette),
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(1.5)),
-              child: child!,
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              theme: AppTheme.buildTheme(controller.palette),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(1.5)),
+                child: child!,
+              ),
+              home: width >= 700
+                  ? Scaffold(body: DesktopAssistantPane())
+                  : AssistantChatScreen(useGlobalMode: true),
             ),
-            home: width >= 700
-                ? Scaffold(body: DesktopAssistantPane(controller: controller))
-                : AssistantChatScreen(
-                    controller: controller,
-                    useGlobalMode: true,
-                  ),
           ),
         );
         await tester.pump(const Duration(milliseconds: 300));

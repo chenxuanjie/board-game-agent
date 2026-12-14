@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
@@ -10,12 +9,15 @@ import 'package:board_game_agent/features/library/models/asset_source_config.dar
 import 'package:board_game_agent/features/library/models/cached_asset.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
-import 'package:board_game_agent/ui/shared/documents/pdf_document_screen.dart';
 import 'package:board_game_agent/ui/shared/documents/document_failure_view.dart';
+import 'package:board_game_agent/ui/shared/documents/pdf_document_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdfrx/pdfrx.dart';
+
+import 'support/workspace_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -40,7 +42,7 @@ void main() {
         null,
       );
     });
-    final controller = AppController(
+    final controller = createTestWorkspace(
       preferencesService: PreferencesService(),
       aiService: _NoAi(),
       gameManifestService: GameManifestService(),
@@ -49,12 +51,11 @@ void main() {
       ttsService: TtsService(),
     );
     addTearDown(controller.dispose);
-    Widget screen(String title) => MaterialApp(
-      theme: AppTheme.buildTheme(controller.palette),
-      home: PdfDocumentScreen(
-        controller: controller,
-        remotePath: 'rules.pdf',
-        title: title,
+    Widget screen(String title) => UncontrolledProviderScope(
+      container: controller,
+      child: MaterialApp(
+        theme: AppTheme.buildTheme(controller.palette),
+        home: PdfDocumentScreen(remotePath: 'rules.pdf', title: title),
       ),
     );
     await tester.pumpWidget(screen('规则书'));

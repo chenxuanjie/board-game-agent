@@ -50,21 +50,25 @@
 
 | 位置 | 归属 |
 | --- | --- |
-| `lib/main.dart` | 依赖装配、平台选择与启动接线 |
-| `lib/app/state/` | 共享应用状态与用例入口；不得持续堆入所有新业务 |
+| `lib/main.dart` | 平台初始化、根容器与生产依赖装配 |
+| `lib/app/board_game_agent_app.dart`、`agent_page_routes.dart` | 根界面、启动与退出、Agent 页面路由 |
+| `lib/app/state/` | 容器重试策略、工作区启动与关闭、账号切换和回刷协调、跨布局浏览状态 |
+| `lib/features/<域>/state/` | 手写 Riverpod Provider、领域状态、动作与生命周期接线，依赖指向业务服务和基础设施 |
 | `lib/core/localization/`、`theme/`、`models/`、`platform/` | 文案、主题令牌、基础类型与平台适配 |
 | `lib/features/games/`、`community/` | 目录、收藏、排行、推荐与评论 |
 | `lib/features/library/` | 资料、资源源、检查、缓存和文档读取 |
 | `lib/features/assistant/` | AI 配置、会话、Run、语音和规则问答 |
 | `lib/features/identity/`、`settings/` | 应用服务账号、独立会话存储、个人数据切换；资料配置与身份分开 |
-| `lib/ui/desktop/`、`mobile/`、`shared/` | 平台布局与共用 UI；共用业务状态与动作 |
+| `lib/ui/desktop/`、`mobile/`、`shared/` | 平台布局与共用 UI，按展示需要通过 `ref.watch` 或 `select` 订阅，事件通过 `ref.read` 调用领域动作 |
 | `services/web_account/` | `ai_app.py` 为独立 BYOK 模型代理；账号与资料统一转发共用后台，旧网关源码不进入新运行镜像，禁止发展第二套业务后台 |
 | `test/`、`integration_test/`、`scripts/tests/` | 行为与布局、实际平台集成、打包部署工具测试 |
 | `../apps/app_data_service`、`../apps/app-foundation/packages/app_client` | 独立仓库的共用后台与公共客户端；修改时读取各自规则 |
 
 按功能归属放置代码，不按调用它的桌面/手机页面复制服务。不为对称性建立空 `models/` 或 `services/`。Dart `part` 仍共享同一 library 私有状态，按行数分文件不等于拆开架构。
 
-常用接线入口：目录恢复在 `app/state/app_controller/catalog.dart`；资料检查在 `library_updates.dart`；账号在 `features/identity/services/account_service.dart` 与 `service_identity_gateway.dart`；个人业务在 `features/identity/services/board_personal_store.dart` 直接使用 PowerSync；资源缓存在 `features/library/services/remote_asset_service.dart`；配置保存/恢复在 `features/settings/services/settings_transfer_service.dart`；共用窗口在 `ui/desktop/desktop_window_frame.dart`。以上 `app/`、`features/`、`ui/` 路径均相对 `lib/`。
+根容器由 `app/state/app_bootstrap.dart` 中的 `createWorkspace` 装配，`provider_runtime.dart` 统一禁用隐式重试。业务重试由对应域决定。异步排空由工作区协调器和应用关闭流程显式等待，`ref.onDispose` 只做同步清理。公共包保持框架无关。
+
+工作区切换和回刷由 `app/state/workspace_lifecycle.dart` 协调，设置、皮肤、活动、AI 配置、服务连接和社区状态位于对应的 `features/<域>/state/`。会话存储、生成、流式正文、语音与跨布局草稿在 `features/assistant/state/`。目录和选中游戏在 `features/games/state/catalog_provider.dart`，公开资料源、索引、更新、文档解析与连通性在 `features/library/state/`。认证、工作区交接和个人同步在 `features/identity/state/`，个人库通过 `features/identity/services/board_personal_store.dart` 使用 PowerSync。收藏、浏览历史、推荐、图集与排行在 `features/games/state/`；资源缓存在 `features/library/services/remote_asset_service.dart`；配置保存/恢复在 `features/settings/services/settings_transfer_service.dart`；共用窗口在 `ui/desktop/desktop_window_frame.dart`。以上 `app/`、`features/`、`ui/` 路径均相对 `lib/`。
 
 <a id="product"></a>
 ## 3. 产品、权限与长期演进
@@ -456,6 +460,8 @@ Web 运行镜像按引擎、同步/PDF 运行库、字体、图片与业务代�
 以下按各小节的日期和提交记录源码基线，保留诊断所需事实，不要求新架构兼容这些旧协议。后续完成替换时直接更新本节、删除旧路径，不另建第二份“新规范”。测试数量和构建流水放专项验收记录，不在这里滚动堆积。
 
 ### 13.1 新账号生命周期与阶段 2、3
+
+2026-12-14，`refactor/riverpod-architecture` 分支已将设置、皮肤、活动、AI 配置、服务连接、公共同步和评论接入 Riverpod。账号切换、PowerSync 回刷与安装交接共用工作区协调器。认证、昵称、个人同步、收藏、浏览历史、推荐、图集与排行已迁入对应 Provider。`accountStatusProvider` 发布账号状态，`AccountRuntime` 负责平台连接与应用前后台事件。公开目录与资料库依服务地址复用，换源时重建传输并清除旧投影。AI 会话、生成和语音分别参与工作区切换与排空，流式正文按会话合批，音频电平独立订阅。桌面、手机和空间影院共用根容器，旧应用控制器与账号继承组件已删除。接口和验证记录见 [Riverpod 改造交接方案](riverpod-refactor-plan.md#phase-5)。
 
 首次登录超时修复已先行提交：桌游 `7f1a663`、后台 `38aa1bd`。阶段 2、3 在 `codex/board-service-business` 和后台 `feature/board-game-business` 继续开发，未构建或部署。
 

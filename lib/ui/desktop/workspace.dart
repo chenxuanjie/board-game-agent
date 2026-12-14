@@ -1,66 +1,70 @@
 import 'dart:async';
-import '../shared/personal_account_access.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import '../../features/settings/services/settings_transfer_service.dart';
-import '../../core/theme/app_motion.dart';
 import 'package:flutter/services.dart';
-import 'package:webdav_settings/webdav_settings.dart';
-import '../../features/assistant/models/ai_conversation.dart';
-import '../../core/models/app_activity.dart';
-import '../shared/library_update_review.dart';
-import '../shared/library_check_progress.dart';
-import '../../features/library/models/desktop_library_resource.dart';
-import '../../features/games/models/game_info.dart';
-import '../../app/state/app_controller.dart';
-import 'business_panes.dart';
-import 'home_pane.dart';
-import 'national_day_page.dart';
-import 'games_pane.dart';
-import 'favorites_pane.dart';
-import 'game_detail_pane.dart';
-import 'home_search_overlay.dart';
-import 'settings_pane.dart';
-import 'sidebar.dart';
-import 'desktop_responsive.dart';
-import 'theme.dart';
-import '../shared/app_page_transition.dart';
-import '../shared/game_ranking_screen.dart';
-import '../shared/game_cover_motion.dart';
-import 'desktop_resolved_image.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../shared/app_failure_notice.dart';
+import '../../app/state/browse_session_provider.dart';
+import '../../core/models/app_activity.dart';
+import '../../core/theme/app_motion.dart';
+import '../../features/activities/state/activities_provider.dart';
+import '../../features/assistant/models/ai_conversation.dart';
+import '../../features/assistant/state/assistant_session_provider.dart';
+import '../../features/assistant/state/conversations_provider.dart';
+import '../../features/games/models/game_info.dart';
+import '../../features/games/state/browsing_history_provider.dart';
+import '../../features/games/state/catalog_provider.dart';
+import '../../features/games/state/favorites_provider.dart';
+import '../../features/library/models/desktop_library_resource.dart';
+import '../../features/library/state/document_resolver_provider.dart';
+import '../../features/library/state/library_updates_provider.dart';
+import '../../features/settings/state/app_settings_provider.dart';
 import '../shared/account_menu.dart';
 import '../shared/account_screen.dart';
+import '../shared/app_failure_notice.dart';
+import '../shared/app_page_transition.dart';
+import '../shared/game_cover_motion.dart';
+import '../shared/game_ranking_screen.dart';
+import '../shared/library_check_progress.dart';
+import '../shared/library_update_review.dart';
+import '../shared/personal_account_access.dart';
+import 'business_panes.dart';
+import 'desktop_resolved_image.dart';
+import 'desktop_responsive.dart';
+import 'favorites_pane.dart';
+import 'game_detail_pane.dart';
+import 'games_pane.dart';
+import 'home_pane.dart';
+import 'home_search_overlay.dart';
+import 'national_day_page.dart';
+import 'settings_pane.dart';
+import 'sidebar.dart';
+import 'theme.dart';
 
-class DesktopWorkspace extends StatefulWidget {
+class DesktopWorkspace extends ConsumerStatefulWidget {
   const DesktopWorkspace({
     super.key,
-    required this.controller,
     required this.onOpenAbout,
     this.onCheckUpdates,
-    this.webDavSettingsController,
-    this.transferService,
+
     this.initialPage = 'home',
     this.navigationEntry = false,
     this.initialSearch = false,
     this.initialGame,
   });
-  final AppController controller;
+
   final VoidCallback onOpenAbout;
   final VoidCallback? onCheckUpdates;
-  final WebDavSettingsController? webDavSettingsController;
-  final SettingsTransferService? transferService;
   final String initialPage;
   final bool navigationEntry;
   final bool initialSearch;
   final GameInfo? initialGame;
   @override
-  State<DesktopWorkspace> createState() => _DesktopWorkspaceState();
+  ConsumerState<DesktopWorkspace> createState() => _DesktopWorkspaceState();
 }
 
-class _DesktopWorkspaceState extends State<DesktopWorkspace> {
+class _DesktopWorkspaceState extends ConsumerState<DesktopWorkspace> {
   static const Duration _favoriteSnackBarDuration = AppMotion.notice;
 
   final _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -90,19 +94,20 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
 
   GameInfo get _detailGame {
     final targetId = _initialDetailGame?.id ?? _detailGameId;
-    if (targetId == null) return widget.controller.selectedGame;
-    return widget.controller.games
+    if (targetId == null) return ref.read(selectedGameProvider);
+    return ref
+            .read(catalogSnapshotProvider)
             .where((game) => game.id == targetId)
             .firstOrNull ??
         _initialDetailGame ??
-        widget.controller.selectedGame;
+        ref.read(selectedGameProvider);
   }
 
   String get _page => _localPage;
   set _page(String value) {
     _localPage = value;
     if (!widget.navigationEntry) {
-      widget.controller.browseSession.destination = value;
+      ref.read(browseSessionProvider).destination = value;
     }
   }
 
@@ -123,7 +128,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   @override
   void initState() {
     super.initState();
-    final session = widget.controller.browseSession;
+    final session = ref.read(browseSessionProvider);
     _initialDetailGame = widget.initialGame;
     _page = widget.initialPage == 'home' && !widget.navigationEntry
         ? session.destination
@@ -132,13 +137,13 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     if (_page == 'gameDetail') {
       _detailGameId =
           widget.initialGame?.id ??
-          (widget.controller.hasGames
-              ? widget.controller.selectedGame.id
+          (ref.read(catalogSnapshotProvider).isNotEmpty
+              ? ref.read(selectedGameProvider).id
               : null);
     }
     _gameDetailReturnPage = session.detailReturn;
     if (_page == 'games') _search.text = session.library.query;
-    widget.controller.addListener(_refresh);
+
     _search.addListener(_refreshSearch);
     _searchFocus.addListener(_handleSearchFocusChanged);
     if (widget.initialSearch) {
@@ -154,13 +159,8 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     }
   }
 
-  void _refresh() {
-    if (mounted) setState(() {});
-  }
-
   @override
   void dispose() {
-    widget.controller.removeListener(_refresh);
     _search.removeListener(_refreshSearch);
     _searchFocus.removeListener(_handleSearchFocusChanged);
     _search.dispose();
@@ -176,7 +176,9 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     _coverGeneration++;
     _coverFlight = null;
     _dismissSearch(clearQuery: true);
-    if (page == 'assistant') widget.controller.ensureAssistantSession();
+    if (page == 'assistant') {
+      ref.read(conversationListProvider).ensureAssistantSession();
+    }
     setState(() {
       _page = page;
       _initialDetailGame = null;
@@ -188,7 +190,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
       }
     });
     if (page == 'games') {
-      _search.text = widget.controller.browseSession.library.query;
+      _search.text = ref.read(browseSessionProvider).library.query;
     } else {
       _restorePageOffset(page);
     }
@@ -196,8 +198,10 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   }
 
   void _checkGameUpdates() {
-    if (widget.controller.libraryAccessAllowed) {
-      unawaited(widget.controller.checkForLibraryUpdatesQuick());
+    if (ref.read(documentResolverProvider).libraryAccessAllowed) {
+      unawaited(
+        ref.read(libraryUpdatesProvider.notifier).checkForLibraryUpdatesQuick(),
+      );
     }
   }
 
@@ -224,8 +228,10 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     _coverFlight = null;
     final generation = ++_coverGeneration;
     _dismissSearch(clearQuery: true);
-    unawaited(widget.controller.recordRecentlyViewed(game));
-    widget.controller.selectGame(game.id);
+    unawaited(
+      ref.read(recentGamesProvider.notifier).recordRecentlyViewed(game),
+    );
+    ref.read(selectedGameIdProvider.notifier).selectForBrowsing(game.id);
     final origin = _page == 'gameDetail' ? _gameDetailReturnPage : _page;
     setState(() {
       _gameDetailReturnPage = origin == 'gameDetail' ? 'games' : origin;
@@ -233,7 +239,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
       _detailGameId = game.id;
       _page = 'gameDetail';
       if (!widget.navigationEntry) {
-        widget.controller.browseSession.detailReturn = _gameDetailReturnPage;
+        ref.read(browseSessionProvider).detailReturn = _gameDetailReturnPage;
       }
     });
     _restorePageOffset('gameDetail', offset: 0);
@@ -274,7 +280,6 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (pageContext) => DesktopNationalDayPage(
-          controller: widget.controller,
           onOpenGame: (game) {
             Navigator.of(pageContext).pop();
             _game(game);
@@ -286,7 +291,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
 
   void _openRules(GameInfo game) {
     _dismissSearch(clearQuery: true);
-    widget.controller.selectGame(game.id);
+    ref.read(selectedGameIdProvider.notifier).selectForBrowsing(game.id);
     setState(() {
       _page = 'library';
       _libraryGameSlug = game.slug;
@@ -296,7 +301,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
 
   void _askAi(GameInfo game) {
     _dismissSearch(clearQuery: true);
-    if (!widget.controller.openGameAssistant(game.id)) return;
+    if (!ref.read(conversationListProvider).openGameAssistant(game.id)) return;
     setState(() => _page = 'assistant');
   }
 
@@ -324,12 +329,14 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     if (_favoriteSaving.contains(game.id)) return;
     setState(() {
       _favoriteSaving.add(game.id);
-      _favoritePreview[game.id] = !widget.controller.isFavorite(game);
+      _favoritePreview[game.id] = !ref
+          .read(favoritesProvider.notifier)
+          .isFavorite(game);
     });
     _dismissFavoriteSnackBar();
     var saved = false;
     try {
-      saved = await widget.controller.toggleFavorite(game);
+      saved = await ref.read(favoritesProvider.notifier).toggleFavorite(game);
     } catch (_) {
       saved = false;
     } finally {
@@ -342,13 +349,13 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     }
     if (!mounted) return;
 
-    final copy = widget.controller.copy;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     if (!saved) {
       showAppFailureNotice(context, copy.favoriteSaveFailed);
       return;
     }
 
-    final isFavorite = widget.controller.isFavorite(game);
+    final isFavorite = ref.read(favoritesProvider.notifier).isFavorite(game);
     // The selected heart already confirms an addition locally. Keep Undo for
     // removals and global notices only for failures requiring user action.
     if (isFavorite) return;
@@ -385,13 +392,17 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
       context: context,
       barrierColor: Colors.transparent,
       barrierDismissible: true,
-      barrierLabel: widget.controller.copy.activityTitle,
+      barrierLabel: ref.read(appSettingsProvider.notifier).copy.activityTitle,
       transitionDuration: AppMotion.duration(context, AppMotion.menu),
       pageBuilder: (dialogContext, _, _) {
         if (!markedRead) {
           markedRead = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) unawaited(widget.controller.markActivitiesRead());
+            if (mounted) {
+              unawaited(
+                ref.read(activitiesProvider.notifier).markActivitiesRead(),
+              );
+            }
           });
         }
         return Stack(
@@ -407,7 +418,6 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                 child: SizedBox(
                   width: width,
                   child: DesktopActivityPopup(
-                    controller: widget.controller,
                     maxHeight: height,
                     onClose: () => Navigator.of(dialogContext).pop(),
                     onActivityTap: (activity) => _handleActivityTap(
@@ -426,14 +436,18 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
 
   void _handleActivityTap(AppActivity activity, {VoidCallback? closePanel}) {
     closePanel?.call();
-    unawaited(widget.controller.markActivityRead(activity.id));
-    activity = widget.controller.resolveActivityTarget(activity);
+    unawaited(
+      ref.read(activitiesProvider.notifier).markActivityRead(activity.id),
+    );
+    activity = ref
+        .read(conversationListProvider)
+        .resolveActivityTarget(activity);
     if (activity.kind == AppActivityKind.appUpdate) {
       (widget.onCheckUpdates ?? widget.onOpenAbout)();
       return;
     }
     if (activity.kind == AppActivityKind.libraryUpdate) {
-      unawaited(showLibraryUpdateReview(context, widget.controller));
+      unawaited(showLibraryUpdateReview(context));
       return;
     }
     if (activity.kind == AppActivityKind.libraryLoadFailed) {
@@ -442,31 +456,34 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     }
     final conversationId = activity.conversationId;
     if (conversationId == null ||
-        !widget.controller.conversations.any(
-          (AiConversation item) => item.id == conversationId,
-        )) {
+        !ref
+            .read(conversationListProvider)
+            .conversations
+            .any((AiConversation item) => item.id == conversationId)) {
       if (activity.kind == AppActivityKind.aiCompleted ||
           activity.kind == AppActivityKind.aiFailed) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              widget.controller.copy.activityConversationUnavailable,
+              ref
+                  .read(appSettingsProvider.notifier)
+                  .copy
+                  .activityConversationUnavailable,
             ),
           ),
         );
       }
       return;
     }
-    widget.controller.assistantSession.selectConversation(
-      conversationId,
-      messageId: activity.messageId,
-    );
+    ref
+        .read(assistantSessionProvider)
+        .selectConversation(conversationId, messageId: activity.messageId);
     setState(() => _page = 'assistant');
   }
 
   void _refreshSearch() {
     if (_page == 'games' && !_clearingSearch) {
-      final browse = widget.controller.browseSession.library;
+      final browse = ref.read(browseSessionProvider).library;
       if (browse.query != _search.text) {
         browse.query = _search.text;
         browse.resetPosition();
@@ -503,7 +520,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
 
   void _rememberPosition() {
     if (_scroll.hasClients) {
-      widget.controller.browseSession.pageOffsets[_page] = _scroll.offset;
+      ref.read(browseSessionProvider).pageOffsets[_page] = _scroll.offset;
     }
   }
 
@@ -511,7 +528,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _page != page || !_scroll.hasClients) return;
       _scroll.jumpTo(
-        (offset ?? widget.controller.browseSession.pageOffsets[page] ?? 0)
+        (offset ?? ref.read(browseSessionProvider).pageOffsets[page] ?? 0)
             .clamp(0.0, _scroll.position.maxScrollExtent),
       );
     });
@@ -533,15 +550,15 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   }
 
   void _recordSearch(String value) {
-    unawaited(widget.controller.recordSearch(value));
+    unawaited(ref.read(searchHistoryProvider.notifier).recordSearch(value));
   }
 
   void _clearSearchHistory() {
-    unawaited(widget.controller.clearSearchHistory());
+    unawaited(ref.read(searchHistoryProvider.notifier).clearSearchHistory());
   }
 
   void _removeSearchHistoryEntry(String value) {
-    unawaited(widget.controller.removeSearch(value));
+    unawaited(ref.read(searchHistoryProvider.notifier).removeSearch(value));
   }
 
   void _submitSearch(String value) {
@@ -571,6 +588,12 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(appLanguageProvider);
+    ref.watch(appPaletteProvider);
+    ref.watch(catalogSnapshotProvider);
+    ref.watch(searchHistoryProvider);
+    ref.watch(selectedGameProvider);
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -591,7 +614,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
             children: [
               if (!narrow)
                 DesktopSidebar(
-                  copy: widget.controller.copy,
+                  copy: ref.read(appSettingsProvider.notifier).copy,
                   compact: compact || assistantRail,
                   assistantRail: assistantRail,
                   matchFullHeader: !compact && assistantRail,
@@ -622,7 +645,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                     shape: RoundedRectangleBorder(),
                     child: SafeArea(
                       child: DesktopSidebar(
-                        copy: widget.controller.copy,
+                        copy: ref.read(appSettingsProvider.notifier).copy,
                         width: 280,
                         selectedIndex: _selectedRouteIndex,
                         onSelect: (index) =>
@@ -664,8 +687,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
         if (_page != 'gameDetail' &&
             (_page == 'home' || _page == 'games' || narrow))
           _topBar(compact: compact, narrow: narrow),
-        if (_page == 'games')
-          LibraryCheckProgress(controller: widget.controller),
+        if (_page == 'games') LibraryCheckProgress(),
         Expanded(
           child: AppPageTransition(
             key: ValueKey('desktop-page-transition'),
@@ -678,7 +700,6 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                   Positioned.fill(
                     child: switch (_page) {
                       'rankings' => GameRankingScreen(
-                        controller: widget.controller,
                         onOpenGame: _game,
                         onBack: () {
                           if (Navigator.of(context).canPop()) {
@@ -689,7 +710,6 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                         },
                       ),
                       'assistant' => DesktopAssistantPane(
-                        controller: widget.controller,
                         viewportWidth: width,
                         onOpenGame: _game,
                         onOpenRules: _openRules,
@@ -698,7 +718,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                       ),
                       'library' => DesktopLibraryPane(
                         key: ValueKey(_libraryGameSlug ?? 'all-library-files'),
-                        controller: widget.controller,
+
                         filter: _libraryFilter,
                         gameSlug: _libraryGameSlug,
                         onFilterChanged: _setLibraryFilter,
@@ -730,21 +750,19 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                                   ),
                             child: switch (_page) {
                               'home' => DesktopHomePane(
-                                controller: widget.controller,
                                 onNavigate: _navigate,
                                 onOpenGame: _game,
                                 onOpenNationalDay: _openNationalDay,
                               ),
                               'games' => DesktopGamesPane(
                                 scrollController: _scroll,
-                                controller: widget.controller,
+
                                 showPreview: !narrow,
                                 onNavigate: _navigate,
                                 onOpenGame: _game,
                                 onToggleFavorite: _toggleFavorite,
                               ),
                               'favorites' => DesktopFavoritesPane(
-                                controller: widget.controller,
                                 showPreview: !narrow,
                                 onNavigate: _navigate,
                                 onOpenGame: _game,
@@ -757,7 +775,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                                 ),
                                 favoritePreview:
                                     _favoritePreview[_detailGame.id],
-                                controller: widget.controller,
+
                                 game: _detailGame,
                                 backTooltip: _initialDetailGame != null
                                     ? MaterialLocalizations.of(
@@ -765,24 +783,45 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                                       ).backButtonTooltip
                                     : switch (_gameDetailReturnPage) {
                                         'rankings' =>
-                                          widget.controller.copy.localized(
-                                            '返回喜欢榜',
-                                            'Back to Most liked',
-                                          ),
+                                          ref
+                                              .read(
+                                                appSettingsProvider.notifier,
+                                              )
+                                              .copy
+                                              .localized(
+                                                '返回喜欢榜',
+                                                'Back to Most liked',
+                                              ),
                                         'home' =>
-                                          widget.controller.copy.localized(
-                                            '返回首页',
-                                            'Back to Home',
-                                          ),
+                                          ref
+                                              .read(
+                                                appSettingsProvider.notifier,
+                                              )
+                                              .copy
+                                              .localized(
+                                                '返回首页',
+                                                'Back to Home',
+                                              ),
                                         'favorites' =>
-                                          widget.controller.copy.localized(
-                                            '返回我的喜欢',
-                                            'Back to My Likes',
-                                          ),
-                                        _ => widget.controller.copy.localized(
-                                          '返回游戏库',
-                                          'Back to Game Library',
-                                        ),
+                                          ref
+                                              .read(
+                                                appSettingsProvider.notifier,
+                                              )
+                                              .copy
+                                              .localized(
+                                                '返回我的喜欢',
+                                                'Back to My Likes',
+                                              ),
+                                        _ =>
+                                          ref
+                                              .read(
+                                                appSettingsProvider.notifier,
+                                              )
+                                              .copy
+                                              .localized(
+                                                '返回游戏库',
+                                                'Back to Game Library',
+                                              ),
                                       },
                                 onBack: () {
                                   if (_initialDetailGame != null) {
@@ -797,11 +836,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                                 onOpenGame: _game,
                               ),
                               'settings' => DesktopSettingsPane(
-                                controller: widget.controller,
-                                transferService: widget.transferService,
                                 focusAiSettings: _focusAiSettings,
-                                webDavSettingsController:
-                                    widget.webDavSettingsController,
                                 onOpenAbout: widget.onOpenAbout,
                                 onCheckUpdates: widget.onCheckUpdates,
                               ),
@@ -812,10 +847,13 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text(
-                                        widget.controller.copy.localized(
-                                          '找不到这个页面',
-                                          'Page not found',
-                                        ),
+                                        ref
+                                            .read(appSettingsProvider.notifier)
+                                            .copy
+                                            .localized(
+                                              '找不到这个页面',
+                                              'Page not found',
+                                            ),
                                         style: Theme.of(
                                           context,
                                         ).textTheme.headlineSmall,
@@ -824,10 +862,15 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                                       TextButton(
                                         onPressed: () => _navigate('home'),
                                         child: Text(
-                                          widget.controller.copy.localized(
-                                            '返回首页',
-                                            'Back to home',
-                                          ),
+                                          ref
+                                              .read(
+                                                appSettingsProvider.notifier,
+                                              )
+                                              .copy
+                                              .localized(
+                                                '返回首页',
+                                                'Back to home',
+                                              ),
                                         ),
                                       ),
                                     ],
@@ -846,10 +889,10 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                     top: 12,
                     child: IconButton(
                       key: ValueKey<String>('desktop-open-navigation'),
-                      tooltip: widget.controller.copy.localized(
-                        '打开导航',
-                        'Open navigation',
-                      ),
+                      tooltip: ref
+                          .read(appSettingsProvider.notifier)
+                          .copy
+                          .localized('打开导航', 'Open navigation'),
                       onPressed: () => _scaffoldKey.currentState?.openDrawer(),
                       style: IconButton.styleFrom(
                         backgroundColor: Color(0xCC5A4B42),
@@ -868,9 +911,8 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                           end: flight.end,
                           viewport: flight.viewport,
                           child: DesktopResolvedImage(
-                            controller: widget.controller,
                             assetPath: flight.game.coverAssetPath,
-                            palette: widget.controller.palette,
+                            palette: ref.read(appPaletteProvider),
                           ),
                           onEnd: () =>
                               WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -897,9 +939,11 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                         child: DesktopHomeSearchOverlay(
                           key: ValueKey<String>('desktop-home-search-overlay'),
                           query: _search.text,
-                          games: widget.controller.games,
-                          controller: widget.controller,
-                          recentQueries: widget.controller.searchHistory
+                          games: ref.read(catalogSnapshotProvider),
+
+                          recentQueries: ref
+                              .read(searchHistoryProvider.notifier)
+                              .items
                               .map((record) => record.query)
                               .toList(growable: false),
                           tapRegionGroup: _searchTapRegionGroup,
@@ -938,10 +982,10 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
             if (narrow) ...[
               IconButton(
                 key: ValueKey<String>('desktop-open-navigation'),
-                tooltip: widget.controller.copy.localized(
-                  '打开导航',
-                  'Open navigation',
-                ),
+                tooltip: ref
+                    .read(appSettingsProvider.notifier)
+                    .copy
+                    .localized('打开导航', 'Open navigation'),
                 onPressed: () => _scaffoldKey.currentState?.openDrawer(),
                 icon: Icon(
                   Icons.menu_rounded,
@@ -1020,14 +1064,24 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                               suffixIcon: _searchOpen
                                   ? IconButton(
                                       tooltip: _search.text.isEmpty
-                                          ? widget.controller.copy.localized(
-                                              '关闭搜索',
-                                              'Close search',
-                                            )
-                                          : widget.controller.copy.localized(
-                                              '清空搜索',
-                                              'Clear search',
-                                            ),
+                                          ? ref
+                                                .read(
+                                                  appSettingsProvider.notifier,
+                                                )
+                                                .copy
+                                                .localized(
+                                                  '关闭搜索',
+                                                  'Close search',
+                                                )
+                                          : ref
+                                                .read(
+                                                  appSettingsProvider.notifier,
+                                                )
+                                                .copy
+                                                .localized(
+                                                  '清空搜索',
+                                                  'Clear search',
+                                                ),
                                       onPressed: _search.text.isEmpty
                                           ? _closeSearch
                                           : _clearSearch,
@@ -1040,10 +1094,13 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                                       ),
                                     )
                                   : null,
-                              hintText: widget.controller.copy.localized(
-                                '搜索桌游 / 机制 / 作者 / 玩法',
-                                'Search games / mechanics / designers / rules',
-                              ),
+                              hintText: ref
+                                  .read(appSettingsProvider.notifier)
+                                  .copy
+                                  .localized(
+                                    '搜索桌游 / 机制 / 作者 / 玩法',
+                                    'Search games / mechanics / designers / rules',
+                                  ),
                               hintStyle: TextStyle(
                                 color: Color(0xFFA89C90),
                                 fontSize: metrics.font(19),
@@ -1063,10 +1120,12 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
             if (_page == 'home')
               CompositedTransformTarget(
                 link: _activityLink,
-                child: AccountMenuButton(
-                  unreadCount: widget.controller.unreadActivityCount,
-                  onOpenAccount: _openAccount,
-                  onOpenNotifications: _openActivityCenter,
+                child: Consumer(
+                  builder: (context, ref, _) => AccountMenuButton(
+                    unreadCount: ref.watch(unreadActivityCountProvider),
+                    onOpenAccount: _openAccount,
+                    onOpenNotifications: _openActivityCenter,
+                  ),
                 ),
               ),
           ],

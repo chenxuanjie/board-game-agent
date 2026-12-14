@@ -10,7 +10,7 @@ Windows 与宽屏 Web 的桌游详情按当前账号、桌游 slug 记录上次�
 
 主要入口：
 
-- [位置状态与恢复](../lib/app/state/app_controller/gallery.dart)
+- [位置状态与恢复](../lib/features/games/state/gallery_selections_provider.dart)
 - [按账号的本机偏好存储](../lib/features/settings/services/preferences_service.dart)
 - [桌面详情图片选择](../lib/ui/desktop/game_detail_pane.dart)
 

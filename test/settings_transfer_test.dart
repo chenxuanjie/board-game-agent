@@ -1,16 +1,6 @@
-import 'support/asset_fakes.dart';
-import 'support/voice_fakes.dart';
-import 'support/catalog_fixture.dart';
-import 'dart:convert';
 import 'dart:async';
+import 'dart:convert';
 
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:webdav_settings/webdav_settings.dart';
-
-import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/localization/app_copy.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
@@ -18,14 +8,27 @@ import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
+import 'package:board_game_agent/features/library/state/library_source_provider.dart';
 import 'package:board_game_agent/features/settings/models/configuration_transfer.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/settings/services/settings_transfer_service.dart';
-import 'package:board_game_agent/ui/shared/settings_transfer_screen.dart';
-import 'package:board_game_agent/ui/shared/resource_connection_screen.dart';
-import 'package:board_game_agent/ui/mobile/settings_screen.dart';
-import 'package:board_game_agent/ui/desktop/settings_pane.dart';
+import 'package:board_game_agent/features/settings/state/settings_transfer_provider.dart';
 import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
+import 'package:board_game_agent/ui/desktop/settings_pane.dart';
+import 'package:board_game_agent/ui/mobile/settings_screen.dart';
+import 'package:board_game_agent/ui/shared/resource_connection_screen.dart';
+import 'package:board_game_agent/ui/shared/settings_transfer_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:webdav_settings/webdav_settings.dart';
+
+import 'support/asset_fakes.dart';
+import 'support/catalog_fixture.dart';
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
 
 const _oldAi = AiApiConfig(
   name: 'Old',
@@ -137,24 +140,32 @@ class _Fixture {
     store: store,
     connectionTester: tester,
   );
-  late final app = AppController(
+  late final ProviderContainer app = createTestWorkspace(
     preferencesService: preferences,
     aiService: _NoAi(),
     gameManifestService: FixtureGameManifestService(),
     remoteAssetService: EmptyFileCache(),
+    providerOverrides: [
+      settingsTransferServiceProvider.overrideWith((ref) => service),
+      librarySourceProvider.overrideWith(
+        (ref) => LibrarySource(
+          ref.read(remoteAssetServiceProvider),
+          Uri.parse('https://service.example.test'),
+        ),
+      ),
+    ],
     speechService: SpeechService(),
     ttsService: UnavailableTts(),
     conversationStore: _Conversations(),
   );
   late final service = SettingsTransferService(
-    controller: app,
+    aiSettings: app.ai,
     webDav: dav,
     journal: journal,
   );
   Future<void> setup() async {
     await dav.load();
-    app.configureApplicationLibrary(Uri.parse('https://service.example.test'));
-    await app.saveAiApiConfig(_oldAi);
+    await app.ai.saveAiApiConfig(_oldAi);
   }
 
   void dispose() {
@@ -178,11 +189,16 @@ void main() {
     final f = _Fixture();
     addTearDown(f.dispose);
     await f.setup();
-    final previous = f.app.assetSourceConfigs.map((e) => e.toMap()).toList();
+    final previous = f.app.connectivity.assetSourceConfigs
+        .map((e) => e.toMap())
+        .toList();
     await f.service.apply(dav: _newDav, activateWebDav: true);
     expect(f.dav.saved.mode, ExternalStorageMode.webDav);
     expect(f.dav.saved.baseUrl, _newDav.baseUrl);
-    expect(f.app.assetSourceConfigs.map((e) => e.toMap()).toList(), previous);
+    expect(
+      f.app.connectivity.assetSourceConfigs.map((e) => e.toMap()).toList(),
+      previous,
+    );
     final reloaded = WebDavSettingsController(
       store: f.store,
       connectionTester: f.tester,
@@ -198,12 +214,11 @@ void main() {
     addTearDown(f.dispose);
     await f.setup();
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.buildTheme(f.app.palette),
-        home: MobileSettingsScreen(
-          controller: f.app,
-          transferService: f.service,
-          onOpenAbout: () {},
+      UncontrolledProviderScope(
+        container: f.app,
+        child: MaterialApp(
+          theme: AppTheme.buildTheme(f.app.palette),
+          home: MobileSettingsScreen(onOpenAbout: () {}),
         ),
       ),
     );
@@ -421,7 +436,7 @@ void main() {
           dav: scope == ConfigurationScope.ai ? null : _newDav,
         );
         expect(
-          f.app.aiApiConfig.baseUrl,
+          f.app.ai.aiApiConfig.baseUrl,
           scope == ConfigurationScope.webDav ? _oldAi.baseUrl : _newAi.baseUrl,
         );
         expect(
@@ -430,7 +445,7 @@ void main() {
         );
         expect(f.tester.calls, 0);
         expect(f.journal.value, isNull);
-        expect(f.app.assetSourceConfigs.map((item) => item.id), [
+        expect(f.app.connectivity.assetSourceConfigs.map((item) => item.id), [
           'application_service',
         ]);
       },
@@ -448,11 +463,11 @@ void main() {
         f.service.apply(ai: _newAi, dav: _newDav),
         throwsA(isA<ConfigurationTransferException>()),
       );
-      expect(f.app.aiApiConfig.toMap(), _oldAi.toMap());
+      expect(f.app.ai.aiApiConfig.toMap(), _oldAi.toMap());
       expect(f.preferences.ai.toMap(), _oldAi.toMap());
       expect(f.dav.saved.mode, _oldDav.mode);
       expect(f.store.value.baseUrl, _oldDav.baseUrl);
-      expect(f.app.assetSourceConfigs.map((item) => item.id), [
+      expect(f.app.connectivity.assetSourceConfigs.map((item) => item.id), [
         'application_service',
       ]);
       expect(f.journal.value, isNull);
@@ -470,7 +485,7 @@ void main() {
       expect(f.journal.value!['committed'], isTrue);
       f.journal.failClear = false;
       await f.service.recover();
-      expect(f.app.aiApiConfig.toMap(), _newAi.toMap());
+      expect(f.app.ai.aiApiConfig.toMap(), _newAi.toMap());
       expect(f.dav.saved.baseUrl, _newDav.baseUrl);
       expect(f.journal.value, isNull);
     },
@@ -492,10 +507,10 @@ void main() {
           'password': _oldDav.password,
         },
       };
-      await f.app.saveAiApiConfig(_newAi);
+      await f.app.ai.saveAiApiConfig(_newAi);
       await f.dav.saveConfiguration(_newDav);
       await f.service.recover();
-      expect(f.app.aiApiConfig.toMap(), _oldAi.toMap());
+      expect(f.app.ai.aiApiConfig.toMap(), _oldAi.toMap());
       expect(f.dav.saved.baseUrl, _oldDav.baseUrl);
       expect(f.dav.saved.mode, _oldDav.mode);
       expect(f.journal.value, isNull);
@@ -529,7 +544,7 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('transfer-recognize')));
       await tester.pumpAndSettle();
-      expect(f.app.aiApiConfig.toMap(), _oldAi.toMap());
+      expect(f.app.ai.aiApiConfig.toMap(), _oldAi.toMap());
       expect(
         tester
             .widget<TextField>(find.byKey(const ValueKey('transfer-ai-apiKey')))
@@ -544,7 +559,7 @@ void main() {
       await tester.ensureVisible(apply);
       await tester.tap(apply);
       await tester.pumpAndSettle();
-      expect(f.app.aiApiConfig.toMap(), _newAi.toMap());
+      expect(f.app.ai.aiApiConfig.toMap(), _newAi.toMap());
       expect(f.dav.saved.baseUrl, _oldDav.baseUrl);
       expect(f.tester.calls, 0);
       expect(tester.takeException(), isNull);
@@ -667,7 +682,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('transfer-apply')), findsNothing);
-      expect(f.app.aiApiConfig.toMap(), _oldAi.toMap());
+      expect(f.app.ai.aiApiConfig.toMap(), _oldAi.toMap());
       expect(f.tester.calls, 0);
     },
   );
@@ -716,13 +731,12 @@ void main() {
         }
       }
       await tester.pumpWidget(
-        MaterialApp(
-          key: UniqueKey(),
-          theme: AppTheme.buildTheme(f.app.palette),
-          home: MobileSettingsScreen(
-            controller: f.app,
-            transferService: f.service,
-            onOpenAbout: () {},
+        UncontrolledProviderScope(
+          container: f.app,
+          child: MaterialApp(
+            key: UniqueKey(),
+            theme: AppTheme.buildTheme(f.app.palette),
+            home: MobileSettingsScreen(onOpenAbout: () {}),
           ),
         ),
       );
@@ -734,18 +748,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(SettingsTransferScreen), findsOneWidget);
       await tester.pumpWidget(
-        MaterialApp(
-          key: UniqueKey(),
-          theme: AppTheme.buildTheme(f.app.palette),
-          home: Scaffold(
-            body: DesktopMetricsScope(
-              metrics: DesktopResponsive.metricsFor(const Size(1280, 800)),
-              child: SingleChildScrollView(
-                child: DesktopSettingsPane(
-                  controller: f.app,
-                  transferService: f.service,
-                  webDavSettingsController: f.dav,
-                  onOpenAbout: () {},
+        UncontrolledProviderScope(
+          container: f.app,
+          child: MaterialApp(
+            key: UniqueKey(),
+            theme: AppTheme.buildTheme(f.app.palette),
+            home: Scaffold(
+              body: DesktopMetricsScope(
+                metrics: DesktopResponsive.metricsFor(const Size(1280, 800)),
+                child: SingleChildScrollView(
+                  child: DesktopSettingsPane(onOpenAbout: () {}),
                 ),
               ),
             ),

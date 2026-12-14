@@ -1,27 +1,28 @@
 part of '../settings_pane.dart';
 
-class _LibraryConnectionsCard extends StatelessWidget {
+class _LibraryConnectionsCard extends ConsumerWidget {
   const _LibraryConnectionsCard({
-    required this.controller,
-    required this.settingsController,
     required this.checking,
     required this.onCheckSources,
     this.onManageConnections,
   });
 
-  final AppController controller;
-  final WebDavSettingsController? settingsController;
   final bool checking;
   final VoidCallback onCheckSources;
   final VoidCallback? onManageConnections;
 
   @override
-  Widget build(BuildContext context) {
-    final AppCopy copy = controller.copy;
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appLanguageProvider);
+    ref.watch(serviceConnectivityProvider);
+
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
     final SettingsKitStyle style = SettingsKitScope.of(context);
     final String cardTitle = copy.localized('资料与连接', 'Library & Connections');
-    final ConnectivityState accessState =
-        controller.assetConnectivityStatus.state;
+    final ConnectivityState accessState = ref
+        .read(serviceConnectivityProvider.notifier)
+        .assetConnectivityStatus
+        .state;
     final SettingsStatusTone accessTone = switch (accessState) {
       ConnectivityState.success => SettingsStatusTone.success,
       ConnectivityState.loading => SettingsStatusTone.info,
@@ -31,7 +32,7 @@ class _LibraryConnectionsCard extends StatelessWidget {
     };
 
     void openResourceDetails() =>
-        ResourceAccessSummary.showDetailsDialog(context, controller);
+        ResourceAccessSummary.showDetailsDialog(context);
 
     return SettingsGroupCard(
       key: ValueKey<String>('desktop-settings-card-$cardTitle'),
@@ -43,7 +44,6 @@ class _LibraryConnectionsCard extends StatelessWidget {
             'Check whether public game catalog, covers, and rule packs have updates',
           ),
           trailing: LibraryCheckActions(
-            controller: controller,
             style: style.outlinedButtonStyle(context),
           ),
         ),
@@ -51,7 +51,7 @@ class _LibraryConnectionsCard extends StatelessWidget {
           key: const ValueKey<String>('resource-access-summary'),
           title: copy.assetStatusTitle,
           titleBadge: SettingsStatusBadge(
-            label: ResourceAccessSummary.statusLabel(controller, accessState),
+            label: ResourceAccessSummary.statusLabel(ref, accessState),
             tone: accessTone,
             compact: true,
           ),
@@ -131,22 +131,22 @@ class _LibraryConnectionsCard extends StatelessWidget {
   }
 }
 
-class _AboutUpdatesCard extends StatelessWidget {
+class _AboutUpdatesCard extends ConsumerWidget {
   const _AboutUpdatesCard({
-    required this.controller,
     required this.version,
     required this.onOpenAbout,
     required this.onCheckUpdates,
   });
 
-  final AppController controller;
   final Future<String> version;
   final VoidCallback onOpenAbout;
   final VoidCallback onCheckUpdates;
 
   @override
-  Widget build(BuildContext context) {
-    final AppCopy copy = controller.copy;
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appLanguageProvider);
+
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
     final SettingsKitStyle style = SettingsKitScope.of(context);
     final String cardTitle = kIsWeb
         ? copy.localized('关于', 'About')

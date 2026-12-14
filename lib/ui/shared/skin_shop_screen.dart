@@ -1,7 +1,9 @@
 import 'package:app_core/settings_ui.dart';
 import 'package:flutter/material.dart';
 
-import '../../app/state/app_controller.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../features/skins/state/skin_shop_provider.dart';
+import '../../features/settings/state/app_settings_provider.dart';
 import '../../core/localization/app_copy.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_palette.dart';
@@ -18,25 +20,25 @@ import 'skin_shop_kit/skin_shop_kit.dart';
 /// Hosts the coin wallet & daily check-in banner, multi-slot tabs (with
 /// reserved future customization slots), interactive live composer sandbox,
 /// responsive skin catalog grid, and non-blocking theme recommendation dialog.
-class SkinShopScreen extends StatefulWidget {
+class SkinShopScreen extends ConsumerStatefulWidget {
   const SkinShopScreen({
     super.key,
-    required this.controller,
+
     this.initialSlot = SkinSlot.composer,
     this.desktop = false,
     this.now,
   });
 
-  final AppController controller;
   final SkinSlot initialSlot;
   final bool desktop;
   final DateTime? now;
 
   @override
-  State<SkinShopScreen> createState() => _SkinShopScreenState();
+  ConsumerState<SkinShopScreen> createState() => _SkinShopScreenState();
 }
 
-class _SkinShopScreenState extends State<SkinShopScreen> {
+class _SkinShopScreenState extends ConsumerState<SkinShopScreen> {
+  SkinShop get shop => ref.read(skinShopProvider.notifier);
   late SkinSlot _activeSlot;
   final Map<SkinSlot, String> _selectedBySlot = <SkinSlot, String>{};
   late bool _previewDark;
@@ -49,10 +51,7 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
     super.initState();
     _activeSlot = widget.initialSlot;
     for (final SkinSlot slot in SkinSlot.values) {
-      _selectedBySlot[slot] = widget.controller.equippedSkinIdFor(
-        slot,
-        now: _clock,
-      );
+      _selectedBySlot[slot] = shop.equippedSkinIdFor(slot, now: _clock);
     }
     final SkinDefinition initialSkin = _selectedSkinFor(_activeSlot);
     _previewDark = _preferredDarkFor(initialSkin);
@@ -63,7 +62,7 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
     if (recommended != null) {
       return recommended == ColorSchemeOption.spatialCinema;
     }
-    return widget.controller.colorScheme == ColorSchemeOption.spatialCinema;
+    return ref.read(colorSchemeProvider) == ColorSchemeOption.spatialCinema;
   }
 
   SkinDefinition _selectedSkinFor(SkinSlot slot) {
@@ -73,10 +72,7 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
     for (final SkinDefinition item in items) {
       if (item.id == selectedId) return item;
     }
-    final String equippedId = widget.controller.equippedSkinIdFor(
-      slot,
-      now: _clock,
-    );
+    final String equippedId = shop.equippedSkinIdFor(slot, now: _clock);
     for (final SkinDefinition item in items) {
       if (item.id == equippedId) return item;
     }
@@ -111,9 +107,10 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
   }
 
   Future<void> _handleCheckIn(BuildContext context) async {
-    final AppCopy copy = widget.controller.copy;
-    final SkinCheckInResult result = await widget.controller
-        .checkInForSkinCoins(now: _clock);
+    final AppCopy copy = ref.read(appCopyProvider);
+    final SkinCheckInResult result = await shop.checkInForSkinCoins(
+      now: _clock,
+    );
     if (!context.mounted) return;
     if (result.succeeded) {
       _showToast(
@@ -139,8 +136,8 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
     SkinDefinition skin, {
     bool allowFreeClaim = true,
   }) async {
-    final AppCopy copy = widget.controller.copy;
-    final SkinUnlockOutcome outcome = await widget.controller.unlockSkin(
+    final AppCopy copy = ref.read(appCopyProvider);
+    final SkinUnlockOutcome outcome = await shop.unlockSkin(
       skin.id,
       allowFreeClaim: allowFreeClaim,
     );
@@ -152,7 +149,7 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
       case SkinUnlockOutcome.alreadyOwned:
         await _equipWithThemeGuidance(kitContext, skin);
       case SkinUnlockOutcome.insufficientCoins:
-        if (!widget.controller.hasCheckedInSkinShopToday(now: _clock)) {
+        if (!shop.hasCheckedInSkinShopToday(now: _clock)) {
           await _handleCheckIn(kitContext);
         } else {
           _showToast(
@@ -178,12 +175,11 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
     SkinDefinition skin, {
     SkinUnlockOutcome? unlockOutcome,
   }) async {
-    final AppController controller = widget.controller;
-    final AppCopy copy = controller.copy;
+    final AppCopy copy = ref.read(appCopyProvider);
     final String skinName = skin.localizedName(copy.isChinese);
     final ColorSchemeOption? recommended = skin.recommendedTheme;
 
-    if (recommended != null && recommended != controller.colorScheme) {
+    if (recommended != null && recommended != ref.read(colorSchemeProvider)) {
       final String recommendedName = copy.colorSchemeName(recommended);
       final SkinThemeMismatchChoice?
       choice = await showSkinThemeRecommendationDialog(
@@ -222,7 +218,7 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
       }
       final bool switchTheme =
           choice == SkinThemeMismatchChoice.switchThemeAndEquip;
-      await controller.equipSkin(
+      await shop.equipSkin(
         skin.slot,
         skin.id,
         switchThemeTo: switchTheme ? recommended : null,
@@ -241,7 +237,7 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
       return;
     }
 
-    await controller.equipSkin(skin.slot, skin.id, now: _clock);
+    await shop.equipSkin(skin.slot, skin.id, now: _clock);
     if (!kitContext.mounted) return;
     final String message = switch (unlockOutcome) {
       SkinUnlockOutcome.claimedFree => copy.localized(
@@ -314,12 +310,11 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
   }
 
   SkinShopItemViewData _toViewData(SkinDefinition skin, AppCopy copy) {
-    final AppController controller = widget.controller;
-    final bool owned = controller.isSkinOwned(skin.id);
+    final bool owned = shop.isSkinOwned(skin.id);
     final bool seasonalFree =
-        !owned && controller.isSkinSeasonalFree(skin.id, now: _clock);
+        !owned && shop.isSkinSeasonalFree(skin.id, now: _clock);
     final bool equipped =
-        controller.equippedSkinIdFor(skin.slot, now: _clock) == skin.id;
+        shop.equippedSkinIdFor(skin.slot, now: _clock) == skin.id;
     final String? promoLabel = seasonalFree
         ? copy.localized('限时免费 · 12/31 止', 'Free until Dec 31')
         : null;
@@ -330,8 +325,7 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
       priceCoins: skin.priceCoins,
       owned: owned,
       equipped: equipped,
-      freeClaimAvailable:
-          !owned && !seasonalFree && controller.canClaimFreeSkin,
+      freeClaimAvailable: !owned && !seasonalFree && shop.canClaimFreeSkin,
       seasonalFree: seasonalFree,
       promoBadgeLabel: promoLabel,
       recommendedThemeLabel: _recommendedLabel(skin, copy),
@@ -383,147 +377,132 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: widget.controller,
-      builder: (BuildContext context, Widget? _) {
-        final AppController controller = widget.controller;
-        final AppCopy copy = controller.copy;
-        final AppPalette palette = AppPalette.of(context);
-        final SettingsKitStyle kitStyle = _skinShopKitStyle(context);
-        final bool checkedInToday = controller.hasCheckedInSkinShopToday(
-          now: _clock,
-        );
-        final List<SkinShopSlotSpec> slots = _slotSpecs(copy);
-        final SkinShopSlotSpec activeSlotSpec = slots.firstWhere(
-          (SkinShopSlotSpec spec) => spec.id == _activeSlot.code,
-          orElse: () => slots.first,
-        );
-        final List<SkinDefinition> slotSkins = SkinShopCatalog.forSlot(
-          _activeSlot,
-        );
-        final List<SkinShopItemViewData> viewItems = slotSkins
-            .map((SkinDefinition skin) => _toViewData(skin, copy))
-            .toList(growable: false);
-        final SkinDefinition? selectedSkin = slotSkins.isEmpty
-            ? null
-            : _selectedSkinFor(_activeSlot);
-        final SkinShopItemViewData? selectedView = selectedSkin == null
-            ? null
-            : viewItems.firstWhere(
-                (SkinShopItemViewData item) => item.id == selectedSkin.id,
-                orElse: () => viewItems.first,
-              );
+    ref.watch(skinShopProvider);
+    ref.watch(colorSchemeProvider);
+    final copy = ref.watch(appCopyProvider);
+    final AppPalette palette = AppPalette.of(context);
+    final SettingsKitStyle kitStyle = _skinShopKitStyle(context);
+    final bool checkedInToday = shop.hasCheckedInSkinShopToday(now: _clock);
+    final List<SkinShopSlotSpec> slots = _slotSpecs(copy);
+    final SkinShopSlotSpec activeSlotSpec = slots.firstWhere(
+      (SkinShopSlotSpec spec) => spec.id == _activeSlot.code,
+      orElse: () => slots.first,
+    );
+    final List<SkinDefinition> slotSkins = SkinShopCatalog.forSlot(_activeSlot);
+    final List<SkinShopItemViewData> viewItems = slotSkins
+        .map((SkinDefinition skin) => _toViewData(skin, copy))
+        .toList(growable: false);
+    final SkinDefinition? selectedSkin = slotSkins.isEmpty
+        ? null
+        : _selectedSkinFor(_activeSlot);
+    final SkinShopItemViewData? selectedView = selectedSkin == null
+        ? null
+        : viewItems.firstWhere(
+            (SkinShopItemViewData item) => item.id == selectedSkin.id,
+            orElse: () => viewItems.first,
+          );
 
-        return SettingsKitScope(
-          style: kitStyle,
-          child: Builder(
-            builder: (BuildContext kitContext) {
-              return SettingsSubPageScaffold(
-                scaffoldKey: const ValueKey<String>('skin-shop-screen'),
-                scrollKey: const ValueKey<String>('skin-shop-scroll'),
-                title: copy.localized('皮肤商店', 'Skin Shop'),
-                backgroundColor: palette.pageBackground,
-                maxWidth: 860,
-                children: <Widget>[
-                  SkinShopWalletBanner(
-                    coinsLabel: copy.localized(
-                      '${controller.skinCoins} 金币',
-                      '${controller.skinCoins} Coins',
-                    ),
-                    freeClaimLabel: controller.canClaimFreeSkin
-                        ? copy.localized('首款免费任选', '1 Free Pick')
-                        : null,
-                    checkInButtonKey: const ValueKey<String>(
-                      'skin-shop-checkin-button',
-                    ),
-                    checkInButtonLabel: checkedInToday
-                        ? copy.localized('今日已签', 'Checked in')
-                        : copy.localized(
-                            '每日签到 +${SkinShopCatalog.dailyCheckInReward}',
-                            'Check in +${SkinShopCatalog.dailyCheckInReward}',
-                          ),
-                    checkedInToday: checkedInToday,
-                    onCheckIn: checkedInToday
-                        ? null
-                        : () => _handleCheckIn(kitContext),
-                  ),
-                  SizedBox(height: kitStyle.px(18)),
-                  SettingsTabBar(
-                    key: const ValueKey<String>('skin-shop-slot-tabs'),
-                    tabs: <SettingsTabSpec>[
-                      for (final SkinShopSlotSpec slot in slots)
-                        SettingsTabSpec(
-                          id: slot.id,
-                          label: slot.label,
-                          tabKey: slot.tabKey,
-                          builder: (_) => const SizedBox.shrink(),
-                        ),
-                    ],
-                    activeTabId: _activeSlot.code,
-                    onSelect: (String id) {
-                      final SkinSlot? nextSlot = SkinSlot.fromCode(id);
-                      if (nextSlot != null) _selectSlot(nextSlot);
-                    },
-                  ),
-                  SizedBox(height: kitStyle.px(18)),
-                  if (selectedSkin != null && selectedView != null) ...<Widget>[
-                    _buildPreviewStage(
-                      kitContext: kitContext,
-                      controller: controller,
-                      copy: copy,
-                      skin: selectedSkin,
-                      item: selectedView,
-                      checkedInToday: checkedInToday,
-                    ),
-                    SettingsSectionLabel(
-                      activeSlotSpec.label,
-                      topSpacing: 20,
-                      bottomSpacing: 10,
-                    ),
-                    SkinShopGrid(
-                      items: viewItems,
-                      selectedItemId: selectedSkin.id,
-                      onSelectItem: (String id) {
-                        final SkinDefinition? tapped = SkinShopCatalog.byId(id);
-                        if (tapped != null) _selectSkin(tapped);
-                      },
-                      equippedLabel: copy.localized('使用中', 'Active'),
-                      ownedLabel: copy.localized('已拥有', 'Owned'),
-                      freeLabel: copy.localized('首款免费', 'Free pick'),
-                      seasonalFreeLabel: copy.localized('限时免费', 'Limited free'),
-                      seasonalEquippedLabel: copy.localized(
-                        '限免使用中',
-                        'Free trial',
+    return SettingsKitScope(
+      style: kitStyle,
+      child: Builder(
+        builder: (BuildContext kitContext) {
+          return SettingsSubPageScaffold(
+            scaffoldKey: const ValueKey<String>('skin-shop-screen'),
+            scrollKey: const ValueKey<String>('skin-shop-scroll'),
+            title: copy.localized('皮肤商店', 'Skin Shop'),
+            backgroundColor: palette.pageBackground,
+            maxWidth: 860,
+            children: <Widget>[
+              SkinShopWalletBanner(
+                coinsLabel: copy.localized(
+                  '${shop.skinCoins} 金币',
+                  '${shop.skinCoins} Coins',
+                ),
+                freeClaimLabel: shop.canClaimFreeSkin
+                    ? copy.localized('首款免费任选', '1 Free Pick')
+                    : null,
+                checkInButtonKey: const ValueKey<String>(
+                  'skin-shop-checkin-button',
+                ),
+                checkInButtonLabel: checkedInToday
+                    ? copy.localized('今日已签', 'Checked in')
+                    : copy.localized(
+                        '每日签到 +${SkinShopCatalog.dailyCheckInReward}',
+                        'Check in +${SkinShopCatalog.dailyCheckInReward}',
                       ),
-                      priceLabelBuilder: (int coins) =>
-                          copy.localized('$coins 金币', '$coins coins'),
-                    ),
-                  ] else
-                    SkinShopEmptySlotCard(
-                      key: ValueKey<String>(
-                        'skin-shop-empty-${activeSlotSpec.id}',
-                      ),
-                      icon: activeSlotSpec.icon,
-                      badgeLabel:
-                          activeSlotSpec.comingSoonBadgeLabel ??
-                          copy.localized('即将开放', 'Coming soon'),
-                      title:
-                          activeSlotSpec.comingSoonTitle ??
-                          activeSlotSpec.label,
-                      description: activeSlotSpec.comingSoonDescription ?? '',
+                checkedInToday: checkedInToday,
+                onCheckIn: checkedInToday
+                    ? null
+                    : () => _handleCheckIn(kitContext),
+              ),
+              SizedBox(height: kitStyle.px(18)),
+              SettingsTabBar(
+                key: const ValueKey<String>('skin-shop-slot-tabs'),
+                tabs: <SettingsTabSpec>[
+                  for (final SkinShopSlotSpec slot in slots)
+                    SettingsTabSpec(
+                      id: slot.id,
+                      label: slot.label,
+                      tabKey: slot.tabKey,
+                      builder: (_) => const SizedBox.shrink(),
                     ),
                 ],
-              );
-            },
-          ),
-        );
-      },
+                activeTabId: _activeSlot.code,
+                onSelect: (String id) {
+                  final SkinSlot? nextSlot = SkinSlot.fromCode(id);
+                  if (nextSlot != null) _selectSlot(nextSlot);
+                },
+              ),
+              SizedBox(height: kitStyle.px(18)),
+              if (selectedSkin != null && selectedView != null) ...<Widget>[
+                _buildPreviewStage(
+                  kitContext: kitContext,
+
+                  copy: copy,
+                  skin: selectedSkin,
+                  item: selectedView,
+                  checkedInToday: checkedInToday,
+                ),
+                SettingsSectionLabel(
+                  activeSlotSpec.label,
+                  topSpacing: 20,
+                  bottomSpacing: 10,
+                ),
+                SkinShopGrid(
+                  items: viewItems,
+                  selectedItemId: selectedSkin.id,
+                  onSelectItem: (String id) {
+                    final SkinDefinition? tapped = SkinShopCatalog.byId(id);
+                    if (tapped != null) _selectSkin(tapped);
+                  },
+                  equippedLabel: copy.localized('使用中', 'Active'),
+                  ownedLabel: copy.localized('已拥有', 'Owned'),
+                  freeLabel: copy.localized('首款免费', 'Free pick'),
+                  seasonalFreeLabel: copy.localized('限时免费', 'Limited free'),
+                  seasonalEquippedLabel: copy.localized('限免使用中', 'Free trial'),
+                  priceLabelBuilder: (int coins) =>
+                      copy.localized('$coins 金币', '$coins coins'),
+                ),
+              ] else
+                SkinShopEmptySlotCard(
+                  key: ValueKey<String>('skin-shop-empty-${activeSlotSpec.id}'),
+                  icon: activeSlotSpec.icon,
+                  badgeLabel:
+                      activeSlotSpec.comingSoonBadgeLabel ??
+                      copy.localized('即将开放', 'Coming soon'),
+                  title: activeSlotSpec.comingSoonTitle ?? activeSlotSpec.label,
+                  description: activeSlotSpec.comingSoonDescription ?? '',
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 
   Widget _buildPreviewStage({
     required BuildContext kitContext,
-    required AppController controller,
+
     required AppCopy copy,
     required SkinDefinition skin,
     required SkinShopItemViewData item,
@@ -532,9 +511,9 @@ class _SkinShopScreenState extends State<SkinShopScreen> {
     final bool owned = item.owned;
     final bool equipped = item.equipped;
     final bool seasonalFree = item.seasonalFree;
-    final bool canClaimFree = controller.canClaimFreeSkin;
-    final int missingCoins = controller.skinShopState.missingCoinsFor(skin);
-    final int missingBuyoutCoins = controller.skinShopState.missingCoinsFor(
+    final bool canClaimFree = shop.canClaimFreeSkin;
+    final int missingCoins = shop.skinShopState.missingCoinsFor(skin);
+    final int missingBuyoutCoins = shop.skinShopState.missingCoinsFor(
       skin,
       allowFreeClaim: false,
     );

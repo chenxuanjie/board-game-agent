@@ -2,35 +2,48 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../identity/services/board_personal_store.dart';
-import '../../games/models/game_vote_record.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../../core/models/app_activity.dart';
-import '../../assistant/models/ai_api_config.dart';
-import '../../assistant/models/ai_answer_mode.dart';
-import '../../assistant/models/assistant_mode.dart';
 import '../../../core/localization/app_language.dart';
+import '../../../core/models/app_activity.dart';
 import '../../../core/theme/color_scheme_option.dart';
-import '../../library/models/desktop_library_resource.dart';
+import '../../assistant/models/ai_answer_mode.dart';
+import '../../assistant/models/ai_api_config.dart';
+import '../../assistant/models/assistant_mode.dart';
 import '../../games/models/daily_recommendation_record.dart';
 import '../../games/models/favorite_game_record.dart';
+import '../../games/models/game_vote_record.dart';
 import '../../games/models/recent_game_record.dart';
 import '../../games/models/search_history_record.dart';
+import '../../identity/services/board_personal_store.dart';
+import '../../library/models/desktop_library_resource.dart';
 import '../../skins/models/skin_shop_models.dart';
 
 class PreferencesService {
   PreferencesService({String? identityUserId, this.personalStore})
-    : identityUserId = validateIdentityUserId(identityUserId);
+    : _stage = null,
+      identityUserId = validateIdentityUserId(identityUserId);
 
   /// Immutable: outstanding writes always retain their original account.
   /// Null retains every legacy guest key. Existing data is never adopted.
+  // Only a read projection stages baseline changes. Normal reads adopt immediately.
+  PreferencesService._projection(
+    this.identityUserId,
+    this.personalStore,
+    this._stage,
+  );
+  final void Function(void Function())? _stage;
+  PreferencesService forProjection(void Function(void Function()) stage) =>
+      personalStore == null
+      ? this
+      : PreferencesService._projection(identityUserId, personalStore, stage);
+
   final String? identityUserId;
   final BoardPersonalStore? personalStore;
   final Set<Future<void>> _pendingPersonalWrites = {};
   Future<void> _galleryWriteQueue = Future<void>.value();
 
-  /// Includes writes owned by votes and the seasonal list, outside AppController.
+  /// Includes writes owned by votes and the seasonal list, outside this service.
   Future<void> drainPersonalWrites() async {
     while (_pendingPersonalWrites.isNotEmpty) {
       await Future.wait(_pendingPersonalWrites.toList());
@@ -157,7 +170,7 @@ class PreferencesService {
         ballot: GameVoteBallot(
           deviceId:
               old?.ballot.deviceId ?? const Uuid().v4().replaceAll('-', ''),
-          games: await store.loadVotes(GameVoteBallot.campaign),
+          games: await store.loadVotes(GameVoteBallot.campaign, stage: _stage),
         ),
         remoteCounts: old?.remoteCounts ?? {},
         lastScope: old?.lastScope,
@@ -215,7 +228,9 @@ class PreferencesService {
 
   Future<void> saveLanguage(AppLanguage language) async {
     final prefs = await _prefs;
-    await prefs.setString(_languageKey, language.code);
+    if (!await prefs.setString(_languageKey, language.code)) {
+      throw StateError('Application settings write failed');
+    }
   }
 
   Future<bool> loadVoiceReplyEnabled() async {
@@ -250,7 +265,9 @@ class PreferencesService {
 
   Future<void> saveColorScheme(ColorSchemeOption scheme) async {
     final prefs = await _prefs;
-    await prefs.setString(_colorSchemeKey, scheme.code);
+    if (!await prefs.setString(_colorSchemeKey, scheme.code)) {
+      throw StateError('Application settings write failed');
+    }
   }
 
   Future<SkinShopState> loadSkinShopState() async {
@@ -425,7 +442,9 @@ class PreferencesService {
 
   Future<void> saveCheckForUpdates(bool enabled) async {
     final prefs = await _prefs;
-    await prefs.setBool(_checkForUpdatesKey, enabled);
+    if (!await prefs.setBool(_checkForUpdatesKey, enabled)) {
+      throw StateError('Application settings write failed');
+    }
   }
 
   Future<AssistantMode> loadAssistantMode() async {
@@ -563,7 +582,7 @@ class PreferencesService {
   Future<List<FavoriteGameRecord>> loadFavoriteGames() async {
     if (personalStore case final store?) {
       return [
-        for (final r in await store.loadCollection('favorites'))
+        for (final r in await store.loadCollection('favorites', stage: _stage))
           FavoriteGameRecord(
             gameSlug: r['game_slug'] as String,
             createdAt: DateTime.parse(r['created_at'] as String),
@@ -697,7 +716,10 @@ class PreferencesService {
   Future<List<RecentGameRecord>> loadRecentGames() async {
     if (personalStore case final store?) {
       return _normalizeRecentGames([
-        for (final r in await store.loadCollection('recent_games'))
+        for (final r in await store.loadCollection(
+          'recent_games',
+          stage: _stage,
+        ))
           RecentGameRecord(
             gameSlug: r['game_slug'] as String,
             viewedAt: DateTime.parse(r['visited_at'] as String),

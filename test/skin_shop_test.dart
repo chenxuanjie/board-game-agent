@@ -1,40 +1,43 @@
-import 'support/asset_fakes.dart';
-import 'support/voice_fakes.dart';
 import 'dart:io';
 import 'dart:ui' show FragmentProgram, ImageByteFormat, PointerDeviceKind;
 
-import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/core/theme/color_scheme_option.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
+import 'package:board_game_agent/features/settings/state/app_settings_provider.dart';
 import 'package:board_game_agent/features/skins/models/skin_shop_models.dart';
-import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
+import 'package:board_game_agent/features/skins/state/skin_shop_provider.dart';
 import 'package:board_game_agent/ui/desktop/business_panes.dart';
-import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
-import 'package:board_game_agent/ui/shared/assistant/sky_scene.dart';
+import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
 import 'package:board_game_agent/ui/desktop/settings_pane.dart';
+import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
 import 'package:board_game_agent/ui/mobile/settings_screen.dart';
 import 'package:board_game_agent/ui/shared/assistant/amalfi_composer_surface.dart';
 import 'package:board_game_agent/ui/shared/assistant/assistant_presentation.dart';
 import 'package:board_game_agent/ui/shared/assistant/fireside_composer_surface.dart';
 import 'package:board_game_agent/ui/shared/assistant/frost_snow_composer_surface.dart';
+import 'package:board_game_agent/ui/shared/assistant/sky_scene.dart';
 import 'package:board_game_agent/ui/shared/skin_shop_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/asset_fakes.dart';
 import 'support/catalog_fixture.dart';
+import 'support/voice_fakes.dart';
+import 'support/workspace_fixture.dart';
 
 Widget _reduceMotion(BuildContext context, Widget? child) => MediaQuery(
   data: MediaQuery.of(context).copyWith(disableAnimations: true),
   child: child!,
 );
 
-AppController _createController() => AppController(
+ProviderContainer _createController() => createTestWorkspace(
   preferencesService: PreferencesService(),
   aiService: _UnusedAiService(),
   gameManifestService: FixtureGameManifestService(),
@@ -137,16 +140,19 @@ void main() {
         expect(frost.isSeasonalFreeOn(nextYearStart), isTrue);
 
         SharedPreferences.setMockInitialValues(<String, Object>{});
-        final AppController controller = _createController();
+        final ProviderContainer controller = _createController();
         addTearDown(controller.dispose);
 
         // Before Nov 25: does not auto-equip.
         expect(
-          await controller.applySeasonalSkinAutoEquip(now: beforeWindow),
+          await controller.skins.applySeasonalSkinAutoEquip(now: beforeWindow),
           isFalse,
         );
         expect(
-          controller.equippedSkinIdFor(SkinSlot.composer, now: beforeWindow),
+          controller.skins.equippedSkinIdFor(
+            SkinSlot.composer,
+            now: beforeWindow,
+          ),
           SkinShopCatalog.composerDefaultId,
         );
 
@@ -155,93 +161,99 @@ void main() {
         // permanent ownership.
         expect(controller.colorScheme, ColorSchemeOption.warmwoodStudy);
         expect(
-          await controller.applySeasonalSkinAutoEquip(now: firstDay),
+          await controller.skins.applySeasonalSkinAutoEquip(now: firstDay),
           isTrue,
         );
         expect(
-          controller.equippedSkinIdFor(SkinSlot.composer, now: firstDay),
+          controller.skins.equippedSkinIdFor(SkinSlot.composer, now: firstDay),
           SkinShopCatalog.composerFrostSnowId,
         );
-        expect(controller.canClaimFreeSkin, isTrue);
+        expect(controller.skins.canClaimFreeSkin, isTrue);
         expect(
-          controller.isSkinOwned(SkinShopCatalog.composerFrostSnowId),
+          controller.skins.isSkinOwned(SkinShopCatalog.composerFrostSnowId),
           isFalse,
         );
 
         // On Jan 1, an unbought seasonal trial automatically falls back to default.
         expect(
-          controller.equippedSkinIdFor(SkinSlot.composer, now: afterWindow),
+          controller.skins.equippedSkinIdFor(
+            SkinSlot.composer,
+            now: afterWindow,
+          ),
           SkinShopCatalog.composerDefaultId,
         );
 
         // If the user switches manually back to default during the same season,
         // re-entering does not override their manual choice.
-        await controller.equipSkin(
+        await controller.skins.equipSkin(
           SkinSlot.composer,
           SkinShopCatalog.composerDefaultId,
           now: christmas,
         );
         expect(
-          await controller.applySeasonalSkinAutoEquip(now: lastDay),
+          await controller.skins.applySeasonalSkinAutoEquip(now: lastDay),
           isFalse,
         );
         expect(
-          controller.equippedSkinIdFor(SkinSlot.composer, now: lastDay),
+          controller.skins.equippedSkinIdFor(SkinSlot.composer, now: lastDay),
           SkinShopCatalog.composerDefaultId,
         );
 
         // User can re-equip the seasonal trial freely without spending free pick.
-        await controller.equipSkin(
+        await controller.skins.equipSkin(
           SkinSlot.composer,
           SkinShopCatalog.composerFrostSnowId,
           now: lastDay,
         );
         expect(
-          controller.equippedSkinIdFor(SkinSlot.composer, now: lastDay),
+          controller.skins.equippedSkinIdFor(SkinSlot.composer, now: lastDay),
           SkinShopCatalog.composerFrostSnowId,
         );
-        expect(controller.canClaimFreeSkin, isTrue);
+        expect(controller.skins.canClaimFreeSkin, isTrue);
 
         // Two check-ins fund the seasonal buyout and preserve the free pick.
-        await controller.checkInForSkinCoins(now: DateTime(2026, 12, 1));
+        await controller.skins.checkInForSkinCoins(now: DateTime(2026, 12, 1));
         expect(
-          await controller.unlockSkin(
+          await controller.skins.unlockSkin(
             SkinShopCatalog.composerFrostSnowId,
             allowFreeClaim: false,
           ),
           SkinUnlockOutcome.insufficientCoins,
         );
-        await controller.checkInForSkinCoins(now: DateTime(2026, 12, 2));
-        expect(controller.skinCoins, 100);
+        await controller.skins.checkInForSkinCoins(now: DateTime(2026, 12, 2));
+        expect(controller.skins.skinCoins, 100);
         expect(
-          await controller.unlockSkin(
+          await controller.skins.unlockSkin(
             SkinShopCatalog.composerFrostSnowId,
             allowFreeClaim: false,
           ),
           SkinUnlockOutcome.unlockedWithCoins,
         );
-        expect(controller.skinCoins, 0);
-        expect(controller.canClaimFreeSkin, isTrue);
+        expect(controller.skins.skinCoins, 0);
+        expect(controller.skins.canClaimFreeSkin, isTrue);
         expect(
-          controller.isSkinOwned(SkinShopCatalog.composerFrostSnowId),
+          controller.skins.isSkinOwned(SkinShopCatalog.composerFrostSnowId),
           isTrue,
         );
         expect(
-          controller.equippedSkinIdFor(SkinSlot.composer, now: afterWindow),
+          controller.skins.equippedSkinIdFor(
+            SkinSlot.composer,
+            now: afterWindow,
+          ),
           SkinShopCatalog.composerFrostSnowId,
         );
 
-        await controller.checkInForSkinCoins(now: DateTime(2026, 12, 3));
-        expect(controller.skinCoins, 50);
+        await controller.skins.checkInForSkinCoins(now: DateTime(2026, 12, 3));
+        expect(controller.skins.skinCoins, 50);
         expect(
-          await controller.unlockSkin(
+          await controller.skins.unlockSkin(
             SkinShopCatalog.composerFiresideId,
             allowFreeClaim: false,
           ),
           SkinUnlockOutcome.unlockedWithCoins,
         );
-        expect(controller.skinCoins, 0);
-        expect(controller.canClaimFreeSkin, isTrue);
+        expect(controller.skins.skinCoins, 0);
+        expect(controller.skins.canClaimFreeSkin, isTrue);
       },
     );
 
@@ -249,96 +261,98 @@ void main() {
       'first free pick, daily check-in streak, 100-coin unlock, and persistence',
       () async {
         SharedPreferences.setMockInitialValues(<String, Object>{});
-        final AppController controller = _createController();
+        final ProviderContainer controller = _createController();
         addTearDown(controller.dispose);
         await controller.initialize();
 
-        expect(controller.canClaimFreeSkin, isTrue);
-        expect(controller.skinCoins, 0);
+        expect(controller.skins.canClaimFreeSkin, isTrue);
+        expect(controller.skins.skinCoins, 0);
 
         // 1. Free first-pick claims Fireside Christmas without requiring coins.
-        final SkinUnlockOutcome freeOutcome = await controller.unlockSkin(
+        final SkinUnlockOutcome freeOutcome = await controller.skins.unlockSkin(
           SkinShopCatalog.composerFiresideId,
         );
         expect(freeOutcome, SkinUnlockOutcome.claimedFree);
-        expect(controller.canClaimFreeSkin, isFalse);
+        expect(controller.skins.canClaimFreeSkin, isFalse);
         expect(
-          controller.isSkinOwned(SkinShopCatalog.composerFiresideId),
+          controller.skins.isSkinOwned(SkinShopCatalog.composerFiresideId),
           isTrue,
         );
-        await controller.equipSkin(
+        await controller.skins.equipSkin(
           SkinSlot.composer,
           SkinShopCatalog.composerFiresideId,
         );
         expect(
-          controller.equippedSkinIdFor(SkinSlot.composer),
+          controller.skins.equippedSkinIdFor(SkinSlot.composer),
           SkinShopCatalog.composerFiresideId,
         );
 
         // 2. Buying Frost & Snow requires enough coins.
         expect(
-          await controller.unlockSkin(SkinShopCatalog.composerFrostSnowId),
+          await controller.skins.unlockSkin(
+            SkinShopCatalog.composerFrostSnowId,
+          ),
           SkinUnlockOutcome.insufficientCoins,
         );
 
         // 3. Daily check-in awards +50 coins, prevents same-day duplicates,
         // and tracks consecutive streak across days.
         final DateTime day1 = DateTime(2026, 6, 1, 10, 0);
-        final SkinCheckInResult r1 = await controller.checkInForSkinCoins(
+        final SkinCheckInResult r1 = await controller.skins.checkInForSkinCoins(
           now: day1,
         );
         expect(r1.succeeded, isTrue);
         expect(r1.rewardCoins, SkinShopCatalog.dailyCheckInReward);
         expect(r1.streak, 1);
-        expect(controller.skinCoins, 50);
+        expect(controller.skins.skinCoins, 50);
 
-        final SkinCheckInResult duplicate = await controller
+        final SkinCheckInResult duplicate = await controller.skins
             .checkInForSkinCoins(now: DateTime(2026, 6, 1, 22, 0));
         expect(duplicate.succeeded, isFalse);
-        expect(controller.skinCoins, 50);
+        expect(controller.skins.skinCoins, 50);
 
-        final SkinCheckInResult r2 = await controller.checkInForSkinCoins(
+        final SkinCheckInResult r2 = await controller.skins.checkInForSkinCoins(
           now: DateTime(2026, 6, 2, 9, 0),
         );
         expect(r2.succeeded, isTrue);
         expect(r2.streak, 2);
-        expect(controller.skinCoins, 100);
+        expect(controller.skins.skinCoins, 100);
 
         // Skip one day to reset the streak while keeping the coin balance.
-        final SkinCheckInResult r3 = await controller.checkInForSkinCoins(
+        final SkinCheckInResult r3 = await controller.skins.checkInForSkinCoins(
           now: DateTime(2026, 6, 4, 9, 0),
         );
         expect(r3.succeeded, isTrue);
         expect(r3.streak, 1);
-        expect(controller.skinCoins, 150);
+        expect(controller.skins.skinCoins, 150);
 
         // 4. Spending 100 coins permanently unlocks Frost & Snow.
-        final SkinUnlockOutcome coinOutcome = await controller.unlockSkin(
+        final SkinUnlockOutcome coinOutcome = await controller.skins.unlockSkin(
           SkinShopCatalog.composerFrostSnowId,
         );
         expect(coinOutcome, SkinUnlockOutcome.unlockedWithCoins);
-        expect(controller.skinCoins, 50);
+        expect(controller.skins.skinCoins, 50);
         expect(
-          controller.isSkinOwned(SkinShopCatalog.composerFrostSnowId),
+          controller.skins.isSkinOwned(SkinShopCatalog.composerFrostSnowId),
           isTrue,
         );
 
         // 5. Persistence round-trip across controller instances.
-        final AppController restored = _createController();
+        final ProviderContainer restored = _createController();
         addTearDown(restored.dispose);
         await restored.initialize();
-        expect(restored.canClaimFreeSkin, isFalse);
-        expect(restored.skinCoins, 50);
+        expect(restored.skins.canClaimFreeSkin, isFalse);
+        expect(restored.skins.skinCoins, 50);
         expect(
-          restored.equippedSkinIdFor(SkinSlot.composer),
+          restored.skins.equippedSkinIdFor(SkinSlot.composer),
           SkinShopCatalog.composerFiresideId,
         );
         expect(
-          restored.isSkinOwned(SkinShopCatalog.composerFrostSnowId),
+          restored.skins.isSkinOwned(SkinShopCatalog.composerFrostSnowId),
           isTrue,
         );
         expect(
-          restored.equippedSkinIdFor(SkinSlot.chatBubble),
+          restored.skins.equippedSkinIdFor(SkinSlot.chatBubble),
           SkinSlot.chatBubble.defaultSkinId,
         );
       },
@@ -350,29 +364,35 @@ void main() {
       'Desktop settings opens Skin Shop, supports sandbox typing, check-in, free claim, and reserved slots',
       (WidgetTester tester) async {
         SharedPreferences.setMockInitialValues(<String, Object>{});
-        final AppController controller = _createController();
+        final ProviderContainer controller = _createController();
         addTearDown(controller.dispose);
         addTearDown(() => tester.binding.setSurfaceSize(null));
         await tester.binding.setSurfaceSize(const Size(1280, 900));
 
         await tester.pumpWidget(
-          AnimatedBuilder(
-            animation: controller,
-            builder: (BuildContext context, Widget? _) {
-              return MaterialApp(
-                builder: _reduceMotion,
-                theme: AppTheme.buildTheme(controller.palette),
-                home: DesktopMetricsScope(
-                  metrics: DesktopResponsive.metricsFor(const Size(1280, 900)),
-                  child: Scaffold(
-                    body: DesktopSettingsPane(
-                      controller: controller,
-                      onOpenAbout: () {},
+          UncontrolledProviderScope(
+            container: controller,
+            child: Consumer(
+              builder: (context, ref, _) {
+                ref.watch(appPaletteProvider);
+                ref.watch(skinShopProvider);
+                return UncontrolledProviderScope(
+                  container: controller,
+                  child: MaterialApp(
+                    builder: _reduceMotion,
+                    theme: AppTheme.buildTheme(controller.palette),
+                    home: DesktopMetricsScope(
+                      metrics: DesktopResponsive.metricsFor(
+                        const Size(1280, 900),
+                      ),
+                      child: Scaffold(
+                        body: DesktopSettingsPane(onOpenAbout: () {}),
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -395,7 +415,7 @@ void main() {
           find.byKey(const ValueKey<String>('skin-shop-checkin-button')),
         );
         await tester.pumpAndSettle();
-        expect(controller.skinCoins, 50);
+        expect(controller.skins.skinCoins, 50);
         expect(find.text('50 金币'), findsOneWidget);
         expect(find.text('今日已签'), findsOneWidget);
         expect(find.textContaining('已连续签到'), findsNothing);
@@ -415,7 +435,7 @@ void main() {
         expect(find.textContaining('实时交互试玩区'), findsNothing);
         expect(find.textContaining('全部皮肤'), findsNothing);
         expect(
-          controller.equippedSkinIdFor(SkinSlot.composer),
+          controller.skins.equippedSkinIdFor(SkinSlot.composer),
           SkinShopCatalog.composerDefaultId,
         );
 
@@ -430,10 +450,10 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          controller.equippedSkinIdFor(SkinSlot.composer),
+          controller.skins.equippedSkinIdFor(SkinSlot.composer),
           SkinShopCatalog.composerFiresideId,
         );
-        expect(controller.canClaimFreeSkin, isFalse);
+        expect(controller.skins.canClaimFreeSkin, isFalse);
 
         // Switch to reserved future slots.
         for (final SkinSlot slot in <SkinSlot>[
@@ -470,19 +490,21 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
 
         await tester.pumpWidget(
-          MaterialApp(
-            builder: _reduceMotion,
-            theme: AppTheme.buildTheme(controller.palette),
-            home: Scaffold(
-              body: Center(
-                child: SizedBox(
-                  width: 820,
-                  child: AssistantComposer(
-                    controller: controller,
-                    textController: draft,
-                    useGlobalMode: true,
-                    onSend: () async {},
-                    desktop: true,
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              builder: _reduceMotion,
+              theme: AppTheme.buildTheme(controller.palette),
+              home: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 820,
+                    child: AssistantComposer(
+                      textController: draft,
+                      useGlobalMode: true,
+                      onSend: () async {},
+                      desktop: true,
+                    ),
                   ),
                 ),
               ),
@@ -496,8 +518,8 @@ void main() {
         );
         expect(find.byType(FiresideComposerSurface), findsNothing);
 
-        await controller.unlockSkin(SkinShopCatalog.composerFiresideId);
-        await controller.equipSkin(
+        await controller.skins.unlockSkin(SkinShopCatalog.composerFiresideId);
+        await controller.skins.equipSkin(
           SkinSlot.composer,
           SkinShopCatalog.composerFiresideId,
         );
@@ -522,7 +544,7 @@ void main() {
         );
         expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
 
-        await controller.equipSkin(
+        await controller.skins.equipSkin(
           SkinSlot.composer,
           SkinShopCatalog.composerDefaultId,
         );
@@ -533,13 +555,17 @@ void main() {
 
         // Equip Frost & Snow on a wide viewport and check draft and focus.
         for (int day = 1; day <= 2; day++) {
-          await controller.checkInForSkinCoins(now: DateTime(2026, 6, day));
+          await controller.skins.checkInForSkinCoins(
+            now: DateTime(2026, 6, day),
+          );
         }
         expect(
-          await controller.unlockSkin(SkinShopCatalog.composerFrostSnowId),
+          await controller.skins.unlockSkin(
+            SkinShopCatalog.composerFrostSnowId,
+          ),
           SkinUnlockOutcome.unlockedWithCoins,
         );
-        await controller.equipSkin(
+        await controller.skins.equipSkin(
           SkinSlot.composer,
           SkinShopCatalog.composerFrostSnowId,
         );
@@ -567,9 +593,11 @@ void main() {
           same(editable),
         );
         for (var day = 3; day <= 6; day++) {
-          await controller.checkInForSkinCoins(now: DateTime(2026, 6, day));
+          await controller.skins.checkInForSkinCoins(
+            now: DateTime(2026, 6, day),
+          );
         }
-        await controller.unlockSkin(SkinShopCatalog.composerAmalfiId);
+        await controller.skins.unlockSkin(SkinShopCatalog.composerAmalfiId);
         const selection = TextSelection(baseOffset: 6, extentOffset: 2);
         draft.selection = selection;
         for (final (id, surface) in [
@@ -578,7 +606,7 @@ void main() {
           (SkinShopCatalog.composerFiresideId, FiresideComposerSurface),
           (SkinShopCatalog.composerFrostSnowId, FrostSnowComposerSurface),
         ]) {
-          await controller.equipSkin(SkinSlot.composer, id);
+          await controller.skins.equipSkin(SkinSlot.composer, id);
           await tester.pumpAndSettle();
           expect(find.byType(surface), findsOneWidget);
           expect(
@@ -591,21 +619,23 @@ void main() {
         }
         tester.view.physicalSize = const Size(1280, 900);
         await tester.pumpWidget(
-          MaterialApp(
-            builder: _reduceMotion,
-            theme: AppTheme.buildTheme(controller.palette),
-            home: Scaffold(
-              body: Center(
-                child: SizedBox(
-                  width: 820,
-                  child: AssistantComposer(
-                    controller: controller,
-                    textController: draft,
-                    useGlobalMode: true,
-                    onSend: () async {},
-                    onMicTap: () async {},
-                    desktop: true,
-                    workbench: true,
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              builder: _reduceMotion,
+              theme: AppTheme.buildTheme(controller.palette),
+              home: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 820,
+                    child: AssistantComposer(
+                      textController: draft,
+                      useGlobalMode: true,
+                      onSend: () async {},
+                      onMicTap: () async {},
+                      desktop: true,
+                      workbench: true,
+                    ),
                   ),
                 ),
               ),
@@ -619,7 +649,7 @@ void main() {
           SkinShopCatalog.composerFiresideId,
           SkinShopCatalog.composerFrostSnowId,
         ]) {
-          await controller.equipSkin(SkinSlot.composer, id);
+          await controller.skins.equipSkin(SkinSlot.composer, id);
           await tester.pumpAndSettle();
           expect(
             tester.widget<TextField>(field).decoration?.hintText,
@@ -641,7 +671,7 @@ void main() {
       'Mobile Fireside uses single-line capsule, tightens ember height on keyboard, and keeps draft/focus intact',
       (WidgetTester tester) async {
         SharedPreferences.setMockInitialValues(<String, Object>{});
-        final AppController controller = _createController();
+        final ProviderContainer controller = _createController();
         final TextEditingController draft = TextEditingController();
         addTearDown(controller.dispose);
         addTearDown(draft.dispose);
@@ -650,8 +680,8 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
 
-        await controller.unlockSkin(SkinShopCatalog.composerFiresideId);
-        await controller.equipSkin(
+        await controller.skins.unlockSkin(SkinShopCatalog.composerFiresideId);
+        await controller.skins.equipSkin(
           SkinSlot.composer,
           SkinShopCatalog.composerFiresideId,
         );
@@ -659,26 +689,28 @@ void main() {
         bool keyboardVisible = false;
         late StateSetter updateHost;
         await tester.pumpWidget(
-          MaterialApp(
-            builder: _reduceMotion,
-            theme: AppTheme.buildTheme(controller.palette),
-            home: Scaffold(
-              body: Align(
-                alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: StatefulBuilder(
-                    builder: (BuildContext context, StateSetter setState) {
-                      updateHost = setState;
-                      return AssistantComposer(
-                        controller: controller,
-                        textController: draft,
-                        useGlobalMode: true,
-                        onSend: () async {},
-                        onMicTap: () async {},
-                        keyboardVisible: keyboardVisible,
-                      );
-                    },
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              builder: _reduceMotion,
+              theme: AppTheme.buildTheme(controller.palette),
+              home: Scaffold(
+                body: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                    child: StatefulBuilder(
+                      builder: (BuildContext context, StateSetter setState) {
+                        updateHost = setState;
+                        return AssistantComposer(
+                          textController: draft,
+                          useGlobalMode: true,
+                          onSend: () async {},
+                          onMicTap: () async {},
+                          keyboardVisible: keyboardVisible,
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -732,7 +764,7 @@ void main() {
       'Mobile Frost & Snow uses single-line capsule, expands on keyboard, and keeps draft/focus intact',
       (WidgetTester tester) async {
         SharedPreferences.setMockInitialValues(<String, Object>{});
-        final AppController controller = _createController();
+        final ProviderContainer controller = _createController();
         final TextEditingController draft = TextEditingController();
         addTearDown(controller.dispose);
         addTearDown(draft.dispose);
@@ -741,39 +773,41 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
 
-        await controller.unlockSkin(SkinShopCatalog.composerFrostSnowId);
-        await controller.equipSkin(
+        await controller.skins.unlockSkin(SkinShopCatalog.composerFrostSnowId);
+        await controller.skins.equipSkin(
           SkinSlot.composer,
           SkinShopCatalog.composerFrostSnowId,
         );
         expect(
-          controller.equippedSkinIdFor(SkinSlot.composer),
+          controller.skins.equippedSkinIdFor(SkinSlot.composer),
           SkinShopCatalog.composerFrostSnowId,
         );
 
         bool keyboardVisible = false;
         late StateSetter updateHost;
         await tester.pumpWidget(
-          MaterialApp(
-            builder: _reduceMotion,
-            theme: AppTheme.buildTheme(controller.palette),
-            home: Scaffold(
-              body: Align(
-                alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: StatefulBuilder(
-                    builder: (BuildContext context, StateSetter setState) {
-                      updateHost = setState;
-                      return AssistantComposer(
-                        controller: controller,
-                        textController: draft,
-                        useGlobalMode: true,
-                        onSend: () async {},
-                        onMicTap: () async {},
-                        keyboardVisible: keyboardVisible,
-                      );
-                    },
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              builder: _reduceMotion,
+              theme: AppTheme.buildTheme(controller.palette),
+              home: Scaffold(
+                body: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                    child: StatefulBuilder(
+                      builder: (BuildContext context, StateSetter setState) {
+                        updateHost = setState;
+                        return AssistantComposer(
+                          textController: draft,
+                          useGlobalMode: true,
+                          onSend: () async {},
+                          onMicTap: () async {},
+                          keyboardVisible: keyboardVisible,
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -826,28 +860,33 @@ void main() {
       'SkinShopScreen labels Frost & Snow as limited-time free and shows the 100-coin price',
       (WidgetTester tester) async {
         SharedPreferences.setMockInitialValues(<String, Object>{});
-        final AppController controller = _createController();
+        final ProviderContainer controller = _createController();
         addTearDown(controller.dispose);
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        await controller.setColorScheme(ColorSchemeOption.spatialCinema);
+        await controller.settings.setColorScheme(
+          ColorSchemeOption.spatialCinema,
+        );
         await tester.binding.setSurfaceSize(const Size(1024, 860));
 
         // 1. Inside Christmas free window (Dec 9): clearly labeled 限时免费.
         final DateTime inSeason = DateTime(2026, 12, 9, 10, 0);
         await tester.pumpWidget(
-          AnimatedBuilder(
-            animation: controller,
-            builder: (BuildContext context, Widget? _) {
-              return MaterialApp(
-                theme: AppTheme.buildTheme(controller.palette),
-                builder: _reduceMotion,
-                home: SkinShopScreen(
-                  controller: controller,
-                  desktop: true,
-                  now: inSeason,
-                ),
-              );
-            },
+          UncontrolledProviderScope(
+            container: controller,
+            child: Consumer(
+              builder: (context, ref, _) {
+                ref.watch(appPaletteProvider);
+                ref.watch(skinShopProvider);
+                return MaterialApp(
+                  theme: AppTheme.buildTheme(controller.palette),
+                  builder: _reduceMotion,
+                  home: UncontrolledProviderScope(
+                    container: controller,
+                    child: SkinShopScreen(desktop: true, now: inSeason),
+                  ),
+                );
+              },
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -870,30 +909,33 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          controller.equippedSkinIdFor(SkinSlot.composer, now: inSeason),
+          controller.skins.equippedSkinIdFor(SkinSlot.composer, now: inSeason),
           SkinShopCatalog.composerFrostSnowId,
         );
-        expect(controller.canClaimFreeSkin, isTrue);
+        expect(controller.skins.canClaimFreeSkin, isTrue);
         expect(find.text('限免使用中'), findsOneWidget);
 
         // Outside the Christmas window, the card shows the coin price.
-        await controller.unlockSkin(SkinShopCatalog.composerFiresideId);
+        await controller.skins.unlockSkin(SkinShopCatalog.composerFiresideId);
         final DateTime outOfSeason = DateTime(2027, 1, 2, 10, 0);
         await tester.pumpWidget(
-          AnimatedBuilder(
-            animation: controller,
-            builder: (BuildContext context, Widget? _) {
-              return MaterialApp(
-                key: const ValueKey<String>('out-of-season-shop'),
-                theme: AppTheme.buildTheme(controller.palette),
-                builder: _reduceMotion,
-                home: SkinShopScreen(
-                  controller: controller,
-                  desktop: true,
-                  now: outOfSeason,
-                ),
-              );
-            },
+          UncontrolledProviderScope(
+            container: controller,
+            child: Consumer(
+              builder: (context, ref, _) {
+                ref.watch(appPaletteProvider);
+                ref.watch(skinShopProvider);
+                return MaterialApp(
+                  key: const ValueKey<String>('out-of-season-shop'),
+                  theme: AppTheme.buildTheme(controller.palette),
+                  builder: _reduceMotion,
+                  home: UncontrolledProviderScope(
+                    container: controller,
+                    child: SkinShopScreen(desktop: true, now: outOfSeason),
+                  ),
+                );
+              },
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -918,22 +960,31 @@ void main() {
       'Soft theme recommendation dialog lets user keep theme or switch theme on equip',
       (WidgetTester tester) async {
         SharedPreferences.setMockInitialValues(<String, Object>{});
-        final AppController controller = _createController();
+        final ProviderContainer controller = _createController();
         addTearDown(controller.dispose);
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        await controller.setColorScheme(ColorSchemeOption.spatialCinema);
+        await controller.settings.setColorScheme(
+          ColorSchemeOption.spatialCinema,
+        );
         await tester.binding.setSurfaceSize(const Size(1024, 860));
 
         await tester.pumpWidget(
-          AnimatedBuilder(
-            animation: controller,
-            builder: (BuildContext context, Widget? _) {
-              return MaterialApp(
-                theme: AppTheme.buildTheme(controller.palette),
-                builder: _reduceMotion,
-                home: SkinShopScreen(controller: controller, desktop: true),
-              );
-            },
+          UncontrolledProviderScope(
+            container: controller,
+            child: Consumer(
+              builder: (context, ref, _) {
+                ref.watch(appPaletteProvider);
+                ref.watch(skinShopProvider);
+                return MaterialApp(
+                  theme: AppTheme.buildTheme(controller.palette),
+                  builder: _reduceMotion,
+                  home: UncontrolledProviderScope(
+                    container: controller,
+                    child: SkinShopScreen(desktop: true),
+                  ),
+                );
+              },
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -964,7 +1015,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          controller.equippedSkinIdFor(SkinSlot.composer),
+          controller.skins.equippedSkinIdFor(SkinSlot.composer),
           SkinShopCatalog.composerFiresideId,
         );
         expect(controller.colorScheme, ColorSchemeOption.spatialCinema);
@@ -998,7 +1049,7 @@ void main() {
 
         expect(controller.colorScheme, ColorSchemeOption.warmwoodStudy);
         expect(
-          controller.equippedSkinIdFor(SkinSlot.composer),
+          controller.skins.equippedSkinIdFor(SkinSlot.composer),
           SkinShopCatalog.composerFiresideId,
         );
         expect(tester.takeException(), isNull);
@@ -1010,24 +1061,28 @@ void main() {
         'Mobile settings opens Skin Shop cleanly without overflow at $width',
         (WidgetTester tester) async {
           SharedPreferences.setMockInitialValues(<String, Object>{});
-          final AppController controller = _createController();
+          final ProviderContainer controller = _createController();
           addTearDown(controller.dispose);
           addTearDown(() => tester.binding.setSurfaceSize(null));
           await tester.binding.setSurfaceSize(Size(width, 844));
 
           await tester.pumpWidget(
-            AnimatedBuilder(
-              animation: controller,
-              builder: (BuildContext context, Widget? _) {
-                return MaterialApp(
-                  builder: _reduceMotion,
-                  theme: AppTheme.buildTheme(controller.palette),
-                  home: MobileSettingsScreen(
-                    controller: controller,
-                    onOpenAbout: () {},
-                  ),
-                );
-              },
+            UncontrolledProviderScope(
+              container: controller,
+              child: Consumer(
+                builder: (context, ref, _) {
+                  ref.watch(appPaletteProvider);
+                  ref.watch(skinShopProvider);
+                  return UncontrolledProviderScope(
+                    container: controller,
+                    child: MaterialApp(
+                      builder: _reduceMotion,
+                      theme: AppTheme.buildTheme(controller.palette),
+                      home: MobileSettingsScreen(onOpenAbout: () {}),
+                    ),
+                  );
+                },
+              ),
             ),
           );
           await tester.pumpAndSettle();
@@ -1103,19 +1158,21 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final controller = _createController();
       addTearDown(controller.dispose);
-      await controller.equipSkin(
+      await controller.skins.equipSkin(
         SkinSlot.composer,
         SkinShopCatalog.composerSkyId,
       );
-      final bubble = controller.equippedSkinIdFor(SkinSlot.chatBubble);
+      final bubble = controller.skins.equippedSkinIdFor(SkinSlot.chatBubble);
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.buildTheme(controller.palette),
           builder: _reduceMotion,
-          home: SkinShopScreen(
-            controller: controller,
-            initialSlot: SkinSlot.workspaceBackdrop,
-            desktop: false,
+          home: UncontrolledProviderScope(
+            container: controller,
+            child: SkinShopScreen(
+              initialSlot: SkinSlot.workspaceBackdrop,
+              desktop: false,
+            ),
           ),
         ),
       );
@@ -1134,7 +1191,9 @@ void main() {
       await tester.ensureVisible(action);
       await tester.tap(action);
       await tester.pumpAndSettle();
-      final saved = SkinShopState.fromMap(controller.skinShopState.toMap());
+      final saved = SkinShopState.fromMap(
+        controller.skins.skinShopState.toMap(),
+      );
       expect(
         saved.equippedIdFor(SkinSlot.workspaceBackdrop),
         SkinShopCatalog.sunlitPoolId,
@@ -1144,7 +1203,7 @@ void main() {
         SkinShopCatalog.composerSkyId,
       );
       expect(saved.equippedIdFor(SkinSlot.chatBubble), bubble);
-      expect(controller.canClaimFreeSkin, isTrue);
+      expect(controller.skins.canClaimFreeSkin, isTrue);
     },
   );
 
@@ -1163,28 +1222,28 @@ void main() {
         () => FragmentProgram.fromAsset(SunlitPoolScene.asset),
       );
       expect(program, isNotNull);
-      await controller.equipSkin(
+      await controller.skins.equipSkin(
         SkinSlot.workspaceBackdrop,
         SkinShopCatalog.sunlitPoolId,
       );
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       for (final wide in [true, false]) {
         tester.view.physicalSize = wide
             ? const Size(1000, 690)
             : const Size(390, 840);
         await tester.pumpWidget(
-          MaterialApp(
-            theme: AppTheme.buildTheme(controller.palette),
-            builder: (_, child) => RepaintBoundary(
-              key: const ValueKey('sky-capture'),
-              child: child,
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              theme: AppTheme.buildTheme(controller.palette),
+              builder: (_, child) => RepaintBoundary(
+                key: const ValueKey('sky-capture'),
+                child: child,
+              ),
+              home: wide
+                  ? Scaffold(body: DesktopAssistantPane())
+                  : AssistantChatScreen(useGlobalMode: true),
             ),
-            home: wide
-                ? Scaffold(body: DesktopAssistantPane(controller: controller))
-                : AssistantChatScreen(
-                    controller: controller,
-                    useGlobalMode: true,
-                  ),
           ),
         );
         await tester.pump();
@@ -1232,20 +1291,22 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       tester.view.physicalSize = const Size(1000, 690);
-      await controller.equipSkin(
+      await controller.skins.equipSkin(
         SkinSlot.composer,
         SkinShopCatalog.composerSkyId,
       );
       expect(
-        controller.equippedSkinIdFor(SkinSlot.workspaceBackdrop),
+        controller.skins.equippedSkinIdFor(SkinSlot.workspaceBackdrop),
         SkinSlot.workspaceBackdrop.defaultSkinId,
       );
-      await controller.equipSkin(
+      await controller.skins.equipSkin(
         SkinSlot.workspaceBackdrop,
         SkinShopCatalog.noonSkyId,
       );
-      expect(controller.canClaimFreeSkin, isTrue);
-      final saved = SkinShopState.fromMap(controller.skinShopState.toMap());
+      expect(controller.skins.canClaimFreeSkin, isTrue);
+      final saved = SkinShopState.fromMap(
+        controller.skins.skinShopState.toMap(),
+      );
       expect(
         saved.equippedIdFor(SkinSlot.composer),
         SkinShopCatalog.composerSkyId,
@@ -1254,25 +1315,25 @@ void main() {
         saved.equippedIdFor(SkinSlot.workspaceBackdrop),
         SkinShopCatalog.noonSkyId,
       );
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await _loadBackdropFonts(tester);
       for (final wide in [true, false]) {
         tester.view.physicalSize = wide
             ? const Size(1000, 690)
             : const Size(390, 840);
         await tester.pumpWidget(
-          MaterialApp(
-            theme: AppTheme.buildTheme(controller.palette),
-            builder: (_, child) => RepaintBoundary(
-              key: const ValueKey('sky-capture'),
-              child: child,
+          UncontrolledProviderScope(
+            container: controller,
+            child: MaterialApp(
+              theme: AppTheme.buildTheme(controller.palette),
+              builder: (_, child) => RepaintBoundary(
+                key: const ValueKey('sky-capture'),
+                child: child,
+              ),
+              home: wide
+                  ? Scaffold(body: DesktopAssistantPane())
+                  : AssistantChatScreen(useGlobalMode: true),
             ),
-            home: wide
-                ? Scaffold(body: DesktopAssistantPane(controller: controller))
-                : AssistantChatScreen(
-                    controller: controller,
-                    useGlobalMode: true,
-                  ),
           ),
         );
         await tester.pump();
@@ -1302,7 +1363,7 @@ void main() {
           await mouse.moveTo(const Offset(410, 209));
           await tester.pump(const Duration(milliseconds: 32));
           await mouse.removePointer();
-          await controller.equipSkin(
+          await controller.skins.equipSkin(
             SkinSlot.workspaceBackdrop,
             SkinSlot.workspaceBackdrop.defaultSkinId,
           );
@@ -1313,7 +1374,7 @@ void main() {
             isNot(Colors.transparent),
           );
           expect(find.text('适合晴朗周末的桌游有哪些？'), findsOneWidget);
-          await controller.equipSkin(
+          await controller.skins.equipSkin(
             SkinSlot.workspaceBackdrop,
             SkinShopCatalog.noonSkyId,
           );
@@ -1343,12 +1404,12 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
       }
-      await controller.equipSkin(
+      await controller.skins.equipSkin(
         SkinSlot.workspaceBackdrop,
         SkinSlot.workspaceBackdrop.defaultSkinId,
       );
       expect(
-        controller.equippedSkinIdFor(SkinSlot.composer),
+        controller.skins.equippedSkinIdFor(SkinSlot.composer),
         SkinShopCatalog.composerSkyId,
       );
     },
@@ -1367,29 +1428,31 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetViewInsets);
-      await controller.equipSkin(
+      await controller.skins.equipSkin(
         SkinSlot.composer,
         SkinShopCatalog.composerSkyId,
       );
       var sent = 0;
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          home: RepaintBoundary(
-            key: const ValueKey('sky-capture'),
-            child: Scaffold(
-              body: SkyScene(
-                child: Align(
-                  alignment: Alignment.center,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: AssistantComposer(
-                      controller: controller,
-                      textController: draft,
-                      useGlobalMode: true,
-                      onSend: () async {
-                        sent++;
-                      },
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: RepaintBoundary(
+              key: const ValueKey('sky-capture'),
+              child: Scaffold(
+                body: SkyScene(
+                  child: Align(
+                    alignment: Alignment.center,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: AssistantComposer(
+                        textController: draft,
+                        useGlobalMode: true,
+                        onSend: () async {
+                          sent++;
+                        },
+                      ),
                     ),
                   ),
                 ),
@@ -1425,7 +1488,11 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       try {
         await tester.pump(const Duration(seconds: 1));
-        expect(tester.hasRunningAnimations, isFalse);
+        // Riverpod registers passive callbacks on every frame. Only an
+        // active ticker requests another frame while the app is inactive.
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.binding.hasScheduledFrame, isFalse);
       } finally {
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.resumed,
@@ -1449,10 +1516,12 @@ void main() {
         MaterialApp(
           theme: AppTheme.buildTheme(controller.palette),
           builder: _reduceMotion,
-          home: SkinShopScreen(
-            controller: controller,
-            initialSlot: SkinSlot.workspaceBackdrop,
-            desktop: false,
+          home: UncontrolledProviderScope(
+            container: controller,
+            child: SkinShopScreen(
+              initialSlot: SkinSlot.workspaceBackdrop,
+              desktop: false,
+            ),
           ),
         ),
       );
@@ -1468,11 +1537,11 @@ void main() {
       await tester.tap(action);
       await tester.pumpAndSettle();
       expect(
-        controller.equippedSkinIdFor(SkinSlot.workspaceBackdrop),
+        controller.skins.equippedSkinIdFor(SkinSlot.workspaceBackdrop),
         SkinShopCatalog.noonSkyId,
       );
       expect(
-        controller.equippedSkinIdFor(SkinSlot.composer),
+        controller.skins.equippedSkinIdFor(SkinSlot.composer),
         SkinSlot.composer.defaultSkinId,
       );
       expect(tester.takeException(), isNull);
@@ -1509,67 +1578,70 @@ void main() {
       }
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(controller.palette),
-          builder: (context, child) => ValueListenableBuilder(
-            valueListenable: motion,
-            builder: (context, enabled, _) => enabled
-                ? MediaQuery(data: MediaQuery.of(context), child: child!)
-                : _reduceMotion(context, child),
-          ),
-          home: LayoutBuilder(
-            builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 760;
-              return Scaffold(
-                appBar: AppBar(
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) => SkinShopScreen(
-                            controller: controller,
-                            desktop: wide,
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            builder: (context, child) => ValueListenableBuilder(
+              valueListenable: motion,
+              builder: (context, enabled, _) => enabled
+                  ? MediaQuery(data: MediaQuery.of(context), child: child!)
+                  : _reduceMotion(context, child),
+            ),
+            home: LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 760;
+                return Scaffold(
+                  appBar: AppBar(
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => UncontrolledProviderScope(
+                              container: controller,
+                              child: SkinShopScreen(desktop: wide),
+                            ),
                           ),
                         ),
+                        child: const Text('皮肤商店'),
                       ),
-                      child: const Text('皮肤商店'),
-                    ),
-                  ],
-                ),
-                body: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: RepaintBoundary(
-                    key: const ValueKey('amalfi-capture'),
-                    child: ColoredBox(
-                      color: Theme.of(context).scaffoldBackgroundColor,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 38),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 750),
-                          child: AssistantComposer(
-                            controller: controller,
-                            textController: draft,
-                            useGlobalMode: true,
-                            desktop: wide,
-                            workbench: wide,
-                            keyboardVisible:
-                                !wide && View.of(context).viewInsets.bottom > 0,
-                            onMicTap: wide
-                                ? null
-                                : () async {
-                                    micTaps++;
-                                  },
-                            onSend: () async {
-                              sent++;
-                            },
+                    ],
+                  ),
+                  body: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: RepaintBoundary(
+                      key: const ValueKey('amalfi-capture'),
+                      child: ColoredBox(
+                        color: Theme.of(context).scaffoldBackgroundColor,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 38),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 750),
+                            child: AssistantComposer(
+                              textController: draft,
+                              useGlobalMode: true,
+                              desktop: wide,
+                              workbench: wide,
+                              keyboardVisible:
+                                  !wide &&
+                                  View.of(context).viewInsets.bottom > 0,
+                              onMicTap: wide
+                                  ? null
+                                  : () async {
+                                      micTaps++;
+                                    },
+                              onSend: () async {
+                                sent++;
+                              },
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       );
@@ -1592,7 +1664,7 @@ void main() {
       await tester.tap(equip);
       await tester.pumpAndSettle();
       expect(
-        controller.equippedSkinIdFor(SkinSlot.composer),
+        controller.skins.equippedSkinIdFor(SkinSlot.composer),
         SkinShopCatalog.composerAmalfiId,
       );
       await tester.pageBack();

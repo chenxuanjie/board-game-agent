@@ -523,8 +523,8 @@ void _registerAccountMenuTests() {
         await tester.pumpWidget(
           RepaintBoundary(
             key: boundaryKey,
-            child: AccountScope(
-              service: service,
+            child: UncontrolledProviderScope(
+              container: service.providers,
               child: MaterialApp(
                 debugShowCheckedModeBanner: false,
                 theme: AppTheme.buildTheme(PaletteRegistry.spatialCinema),

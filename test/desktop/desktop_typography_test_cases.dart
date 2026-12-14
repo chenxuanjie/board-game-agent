@@ -7,13 +7,13 @@ void _registerDesktopTypographyTests(_DesktopWorkspaceTestContext context) {
     final shadowsDisabled = debugDisableShadows;
     debugDisableShadows = false;
     try {
-      await context.controller.saveAiApiConfig(
-        context.controller.aiApiConfig.copyWith(
+      await context.controller.ai.saveAiApiConfig(
+        context.controller.ai.aiApiConfig.copyWith(
           model: 'gpt-5.6-luna',
           apiKey: 'test-key',
         ),
       );
-      await context.controller.refreshAiModels();
+      await context.controller.ai.refreshAiModels();
       await _mount(
         tester,
         context.controller,

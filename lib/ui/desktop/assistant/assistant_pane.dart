@@ -1,26 +1,25 @@
 part of '../business_panes.dart';
 
-class DesktopAssistantPane extends StatefulWidget {
+class DesktopAssistantPane extends ConsumerStatefulWidget {
   const DesktopAssistantPane({
     super.key,
-    required this.controller,
     this.onConfigureAi,
     this.viewportWidth,
     this.onOpenGame,
     this.onOpenRules,
   });
 
-  final AppController controller;
   final VoidCallback? onConfigureAi;
   final double? viewportWidth;
   final ValueChanged<GameInfo>? onOpenGame;
   final ValueChanged<GameInfo>? onOpenRules;
 
   @override
-  State<DesktopAssistantPane> createState() => _DesktopAssistantPaneState();
+  ConsumerState<DesktopAssistantPane> createState() =>
+      _DesktopAssistantPaneState();
 }
 
-class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
+class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
     with AssistantWorkspace<DesktopAssistantPane> {
   bool _showMessageTimes = false;
   Timer? _messageTimesTimer;
@@ -33,7 +32,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
   @override
   void initState() {
     super.initState();
-    _inspectorOwner = controller.identityUserId;
+    _inspectorOwner = ref.read(activeAccountScopeProvider).scopeKey;
   }
 
   String? _lastConversation;
@@ -41,7 +40,8 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
     if (_lastConversation == conversation.id) return;
     _lastConversation = conversation.id;
     if (!conversation.isDraft ||
-        controller
+        ref
+            .read(conversationListProvider)
             .messagesForContext(useGlobalMode: conversation.isGlobal)
             .isNotEmpty) {
       return;
@@ -52,9 +52,10 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
       if (!mounted ||
           session != owner ||
           !owner.isCurrent(version) ||
-          controller.selectedConversationId != conversation.id ||
+          ref.read(conversationListProvider).selectedConversationId !=
+              conversation.id ||
           !conversation.isDraft ||
-          controller.isSwitchingIdentityScope ||
+          ref.read(workspaceIdentityUnavailableProvider) ||
           ModalRoute.of(context)?.isCurrent == false ||
           !TickerMode.valuesOf(context).enabled) {
         return;
@@ -75,7 +76,15 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
   final _historySearch = AssistantHistorySearchController();
 
   @override
-  AppController get controller => widget.controller;
+  Future<void> presentDocument(AssistantDocumentReference reference) async {
+    await DocumentViewerLauncher.open(
+      context,
+
+      document: reference.document,
+      title: reference.title,
+      target: reference.target,
+    );
+  }
 
   @override
   void dispose() {
@@ -91,41 +100,46 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
 
   @override
   Widget build(BuildContext context) {
-    final conversation = controller.selectedConversation;
-    if (controller.isSwitchingIdentityScope || conversation == null) {
+    watchAssistantState();
+    ref.watch(appLanguageProvider);
+    ref.watch(catalogSnapshotProvider);
+    ref.watch(selectedGameProvider);
+    ref.watch(workspaceIdentityUnavailableProvider);
+
+    final conversation = ref
+        .read(conversationListProvider)
+        .selectedConversation;
+    if (ref.read(workspaceIdentityUnavailableProvider) ||
+        conversation == null) {
       return LayoutBuilder(
         builder: (context, constraints) {
           final width = widget.viewportWidth ?? constraints.maxWidth;
           final workbench = !DesktopResponsive.isNarrow(width);
           if (!workbench) {
-            return AssistantBackdrop(
-              controller: controller,
-              builder: (_) => assistantLoading(),
-            );
+            return AssistantBackdrop(builder: (_) => assistantLoading());
           }
           final palette = DesktopAssistantColors.palette(context);
           return Theme(
             data: DesktopAssistantColors.theme(context),
             child: ColoredBox(
               color: palette.pageBackground,
-              child: AssistantBackdrop(
-                controller: controller,
-                builder: (_) => assistantLoading(),
-              ),
+              child: AssistantBackdrop(builder: (_) => assistantLoading()),
             ),
           );
         },
       );
     }
     _focusEmptyConversation(conversation);
-    final messages = controller.messagesForContext(
-      useGlobalMode: conversation.isGlobal,
-    );
+    final messages = ref
+        .read(conversationListProvider)
+        .messagesForContext(useGlobalMode: conversation.isGlobal);
     final game = conversation.isGlobal
-        ? (controller.globalUseCurrentGameKnowledge && controller.hasGames
-              ? controller.selectedGame
+        ? (ref.read(conversationListProvider).globalUseCurrentGameKnowledge &&
+                  ref.read(catalogSnapshotProvider).isNotEmpty
+              ? ref.read(selectedGameProvider)
               : null)
-        : controller.games
+        : ref
+              .read(catalogSnapshotProvider)
               .where((game) => game.id == conversation.gameId)
               .firstOrNull;
     final latest = messages.reversed
@@ -142,12 +156,13 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
         final pinnedHistory = layout.canDockHistory;
         final showHistory = pinnedHistory && !_historyCollapsed;
         final canPreview = workbench && constraints.maxWidth >= 960;
-        if (_preview != null && _previewGameId != controller.selectedGame.id) {
+        if (_preview != null &&
+            _previewGameId != ref.read(selectedGameProvider).id) {
           _preview = null;
           _previewRequest++;
         }
         final preview =
-            canPreview && _previewGameId == controller.selectedGame.id
+            canPreview && _previewGameId == ref.read(selectedGameProvider).id
             ? _preview
             : null;
         final pinnedInspector = layout.canDockReferences || preview != null;
@@ -207,7 +222,6 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                 fit: StackFit.expand,
                 children: [
                   AssistantBackdrop(
-                    controller: controller,
                     builder: (context) => ColoredBox(
                       color: workbench && !AssistantBackdrop.active(context)
                           ? palette.pageBackground
@@ -216,7 +230,6 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                         layout: layout,
                         showHistory: showHistory,
                         history: ConversationHistoryPanel(
-                          controller: controller,
                           persistent: true,
                           closeTriggerKey: showHistory
                               ? const ValueKey(
@@ -268,10 +281,10 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                         child: ModalBarrier(
                           color: Colors.black.withValues(alpha: .18),
                           dismissible: true,
-                          semanticsLabel: controller.copy.localized(
-                            '关闭规则依据',
-                            'Close rule sources',
-                          ),
+                          semanticsLabel: ref
+                              .read(appSettingsProvider.notifier)
+                              .copy
+                              .localized('关闭规则依据', 'Close rule sources'),
                           onDismiss: _closeInspector,
                         ),
                       ),
@@ -315,7 +328,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                                           )
                                         : _DesktopRuleSourcesPanel(
                                             closeFocus: _inspectorCloseFocus,
-                                            controller: controller,
+
                                             game: game,
                                             message: inspected,
                                             scroll: _inspectorScroll,
@@ -364,7 +377,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
     );
     final actions = AssistantConversationActions(
       appearance: palette.assistantAppearance,
-      copy: controller.copy.assistantCopy,
+      copy: ref.read(appSettingsProvider.notifier).copy.assistantCopy,
       title: conversation.title,
       creating: session.creating,
       desktop: workbench,
@@ -375,13 +388,16 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
           : () => unawaited(deleteConversation()),
     );
     final headerHeight = assistantDesktopHeaderHeight(context);
-    final copy = controller.copy;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     final scope =
         game?.title ??
         (useGlobalMode
             ? copy.conversationGeneral
             : copy.localized('桌游', 'Game'));
-    final mode = controller.allowSmartSupplement(useGlobalMode: useGlobalMode)
+    final mode =
+        ref
+            .read(conversationListProvider)
+            .allowSmartSupplement(useGlobalMode: useGlobalMode)
         ? copy.smartSupplementLabel
         : copy.knowledgeOnlyLabel;
     final badge = '$scope · $mode';
@@ -405,13 +421,13 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                       key: const ValueKey('assistant-conversations-trigger'),
                       focusNode: _historyToggleFocus,
                       style: assistantDesktopToolbarStyle(context),
-                      tooltip: controller.copy.openConversations,
+                      tooltip: ref
+                          .read(appSettingsProvider.notifier)
+                          .copy
+                          .openConversations,
                       onPressed: pinnedHistory
                           ? () => setState(() => _historyCollapsed = false)
-                          : () => showConversationDrawer(
-                              context,
-                              controller: controller,
-                            ),
+                          : () => showConversationDrawer(context),
                       icon: AssistantVectorIcon(
                         glyph: AssistantVectorGlyph.menu,
                         size: 19,
@@ -431,7 +447,6 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                         appearance: palette.assistantAppearance,
                         onTap: () => showBoardAnswerSettings(
                           anchor,
-                          controller,
                           useGlobalMode: useGlobalMode,
                         ),
                       ),
@@ -443,14 +458,14 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                     key: const ValueKey('desktop-assistant-inspector-toggle'),
                     focusNode: _inspectorToggleFocus,
                     tooltip: showInspector
-                        ? controller.copy.localized(
-                            '关闭规则依据',
-                            'Close rule sources',
-                          )
-                        : controller.copy.localized(
-                            '打开规则依据',
-                            'Open rule sources',
-                          ),
+                        ? ref
+                              .read(appSettingsProvider.notifier)
+                              .copy
+                              .localized('关闭规则依据', 'Close rule sources')
+                        : ref
+                              .read(appSettingsProvider.notifier)
+                              .copy
+                              .localized('打开规则依据', 'Open rule sources'),
                     isSelected: showInspector,
                     style: assistantDesktopToolbarStyle(
                       context,
@@ -477,11 +492,11 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                     child: AssistantHistoryButton(
                       appearance: palette.assistantAppearance,
                       title: conversation.title,
-                      tooltip: controller.copy.openConversations,
-                      onPressed: () => showConversationDrawer(
-                        context,
-                        controller: controller,
-                      ),
+                      tooltip: ref
+                          .read(appSettingsProvider.notifier)
+                          .copy
+                          .openConversations,
+                      onPressed: () => showConversationDrawer(context),
                     ),
                   ),
                   actions,
@@ -490,25 +505,25 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
             ),
           ),
         ),
-        if (controller.usesIndexedRulesForContext(useGlobalMode: useGlobalMode))
+        if (ref
+            .read(conversationListProvider)
+            .usesIndexedRulesForContext(useGlobalMode: useGlobalMode))
           Padding(
             padding: EdgeInsets.fromLTRB(contentInset, 10, contentInset, 0),
-            child: AssistantRuleSearchNotice(copy: controller.copy),
+            child: AssistantRuleSearchNotice(
+              copy: ref.read(appSettingsProvider.notifier).copy,
+            ),
           ),
       ],
       transcript: [
-        AnimatedBuilder(
-          animation: controller.assistantContentChanges,
-          builder: (context, _) {
-            final messages = controller.messagesForContext(
-              useGlobalMode: useGlobalMode,
+        Consumer(
+          builder: (context, ref, _) {
+            final messages = ref.watch(
+              conversationMessagesProvider(conversation.id),
             );
-            final runEvents = controller.aiRunEventsForContext(
-              useGlobalMode: useGlobalMode,
-            );
-            final showRun =
-                runEvents.isNotEmpty ||
-                controller.isSendingForContext(useGlobalMode: useGlobalMode);
+            final run = watchTranscript(ref, conversation.id);
+            final runEvents = run.events;
+            final showRun = runEvents.isNotEmpty || run.isSending;
             final lastAssistantIndex = messages.lastIndexWhere(
               (m) => m.role == ChatRole.assistant,
             );
@@ -531,7 +546,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                         28,
                       ),
                       child: AssistantWelcome(
-                        copy: controller.copy,
+                        copy: ref.read(appSettingsProvider.notifier).copy,
                         compact: box.maxHeight < 320,
                         gameTitle: game?.title,
                         onPrompt: usePrompt,
@@ -558,17 +573,14 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                   if (index == messages.length) {
                     return AiRunActivity(
                       events: runEvents,
-                      isRunning: controller.isSendingForContext(
-                        useGlobalMode: useGlobalMode,
-                      ),
+                      isRunning: run.isSending,
                       palette: palette,
-                      copy: controller.copy,
+                      copy: ref.read(appSettingsProvider.notifier).copy,
                       contextKey: conversation.id,
-                      initialExpanded: controller.aiRunExpandedForContext(
-                        useGlobalMode: useGlobalMode,
-                      ),
-                      onExpandedChanged: (bool expanded) =>
-                          controller.setAiRunExpandedForContext(
+                      initialExpanded: run.runExpanded,
+                      onExpandedChanged: (bool expanded) => ref
+                          .read(aiRunControllerProvider)
+                          .setAiRunExpandedForContext(
                             useGlobalMode: useGlobalMode,
                             expanded: expanded,
                           ),
@@ -582,26 +594,23 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                       if (showRun && index == lastAssistantIndex)
                         AiRunActivity(
                           events: runEvents,
-                          isRunning: controller.isSendingForContext(
-                            useGlobalMode: useGlobalMode,
-                          ),
+                          isRunning: run.isSending,
                           palette: palette,
-                          copy: controller.copy,
+                          copy: ref.read(appSettingsProvider.notifier).copy,
                           contextKey: conversation.id,
-                          initialExpanded: controller.aiRunExpandedForContext(
-                            useGlobalMode: useGlobalMode,
-                          ),
-                          onExpandedChanged: (bool expanded) =>
-                              controller.setAiRunExpandedForContext(
+                          initialExpanded: run.runExpanded,
+                          onExpandedChanged: (bool expanded) => ref
+                              .read(aiRunControllerProvider)
+                              .setAiRunExpandedForContext(
                                 useGlobalMode: useGlobalMode,
                                 expanded: expanded,
                               ),
                         ),
-                      if (!(message.role == ChatRole.assistant &&
-                          message.isStreaming &&
-                          message.text.trim().isEmpty &&
-                          showRun))
-                        AssistantMessageEntrance(
+                      assistantMessageRow(
+                        conversationId: conversation.id,
+                        message: message,
+                        showRun: showRun,
+                        builder: (message) => AssistantMessageEntrance(
                           key: ValueKey('${conversation.id}:${message.id}'),
                           animate: knownMessages.add(message.id),
                           highlightColor: searchHighlight == message.id
@@ -614,7 +623,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                             ),
                             message: message,
                             palette: palette,
-                            copy: controller.copy,
+                            copy: ref.read(appSettingsProvider.notifier).copy,
                             showAssistantAvatar: false,
                             showAssistantActionLabels: !workbench,
                             hoverRevealActions: workbench,
@@ -631,27 +640,45 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                             desktopLayout: true,
                             onSpeak:
                                 message.role == ChatRole.assistant &&
-                                    controller.voiceReplyAvailable
-                                ? () => controller.toggleSpeech(message)
+                                    ref
+                                        .read(voiceControllerProvider)
+                                        .voiceReplyAvailable
+                                ? () => ref
+                                      .read(voiceControllerProvider)
+                                      .toggleSpeech(message)
                                 : null,
-                            speaking: controller.isSpeakingMessage(message.id),
+                            speaking: ref
+                                .read(voiceControllerProvider)
+                                .isSpeakingMessage(message.id),
                             speakTooltip:
-                                controller.isSpeakingMessage(message.id)
-                                ? controller.copy.localized(
-                                    '停止朗读',
-                                    'Stop speaking',
-                                  )
-                                : controller.copy.speakAgain,
+                                ref
+                                    .read(voiceControllerProvider)
+                                    .isSpeakingMessage(message.id)
+                                ? ref
+                                      .read(appSettingsProvider.notifier)
+                                      .copy
+                                      .localized('停止朗读', 'Stop speaking')
+                                : ref
+                                      .read(appSettingsProvider.notifier)
+                                      .copy
+                                      .speakAgain,
                             onCopy: () => _copyAnswer(message.text),
-                            copyTooltip: controller.copy.copyAnswer,
+                            copyTooltip: ref
+                                .read(appSettingsProvider.notifier)
+                                .copy
+                                .copyAnswer,
                             onRetry: message.canRetry
                                 ? () => retry(message)
                                 : null,
-                            retryTooltip: controller.copy.retry,
+                            retryTooltip: ref
+                                .read(appSettingsProvider.notifier)
+                                .copy
+                                .retry,
                             showTimestamp: _showMessageTimes,
                             onTap: _toggleMessageTimes,
                           ),
                         ),
+                      ),
                     ],
                   );
                 },
@@ -666,10 +693,10 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
             right: 0,
             child: LinearProgressIndicator(
               minHeight: 2,
-              semanticsLabel: controller.copy.localized(
-                '正在打开规则资料',
-                'Opening source',
-              ),
+              semanticsLabel: ref
+                  .read(appSettingsProvider.notifier)
+                  .copy
+                  .localized('正在打开规则资料', 'Opening source'),
             ),
           ),
         Positioned(
@@ -681,16 +708,19 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
               appearance: palette.assistantAppearance,
               visible: scrollFollow.showJumpToBottom,
               tooltip: scrollFollow.hasNewContent
-                  ? '${controller.copy.desktopJumpToBottom} · ${controller.copy.aiNewMessages}'
-                  : controller.copy.desktopJumpToBottom,
+                  ? '${ref.read(appSettingsProvider.notifier).copy.desktopJumpToBottom} · ${ref.read(appSettingsProvider.notifier).copy.aiNewMessages}'
+                  : ref
+                        .read(appSettingsProvider.notifier)
+                        .copy
+                        .desktopJumpToBottom,
               onPressed: scrollFollow.followLatest,
             ),
           ),
         ),
       ],
       footer: [
-        ConversationSaveNotice(controller: controller),
-        if (controller.isListening)
+        ConversationSaveNotice(),
+        if (ref.read(voiceControllerProvider).isListening)
           Padding(
             padding: EdgeInsets.symmetric(horizontal: contentInset),
             child: recordingBanner(context, desktop: true),
@@ -702,11 +732,12 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
             desktop: true,
             workbench: workbench,
             contextGameTitle: game?.title,
-            controller: controller,
+
             textController: draftController,
             useGlobalMode: useGlobalMode,
             onSend: send,
-            onMicTap: workbench && controller.speechAvailable
+            onMicTap:
+                workbench && ref.read(voiceControllerProvider).speechAvailable
                 ? toggleListening
                 : null,
             onConfigureAi: widget.onConfigureAi,
@@ -735,7 +766,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
     required bool canPreview,
   }) {
     if (openingReference) return;
-    final game = controller.selectedGame.id;
+    final game = ref.read(selectedGameProvider).id;
     final request = ++_previewRequest;
     unawaited(
       openAssistantReference(
@@ -744,7 +775,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
         preview: canPreview
             ? (reference) {
                 if (request != _previewRequest ||
-                    game != controller.selectedGame.id) {
+                    game != ref.read(selectedGameProvider).id) {
                   return true;
                 }
                 if (reference.document.renderType !=
@@ -769,7 +800,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
     BuildContext context,
     AssistantDocumentReference reference,
   ) {
-    final copy = controller.copy;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     return AssistantReferenceFrame(
       surfaceKey: const ValueKey('assistant-rule-document-preview'),
       title: reference.title,
@@ -793,7 +824,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
               TextButton(
                 onPressed: () => DocumentViewerLauncher.open(
                   context,
-                  controller: controller,
+
                   document: reference.document,
                   title: reference.title,
                   target: reference.target,
@@ -804,7 +835,6 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
           ),
           Expanded(
             child: MarkdownDocumentBody(
-              controller: controller,
               remotePath: reference.document.remotePath,
               title: reference.title,
               target: reference.target,
@@ -833,11 +863,11 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
     _preview = null;
     _previewRequest++;
     _lastConversation = null;
-    if (_inspectorOwner != controller.identityUserId ||
+    if (_inspectorOwner != ref.read(activeAccountScopeProvider).scopeKey ||
         _inspectorOverride != false) {
       _inspectorOverride = null;
     }
-    _inspectorOwner = controller.identityUserId;
+    _inspectorOwner = ref.read(activeAccountScopeProvider).scopeKey;
     _inspectedMessageId = null;
     _inspectedSourceIndex = null;
     if (_inspectorScroll.hasClients) _inspectorScroll.jumpTo(0);
@@ -859,15 +889,22 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
     try {
       await Clipboard.setData(ClipboardData(text: text));
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(controller.copy.answerCopied)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ref.read(appSettingsProvider.notifier).copy.answerCopied,
+          ),
+        ),
+      );
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            controller.copy.localized('复制失败，请重试', 'Could not copy. Try again.'),
+            ref
+                .read(appSettingsProvider.notifier)
+                .copy
+                .localized('复制失败，请重试', 'Could not copy. Try again.'),
           ),
         ),
       );

@@ -27,7 +27,7 @@
 - [ChatItem.svelte](https://github.com/open-webui/open-webui/blob/v0.11.4/src/lib/components/layout/Sidebar/ChatItem.svelte)
 - [History & Search 文档](https://docs.openwebui.com/features/chat-conversations/chat-features/history-search/)
 
-其 Svelte/Web 组件不能直接运行于 Flutter Windows/Android，本次复用 Flutter 的路由、焦点、动画与 Material 组件，并接入现有 AppController；没有复制第三方代码、引入服务或新增许可证负担。此处不实现 Open WebUI 的所有历史管理功能。
+其 Svelte/Web 组件不能直接运行于 Flutter Windows/Android，本次复用 Flutter 的路由、焦点、动画与 Material 组件，并接入 `conversationListProvider`；没有复制第三方代码、引入服务或新增许可证负担。此处不实现 Open WebUI 的所有历史管理功能。
 
 ## 验收与回滚
 

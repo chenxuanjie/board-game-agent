@@ -3,13 +3,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/color_scheme_option.dart';
 import '../../core/theme/ui_tokens.dart';
-import '../../features/identity/services/account_service.dart';
-import 'account_scope.dart';
+import '../../features/identity/state/account_runtime.dart';
 import 'app_failure_notice.dart';
 import 'app_modals.dart';
 
@@ -223,8 +223,8 @@ class _AccountPopoverLayout extends MultiChildLayoutDelegate {
 }
 
 /// Shared account entry; authentication and data-scope changes remain owned by
-/// AccountService. Opening the menu never starts a connection or sync request.
-class AccountMenuButton extends StatefulWidget {
+/// AccountRuntime. Opening the menu never starts a connection or sync request.
+class AccountMenuButton extends ConsumerStatefulWidget {
   const AccountMenuButton({
     super.key,
     required this.onOpenAccount,
@@ -237,12 +237,12 @@ class AccountMenuButton extends StatefulWidget {
   final int unreadCount;
 
   @override
-  State<AccountMenuButton> createState() => _AccountMenuButtonState();
+  ConsumerState<AccountMenuButton> createState() => _AccountMenuButtonState();
 }
 
-class _AccountMenuButtonState extends State<AccountMenuButton> {
+class _AccountMenuButtonState extends ConsumerState<AccountMenuButton> {
   final _focus = FocusNode();
-  AccountService? _account;
+  AccountRuntime? _account;
   (String?, bool, bool)? _identity;
   ModalRoute<dynamic>? _menuRoute;
   bool _opening = false, _signingOut = false;
@@ -253,15 +253,23 @@ class _AccountMenuButtonState extends State<AccountMenuButton> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final account = AccountScope.maybeOf(context);
+    final account = ref.read(accountStatusProvider)?.actions;
     if (_account != account) {
       _closeMenu();
-      _account?.removeListener(_accountChanged);
+
       _account = account;
       _identity = null;
-      account?.addListener(_accountChanged);
     }
     _accountChanged();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    ref.listenManual(accountStatusProvider, (_, next) {
+      _account = next?.actions;
+      _accountChanged();
+    });
   }
 
   void _accountChanged() {
@@ -289,12 +297,12 @@ class _AccountMenuButtonState extends State<AccountMenuButton> {
   @override
   void dispose() {
     _closeMenu();
-    _account?.removeListener(_accountChanged);
+
     _focus.dispose();
     super.dispose();
   }
 
-  Future<void> _signOut(AccountService account) async {
+  Future<void> _signOut(AccountRuntime account) async {
     if (_signingOut || account.isBusy || !account.isSignedIn) return;
     final fallback = _text('退出失败，请重试', 'Could not sign out. Retry.');
     setState(() => _signingOut = true);
@@ -467,7 +475,7 @@ class _AccountMenuButtonState extends State<AccountMenuButton> {
 
   @override
   Widget build(BuildContext context) {
-    final account = AccountScope.maybeOf(context);
+    final account = ref.watch(accountStatusProvider)?.actions;
     final busy = _signingOut || account?.isBusy == true;
     final signedIn = account?.isSignedIn == true;
     var label = signedIn
@@ -519,18 +527,14 @@ class _AccountMenuButtonState extends State<AccountMenuButton> {
   }
 }
 
-class _AccountMenuSummary extends StatelessWidget {
+class _AccountMenuSummary extends ConsumerWidget {
   const _AccountMenuSummary({required this.account});
-  final AccountService? account;
+  final AccountRuntime? account;
 
   @override
-  Widget build(BuildContext context) {
-    if (account case final service?) {
-      return AnimatedBuilder(
-        animation: service,
-        builder: (context, _) => _summary(context),
-      );
-    }
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(accountStatusProvider);
+
     return _summary(context);
   }
 

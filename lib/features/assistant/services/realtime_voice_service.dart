@@ -5,7 +5,7 @@ enum RealtimeVoiceAvailability { unavailable, available }
 
 /// A small boundary for the future LiveKit/OpenAI Realtime implementation.
 ///
-/// Keeping this contract separate from [AppController] lets the UI expose the
+/// Keeping this contract separate from the workspace lets the UI expose the
 /// mode now without pretending that a missing Agent/ephemeral-token endpoint
 /// is a working voice session. The production implementation can be injected
 /// later without changing the conversation storage or message widgets.

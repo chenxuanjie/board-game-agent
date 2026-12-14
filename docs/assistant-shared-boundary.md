@@ -2,7 +2,7 @@
 
 > **文档性质**：本文件为**由 AI 持续维护的专项架构边界文档**，从属于 [桌游助手开发规范与标准](development-standards.md)（冲突时以开发规范为准），并与 [系统架构](system-architecture.md#assistant-current)、[AG-UI 接入说明](assistant-ag-ui.md#shared-agent) 及 `../apps/app-foundation/packages/app_ai_assistant/MODULE.md` 配套使用。  
 > **维护触发条件**：每次修改 AI 助手 UI、交互、会话状态或公共包接口时，执行 AI **必须先读本文件确认归属，改完后同步更新第 3 节现状矩阵**，避免文档与代码漂移。  
-> **最后核对日期**：2026-12-13（模型加载、知识库检索与引用预览）。
+> **最后核对日期**：2026-12-14（Riverpod 会话、生成和界面接线）。
 
 ---
 
@@ -25,7 +25,7 @@
 │  - 视觉差异：4 套动态输入框皮肤（插画/Shader/粒子）+ 暖木桌面配色           │
 │  - 领域问答：BoardGameAiService / ResponsesRulesWorkflow / 桌游 RAG & 工具 │
 │  - 资料联动：规则书资料库 / PDF 页码跳转 / 桌游详情与规则库入口             │
-│  - 数据身份：AppController / BoardHistoryStorage / PowerSync / 模型白名单   │
+│  - 数据身份：Conversations / BoardHistoryStorage / PowerSync / 模型白名单   │
 └───────────────────────────────────┬─────────────────────────────────────┘
                                     │ 仅通过公开入口 + 回调/插槽适配
                                     ▼
@@ -69,7 +69,7 @@
 - **桌游资料与规则引用联动**：
   - `rule_sources_panel.dart` 中的游戏资料库加载（`DesktopLibraryResource`）、`assistant_reference.dart` / `rule_source_location.dart` 的资源匹配、`pdfrx` PDF 指定页跳转、“打开规则资料 / 查看桌游详情”跳转。
 - **桌游数据、存储、账号与模型策略**：
-  - `AppController`、`AssistantSessionController`、`BoardHistoryStorage`、`ConversationStore`、PowerSync 个人库表结构、账号排空屏障（`identity_scope.dart`）；
+  - `conversationListProvider`、`AssistantSessionController`、`BoardHistoryStorage`、`ConversationStore`、PowerSync 个人库表结构、账号排空屏障（`workspace_lifecycle.dart`）；
   - `AiModelPolicy`（桌游模型白名单与推理档位映射）、`AiApiConfig` / Loomex 与 BYOK 预设管理。
 - **宿主多壳层导航集成**：
   - Warmwood 桌面（`desktop/workspace.dart`）、空间影院（`spatial_workspace.dart`）、移动端（`mobile/home_screen.dart`、`mobile/game_detail_screen.dart`）统一通过 `ensureAssistantSession()` 返回助手、“询问 AI”调用 `openGameAssistant(gameId)`，浏览桌游 `selectGame()` 保持完全解耦。
@@ -107,10 +107,10 @@
 
 | 模块 | 状态 | 说明 |
 | --- | :---: | --- |
-| `lib/app/state/assistant_session_controller.dart` | ✅ | 继承公共 `AssistantSessionState`，保留桌游模型校验与语音生命周期 |
-| `lib/app/state/assistant_model_catalog.dart`、`lib/features/assistant/services/board_history_storage.dart`、`speech_service.dart`、`tts_service.dart`、`account_ai_http_client.dart` | ✅ | 已通过适配器对接 `app_ai_assistant_services` |
+| `lib/features/assistant/state/assistant_session_provider.dart` | ✅ | 继承公共 `AssistantSessionState`，保留桌游模型校验与语音生命周期 |
+| `lib/features/assistant/state/assistant_model_catalog.dart`、`lib/features/assistant/services/board_history_storage.dart`、`speech_service.dart`、`tts_service.dart`、`account_ai_http_client.dart` | ✅ | 已通过适配器对接 `app_ai_assistant_services` |
 | `lib/features/assistant/services/ag_ui_conversation.dart`、`responses_request_budget.dart` | ✅ | 已复用 `app_ai_assistant/logic.dart` 与 `model_access.dart` |
-| `lib/app/state/app_controller/assistant.dart`、`assistant_generation.dart` | 🔒 | 桌游负责请求、流式批处理和停止收尾。会话切换保留原请求，历史行按会话 ID 显示运行状态，后台回答完成时不触发朗读。朗读跟随会话，切换、清空、删除该会话或切换账号时停止 |
+| `lib/features/assistant/state/ai_run_provider.dart`、`assistant_generation.dart`、`streaming_reply_provider.dart` | 🔒 | 桌游负责请求、流式批处理和停止收尾。会话切换保留原请求，历史行按会话 ID 显示运行状态，后台回答完成时不触发朗读。朗读跟随会话，切换、清空、删除该会话或切换账号时停止 |
 
 ---
 

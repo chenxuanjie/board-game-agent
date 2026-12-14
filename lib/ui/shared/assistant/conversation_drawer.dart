@@ -1,3 +1,13 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../app/state/workspace_lifecycle.dart';
+import '../../../features/assistant/state/ai_config_provider.dart';
+import '../../../features/assistant/state/ai_run_provider.dart';
+import '../../../features/assistant/state/assistant_session_provider.dart';
+import '../../../features/assistant/state/conversations_provider.dart';
+import '../../../features/games/state/catalog_provider.dart';
+import '../../../features/settings/state/app_settings_provider.dart';
+
 import 'package:app_ai_assistant/app_ai_assistant.dart'
     show
         AssistantHistoryView,
@@ -11,32 +21,30 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_motion.dart';
-import '../app_modals.dart';
-
-import '../../../app/state/app_controller.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../features/assistant/models/ai_conversation.dart';
+import '../app_modals.dart';
 import 'assistant_theme.dart';
 import 'sky_scene.dart';
 
 Future<void> showConversationDrawer(
   BuildContext context, {
-  required AppController controller,
   ValueChanged<AiConversation>? onOpenConversation,
 }) {
   return showAssistantHistorySheet(
     context,
-    barrierLabel: controller.copy.closeConversations,
+    barrierLabel: ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(appCopyProvider).closeConversations,
     present: (route) => presentAppModal<void>(
       context: context,
       kind: 'conversation-drawer',
       route: route,
     ),
     builder: (context) => AssistantBackdrop(
-      controller: controller,
       clipRadius: 24,
       builder: (context) => ConversationHistoryPanel(
-        controller: controller,
         onClose: () => Navigator.of(context).pop(),
         onOpenConversation: onOpenConversation,
       ),
@@ -44,10 +52,9 @@ Future<void> showConversationDrawer(
   );
 }
 
-class ConversationHistoryPanel extends StatefulWidget {
+class ConversationHistoryPanel extends ConsumerStatefulWidget {
   const ConversationHistoryPanel({
     super.key,
-    required this.controller,
     required this.onClose,
     this.onOpenConversation,
     this.persistent = false,
@@ -56,7 +63,7 @@ class ConversationHistoryPanel extends StatefulWidget {
     this.closeFocusNode,
     this.searchController,
   });
-  final AppController controller;
+
   final VoidCallback onClose;
   final ValueChanged<AiConversation>? onOpenConversation;
   final bool persistent;
@@ -66,20 +73,21 @@ class ConversationHistoryPanel extends StatefulWidget {
   final AssistantHistorySearchController? searchController;
 
   @override
-  State<ConversationHistoryPanel> createState() =>
+  ConsumerState<ConversationHistoryPanel> createState() =>
       _ConversationHistoryPanelState();
 }
 
-class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
-  bool get _creating => widget.controller.assistantSession.creating;
-  String? get _deletingId => widget.controller.assistantSession.deletingId;
+class _ConversationHistoryPanelState
+    extends ConsumerState<ConversationHistoryPanel> {
+  bool get _creating => ref.read(assistantSessionProvider).creating;
+  String? get _deletingId => ref.read(assistantSessionProvider).deletingId;
   String? _error;
   final _removed = <String, (AiConversation, int)>{};
   Object? _removalIdentity;
   Future<void> _delete(AiConversation conversation) async {
     if (_creating || _deletingId != null) return;
-    final copy = widget.controller.copy;
-    final owner = widget.controller.assistantSession;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
+    final owner = ref.read(assistantSessionProvider);
     final version = owner.selectionVersion;
     final confirmed = await showAppDialog<bool>(
       context: context,
@@ -111,19 +119,20 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
     );
     if (confirmed != true ||
         !mounted ||
-        owner != widget.controller.assistantSession ||
+        owner != ref.read(assistantSessionProvider) ||
         !owner.isCurrent(version)) {
       return;
     }
-    final index = widget.controller.conversations.indexWhere(
-      (c) => c.id == conversation.id,
-    );
+    final index = ref
+        .read(conversationListProvider)
+        .conversations
+        .indexWhere((c) => c.id == conversation.id);
     setState(() => _error = null);
     try {
       final deleted = await owner.deleteConversation(conversation.id);
       if (mounted &&
           deleted &&
-          owner == widget.controller.assistantSession &&
+          owner == ref.read(assistantSessionProvider) &&
           !AppMotion.reduced(context) &&
           !widget.persistent &&
           index >= 0) {
@@ -144,153 +153,180 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
   Future<void> _create() async {
     if (_creating || _deletingId != null) return;
     setState(() => _error = null);
-    final owner = widget.controller.assistantSession;
+    final owner = ref.read(assistantSessionProvider);
     try {
       final created = await owner.createConversation(
-        useGlobalMode: widget.controller.selectedConversation?.isGlobal ?? true,
+        useGlobalMode:
+            ref.read(conversationListProvider).selectedConversation?.isGlobal ??
+            true,
       );
-      if (mounted && created && owner == widget.controller.assistantSession) {
-        final conversation = widget.controller.selectedConversation;
+      if (mounted && created && owner == ref.read(assistantSessionProvider)) {
+        final conversation = ref
+            .read(conversationListProvider)
+            .selectedConversation;
         widget.onClose();
         if (conversation != null) widget.onOpenConversation?.call(conversation);
       }
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error = widget.controller.copy.conversationSaveFailed;
+          _error = ref
+              .read(appSettingsProvider.notifier)
+              .copy
+              .conversationSaveFailed;
         });
       }
     }
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: Listenable.merge([
-      widget.controller,
-      widget.controller.assistantSession,
-    ]),
-    builder: (context, _) {
-      final controller = widget.controller;
-      final copy = controller.copy;
-      final palette = AppPalette.of(context);
-      final now = DateTime.now();
-      final identity = (
-        controller.identityUserId,
-        controller.isSwitchingIdentityScope,
-      );
-      if (_removalIdentity != identity) {
-        _removed.clear();
-        _error = null;
-        _removalIdentity = identity;
-      }
-      final conversations = [...controller.conversations];
-      final removed = _removed.values.toList()
-        ..sort((a, b) => a.$2.compareTo(b.$2));
-      for (final item in removed) {
-        if (!conversations.any((c) => c.id == item.$1.id)) {
-          conversations.insert(item.$2.clamp(0, conversations.length), item.$1);
-        }
-      }
+  Widget build(BuildContext context) {
+    ref.watch(aiConfigProvider);
+    ref.watch(aiRunControllerProvider);
+    ref.watch(appLanguageProvider);
+    ref.watch(catalogSnapshotProvider);
+    ref.watch(conversationListProvider);
+    ref.watch(workspaceIdentityUnavailableProvider);
+    return ListenableBuilder(
+      listenable: ref.read(assistantSessionProvider),
+      builder: (context, _) => Consumer(
+        builder: (context, ref, _) {
+          ref.watch(aiConfigProvider.select((s) => s.config.name));
 
-      final docked = widget.persistent;
-      final configured = controller.aiApiConfig.isConfigured;
-      final gameNames = {
-        for (final game in controller.games) game.id: game.title,
-      };
-      return AssistantHistoryView<AiConversation>(
-        surfaceKey: docked
-            ? const ValueKey('desktop-conversation-sidebar')
-            : null,
-        docked: docked,
-        scope: identity,
-        items: conversations,
-        copy: copy.assistantCopy,
-        appearance: palette.assistantAppearance,
-        heading: docked
-            ? copy.localized('AI 助手', 'AI Assistant')
-            : copy.conversationDrawerTitle,
-        transparent: AssistantBackdrop.active(context),
-        newChatColor: SkyScene.active(context) ? palette.primary : null,
-        emptyLabel: copy.conversationEmpty,
-        error: _error,
-        creating: _creating,
-        onCreate: _creating || _deletingId != null
-            ? null
-            : docked
-            ? widget.onNewConversation
-            : _create,
-        onDismiss: widget.onClose,
-        closeFocusNode: widget.closeFocusNode,
-        closeKey:
-            widget.closeTriggerKey ??
-            const ValueKey('desktop-conversation-sidebar-close'),
-        searchController: widget.searchController,
-        searchKey: const ValueKey('desktop-conversation-search'),
-        headerKey: docked
-            ? (id) => ValueKey('desktop-conversation-group-$id')
-            : null,
-        status: configured
-            ? controller.aiApiConfig.name
-            : copy.localized('尚未配置 AI 服务', 'AI service not configured'),
-        statusColor: configured ? palette.success : palette.textSecondary,
-        title: (chat) => chat.title,
-        group: (chat) {
-          if (docked) {
-            if (chat.isGlobal) {
-              return (
-                id: 'global',
-                label: copy.localized('通用对话', 'General chats'),
+          final copy = ref.read(appSettingsProvider.notifier).copy;
+          final palette = AppPalette.of(context);
+          final now = DateTime.now();
+          final identity = (
+            ref.read(activeAccountScopeProvider).scopeKey,
+            ref.read(workspaceIdentityUnavailableProvider),
+          );
+          if (_removalIdentity != identity) {
+            _removed.clear();
+            _error = null;
+            _removalIdentity = identity;
+          }
+          final conversations = [
+            ...ref.read(conversationListProvider).conversations,
+          ];
+          final removed = _removed.values.toList()
+            ..sort((a, b) => a.$2.compareTo(b.$2));
+          for (final item in removed) {
+            if (!conversations.any((c) => c.id == item.$1.id)) {
+              conversations.insert(
+                item.$2.clamp(0, conversations.length),
+                item.$1,
               );
             }
-            return (
-              id: 'game:${chat.gameId ?? ''}',
-              label:
-                  gameNames[chat.gameId] ??
-                  copy.localized('桌游对话', 'Game chats'),
-            );
           }
-          final label = AssistantHistoryList.day(
-            chat.updatedAt,
-            now,
-            copy.conversationToday,
-            copy.conversationYesterday,
-            copy.conversationEarlier,
+
+          final docked = widget.persistent;
+          final configured = ref
+              .read(aiConfigProvider.notifier)
+              .aiApiConfig
+              .isConfigured;
+          final gameNames = {
+            for (final game in ref.read(catalogSnapshotProvider))
+              game.id: game.title,
+          };
+          return AssistantHistoryView<AiConversation>(
+            surfaceKey: docked
+                ? const ValueKey('desktop-conversation-sidebar')
+                : null,
+            docked: docked,
+            scope: identity,
+            items: conversations,
+            copy: copy.assistantCopy,
+            appearance: palette.assistantAppearance,
+            heading: docked
+                ? copy.localized('AI 助手', 'AI Assistant')
+                : copy.conversationDrawerTitle,
+            transparent: AssistantBackdrop.active(context),
+            newChatColor: SkyScene.active(context) ? palette.primary : null,
+            emptyLabel: copy.conversationEmpty,
+            error: _error,
+            creating: _creating,
+            onCreate: _creating || _deletingId != null
+                ? null
+                : docked
+                ? widget.onNewConversation
+                : _create,
+            onDismiss: widget.onClose,
+            closeFocusNode: widget.closeFocusNode,
+            closeKey:
+                widget.closeTriggerKey ??
+                const ValueKey('desktop-conversation-sidebar-close'),
+            searchController: widget.searchController,
+            searchKey: const ValueKey('desktop-conversation-search'),
+            headerKey: docked
+                ? (id) => ValueKey('desktop-conversation-group-$id')
+                : null,
+            status: configured
+                ? ref.read(aiConfigProvider.notifier).aiApiConfig.name
+                : copy.localized('尚未配置 AI 服务', 'AI service not configured'),
+            statusColor: configured ? palette.success : palette.textSecondary,
+            title: (chat) => chat.title,
+            group: (chat) {
+              if (docked) {
+                if (chat.isGlobal) {
+                  return (
+                    id: 'global',
+                    label: copy.localized('通用对话', 'General chats'),
+                  );
+                }
+                return (
+                  id: 'game:${chat.gameId ?? ''}',
+                  label:
+                      gameNames[chat.gameId] ??
+                      copy.localized('桌游对话', 'Game chats'),
+                );
+              }
+              final label = AssistantHistoryList.day(
+                chat.updatedAt,
+                now,
+                copy.conversationToday,
+                copy.conversationYesterday,
+                copy.conversationEarlier,
+              );
+              return (id: label, label: label);
+            },
+            row: (conversation) => docked
+                ? _row(context, conversation, docked: true)
+                : AssistantHistoryRemoval(
+                    key: ValueKey('assistant-history-row-${conversation.id}'),
+                    removing: _removed.containsKey(conversation.id),
+                    onRemoved: () {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted && _removed.containsKey(conversation.id)) {
+                          setState(() => _removed.remove(conversation.id));
+                        }
+                      });
+                    },
+                    child: _row(
+                      context,
+                      conversation,
+                      enabled: !_removed.containsKey(conversation.id),
+                    ),
+                  ),
           );
-          return (id: label, label: label);
         },
-        row: (conversation) => docked
-            ? _row(context, conversation, docked: true)
-            : AssistantHistoryRemoval(
-                key: ValueKey('assistant-history-row-${conversation.id}'),
-                removing: _removed.containsKey(conversation.id),
-                onRemoved: () {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted && _removed.containsKey(conversation.id)) {
-                      setState(() => _removed.remove(conversation.id));
-                    }
-                  });
-                },
-                child: _row(
-                  context,
-                  conversation,
-                  enabled: !_removed.containsKey(conversation.id),
-                ),
-              ),
-      );
-    },
-  );
+      ),
+    );
+  }
+
   Widget _row(
     BuildContext context,
     AiConversation conversation, {
     bool enabled = true,
     bool docked = false,
   }) {
-    final controller = widget.controller;
     final palette = AppPalette.of(context);
-    final selected = conversation.id == controller.selectedConversationId;
+    final selected =
+        conversation.id ==
+        ref.read(conversationListProvider).selectedConversationId;
     final scope = conversation.isGlobal
-        ? controller.copy.conversationGeneral
-        : controller.games
+        ? ref.read(appSettingsProvider.notifier).copy.conversationGeneral
+        : ref
+              .read(catalogSnapshotProvider)
               .where((game) => game.id == conversation.gameId)
               .firstOrNull
               ?.title;
@@ -299,13 +335,21 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
         ? palette.surfaceVariant
         : Color.lerp(palette.pageBackground, palette.surfaceVariant, 0.8)!;
     final disabled = !enabled || (!docked && _creating) || _deletingId != null;
-    final running = controller.isConversationRunning(conversation.id);
+    final running = ref
+        .read(aiRunControllerProvider)
+        .isConversationRunning(conversation.id);
     return AssistantHistoryRow(
       key: ValueKey('desktop-chat-row-${conversation.id}'),
       id: conversation.id,
       title: conversation.title,
       scope: !docked && running
-          ? [controller.copy.localized('生成中', 'Generating'), ?scope].join(' · ')
+          ? [
+              ref
+                  .read(appSettingsProvider.notifier)
+                  .copy
+                  .localized('生成中', 'Generating'),
+              ?scope,
+            ].join(' · ')
           : scope,
       timestamp: conversation.updatedAt,
       active: selected,
@@ -314,8 +358,14 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
       deleting: _deletingId == conversation.id,
       appearance: palette.assistantAppearance,
       selectedBackground: docked ? palette.primaryContainer : selectedFill,
-      deleteLabel: controller.copy.localized('删除会话', 'Delete conversation'),
-      justNow: controller.copy.localized('刚刚', 'Now'),
+      deleteLabel: ref
+          .read(appSettingsProvider.notifier)
+          .copy
+          .localized('删除会话', 'Delete conversation'),
+      justNow: ref
+          .read(appSettingsProvider.notifier)
+          .copy
+          .localized('刚刚', 'Now'),
       deleteIcon: docked
           ? null
           : AssistantVectorIcon(
@@ -338,7 +388,9 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
       onTap: disabled
           ? null
           : () {
-              controller.assistantSession.selectConversation(conversation.id);
+              ref
+                  .read(assistantSessionProvider)
+                  .selectConversation(conversation.id);
               if (!docked) {
                 widget.onClose();
                 widget.onOpenConversation?.call(conversation);

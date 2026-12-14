@@ -1,26 +1,24 @@
 part of '../business_panes.dart';
 
-class DesktopLibraryPane extends StatefulWidget {
+class DesktopLibraryPane extends ConsumerStatefulWidget {
   const DesktopLibraryPane({
     super.key,
-    required this.controller,
     this.filter,
     this.gameSlug,
     this.onShowAllResources,
     this.onFilterChanged,
   });
 
-  final AppController controller;
   final DesktopLibraryResourceType? filter;
   final String? gameSlug;
   final VoidCallback? onShowAllResources;
   final ValueChanged<DesktopLibraryResourceType?>? onFilterChanged;
 
   @override
-  State<DesktopLibraryPane> createState() => DesktopLibraryPaneState();
+  ConsumerState<DesktopLibraryPane> createState() => DesktopLibraryPaneState();
 }
 
-class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
+class DesktopLibraryPaneState extends ConsumerState<DesktopLibraryPane> {
   String? _openingItemId;
   String? _downloadingItemId;
   bool _choosingDownloadDirectory = false;
@@ -32,15 +30,21 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        unawaited(widget.controller.refreshLibraryResources());
+        unawaited(
+          ref.read(libraryResourcesProvider.notifier).refreshLibraryResources(),
+        );
       }
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final AppCopy copy = widget.controller.copy;
-    if (!widget.controller.libraryAccessAllowed) {
+    ref.watch(accountStatusProvider);
+    ref.watch(appLanguageProvider);
+    final resources = ref.watch(libraryResourcesProvider);
+    final games = ref.watch(catalogSnapshotProvider);
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
+    if (!ref.read(documentResolverProvider).libraryAccessAllowed) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -52,7 +56,7 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
               ),
             ),
             const SizedBox(height: 16),
-            if (AccountScope.maybeOf(context)?.supportsSignIn == true)
+            if (ref.read(accountStatusProvider)?.actions.supportsSignIn == true)
               FilledButton(
                 onPressed: () => Navigator.of(context).push<void>(
                   MaterialPageRoute(builder: (_) => const AccountScreen()),
@@ -63,16 +67,14 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
         ),
       );
     }
-    if (!widget.controller.hasGames) {
+    if (games.isEmpty) {
       return _DesktopNoGamesPane(
-        controller: widget.controller,
         title: copy.desktopLibraryEmptyTitle,
         message: copy.desktopLibraryEmptyMessage,
       );
     }
     final AppPalette palette = AppPalette.of(context);
-    final List<DesktopLibraryResource> items =
-        widget.controller.libraryResources;
+    final List<DesktopLibraryResource> items = resources.items;
     final List<DesktopLibraryResource> visible = items
         .where(
           (item) =>
@@ -80,7 +82,7 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
               (widget.filter == null || item.type == widget.filter),
         )
         .toList(growable: false);
-    final gameTitle = widget.controller.games
+    final gameTitle = games
         .where((game) => game.slug == widget.gameSlug)
         .firstOrNull
         ?.title;
@@ -110,14 +112,14 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
                 IconButton(
                   key: const ValueKey<String>('desktop-library-refresh'),
                   tooltip: copy.desktopRefreshLibrary,
-                  onPressed: widget.controller.isRefreshingLibrary
+                  onPressed: resources.refreshing
                       ? null
                       : () => unawaited(
-                          widget.controller.refreshLibraryResources(
-                            force: true,
-                          ),
+                          ref
+                              .read(libraryResourcesProvider.notifier)
+                              .refreshLibraryResources(force: true),
                         ),
-                  icon: widget.controller.isRefreshingLibrary
+                  icon: resources.refreshing
                       ? const SizedBox(
                           width: 20,
                           height: 20,
@@ -129,7 +131,7 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
             ),
           ),
         ),
-        if (widget.controller.libraryLoadState == LibraryLoadState.failure)
+        if (resources.phase == LibraryLoadState.failure)
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
             sliver: SliverToBoxAdapter(
@@ -137,10 +139,12 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
                 icon: Icons.cloud_off_rounded,
                 color: palette.warning,
                 message: copy.desktopLibraryUnavailable,
-                detail: widget.controller.libraryLoadError,
+                detail: resources.error,
                 actionLabel: copy.desktopRetry,
                 onAction: () => unawaited(
-                  widget.controller.refreshLibraryResources(force: true),
+                  ref
+                      .read(libraryResourcesProvider.notifier)
+                      .refreshLibraryResources(force: true),
                 ),
               ),
             ),
@@ -198,15 +202,14 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
             ),
           ),
         ),
-        if (widget.controller.libraryLoadState == LibraryLoadState.loading &&
-            items.isEmpty)
+        if (resources.phase == LibraryLoadState.loading && items.isEmpty)
           const SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.symmetric(vertical: 56),
               child: Center(child: CircularProgressIndicator()),
             ),
           )
-        else if (widget.controller.libraryLoadState == LibraryLoadState.empty)
+        else if (resources.phase == LibraryLoadState.empty)
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 56),
@@ -267,7 +270,7 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
       return;
     }
     if (!resource.canOpen) {
-      final AppCopy copy = widget.controller.copy;
+      final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -278,7 +281,8 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
 
     setState(() => _openingItemId = resource.id);
     try {
-      final ResolvedDocument? document = await widget.controller
+      final ResolvedDocument? document = await ref
+          .read(documentResolverProvider)
           .resolveLibraryResource(resource);
       if (!mounted) return;
       if (document == null) {
@@ -310,7 +314,10 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
     setState(() => _choosingDownloadDirectory = true);
     try {
       final String? directory = await FilePicker.platform.getDirectoryPath(
-        dialogTitle: widget.controller.copy.desktopDownloadDirectory,
+        dialogTitle: ref
+            .read(appSettingsProvider.notifier)
+            .copy
+            .desktopDownloadDirectory,
       );
       if (!mounted || directory == null || directory.trim().isEmpty) {
         return;
@@ -321,7 +328,8 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
         _downloadResults.remove(resource.id);
         _downloadFailures.remove(resource.id);
       });
-      final String? destination = await widget.controller
+      final String? destination = await ref
+          .read(libraryResourcesProvider.notifier)
           .downloadLibraryResource(
             resource: resource,
             directoryPath: directory,
@@ -330,20 +338,26 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
       if (destination == null) {
         setState(() {
           _downloadFailures.add(resource.id);
-          _downloadResults[resource.id] =
-              widget.controller.copy.desktopDownloadFailed;
+          _downloadResults[resource.id] = ref
+              .read(appSettingsProvider.notifier)
+              .copy
+              .desktopDownloadFailed;
         });
         return;
       }
       setState(
-        () => _downloadResults[resource.id] = widget.controller.copy
+        () => _downloadResults[resource.id] = ref
+            .read(appSettingsProvider.notifier)
+            .copy
             .desktopDownloadedTo(destination),
       );
     } catch (error) {
       if (mounted) {
         setState(() {
           _downloadFailures.add(resource.id);
-          _downloadResults[resource.id] = widget.controller.copy
+          _downloadResults[resource.id] = ref
+              .read(appSettingsProvider.notifier)
+              .copy
               .desktopDownloadError(error);
         });
       }
@@ -358,7 +372,7 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
   }
 
   String _displayResourceTitle(DesktopLibraryResource resource) {
-    final AppCopy copy = widget.controller.copy;
+    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
     switch (resource.type) {
       case DesktopLibraryResourceType.rulebook:
         return resource.isRemote
@@ -390,7 +404,6 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           builder: (_) => MarkdownDocumentScreen(
-            controller: widget.controller,
             remotePath: document.remotePath,
             title: title,
           ),
@@ -401,22 +414,16 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
     if (document.renderType != DocumentRenderType.pdf) {
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
-          builder: (_) => LibraryResourceDocumentScreen(
-            controller: widget.controller,
-            document: document,
-            title: title,
-          ),
+          builder: (_) =>
+              LibraryResourceDocumentScreen(document: document, title: title),
         ),
       );
       return;
     }
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => PdfDocumentScreen(
-          controller: widget.controller,
-          title: title,
-          remotePath: document.remotePath,
-        ),
+        builder: (_) =>
+            PdfDocumentScreen(title: title, remotePath: document.remotePath),
       ),
     );
   }

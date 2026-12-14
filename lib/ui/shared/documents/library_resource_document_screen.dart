@@ -1,34 +1,34 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../features/library/models/resolved_document.dart';
-import '../../../app/state/app_controller.dart';
 import '../../../core/theme/app_palette.dart';
+import '../../../features/library/models/resolved_document.dart';
+import '../../../features/library/state/document_resolver_provider.dart';
+import '../../../features/library/state/library_resources_provider.dart';
 
 /// Lightweight viewer for library resources that are not Markdown or PDF.
 /// HTML is intentionally rendered as readable text for now; this avoids a
 /// heavyweight WebView dependency while still making the indexed content
 /// available offline after it has been cached.
-class LibraryResourceDocumentScreen extends StatefulWidget {
+class LibraryResourceDocumentScreen extends ConsumerStatefulWidget {
   const LibraryResourceDocumentScreen({
     super.key,
-    required this.controller,
     required this.document,
     required this.title,
   });
 
-  final AppController controller;
   final ResolvedDocument document;
   final String title;
 
   @override
-  State<LibraryResourceDocumentScreen> createState() =>
+  ConsumerState<LibraryResourceDocumentScreen> createState() =>
       _LibraryResourceDocumentScreenState();
 }
 
 class _LibraryResourceDocumentScreenState
-    extends State<LibraryResourceDocumentScreen> {
+    extends ConsumerState<LibraryResourceDocumentScreen> {
   late final Future<Object?> _contentFuture;
 
   @override
@@ -38,21 +38,21 @@ class _LibraryResourceDocumentScreenState
   }
 
   Future<Object?> _loadContent() async {
-    if (!widget.controller.libraryAccessAllowed) return null;
+    if (!ref.read(documentResolverProvider).libraryAccessAllowed) return null;
     if (widget.document.renderType == DocumentRenderType.image) {
       // Desktop caches remote images, while bundled fallback images can be
       // rendered directly from Flutter's asset bundle when no remote copy is
       // available.
-      return await widget.controller.resolveImagePath(
-            widget.document.remotePath,
-          ) ??
+      return await ref
+              .read(libraryResourcesProvider.notifier)
+              .resolveImagePath(widget.document.remotePath) ??
           (widget.document.remotePath.startsWith('assets/')
               ? widget.document.remotePath
               : null);
     }
-    final String? content = await widget.controller.loadLibraryResourceText(
-      widget.document.remotePath,
-    );
+    final String? content = await ref
+        .read(documentResolverProvider)
+        .loadLibraryResourceText(widget.document.remotePath);
     if (content == null) return null;
     if (widget.document.renderType == DocumentRenderType.html) {
       return _htmlToText(content);

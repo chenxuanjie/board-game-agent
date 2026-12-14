@@ -6,7 +6,7 @@
 
 下载仍由现有业务组件拥有，不新增另一套下载或账号协议：
 
-- 桌游资料：`AppController.applyPendingLibraryUpdate` → `RemoteAssetService` → 临时文件校验、缓存提交 → 重新加载目录。通知显示已完成项数/总项数；全部资源和目录重载成功后，才显示完成。失败保留待更新清单、已有缓存和重试入口。
+- 桌游资料：`libraryUpdatesProvider` → `RemoteAssetService` → 临时文件校验、缓存提交 → 重新加载目录。通知显示已完成项数/总项数；全部资源和目录重载成功后，才显示完成。失败保留待更新清单、已有缓存和重试入口。
 - 安装包：`AndroidBackgroundUpdateService` 包装 `app_update`，沿用 WebDAV 流式下载、与 SHA-256 绑定的断点文件、大小和 SHA-256 校验。通知显示真实字节进度、校验与准备阶段。通知传输失败不能把已提交的下载改报失败。
 - Android 的 `DownloadProgressService` 只管理下载期间的 `dataSync` 前台服务、局部 CPU 唤醒锁和通知。它不持有 NAS 凭据、地址或文件，也不自行安装 APK。
 - 开始下载必须先成功启动前台服务。下载途中切到其他应用不主动暂停、不关闭客户端；资料更新和 APK 下载分别维护通知，同一服务直到所有任务结束才释放。

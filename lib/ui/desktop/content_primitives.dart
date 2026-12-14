@@ -1,10 +1,12 @@
+import 'package:board_game_agent/core/theme/app_palette.dart';
 // Body primitives adapted from the read-only Desktop reference layout.
 import 'package:flutter/material.dart';
-import '../../core/theme/app_motion.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme/app_motion.dart';
 import '../../features/games/models/game_info.dart';
 import '../../features/games/models/game_metadata_text.dart';
-import '../../app/state/app_controller.dart';
+import '../../features/library/state/library_resources_provider.dart';
 import 'desktop_resolved_image.dart';
 
 class HoverSurface extends StatefulWidget {
@@ -83,9 +85,9 @@ String desktopContentValue(String value) =>
     value.trim().isEmpty || value == '—' ? '-' : value;
 
 class DesktopContentGame {
-  const DesktopContentGame(this.data, this.controller);
+  const DesktopContentGame(this.data, this.palette);
   final GameInfo data;
-  final AppController controller;
+  final AppPalette palette;
   String get title => desktopContentValue(data.title);
   String get englishTitle => desktopContentValue(data.subtitle);
   String get score => desktopContentValue(data.score);
@@ -116,9 +118,8 @@ class DesktopContentGame {
       tags; // The source provides keywords, not a separate mechanism taxonomy.
   Widget cover({AlignmentGeometry alignment = Alignment.center}) =>
       DesktopResolvedImage(
-        controller: controller,
         assetPath: data.coverAssetPath,
-        palette: controller.palette,
+        palette: palette,
         alignment: alignment,
       );
 }
@@ -150,20 +151,24 @@ class DesktopContentColumns extends StatelessWidget {
   }
 }
 
-class DesktopContentStatus extends StatelessWidget {
-  const DesktopContentStatus({super.key, required this.controller});
-  final AppController controller;
+class DesktopContentStatus extends ConsumerWidget {
+  const DesktopContentStatus({super.key});
+
   @override
-  Widget build(BuildContext context) {
-    final loading = controller.homeAssetsLoading;
-    if (!loading) {
-      return const SizedBox.shrink();
-    }
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        children: [const LinearProgressIndicator(), const Text('正在加载游戏…')],
-      ),
-    );
-  }
+  Widget build(BuildContext context, WidgetRef ref) => Consumer(
+    builder: (context, ref, _) {
+      final loading = ref.watch(
+        libraryResourcesProvider.select((s) => s.loaded < s.total),
+      );
+      if (!loading) {
+        return const SizedBox.shrink();
+      }
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [const LinearProgressIndicator(), const Text('正在加载游戏…')],
+        ),
+      );
+    },
+  );
 }
