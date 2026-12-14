@@ -179,8 +179,10 @@ def snapshot(root=ROOT):
                          "commit": commit, "path": prefix})
         names = git(folder, "ls-files", "-z", "--", ".").split("\0")
         for name in names:
-            if not name or not (name.startswith(("lib/", "assets/")) or
-                                name in {"pubspec.yaml", "pubspec.lock", "LICENSE", "NOTICE"}):
+            if not name or not (
+                name.startswith(("lib/", "assets/", "bin/", "android/", "windows/", "ios/", "linux/", "macos/", "web/"))
+                or name in {"pubspec.yaml", "pubspec.lock", "LICENSE", "NOTICE"}
+            ):
                 continue
             path = folder / name
             if path.is_symlink() or not path.is_file() or path.stat().st_size > 16 * 1024**2:

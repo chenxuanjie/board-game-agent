@@ -263,6 +263,11 @@ services:
                     f"name: {name}\nversion: 0.1.0\n{dependency}", encoding="utf-8"
                 )
                 (package / "lib" / f"{name}.dart").write_text(f"library {name};", encoding="utf-8")
+                if name == "assistant":
+                    (package / "android/src").mkdir(parents=True)
+                    (package / "android/src/Plugin.kt").write_text("class Plugin", encoding="utf-8")
+                    (package / "windows").mkdir(parents=True)
+                    (package / "windows/plugin.cpp").write_text("// win", encoding="utf-8")
             release.git(foundation, "init", "-q")
             release.git(foundation, "add", "--", ".")
             release.git(foundation, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
@@ -273,6 +278,8 @@ services:
             self.assertEqual({item["name"] for item in record["packages"]}, {"assistant", "contract"})
             self.assertEqual({item["commit"] for item in record["packages"]}, {release.git(foundation, "rev-parse", "HEAD")})
             self.assertIn("apps/app-foundation/packages/assistant/lib/assistant.dart", record["files"])
+            self.assertIn("apps/app-foundation/packages/assistant/android/src/Plugin.kt", record["files"])
+            self.assertIn("apps/app-foundation/packages/assistant/windows/plugin.cpp", record["files"])
             self.assertIn("apps/app-foundation/packages/contract/pubspec.yaml", record["files"])
 
             (foundation / "packages/assistant/lib/assistant.dart").write_text("library changed;", encoding="utf-8")
