@@ -17,6 +17,6 @@ class AccountResourcesSection extends StatelessWidget {
     controller: service.controller,
     onRefresh: service.controller.refreshAssetAccessStatus,
     refreshing: false,
-    refreshEnabled: service.isConfigured,
+    refreshEnabled: service.connection.isConfigured,
   );
 }

@@ -161,7 +161,7 @@ void main() {
         switchScope: (_) async {},
       );
       var service = create();
-      await service.configureService('https://service.example.test');
+      await service.connection.configureService('https://service.example.test');
       await service.signIn(
         account: 'reader',
         password: 'synthetic',
@@ -177,7 +177,9 @@ void main() {
       await service.loadSavedLogins();
       expect(service.isSignedIn, isFalse);
       expect(service.savedLogins.single.password, 'synthetic');
-      await service.configureService('https://separate.example.test');
+      await service.connection.configureService(
+        'https://separate.example.test',
+      );
       expect(service.savedLogins, isEmpty);
       service.dispose();
       app.dispose();
@@ -193,7 +195,7 @@ void main() {
       gatewayFactory: (_) async => gateway,
       switchScope: (_) async {},
     );
-    await service.configureService('https://service.example.test');
+    await service.connection.configureService('https://service.example.test');
     await service.signIn(
       account: 'reader',
       password: 'synthetic',
@@ -217,7 +219,7 @@ void main() {
         gatewayFactory: (_) async => FixtureGateway(),
         switchScope: (_) async {},
       );
-      await service.configureService('https://service.example.test');
+      await service.connection.configureService('https://service.example.test');
       await service.signIn(
         account: 'reader',
         password: 'synthetic',

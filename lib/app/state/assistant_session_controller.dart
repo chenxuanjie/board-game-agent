@@ -112,7 +112,7 @@ class AssistantSessionController extends AssistantSessionState {
             )) {
       return null;
     }
-    if (!_app.hasSelectedAiModel) return _app.copy.aiApiModelRequired;
+    if (!_app.ai.hasSelectedAiModel) return _app.copy.aiApiModelRequired;
     String? notice;
     await submitAction(
       running: _app.isSendingForContext(useGlobalMode: useGlobalMode),
@@ -123,7 +123,7 @@ class AssistantSessionController extends AssistantSessionState {
             : await _app.retryMessage(retry, useGlobalMode: useGlobalMode);
         if (!accepted && isCurrent(version)) {
           notice =
-              _app.lastPromptSaveError ?? _app.aiConnectivityStatus.message;
+              _app.lastPromptSaveError ?? _app.ai.aiConnectivityStatus.message;
         }
         return accepted;
       },

@@ -194,9 +194,21 @@ class BoardPersonalStore extends ChangeNotifier {
     )).map((row) => _record(table, row)).toList();
   }
 
-  Future<List<Map<String, dynamic>>> loadCollection(String table) async {
+  Future<List<Map<String, dynamic>>> loadCollection(
+    String table, {
+    void Function(VoidCallback)? stage,
+  }) async {
     final rows = await records(table);
-    _baselines[table] = {for (final r in rows) r['id'] as String: r};
+    final baseline = {for (final row in rows) row['id'] as String: row};
+    void commit() {
+      _baselines[table] = baseline;
+    }
+
+    if (stage == null) {
+      commit();
+    } else {
+      stage(commit);
+    }
     return rows;
   }
 
@@ -373,8 +385,11 @@ class BoardPersonalStore extends ChangeNotifier {
     });
   }
 
-  Future<List<String>> loadVotes(String campaign) async => [
-    for (final r in await loadCollection('votes'))
+  Future<List<String>> loadVotes(
+    String campaign, {
+    void Function(VoidCallback)? stage,
+  }) async => [
+    for (final r in await loadCollection('votes', stage: stage))
       if (r['campaign'] == campaign) r['game_slug'] as String,
   ];
   Future<void> saveVotes(String campaign, Iterable<String> games) async {
@@ -403,7 +418,7 @@ class BoardPersonalStore extends ChangeNotifier {
   /// Read small version headers first, then materialize only changed sessions.
   /// Message-only changes and tombstones count even when the parent is unchanged.
   Future<({Map<String, dynamic> updated, Set<String> deleted})>
-  loadConversationChanges() async {
+  loadConversationChanges({void Function(VoidCallback)? stage}) async {
     final result = await database.readTransaction((tx) async {
       final conversations = await tx.getAll(
         'SELECT id,row_version,updated_at,deleted_at FROM conversations',
@@ -527,22 +542,30 @@ class BoardPersonalStore extends ChangeNotifier {
         pHeaders: pHeaders,
       );
     });
-    final cBaseline = _baselines.putIfAbsent('conversations', () => {});
-    final mBaseline = _baselines.putIfAbsent('messages', () => {});
-    cBaseline.removeWhere((id, _) => result.changed.contains(id));
-    mBaseline.removeWhere(
-      (_, row) => result.changed.contains(row['conversation_id']),
-    );
-    cBaseline.addAll(result.c);
-    mBaseline.addAll(result.m);
-    _conversationHeaders = result.cHeaders;
-    _messageHeaders = result.mHeaders;
-    _messageParents = result.parents;
-    _checkpointHeaders = result.pHeaders;
-    for (final id in result.deleted) {
-      _conversationViews.remove(id);
+    void commit() {
+      final cBaseline = _baselines.putIfAbsent('conversations', () => {});
+      final mBaseline = _baselines.putIfAbsent('messages', () => {});
+      cBaseline.removeWhere((id, _) => result.changed.contains(id));
+      mBaseline.removeWhere(
+        (_, row) => result.changed.contains(row['conversation_id']),
+      );
+      cBaseline.addAll(result.c);
+      mBaseline.addAll(result.m);
+      _conversationHeaders = result.cHeaders;
+      _messageHeaders = result.mHeaders;
+      _messageParents = result.parents;
+      _checkpointHeaders = result.pHeaders;
+      for (final id in result.deleted) {
+        _conversationViews.remove(id);
+      }
+      _conversationViews.addAll(result.updated);
     }
-    _conversationViews.addAll(result.updated);
+
+    if (stage == null) {
+      commit();
+    } else {
+      stage(commit);
+    }
     return (updated: result.updated, deleted: result.deleted);
   }
 

@@ -25,7 +25,7 @@ final class AccountAiHttpClient extends http.BaseClient {
     }
     final service = account();
     final scope = service.currentAccountScope;
-    final origin = service.serviceConfiguration?.origin;
+    final origin = service.connection.configuration?.origin;
     if (scope == null ||
         origin == null ||
         !service.dataScopeReady ||

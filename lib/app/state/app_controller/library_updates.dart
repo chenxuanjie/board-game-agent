@@ -123,7 +123,7 @@ extension AppLibraryUpdateController on AppController {
         !_controllerDisposed &&
         epoch == _identityScopeEpoch &&
         signature == _updateSourceSignature &&
-        _identityScopeRequests == 0;
+        !_switchingIdentityScope;
     _libraryUpdateError = null;
     _notifyListeners();
     try {
@@ -205,7 +205,7 @@ extension AppLibraryUpdateController on AppController {
       '版本 $version（$build）已发布，点击查看并更新。',
       'Version $version ($build) is available. Open to review and update.',
     );
-    if (_activities.any(
+    if (activityLog.activities.any(
       (item) =>
           item.kind == AppActivityKind.appUpdate && item.message == message,
     )) {

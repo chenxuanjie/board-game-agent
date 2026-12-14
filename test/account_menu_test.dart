@@ -1,3 +1,4 @@
+import 'support/riverpod_test_harness.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
@@ -60,6 +61,8 @@ Future<void> _mount(
 }
 
 class _MineFixture extends ChangeNotifier implements AppController {
+  @override
+  final providers = createTestProviderContainer();
   final _votes = GameVoteService(preferences: PreferencesService());
   final _likes = GameVoteService(preferences: PreferencesService());
   @override
@@ -92,8 +95,7 @@ class _MineFixture extends ChangeNotifier implements AppController {
   List<AiConversation> get conversations => [];
   @override
   int get favoriteCount => 0;
-  @override
-  int get unreadActivityCount => 0;
+
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
 }
@@ -127,7 +129,7 @@ Future<(AccountService, _UiGateway)> _configuredService(
           ),
       switchScope: (_) async {},
     );
-    await service.configureService('https://service.example.test');
+    await service.connection.configureService('https://service.example.test');
     await service.restore();
     await service.loadSavedLogins();
     return (service, gateway, controller);

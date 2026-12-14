@@ -65,7 +65,7 @@ void main() {
     );
     expect(chinesePath, endsWith('七大奇迹 对决 · 规则书.pdf'));
 
-    await controller.setLanguage(AppLanguage.en);
+    await controller.settings.setLanguage(AppLanguage.en);
     final String? englishPath = await controller.downloadLibraryResource(
       resource: resource,
       directoryPath: tempDirectory.path,

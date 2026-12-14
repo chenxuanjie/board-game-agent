@@ -96,8 +96,8 @@ void _personalRefreshFrameTests() {
       final controller = _buildController(store);
       await controller.initialize();
       await controller.switchIdentityScope('frame-test');
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       await controller.retryConversationSave();
       expect(controller.personalDataIdle, isTrue);
@@ -143,6 +143,7 @@ void _personalRefreshFrameTests() {
 }
 
 class _RefreshHistoryStore extends MemoryConversationStore {
+  _RefreshHistoryStore() : super(identityUserId: 'frame-test');
   Completer<void>? entered;
   Completer<void>? release;
 
@@ -155,7 +156,9 @@ class _RefreshHistoryStore extends MemoryConversationStore {
   ConversationStore forIdentityScope(
     String? userId, {
     BoardPersonalStore? store,
-  }) => this;
+  }) => userId == identityUserId
+      ? this
+      : MemoryConversationStore(identityUserId: userId);
 
   @override
   Future<String?> load() async {

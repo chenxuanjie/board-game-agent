@@ -106,15 +106,15 @@ void main() {
       };
       addTearDown(() => debugOnRebuildDirtyWidget = originalCallback);
 
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       await tester.pump();
       final sending = controller.sendPrompt('AI 故障', useGlobalMode: true);
       await tester.pump();
       await sending;
       expect(
-        controller.activities.any(
+        controller.activityLog.activities.any(
           (entry) => entry.kind == AppActivityKind.aiFailed,
         ),
         isTrue,
@@ -158,7 +158,7 @@ void main() {
       final scheme = ColorSchemeOption.values.firstWhere(
         (value) => value != oldScheme,
       );
-      await controller.setColorScheme(scheme);
+      await controller.settings.setColorScheme(scheme);
       await tester.pump();
       expect(rootBuilds, 1);
       final app = find.byType(MaterialApp);
@@ -170,7 +170,7 @@ void main() {
       final nextLanguage = controller.language == AppLanguage.en
           ? AppLanguage.zhHans
           : AppLanguage.en;
-      await controller.setLanguage(nextLanguage);
+      await controller.settings.setLanguage(nextLanguage);
       await tester.pump();
       expect(rootBuilds, 2);
       expect(
@@ -207,7 +207,9 @@ void main() {
           gatewayFactory: (_) async => gateway,
           switchScope: (_) async {},
         );
-        await account.configureService('https://service.example.test');
+        await account.connection.configureService(
+          'https://service.example.test',
+        );
       });
       await tester.pumpWidget(
         BoardGameAgentApp(
@@ -294,7 +296,9 @@ void main() {
               if (scope == null) await scopeGate?.future;
             },
           );
-          await account.configureService('https://service.example.test');
+          await account.connection.configureService(
+            'https://service.example.test',
+          );
         });
         final settings = WebDavSettingsController(
           store: _Store(),
@@ -461,11 +465,9 @@ class _Controller extends AppController {
          conversationStore: store,
        );
   @override
-  Future<void> initialize() async {}
+  Future<void> initialize() => settings.setCheckForUpdates(false);
   @override
   Future<void> reloadGames() async {}
-  @override
-  bool get checkForUpdates => false;
 }
 
 class _ProbeRemote extends RemoteAssetService {

@@ -11,7 +11,7 @@
 1. [重构背景与不可违背红线](#constraints)
 2. [Phase 0 基线](#phase-0-done) 与 [Phase 0.5 工作区保护](#phase-05)
 3. [目标架构全景与 `codex/android-tv` 盘点](#target-architecture)
-4. [剩余阶段性改造路线（Phase 1 – Phase 6）](#phases)
+4. [Phase 1 实施记录与 Phase 2 – 6 路线](#phases)
 5. [给接手 AI 的执行规范与高危坑位速查](#handoff-guide)
 
 ---
@@ -19,7 +19,7 @@
 <a id="constraints"></a>
 ## 1. 重构背景与不可违背红线
 
-### 1.1 当前痛点（源码基线事实）
+### 1.1 改造前的痛点（develop 基线）
 
 - **单体 `AppController` 伪拆分**：`lib/app/state/app_controller.dart`（1,121 行）与 15 个 `part` 文件共 **6,161 行**，全部共享同一个 `ChangeNotifier` 的私有状态与广播通道；`lib/` 下共 82 个文件（其中 UI 层 58 个文件）及 `test/` 下 30+ 个测试文件直接依赖它。
 - **双中心循环依赖**：`lib/main.dart` 通过 `late final` 与闭包将 `AppController` 与 `AccountService`（908 行）双向绑定；`AccountService` 内部混杂认证状态机、服务地址配置、PowerSync 个人库同步、公共同步流（`BoardPublicSync`）和评论服务（`GameCommentsService`）。
@@ -42,16 +42,16 @@
 <a id="phase-0-done"></a>
 ## 2. Phase 0 与 Phase 0.5
 
-Phase 0 引入容器和协调器。审查时 8 项原测试通过，另加的 4 个故障注入场景均复现了竞态。Phase 0 与 0.5 合并为一个可交接基线，以下文件清单反映修复后的接口，原始测试结果单列在 §2.2。**下一阶段为 Phase 1，尚未迁移业务 Provider。**
+Phase 0 引入容器和协调器。审查时 8 项原测试通过，另加的 4 个故障注入场景均复现了竞态。Phase 0 与 0.5 合并为一个可交接基线，以下文件清单反映修复后的接口，原始测试结果单列在 §2.2。基线提交为 `ee1363f`。后续变更见 [Phase 1 实施记录](#phase-1)。
 
 ### 2.1 Phase 0 文件清单与接口契约
 
 | 文件 | 状态 | 职责与核心导出 |
 | --- | --- | --- |
 | [pubspec.yaml](../pubspec.yaml) / `pubspec.lock` | 已修改 | 引入 `flutter_riverpod: ^3.3.0`（锁定 `flutter_riverpod 3.3.0`、`riverpod 3.2.1`），未引入 `build_runner`。 |
-| [lib/app/state/provider_runtime.dart](../lib/app/state/provider_runtime.dart) | 新增 | ① `disableImplicitProviderRetry`：关闭隐式指数退避重试；② `createAppProviderContainer`：统一根容器工厂；③ 过渡期桥接 `legacyAppControllerProvider`、`legacyAccountServiceProvider`（仅用于 Phase 1–4 渐进拆解，Phase 5 删除）。 |
+| [lib/app/state/provider_runtime.dart](../lib/app/state/provider_runtime.dart) | 新增 | ① `disableImplicitProviderRetry`：关闭隐式指数退避重试；② `createAppProviderContainer`：统一根容器工厂；③ 过渡期桥接 `legacyAppControllerProvider`、`legacyAccountServiceProvider`（Phase 1 已移除）。 |
 | [lib/app/state/workspace_lifecycle.dart](../lib/app/state/workspace_lifecycle.dart) | 新增 | `ActiveAccountScope` 固定账号与存储。通过 `initialAccountScopeProvider` 注入初始值，`workspaceLifecycleProvider` 协调切换、回刷和更新。下游订阅 `activeAccountScopeProvider` 或 `workspaceMutationsBlockedProvider`。参与协议见 §2.3。 |
-| [lib/main.dart](../lib/main.dart) | 已修改 | `BoardGameAgentApp` 支持可选 `providerContainer` 与 `providerOverrides`；在 `initState`/`dispose` 管理根 `ProviderContainer`，用 `UncontrolledProviderScope` 包裹整棵应用树（零破坏兼容既有根测试）；`_createUpdateService().beforeInstall` 已接入 `workspaceLifecycleProvider.notifier.prepareForAppUpdate()`。 |
+| [lib/main.dart](../lib/main.dart) | 已修改 | Phase 0 时 `BoardGameAgentApp` 支持可选 `providerContainer` 与 `providerOverrides`；在 `initState`/`dispose` 管理根 `ProviderContainer`，用 `UncontrolledProviderScope` 包裹整棵应用树（零破坏兼容既有根测试）；`_createUpdateService().beforeInstall` 已接入 `workspaceLifecycleProvider.notifier.prepareForAppUpdate()`。 |
 | [test/support/riverpod_test_harness.dart](../test/support/riverpod_test_harness.dart) | 新增 | `createTestProviderContainer`（自动 `addTearDown(dispose)`）与 `wrapWithTestProviderScope`，与生产共享同一重试策略。 |
 | [lib/features/settings/services/workspace_update_service.dart](../lib/features/settings/services/workspace_update_service.dart) | 新增 | 包装原有安装服务，校验后获取写锁，平台交接结束、失败或取消后释放，保留进度与取消接口。 |
 | [test/workspace_lifecycle_coordinator_test.dart](../test/workspace_lifecycle_coordinator_test.dart) | 新增 | 协调器行为、异常恢复、并发时序、容器重试策略。 |
@@ -81,7 +81,7 @@ Phase 0 引入容器和协调器。审查时 8 项原测试通过，另加的 4 
 
 **数据库归属**　打开函数在返回前负责自身失败清理，成功返回候选域后由协调器负责。过期、校验失败或超时后迟到的候选库会被清理。切换提交后才释放原库，复用同一实例时不关闭。默认调用 `personalStore.close()`，传入 `closeScope` 时由该回调替代默认关闭。业务 Provider 只借用存储。15 秒是各次等待的默认上限，超时不会终止底层 I/O。安装排空超时后，旧排空仍在运行时拒绝再次交接，完成后须重新排空。
 
-**当前接线范围**　安装入口已保护旧控制器的个人操作、AI 发送与配置、皮肤、昵称和评论写入，并保留现有队列排空。真实登录切换、PowerSync 调度和业务存储仍由旧路径管理。此阶段未将生产账号接入协调器，也未改变存储格式、网络协议和公共包。正式迁移前，不能把默认访客域当作生产登录态使用。
+**Phase 0.5 接线范围（历史）**　安装入口已保护旧控制器的个人操作、AI 发送与配置、皮肤、昵称和评论写入，并保留现有队列排空。真实登录切换、PowerSync 调度和业务存储仍由旧路径管理。此阶段未将生产账号接入协调器，也未改变存储格式、网络协议和公共包。正式迁移前，不能把默认访客域当作生产登录态使用。
 
 ### 2.4 Phase 0.5 验收
 
@@ -144,15 +144,21 @@ flowchart TD
 ---
 
 <a id="phases"></a>
-## 4. 剩余阶段性改造路线（Phase 1 – Phase 6）
+## 4. Phase 1 实施记录与 Phase 2 – 6 路线
 
 各阶段完成后执行 `dart format`、`flutter analyze`、专项回归和全量 `flutter test --no-pub`。检查通过后按用户授权独立提交，不把下个阶段的修改混入当前基线。
 
 ---
 
-### Phase 1：低耦合外围域迁移 + 打破 `AppController ↔ AccountService` 第一刀
+<a id="phase-1"></a>
+### Phase 1  外围业务、服务连接与社区状态（1A、1B 已完成）
 
-**目标**：拿 4 个边界最清晰的业务域完成真实 UI 页面试点，同时把最容易剥离的公开连接/同步/评论从 `AccountService` 摘出，让根 `MaterialApp` 停止被无关业务状态重建。
+2026-12-14 完成。本阶段从 `ee1363f` 继续，下一步为 [Phase 2A](#phase-2)。下表的“迁出源”指改造前的位置。
+
+- **容器与入口**　[AppController](../lib/app/state/app_controller.dart) 通过 `createAppProviderContainer` 装配真实偏好、会话存储、AI 服务与语言联动，测试可传 `providerOverrides`。应用根节点、账号和独立页面共用 `controller.providers`。根节点只订阅语言和配色，更新开关使用独立监听。两个 `legacy*` 桥接 Provider 已删除。
+- **个人域与回刷**　[账号服务](../lib/features/identity/services/account_service.dart) 分发目标，[工作区桥接](../lib/app/state/app_controller/identity_scope.dart) 调用协调器。旧域先取消任务、排空本地写入，再在 `openNextScope` 内开库。发布后仍锁写，直到 `activateScope` 完成。安装锁释放时重试最新目标。PowerSync 保留 250 ms 合批，调用 `reloadIfIdle`。会话版本头、收藏、最近浏览和投票基线跟随整批投影提交。
+- **社区边界**　[公共同步](../lib/features/community/state/public_sync_provider.dart) 在同一 origin 下复用。游戏页通过 [评论 Provider](../lib/features/community/state/game_comments_provider.dart) 的 `gameCommentsProvider(slug)` 订阅读取公开行，不携带个人点赞或待发送内容。最后一位订阅者离开时解除游戏监听，账号命令队列保留到切换排空。登录、退出及会话恢复仍由账号服务发起。
+- **剩余工作**　旧控制器仍管理会话、收藏、排行等未迁出域。认证、个人 PowerSync 连接和昵称仍在 `AccountService`。Phase 2 沿用现有切换与排空入口，逐域替换旧参与者。
 
 #### 1A. 外围业务域迁出 `AppController`
 
@@ -171,20 +177,15 @@ flowchart TD
 | `lib/features/community/state/game_comments_provider.dart` | `AccountService._comments`、`GameCommentsService` | Scope 1 的 `gameCommentsProvider.family(String gameSlug)` 只读公开数据，`.autoDispose` 配对 `watchGame` / `unwatchGame`。Scope 3 的 `commentsControllerProvider` 管理草稿、点赞、乐观投影、命令与拒绝记录，按账号隔离并注册 `drainLocalWrites`。页面关闭不销毁待写队列。 |
 | `lib/features/community/state/public_sync_provider.dart` | `AccountService._startPublicSync`、`retryPublicSync`、`BoardPublicSync` | 绑定 `serviceConnectionProvider`（游客和登录用户共用），将公开发布水位分发给 `catalog`、`rankings`、`comments` 和 `publicReleaseMonitorProvider`。 |
 
-#### Phase 1 过渡期注意事项
-- 第一个个人域上线前，在 `AccountService._queueScope` 的目标分发处建立唯一桥接入口。登录、退出和恢复经同一个协调器切换，旧控制器只参与尚未迁移的旧域排空与投影。禁止先跑完整旧切换再补跑新切换，或让两者各自发布账号、关闭同一库。初始化也必须使用真实的偏好和会话存储。
-- 旧服务将开库工作移到 `openNextScope` 内，按 §2.3 移交候选库，删除重复的 `oldStore.close()` 和候选库关闭逻辑。账号切换失败隐藏私人内容并保留重试。安装交接中拒绝的切换要保留最新目标，解锁后重试。
-- 同步通知统一进入 `reloadIfIdle(hint: ...)`。首次迁移涉及旧投影时先拆出读取与提交，特别是 `BoardPersonalStore.loadConversationChanges` 当前读取会更新 `_baselines` 和版本头，不能直接作为只读回调。回刷被跳过或失败时保留会话刷新意图。
-- 每迁出一条写队列，同步移除其在旧安装排空路径中的处理。验收需含同账号换库、切号重试、回刷超时、安装取消和未提交草稿跨账号隔离。
-
 #### Phase 1 必跑回归
 ```powershell
-flutter test --no-pub test/workspace_lifecycle_coordinator_test.dart test/identity_scope_storage_test.dart test/account_personal_refresh_test.dart test/android_background_update_test.dart test/skin_shop_test.dart test/skin_shop_kit_test.dart test/app_activity_test.dart test/settings_transfer_test.dart test/ai_api_config_test.dart test/comment_queue_recovery_test.dart test/comment_recovery_ui_test.dart test/game_comments_api_test.dart test/board_public_sync_test.dart test/desktop_account_navigation_test.dart
+flutter test --no-pub test/workspace_lifecycle_coordinator_test.dart test/identity_scope_storage_test.dart test/account_personal_refresh_test.dart test/android_background_update_test.dart test/skin_shop_test.dart test/skin_shop_kit_test.dart test/app_activity_test.dart test/settings_transfer_test.dart test/ai_api_config_test.dart test/comment_queue_recovery_test.dart test/comment_recovery_ui_test.dart test/game_comments_api_test.dart test/board_public_sync_test.dart test/desktop_account_navigation_test.dart test/account_service_test.dart test/windows_update_test.dart test/public_app_update_test.dart test/account_menu_test.dart test/account_screen_test.dart test/saved_login_store_test.dart test/comment_skeleton_test.dart
 ```
-再跑全量 `flutter test --no-pub` 与 `flutter analyze`。
+78 个变更的 Dart 文件格式检查通过，`flutter analyze --no-pub` 无问题。专项回归 242/242 通过，全量 `flutter test --no-pub` 934/934 通过。新增 [账号与回刷集成测试](../test/account_personal_refresh_test.dart) 覆盖同账号换库、取消安装后继续退出、评论订阅释放与活动写入隔离。[账号服务测试](../test/account_service_test.dart) 覆盖 Web 同源、写失败恢复和公共订阅跨账号复用。[评论测试](../test/game_comments_api_test.dart) 验证公开行不泄露私人状态。测试使用本地数据库、模拟网关与模拟安装服务，未连接真实 NAS 或构建平台产物。
 
 ---
 
+<a id="phase-2"></a>
 ### Phase 2：两阶段账号工作区正式接管 + 个人数据与排行域迁移
 
 **目标**：彻底打断 `AppController ↔ AccountService` 循环依赖；认证状态机与个人存储工作区分离；全部非 AI 个人业务域统一接入 `activeAccountScopeProvider` 与 `WorkspaceLifecycleCoordinator`。
@@ -265,7 +266,7 @@ flutter test --no-pub test/conversation_drawer_test.dart test/assistant_scroll_f
 1. **删除旧核心与桥接**：
    - 删除 `lib/app/state/app_controller.dart` 及 `lib/app/state/app_controller/` 全部 15 个 `part` 文件。
    - 删除 `lib/features/identity/services/account_service.dart` 与 `lib/ui/shared/account_scope.dart`。
-   - 删除 `lib/app/state/provider_runtime.dart` 中的过渡桥接 `legacyAppControllerProvider`、`legacyAccountServiceProvider`。
+   - 将根容器装配与释放职责从 `AppController` 迁至应用入口，保留统一重试策略及测试覆盖。
 2. **清理 UI 构造函数透传**：
    - 将原 58 个 UI 文件中层层透传的 `required this.controller` 移除，页面与子组件改为 `ConsumerWidget` / `ConsumerStatefulWidget`，按需使用 `ref.watch(provider.select(...))` 精确订阅。
    - 清理 `lib/main.dart` 中残留的 `_handleControllerChange` / `_handleAccountChange` 手动差异比较逻辑，改为声明式 `ref.watch` / `ref.listen`。
@@ -308,7 +309,7 @@ flutter test --no-pub test/conversation_drawer_test.dart test/assistant_scroll_f
 ### 5.1 接手后第一时间要做的 4 件事
 
 1. 先读 [development-standards.md](development-standards.md)（特别是 §1、§2、§6、§7、§11、§12）与本文件。
-2. 检查 `git status --short --branch` 和 `git log -1 --oneline`，核对 `refactor/riverpod-architecture` 上的 Phase 0 与 0.5 基线，保护后续未提交工作。
+2. 检查 `git status --short --branch` 和 `git log -1 --oneline`，核对 `refactor/riverpod-architecture` 上的 [Phase 1 实施记录](#phase-1)，保护后续未提交工作。
 3. 通读 [lib/app/state/workspace_lifecycle.dart](../lib/app/state/workspace_lifecycle.dart) 和 [test/workspace_lifecycle_coordinator_test.dart](../test/workspace_lifecycle_coordinator_test.dart)，确保新迁出的每个个人域都按 `ScopedWorkParticipant` 注册并清理（`ref.onDispose(coordinator.registerParticipant(...))`）。
 4. 涉及 Phase 6 电视/配对移植前，先用只读命令核对 `codex/android-tv` 的最新协议与测试：
    ```powershell

@@ -1,10 +1,18 @@
 part of '../mobile_home_test.dart';
 
+class _ComposerModels extends _UnusedAiService {
+  @override
+  Future<List<AiModel>> listModels(AiApiConfig config) async => const [
+    AiModel(id: 'gpt-6-sol'),
+    AiModel(id: 'gpt-6-astra'),
+  ];
+}
+
 class _CompactComposerController extends AppController {
   _CompactComposerController()
     : super(
         preferencesService: PreferencesService(),
-        aiService: _UnusedAiService(),
+        aiService: _ComposerModels(),
         gameManifestService: FixtureGameManifestService(),
         remoteAssetService: EmptyAssetCache(),
         speechService: SpeechService(),
@@ -13,11 +21,6 @@ class _CompactComposerController extends AppController {
 
   bool listening = false;
   bool sending = false;
-  @override
-  List<AiModel> get availableAiModels => const [
-    AiModel(id: 'gpt-6-sol'),
-    AiModel(id: 'gpt-6-astra'),
-  ];
   // This fixture exercises controls for an available knowledge context.
   @override
   bool get assistantKnowledgeAvailable => true;
@@ -49,7 +52,7 @@ void _registerCompactComposerTests() {
         addTearDown(controller.dispose);
         addTearDown(draft.dispose);
         addTearDown(inset.dispose);
-        await controller.saveAiApiConfig(
+        await controller.ai.saveAiApiConfig(
           AiApiConfig.defaultCustom.copyWith(
             name: 'Test',
             baseUrl: 'https://ai.example.test/v1',
@@ -57,6 +60,7 @@ void _registerCompactComposerTests() {
             model: 'gpt-6-sol',
           ),
         );
+        await controller.ai.refreshAiModels();
         await tester.binding.setSurfaceSize(const Size(390, 844));
         addTearDown(() => tester.binding.setSurfaceSize(null));
         String? sentModel;
@@ -80,7 +84,7 @@ void _registerCompactComposerTests() {
                   textController: draft,
                   useGlobalMode: true,
                   onSend: () async {
-                    sentModel = controller.aiApiConfig.model;
+                    sentModel = controller.ai.aiApiConfig.model;
                   },
                 ),
               ),
@@ -126,7 +130,7 @@ void _registerCompactComposerTests() {
         await tester.ensureVisible(option);
         await tester.tap(option);
         await tester.pumpAndSettle();
-        expect(controller.aiApiConfig.model, 'gpt-6-astra');
+        expect(controller.ai.aiApiConfig.model, 'gpt-6-astra');
         expect(
           (await PreferencesService().loadAiApiConfig()).model,
           'gpt-6-astra',

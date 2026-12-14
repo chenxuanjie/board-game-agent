@@ -3,7 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:app_ai_assistant/model_access.dart';
-import 'package:board_game_agent/app/state/assistant_model_catalog.dart';
+import 'package:board_game_agent/features/assistant/state/assistant_model_catalog.dart';
 import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
 import 'package:board_game_agent/features/assistant/models/ai_conversation.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';

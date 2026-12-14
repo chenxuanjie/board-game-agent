@@ -108,6 +108,28 @@ class GameVoteService extends ChangeNotifier {
 
   Future<void> load() => _loadFuture ??= _load();
 
+  Future<VoidCallback> readForReload(PreferencesService projection) async {
+    final raw = await (cacheLoader ?? projection.loadGameVoteCache)();
+    final snapshot = raw == null
+        ? null
+        : GameVoteCache.decode(raw, namespace: namespace);
+    return () {
+      if (_disposed || snapshot == null) return;
+      _cache = GameVoteCache(
+        ballot: snapshot.ballot,
+        remoteCounts: _cache?.remoteCounts ?? snapshot.remoteCounts,
+        lastScope: _cache?.lastScope ?? snapshot.lastScope,
+      );
+      _scope =
+          accountScopeProvider?.call() ??
+          scopeProvider?.call() ??
+          _cache?.lastScope;
+      _loadFuture = Future.value();
+      loadError = null;
+      _notify();
+    };
+  }
+
   Future<void> reload() async {
     if (_disposed || saving) throw StateError('投票数据暂忙');
     _loadFuture = null;

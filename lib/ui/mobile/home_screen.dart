@@ -1,3 +1,5 @@
+import '../shared/workspace_consumer.dart';
+import '../../features/activities/state/activities_provider.dart';
 import '../shared/app_modals.dart';
 
 import 'dart:async';
@@ -286,61 +288,66 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _openActivities() async {
-    final activities = widget.controller.activities;
     final copy = widget.controller.copy;
     AppActivity? selected;
     final sheet = showAppBottomSheet<void>(
       context: context,
       sheetAnimationStyle: AppMotion.panelStyle(context),
       showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                copy.localized('消息', 'Notifications'),
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (activities.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 30),
-                  child: Center(
-                    child: Text(copy.localized('暂无消息', 'No notifications')),
-                  ),
-                )
-              else
-                Flexible(
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: activities.length,
-                    itemBuilder: (_, index) => ListTile(
-                      title: Text(activities[index].title),
-                      subtitle: Text(activities[index].message),
-                      trailing: _activityHasAction(activities[index])
-                          ? const Icon(Icons.chevron_right_rounded)
-                          : null,
-                      onTap: _activityHasAction(activities[index])
-                          ? () {
-                              selected = activities[index];
-                              Navigator.of(sheetContext).pop();
-                            }
-                          : null,
+      builder: (sheetContext) => WorkspaceConsumer(
+        container: widget.controller.providers,
+        builder: (_, ref, _) {
+          final activities = ref.watch(activitiesProvider).items;
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    copy.localized('消息', 'Notifications'),
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                ),
-            ],
-          ),
-        ),
+                  const SizedBox(height: 12),
+                  if (activities.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 30),
+                      child: Center(
+                        child: Text(copy.localized('暂无消息', 'No notifications')),
+                      ),
+                    )
+                  else
+                    Flexible(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: activities.length,
+                        itemBuilder: (_, index) => ListTile(
+                          title: Text(activities[index].title),
+                          subtitle: Text(activities[index].message),
+                          trailing: _activityHasAction(activities[index])
+                              ? const Icon(Icons.chevron_right_rounded)
+                              : null,
+                          onTap: _activityHasAction(activities[index])
+                              ? () {
+                                  selected = activities[index];
+                                  Navigator.of(sheetContext).pop();
+                                }
+                              : null,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
-    unawaited(widget.controller.markActivitiesRead());
+    unawaited(widget.controller.activityLog.markActivitiesRead());
     await sheet;
     if (!mounted || selected == null) return;
     final activity = widget.controller.resolveActivityTarget(selected!);

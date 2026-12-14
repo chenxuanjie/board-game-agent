@@ -1,3 +1,5 @@
+import 'package:board_game_agent/ui/shared/workspace_consumer.dart';
+import 'package:board_game_agent/features/activities/state/activities_provider.dart';
 import 'dart:async';
 import '../personal_account_access.dart';
 import 'dart:math' as math;
@@ -203,7 +205,7 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
         if (!displayed) {
           displayed = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) unawaited(c.markActivitiesRead());
+            if (mounted) unawaited(c.activityLog.markActivitiesRead());
           });
         }
         final size = MediaQuery.sizeOf(dialogContext);
@@ -656,10 +658,13 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
         },
       );
 
-  Widget _accountMenu() => AccountMenuButton(
-    unreadCount: c.unreadActivityCount,
-    onOpenAccount: () => _select('account'),
-    onOpenNotifications: _activities,
+  Widget _accountMenu() => WorkspaceConsumer(
+    container: c.providers,
+    builder: (context, ref, _) => AccountMenuButton(
+      unreadCount: ref.watch(unreadActivityCountProvider),
+      onOpenAccount: () => _select('account'),
+      onOpenNotifications: _activities,
+    ),
   );
 
   Widget _home({required bool mobile, required bool tablet}) {

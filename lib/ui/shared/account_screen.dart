@@ -1,3 +1,5 @@
+import '../../features/community/state/public_sync_provider.dart';
+import 'workspace_consumer.dart';
 import 'app_modals.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -116,8 +118,8 @@ class _AccountScreenState extends State<AccountScreen> {
     try {
       await _run(() async {
         if (!service.usesWebAccount &&
-            _customServer.text.trim() != service.serviceAddress) {
-          await service.configureService(_customServer.text);
+            _customServer.text.trim() != service.connection.serviceAddress) {
+          await service.connection.configureService(_customServer.text);
         }
         if (!mounted || generation != _loginGeneration) return;
         await service.signIn(
@@ -206,13 +208,13 @@ class _AccountScreenState extends State<AccountScreen> {
     final signingIn = (_signingIn || _canceling) && !signedIn;
     final otp = _otpShown || (service?.needsOtp ?? false);
     final error = _failure ?? service?.error;
-    final environment = service?.serviceConfiguration?.environmentId;
+    final environment = service?.connection.configuration?.environmentId;
     if (!signedIn &&
         !otp &&
         environment != null &&
         _formEnvironment != environment) {
       _formEnvironment = environment;
-      _customServer.text = service!.serviceAddress;
+      _customServer.text = service!.connection.serviceAddress;
       _account.clear();
       _password.clear();
       _savePassword = false;
@@ -300,11 +302,19 @@ class _AccountScreenState extends State<AccountScreen> {
                       color: colors.error,
                     ),
                   ),
-                if (service?.publicSyncError != null)
-                  TextButton.icon(
-                    onPressed: busy ? null : service!.retryPublicSync,
-                    icon: const Icon(Icons.refresh),
-                    label: Text(_text('公共数据更新未完成，重试', 'Retry public updates')),
+                if (service != null)
+                  WorkspaceConsumer(
+                    container: service.providers,
+                    builder: (_, ref, _) =>
+                        ref.watch(publicSyncProvider) == null
+                        ? const SizedBox.shrink()
+                        : TextButton.icon(
+                            onPressed: busy ? null : service.publicSync.retry,
+                            icon: const Icon(Icons.refresh),
+                            label: Text(
+                              _text('公共数据更新未完成，重试', 'Retry public updates'),
+                            ),
+                          ),
                   ),
                 if (!signedIn && service != null && service.supportsSignIn) ...[
                   if (!service.usesWebAccount) ...[
@@ -324,7 +334,7 @@ class _AccountScreenState extends State<AccountScreen> {
                           onPressed: busy || otp
                               ? null
                               : () => _run(
-                                  () => service.configureService(
+                                  () => service.connection.configureService(
                                     _customServer.text,
                                   ),
                                   _text(

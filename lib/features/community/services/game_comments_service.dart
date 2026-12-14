@@ -16,6 +16,7 @@ final class GameCommentsService extends ChangeNotifier {
     required this.isActive,
     required this.displayName,
     this.writesBlocked,
+    this.onPublicRows,
     this.token,
     this.uid = '',
   });
@@ -23,6 +24,14 @@ final class GameCommentsService extends ChangeNotifier {
   final String scope, uid;
   final bool Function() isActive;
   final bool Function()? writesBlocked;
+  final void Function(String)? onPublicRows;
+  List<GameComment> publicComments(String slug) => List.unmodifiable(
+    CommentProjection(
+      _rows.values
+          .where((row) => row['game_slug'] == slug)
+          .map((row) => {...row, 'liked_by_me': false}),
+    ).forGame(slug, const {}),
+  );
   final String Function() displayName;
   final Future<String> Function()? token;
   bool get readOnly => token == null;
@@ -446,6 +455,7 @@ final class GameCommentsService extends ChangeNotifier {
         }
         _rows.removeWhere((_, r) => r['game_slug'] == game);
         _rows.addAll(next);
+        onPublicRows?.call(game);
         _optimistic.removeWhere(
           (id, r) => r['game_slug'] == game && !pendingIds.contains(id),
         );

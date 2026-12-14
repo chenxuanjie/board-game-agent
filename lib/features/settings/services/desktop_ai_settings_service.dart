@@ -1,6 +1,6 @@
 import '../../assistant/models/ai_api_config.dart';
 import '../../../core/models/connectivity_status.dart';
-import '../../../app/state/app_controller.dart';
+import '../../assistant/state/ai_config_provider.dart';
 import '../../../core/localization/app_copy.dart';
 
 class DesktopAiSettingsDraft {
@@ -59,15 +59,15 @@ class DesktopAiSettingsResult {
 /// persistence, model discovery, connectivity state, and active-run isolation
 /// remain consistent across platforms.
 class DesktopAiSettingsService {
-  const DesktopAiSettingsService(this.controller);
+  const DesktopAiSettingsService(this.aiSettings);
 
-  final AppController controller;
+  final AiConfig aiSettings;
 
   Future<DesktopAiSettingsResult> saveAndCheck(
     DesktopAiSettingsDraft draft, {
     void Function(DesktopAiCheckStep step)? onProgress,
   }) async {
-    final AppCopy copy = controller.copy;
+    final AppCopy copy = aiSettings.copy;
     final String provider = draft.provider.trim();
     final String baseUrl = draft.baseUrl.trim();
     final String apiKey = draft.apiKey.trim();
@@ -95,10 +95,10 @@ class DesktopAiSettingsService {
       );
     }
 
-    final AiApiConfig config = draft.mergeWith(controller.aiApiConfig);
+    final AiApiConfig config = draft.mergeWith(aiSettings.aiApiConfig);
     onProgress?.call(DesktopAiCheckStep.saving);
-    await controller.saveAiApiConfig(config);
-    await controller.refreshAiServiceStatus(
+    await aiSettings.saveAiApiConfig(config);
+    await aiSettings.refreshAiServiceStatus(
       onStage: (AiServiceCheckStage stage) => onProgress?.call(switch (stage) {
         AiServiceCheckStage.models => DesktopAiCheckStep.loadingModels,
         AiServiceCheckStage.chatProbe => DesktopAiCheckStep.probingChat,
@@ -106,18 +106,18 @@ class DesktopAiSettingsService {
     );
 
     final bool connected =
-        controller.aiConnectivityStatus.state == ConnectivityState.success;
+        aiSettings.aiConnectivityStatus.state == ConnectivityState.success;
     final bool succeeded =
         connected ||
-        controller.aiConnectivityStatus.state == ConnectivityState.warning;
-    final int modelCount = controller.availableAiModels.length;
+        aiSettings.aiConnectivityStatus.state == ConnectivityState.warning;
+    final int modelCount = aiSettings.availableAiModels.length;
     final String message;
     if (connected) {
       message = copy.localized(
         '已保存；获取 $modelCount 个模型，Chat Completions 探测通过。推理强度与 Fast 尚未验证。',
         'Saved; $modelCount models found and Chat Completions probe passed. Effort and Fast are unverified.',
       );
-    } else if (controller.aiConnectivityStatus.state ==
+    } else if (aiSettings.aiConnectivityStatus.state ==
             ConnectivityState.warning &&
         modelCount > 0) {
       message = copy.localized(
@@ -126,13 +126,13 @@ class DesktopAiSettingsService {
       );
     } else {
       message = copy.localized(
-        '配置已保存；${controller.aiConnectivityStatus.message}',
-        'Configuration saved; ${controller.aiConnectivityStatus.message}',
+        '配置已保存；${aiSettings.aiConnectivityStatus.message}',
+        'Configuration saved; ${aiSettings.aiConnectivityStatus.message}',
       );
     }
 
     return DesktopAiSettingsResult(
-      config: controller.aiApiConfig,
+      config: aiSettings.aiApiConfig,
       connected: connected,
       succeeded: succeeded,
       message: message,

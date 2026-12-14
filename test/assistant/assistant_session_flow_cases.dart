@@ -15,10 +15,10 @@ Future<void> _mountResponsiveAssistant(
 }) async {
   addTearDown(() => tester.binding.setSurfaceSize(null));
   if (spatial) {
-    await controller.setColorScheme(ColorSchemeOption.spatialCinema);
+    await controller.settings.setColorScheme(ColorSchemeOption.spatialCinema);
   }
-  await controller.saveAiApiConfig(
-    controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+  await controller.ai.saveAiApiConfig(
+    controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
   );
   controller.browseSession.destination = 'assistant';
   controller.openGlobalAssistant();
@@ -48,7 +48,7 @@ class _AccountDraftStore extends MemoryConversationStore {
   ConversationStore forIdentityScope(
     String? userId, {
     BoardPersonalStore? store,
-  }) => MemoryConversationStore();
+  }) => MemoryConversationStore(identityUserId: userId);
 }
 
 void _assistantSessionFlowTests() {
@@ -58,8 +58,8 @@ void _assistantSessionFlowTests() {
     final ai = _SessionStreams();
     final controller = await _controller(MemoryConversationStore(), ai: ai);
     addTearDown(controller.dispose);
-    await controller.saveAiApiConfig(
-      controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+    await controller.ai.saveAiApiConfig(
+      controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
     );
     controller.ensureAssistantSession();
     final id = controller.selectedConversationId;

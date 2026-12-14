@@ -1,3 +1,6 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:board_game_agent/ui/shared/workspace_consumer.dart';
+import 'package:board_game_agent/features/skins/state/skin_shop_provider.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -180,11 +183,12 @@ class AssistantComposerState
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     final copy = widget.controller.copy;
-    return ListenableBuilder(
+    return WorkspaceConsumer(
+      container: widget.controller.providers,
       listenable: Listenable.merge([widget.textController, widget.controller]),
-      builder: (context, _) {
-        final String equippedSkin = widget.controller.equippedSkinIdFor(
-          SkinSlot.composer,
+      builder: (context, ref, _) {
+        final equippedSkin = ref.watch(
+          skinShopProvider.select((s) => s.equippedIdFor(SkinSlot.composer)),
         );
         final bool fireside =
             equippedSkin == SkinShopCatalog.composerFiresideId;

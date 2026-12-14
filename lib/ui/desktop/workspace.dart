@@ -1,3 +1,5 @@
+import 'package:board_game_agent/ui/shared/workspace_consumer.dart';
+import 'package:board_game_agent/features/activities/state/activities_provider.dart';
 import 'dart:async';
 import '../shared/personal_account_access.dart';
 import 'dart:math' as math;
@@ -391,7 +393,9 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
         if (!markedRead) {
           markedRead = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) unawaited(widget.controller.markActivitiesRead());
+            if (mounted) {
+              unawaited(widget.controller.activityLog.markActivitiesRead());
+            }
           });
         }
         return Stack(
@@ -426,7 +430,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
 
   void _handleActivityTap(AppActivity activity, {VoidCallback? closePanel}) {
     closePanel?.call();
-    unawaited(widget.controller.markActivityRead(activity.id));
+    unawaited(widget.controller.activityLog.markActivityRead(activity.id));
     activity = widget.controller.resolveActivityTarget(activity);
     if (activity.kind == AppActivityKind.appUpdate) {
       (widget.onCheckUpdates ?? widget.onOpenAbout)();
@@ -1063,10 +1067,13 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
             if (_page == 'home')
               CompositedTransformTarget(
                 link: _activityLink,
-                child: AccountMenuButton(
-                  unreadCount: widget.controller.unreadActivityCount,
-                  onOpenAccount: _openAccount,
-                  onOpenNotifications: _openActivityCenter,
+                child: WorkspaceConsumer(
+                  container: widget.controller.providers,
+                  builder: (context, ref, _) => AccountMenuButton(
+                    unreadCount: ref.watch(unreadActivityCountProvider),
+                    onOpenAccount: _openAccount,
+                    onOpenNotifications: _openActivityCenter,
+                  ),
                 ),
               ),
           ],

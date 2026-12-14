@@ -12,8 +12,8 @@ void _assistantAccessibilityTests() {
               final controller = await _controller(MemoryConversationStore());
               addTearDown(controller.dispose);
               controller.openGlobalAssistant();
-              await controller.saveAiApiConfig(
-                controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+              await controller.ai.saveAiApiConfig(
+                controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
               );
               if (history) {
                 await controller.sendPrompt('游戏规则', useGlobalMode: true);
@@ -66,10 +66,10 @@ void _assistantAccessibilityTests() {
       final ai = _SessionStreams();
       final controller = await _controller(MemoryConversationStore(), ai: ai);
       addTearDown(controller.dispose);
-      await controller.setColorScheme(ColorSchemeOption.spatialCinema);
+      await controller.settings.setColorScheme(ColorSchemeOption.spatialCinema);
       controller.openGlobalAssistant();
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       const size = Size(320, 700);
       _setAssistantViewport(tester, size);

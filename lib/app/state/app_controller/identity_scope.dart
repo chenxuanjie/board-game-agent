@@ -9,14 +9,6 @@ extension AppIdentityScopeController on AppController {
     );
   }
 
-  Future<void> _drainActivityWrites() async {
-    await (() async {
-      await _activitySaveQueue;
-      if (_activitiesDirty) await _saveActivitySnapshot();
-      if (_activitiesDirty) throw StateError('消息记录尚未保存，请重试');
-    })().timeout(const Duration(seconds: 15));
-  }
-
   Future<void> _trackVoiceOperation(Future<void> Function() action) {
     final operation = action();
     _voiceOperations.add(operation);
@@ -27,42 +19,66 @@ extension AppIdentityScopeController on AppController {
     return operation;
   }
 
-  /// Call and await before exposing a new authenticated identity to the UI.
-  /// Null selects the legacy guest namespace; no data is copied or merged.
-  /// A failed drain keeps personal actions locked until a successful retry.
   Future<void> switchIdentityScope(
-    String? userId, {
+    String? scopeKey, {
+    String? userId,
+    bool Function()? isCurrent,
     BoardPersonalStore? personalStore,
-  }) {
-    PreferencesService.validateIdentityUserId(userId);
+    Future<BoardPersonalStore> Function()? openStore,
+    String? datasetId,
+  }) async {
+    PreferencesService.validateIdentityUserId(scopeKey);
     if (!_switchingIdentityScope &&
-        userId == identityUserId &&
+        openStore == null &&
+        scopeKey == identityUserId &&
         identical(personalStore, _preferencesService.personalStore)) {
-      return Future<void>.value();
+      return;
     }
-    _identityScopeRequests++;
-    _switchingIdentityScope = true;
-    _invalidateActiveRuns();
-    _gameVotes.dispose();
-    _favoriteStatistics?.dispose();
-    final operation = _identityScopeQueue
-        .catchError((Object _) {})
-        .then((_) async {
-          await _personalReloadWork;
-          await _switchIdentityScopeNow(userId, personalStore);
-        })
-        .whenComplete(() => _identityScopeRequests--);
-    _identityScopeQueue = operation;
-    return operation;
+    try {
+      await workspace.switchScope(
+        targetUserId: userId ?? scopeKey,
+        targetScopeKey: scopeKey,
+        targetDatasetId: datasetId ?? personalStore?.datasetId,
+        openNextScope: (epoch) async {
+          final store = openStore == null ? personalStore : await openStore();
+          try {
+            return ActiveAccountScope(
+              epoch: epoch,
+              userId: userId ?? scopeKey,
+              scopeKey: scopeKey,
+              preferences: _basePreferencesService.forIdentityScope(
+                scopeKey,
+                store: store,
+              ),
+              conversationStore: _baseConversationStore.forIdentityScope(
+                scopeKey,
+                store: store,
+              ),
+              personalStore: store,
+            );
+          } catch (_) {
+            if (!identical(store, _preferencesService.personalStore)) {
+              await store?.close();
+            }
+            rethrow;
+          }
+        },
+        isCurrent: isCurrent,
+        activateScope: _activateScope,
+      );
+    } finally {
+      _notifyListeners();
+    }
+    if (!_switchingIdentityScope &&
+        !_controllerDisposed &&
+        !ai.aiApiConfig.accountService) {
+      unawaited(ai.ensureAiModelsLoaded());
+    }
   }
 
-  Future<void> _switchIdentityScopeNow(
-    String? userId,
-    BoardPersonalStore? personalStore,
-  ) async {
-    _switchingIdentityScope = true;
+  Future<void> _abortLegacyWork() async {
     _identityScopeEpoch++;
-    _modelCatalog.reset();
+    ai.invalidateAiModels();
     _cancelGameCatalogRequest();
     _gameCatalogGeneration++;
     _gameCatalogFuture = null;
@@ -80,22 +96,22 @@ extension AppIdentityScopeController on AppController {
     _isListening = false;
     _speechLevelNotifier.value = 0;
     final oldVotes = _gameVotes;
-    final voteRemoteProvider = _guestVoteTemplate?.remoteProvider;
-    final voteScopeProvider = _guestVoteTemplate?.scopeProvider;
+
     oldVotes.dispose();
     _favoriteStatistics?.dispose();
     _nationalDayList?.dispose();
     _nationalDayList = null;
     _notifyListeners();
     await _initializationFuture?.timeout(const Duration(seconds: 15));
+  }
 
+  Future<void> _drainLegacyWork() async {
     // Immutable services pin writes (including service-owned DAV/list writes)
     // to the old account. Controller queues must drain before clearing maps.
     await Future.wait<void>([
       _conversationSaveQueue,
-      ?_aiConfigSaveQueue,
       _selectedConversationSaveQueue,
-      _drainActivityWrites(),
+
       _favoriteMutationQueue,
       _searchHistoryMutationQueue,
       _recentGamesMutationQueue,
@@ -132,7 +148,12 @@ extension AppIdentityScopeController on AppController {
     _favoriteStatistics?.dispose();
     _nationalDayList?.dispose();
     _nationalDayList = null;
+  }
 
+  Future<void> _activateScope(ActiveAccountScope scope) async {
+    final userId = scope.scopeKey;
+    final voteRemoteProvider = _guestVoteTemplate?.remoteProvider;
+    final voteScopeProvider = _guestVoteTemplate?.scopeProvider;
     _conversations.clear();
     _pendingConversationIds.clear();
     _saveAllConversations = false;
@@ -145,7 +166,7 @@ extension AppIdentityScopeController on AppController {
     _favoriteCreatedAtBySlug.clear();
     _committedFavoriteSlugs.clear();
     _favoriteRecordsLoaded = false;
-    _activities = [];
+
     _searchHistory = [];
     _recentGameRecords = [];
     _dailyRecommendationHistory = [];
@@ -162,17 +183,12 @@ extension AppIdentityScopeController on AppController {
     _globalUseCurrentGameKnowledge = false;
     _selectedGameId = _games.firstOrNull?.id ?? 'puerto-rico';
     _gameGallerySelections = {};
-    _skinShopState = SkinShopState.initial();
+
     browseSession.reset();
     _favoriteStatistics = null;
     _nationalDayList = null;
-    _preferencesService = _basePreferencesService.forIdentityScope(
-      userId,
-      store: personalStore,
-    );
-    _historyStorage = BoardHistoryStorage(
-      _baseConversationStore.forIdentityScope(userId, store: personalStore),
-    );
+    _preferencesService = scope.preferences;
+    _historyStorage = BoardHistoryStorage(scope.conversationStore);
     _gameVotes = GameVoteService(
       preferences: _preferencesService,
       // The anonymous DAV protocol owns one device ballot. Never use it for
@@ -181,21 +197,26 @@ extension AppIdentityScopeController on AppController {
       scopeProvider: userId == null ? voteScopeProvider : null,
     );
     _notifyListeners();
-    await _reloadIdentityPersonalState();
-    _switchingIdentityScope = _identityScopeRequests > 1;
-    _notifyListeners();
-    unawaited(ensureAiModelsLoaded());
+    final commit = await _readLegacyProjection(scope, true);
+    bool current() =>
+        !_controllerDisposed &&
+        providers.read(activeAccountScopeProvider) == scope &&
+        providers.read(workspaceLifecycleProvider).isSwitching;
+    if (!current()) return;
+    await Future.wait([skins.restore(), activityLog.restore()]);
+    if (current()) commit();
   }
 
-  Future<void> _reloadIdentityPersonalState({
-    bool reloadConversations = true,
-  }) async {
+  Future<VoidCallback> _readLegacyProjection(
+    ActiveAccountScope scope,
+    bool reloadConversations,
+  ) async {
     const timeout = Duration(seconds: 8);
-    final preferences = _preferencesService;
-    final epoch = _identityScopeEpoch;
-    final previousSkin = _skinShopState;
+    final staged = <VoidCallback>[];
+    final preferences = scope.preferences.forProjection(staged.add);
+    final historyStorage = _historyStorage;
+    final votes = _gameVotes;
     final gallery = await _loadGameGallerySelections();
-    final savedSkin = await preferences.loadSkinShopState().timeout(timeout);
     final voiceReply = await preferences.loadVoiceReplyEnabled().timeout(
       timeout,
     );
@@ -212,16 +233,14 @@ extension AppIdentityScopeController on AppController {
     final selection = await preferences.loadSelectedConversationId().timeout(
       timeout,
     );
-    final activities = _activitiesDirty
-        ? null
-        : await preferences.loadActivities().timeout(timeout);
     List<FavoriteGameRecord>? favorites;
     try {
       favorites = await preferences.loadFavoriteGames().timeout(timeout);
     } on TimeoutException {
       rethrow;
     } catch (_) {
-      // Keep the last successful favorites snapshot on a read failure.
+      if (_personalReloadCommit) rethrow;
+      // During activation tolerate missing legacy guest favorites.
     }
     final search = await preferences.loadSearchHistory().timeout(timeout);
     final recent = await preferences.loadRecentGames().timeout(timeout);
@@ -229,110 +248,67 @@ extension AppIdentityScopeController on AppController {
         .loadDailyRecommendations()
         .timeout(timeout);
     final history = reloadConversations
-        ? await _historyStorage.readProjection()
+        ? await historyStorage.readProjection(stage: staged.add)
         : null;
-    if (epoch != _identityScopeEpoch || _controllerDisposed) return;
+    final publishVotes = _personalReloadCommit
+        ? await votes.readForReload(preferences)
+        : null;
+    return () {
+      if (_controllerDisposed ||
+          providers.read(activeAccountScopeProvider) != scope) {
+        return;
+      }
+      for (final publish in staged) {
+        publish();
+      }
+      publishVotes?.call();
+      _gameGallerySelections = gallery;
 
-    // Publish one snapshot. Widgets can continue reading the previous one
-    // throughout the asynchronous loads.
-    final adoptSkin = identical(previousSkin, _skinShopState);
-    final skin = adoptSkin
-        ? _withSeasonalSkinAutoEquip(savedSkin, DateTime.now())
-        : _skinShopState;
-    _gameGallerySelections = gallery;
-    _skinShopState = skin;
-    _voiceReplyEnabled = voiceReplyAvailable && voiceReply;
-    _assistantMode =
-        mode == AssistantMode.realtimeVoice && !realtimeVoiceAvailable
-        ? AssistantMode.textAndDictation
-        : mode;
-    _gameAnswerMode = gameAnswerMode;
-    _globalAnswerMode = globalAnswerMode;
-    _globalUseCurrentGameKnowledge = useCurrentGame;
-    if (activities != null && !_activitiesDirty) {
-      _activities = latestActivitiesByKind(
-        activities,
-        maxEntries: AppController._maxActivities,
+      _voiceReplyEnabled = voiceReplyAvailable && voiceReply;
+      _assistantMode =
+          mode == AssistantMode.realtimeVoice && !realtimeVoiceAvailable
+          ? AssistantMode.textAndDictation
+          : mode;
+      _gameAnswerMode = gameAnswerMode;
+      _globalAnswerMode = globalAnswerMode;
+      _globalUseCurrentGameKnowledge = useCurrentGame;
+      if (favorites != null) _applyFavoriteRecords(favorites);
+      _searchHistory = search;
+      _recentGameRecords = recent;
+      if (!_dailyRecommendationsDirty) {
+        _dailyRecommendationHistory = recommendations;
+      }
+      final removedLegacyGreetings =
+          history != null && _applyConversationProjection(history);
+      if (reloadConversations) _refreshConversationMetadata();
+      _selectedConversationId = _resolveSelectedConversationId(
+        selection ?? history?.selection ?? _selectedConversationId,
+        syncSelectedGame: !_personalReloadCommit,
       );
-    }
-    if (favorites != null) _applyFavoriteRecords(favorites);
-    _searchHistory = search;
-    _recentGameRecords = recent;
-    if (!_dailyRecommendationsDirty) {
-      _dailyRecommendationHistory = recommendations;
-    }
-    final removedLegacyGreetings =
-        history != null && _applyConversationProjection(history);
-    if (reloadConversations) _refreshConversationMetadata();
-    _selectedConversationId = _resolveSelectedConversationId(
-      selection ?? history?.selection ?? _selectedConversationId,
-      syncSelectedGame: !_personalReloadCommit,
-    );
 
-    if (adoptSkin && !identical(skin, savedSkin)) {
-      try {
-        await preferences.saveSkinShopState(skin).timeout(timeout);
-      } catch (_) {
-        // Keep the seasonal auto-equip when storage is temporarily unavailable.
-      }
-    }
-    if (removedLegacyGreetings) await _persistConversations();
+      if (removedLegacyGreetings) _queueConversationSave();
+    };
   }
 
-  /// Wait before entering a write queue so the reload can drain that queue.
   Future<bool> _awaitPersonalReloadBeforeMutation() async {
-    final epoch = _identityScopeEpoch;
-    final deadline = DateTime.now().add(const Duration(seconds: 15));
-    bool accountAvailable() =>
+    if (_controllerDisposed) return false;
+    final scope = providers.read(activeAccountScopeProvider);
+    return await workspace.awaitMutationsAllowed(scope.epoch) &&
         !_controllerDisposed &&
-        epoch == _identityScopeEpoch &&
-        _identityScopeRequests == 0 &&
-        !_switchingIdentityScope;
-    while (accountAvailable() && _personalReloadWork != null) {
-      final remaining = deadline.difference(DateTime.now());
-      if (remaining <= Duration.zero) return false;
-      try {
-        await _personalReloadWork!.timeout(remaining);
-      } catch (_) {
-        return false;
-      }
-    }
-    return accountAvailable() && !_personalMutationsBlocked;
+        workspace.canMutate(scope.epoch);
   }
 
-  /// Refresh only while editing and streaming have settled. Called after
-  /// PowerSync commits remote rows, never in the middle of a local mutation.
   Future<bool> reloadServicePersonalState({
     bool reloadConversations = true,
   }) async {
     if (!personalDataIdle) return false;
-    final done = Completer<void>();
-    _personalReloadWork = done.future;
-    _personalReloadCommit = true;
     try {
-      await Future.wait([
-        _conversationSaveQueue,
-        _favoriteMutationQueue,
-        _searchHistoryMutationQueue,
-        _recentGamesMutationQueue,
-        _dailyRecommendationSaveQueue,
-        _activitySaveQueue,
-        _preferencesService.drainPersonalWrites(),
-      ]).timeout(const Duration(seconds: 15));
-      if (_switchingIdentityScope || _controllerDisposed) return false;
-      await _reloadIdentityPersonalState(
-        reloadConversations: reloadConversations,
+      return await workspace.reloadIfIdle(
+        hint: ScopeReloadHint(reloadConversations: reloadConversations),
       );
-      if (!_switchingIdentityScope && !_controllerDisposed) {
-        await _gameVotes.reload();
-      }
     } finally {
-      _personalReloadCommit = false;
-      _personalReloadWork = null;
-      done.complete();
       _notifyListeners();
     }
-    return true;
   }
 
   String _providerConversationId(String localId) {
@@ -343,6 +319,52 @@ extension AppIdentityScopeController on AppController {
     final id = version == null ? localId : '$localId:$version';
     return scope == null ? id : 'conversation:personal_v1:$scope:$id';
   }
+}
+
+/// Only the domains awaiting migration participate here.
+final class _LegacyPersonalWork implements ScopedWorkParticipant {
+  _LegacyPersonalWork(this.app);
+  final AppController app;
+  @override
+  String get participantId => 'legacy-personal';
+  @override
+  bool get isIdle =>
+      !app._controllerDisposed &&
+      !app._conversationDirty &&
+      app._conversationWriteOperations == 0 &&
+      !app._selectedConversationDirty &&
+      !app._gameVotes.saving &&
+      !(app._nationalDayList?.saving ?? false) &&
+      updateBlockingReason == null;
+  @override
+  String? get updateBlockingReason =>
+      app._generationStates.values.any((s) => s.isSending) ||
+          app._isListening ||
+          app._startingListening
+      ? '请先结束 AI 回复或语音输入，再安装更新'
+      : null;
+  @override
+  Future<void> abortTransientWork() => app._abortLegacyWork();
+  @override
+  Future<void> drainLocalWrites() async {
+    if (app._switchingIdentityScope) return app._drainLegacyWork();
+    if (app.preparingUpdate) return app._drainLegacyForUpdate();
+    await Future.wait([
+      app._conversationSaveQueue,
+      app._selectedConversationSaveQueue,
+      app._favoriteMutationQueue,
+      app._searchHistoryMutationQueue,
+      app._recentGamesMutationQueue,
+      app._dailyRecommendationSaveQueue,
+      app._preferencesService.drainPersonalWrites(),
+    ]);
+  }
+
+  @override
+  Future<VoidCallback> readForReload(
+    ActiveAccountScope scope,
+    ScopeReloadHint hint,
+  ) => app._readLegacyProjection(scope, hint.reloadConversations);
 }
 
 /// Finish consumption independently from provider cleanup. A subscription may

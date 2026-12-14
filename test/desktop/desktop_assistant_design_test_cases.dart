@@ -112,8 +112,8 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         ),
       );
       addTearDown(controller!.dispose);
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(
           apiKey: 'test-only',
           model: 'gpt-6-sol',
           baseUrl: 'https://test.example/v1',
@@ -196,7 +196,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
             ),
           );
           addTearDown(controller!.dispose);
-          await controller.saveAiApiConfig(
+          await controller.ai.saveAiApiConfig(
             AiApiConfig.defaultOpenAi.copyWith(
               apiKey: 'test-only',
               baseUrl: 'https://models.example.test/v1',
@@ -276,7 +276,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         ),
       );
       addTearDown(controller!.dispose);
-      await controller.saveAiApiConfig(
+      await controller.ai.saveAiApiConfig(
         AiApiConfig.defaultCustom.copyWith(
           name: 'Personal service',
           baseUrl: 'https://example.test/v1',
@@ -284,7 +284,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
           model: 'gpt-6-sol',
         ),
       );
-      await controller.saveAiApiConfig(
+      await controller.ai.saveAiApiConfig(
         AiApiConfig.defaultOpenAi.copyWith(
           apiKey: 'builtin-key',
           model: 'gpt-6-astra',
@@ -302,8 +302,8 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Personal service · gpt-6-sol'));
       await tester.pumpAndSettle();
-      expect(controller.aiApiConfig.name, 'OpenAI');
-      expect(controller.aiApiConfig.apiKey, 'builtin-key');
+      expect(controller.ai.aiApiConfig.name, 'OpenAI');
+      expect(controller.ai.aiApiConfig.apiKey, 'builtin-key');
       expect(find.text('当前服务配置尚未保存为独立方案，请先在 AI 设置中处理，再切换服务。'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -320,8 +320,8 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         ),
       );
       addTearDown(controller!.dispose);
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(
           model: 'gpt-6-astra',
           apiKey: 'test-only',
           baseUrl: 'https://test.example/v1',
@@ -329,7 +329,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       );
       await controller.setAllowSmartSupplement(true, useGlobalMode: true);
       controller.openGlobalAssistant();
-      await controller.refreshAiModels();
+      await controller.ai.refreshAiModels();
       await _mount(tester, controller, const Size(1280, 800));
       await _navigate(tester, 'AI助手');
       final sending = controller.sendPrompt('第一个问题', useGlobalMode: true);
@@ -364,15 +364,15 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(controller.aiApiConfig.model, 'gpt-5.6-sol');
-      final changingEffort = controller.setAiReasoningEffort(
+      expect(controller.ai.aiApiConfig.model, 'gpt-5.6-sol');
+      final changingEffort = controller.ai.setAiReasoningEffort(
         AiReasoningEffort.high,
       );
       // Drain fake-zone completion callbacks before awaiting the queued write.
       await tester.pump();
       await changingEffort;
-      final changingSpeed = controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(responseSpeed: AiResponseSpeed.fast),
+      final changingSpeed = controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(responseSpeed: AiResponseSpeed.fast),
         forNextRun: true,
       );
       await tester.pump();
@@ -496,7 +496,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
     _assistantDesignTest(
       'unconfigured model picker shrinks to its notice at $size',
       (tester) async {
-        await context.controller.saveAiApiConfig(AiApiConfig.defaultOpenAi);
+        await context.controller.ai.saveAiApiConfig(AiApiConfig.defaultOpenAi);
         await _mount(tester, context.controller, size);
         await _navigate(tester, 'AI助手');
         await tester.tap(find.byKey(const ValueKey('assistant-draft')));
@@ -541,8 +541,8 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
   _assistantDesignTest(
     'model picker fits one model without a blank list area',
     (tester) async {
-      await context.controller.saveAiApiConfig(
-        context.controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await context.controller.ai.saveAiApiConfig(
+        context.controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       await _mount(tester, context.controller, const Size(1280, 800));
       await _navigate(tester, 'AI助手');
@@ -577,19 +577,19 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         () => _createController(preferencesService: preferences),
       );
       addTearDown(controller!.dispose);
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-6-astra'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-6-astra'),
       );
       preferences.fail = true;
       await expectLater(
-        controller.setAiModel('gpt-5.6-luna'),
+        controller.ai.setAiModel('gpt-5.6-luna'),
         throwsStateError,
       );
-      expect(controller.aiApiConfig.model, 'gpt-6-astra');
+      expect(controller.ai.aiApiConfig.model, 'gpt-6-astra');
       expect((await preferences.loadAiApiConfig()).model, 'gpt-6-astra');
       preferences.fail = false;
-      await controller.setAiModel('gpt-5.6-luna');
-      expect(controller.aiApiConfig.model, 'gpt-5.6-luna');
+      await controller.ai.setAiModel('gpt-5.6-luna');
+      expect(controller.ai.aiApiConfig.model, 'gpt-5.6-luna');
       expect((await preferences.loadAiApiConfig()).model, 'gpt-5.6-luna');
     },
   );
@@ -597,8 +597,8 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
   _assistantDesignTest(
     'assistant header is explicit and model summary has uniform type',
     (tester) async {
-      await context.controller.saveAiApiConfig(
-        context.controller.aiApiConfig.copyWith(
+      await context.controller.ai.saveAiApiConfig(
+        context.controller.ai.aiApiConfig.copyWith(
           model: 'gpt-6-astra',
           reasoningEffort: AiReasoningEffort.max,
         ),
@@ -935,8 +935,8 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         await tester.binding.setSurfaceSize(size);
         addTearDown(() => tester.binding.setSurfaceSize(null));
         context.controller.openGlobalAssistant();
-        await context.controller.saveAiApiConfig(
-          context.controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+        await context.controller.ai.saveAiApiConfig(
+          context.controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
         );
         await tester.pumpWidget(
           MaterialApp(
@@ -1018,8 +1018,8 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
     await _mount(tester, controller, const Size(1280, 800));
     await _navigate(tester, 'AI助手');
     await tester.runAsync(() async {
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       await controller.sendPrompt('已有对话用于草稿恢复', useGlobalMode: true);
     });

@@ -224,10 +224,10 @@ void main() {
         find.byKey(const ValueKey('mobile-home-activities')),
         findsNothing,
       );
-      expect(controller.unreadActivityCount, 1);
+      expect(controller.activityLog.unreadActivityCount, 1);
       await _openMobileNotifications(tester);
       expect(find.text('发现新版本'), findsOneWidget);
-      expect(controller.unreadActivityCount, 0);
+      expect(controller.activityLog.unreadActivityCount, 0);
       Navigator.of(tester.element(find.text('发现新版本'))).pop();
       await tester.pumpAndSettle();
       await _openMobileProfile(tester);
@@ -643,8 +643,8 @@ void main() {
       expect(find.text('${controller.favoriteCount}'), findsOneWidget);
       expect(find.text('好桌游，让平凡的日子闪闪发光！'), findsNothing);
       await tester.runAsync(() async {
-        await controller.saveAiApiConfig(
-          controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+        await controller.ai.saveAiApiConfig(
+          controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
         );
         controller.openGlobalAssistant();
         await controller.sendPrompt('已有对话用于历史导航', useGlobalMode: true);
@@ -1179,7 +1179,7 @@ void main() {
       expect(find.text('桌游伙伴'), findsNothing);
 
       // English language unifies to Board Game Agent.
-      await controller.setLanguage(AppLanguage.en);
+      await controller.settings.setLanguage(AppLanguage.en);
       await tester.pumpAndSettle();
       expect(find.text('Board Game Agent'), findsOneWidget);
       expect(find.text('Board Game Buddy'), findsNothing);
@@ -1194,7 +1194,7 @@ void main() {
       final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
       await tester.runAsync(controller.reloadGames);
-      await controller.setColorScheme(ColorSchemeOption.warmwoodStudy);
+      await controller.settings.setColorScheme(ColorSchemeOption.warmwoodStudy);
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 

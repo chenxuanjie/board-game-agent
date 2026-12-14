@@ -40,7 +40,7 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
     testWidgets('Spatial sidebar removes only topic at $size', (tester) async {
       final c = context.controller;
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await c.setColorScheme(ColorSchemeOption.spatialCinema);
+      await c.settings.setColorScheme(ColorSchemeOption.spatialCinema);
       await _mountSpatial(tester, c, size);
       if (size.width < 760) {
         await tester.tap(find.byKey(const ValueKey('spatial-open-navigation')));
@@ -102,7 +102,7 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
       (tester) async {
         final c = context.controller;
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        await c.setColorScheme(ColorSchemeOption.spatialCinema);
+        await c.settings.setColorScheme(ColorSchemeOption.spatialCinema);
         await _mountSpatial(tester, c, size);
         expect(find.byIcon(Icons.notifications_none), findsNothing);
         if (size.width < 760) {
@@ -130,7 +130,7 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
           );
           await tester.pumpAndSettle();
           expect(find.byType(DesktopActivityPopup), findsOneWidget);
-          expect(c.unreadActivityCount, 0);
+          expect(c.activityLog.unreadActivityCount, 0);
           await tester.tap(find.byTooltip(c.copy.dialogClose));
           await tester.pumpAndSettle();
         }
@@ -181,7 +181,7 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
       SharedPreferences.setMockInitialValues({});
       final c = context.controller;
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await c.setColorScheme(ColorSchemeOption.spatialCinema);
+      await c.settings.setColorScheme(ColorSchemeOption.spatialCinema);
       await tester.runAsync(() async {
         await c.toggleFavorite(c.games.first);
         await c.recordRecentlyViewed(c.games.first);
@@ -247,7 +247,7 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
       SharedPreferences.setMockInitialValues({});
       final c = context.controller;
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await c.setColorScheme(ColorSchemeOption.spatialCinema);
+      await c.settings.setColorScheme(ColorSchemeOption.spatialCinema);
       await _mountSpatial(tester, c, const Size(1440, 1000));
       await tester.tap(find.byKey(const ValueKey('spatial-menu-games')));
       await tester.pumpAndSettle();
@@ -300,7 +300,7 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     try {
-      await c.setColorScheme(ColorSchemeOption.spatialCinema);
+      await c.settings.setColorScheme(ColorSchemeOption.spatialCinema);
       await _mountSpatial(tester, c, const Size(1920, 1000));
       await tester.tap(find.byKey(const ValueKey('spatial-menu-games')));
       await tester.pumpAndSettle();
@@ -335,7 +335,7 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
     SharedPreferences.setMockInitialValues({});
     final c = context.controller;
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await c.setColorScheme(ColorSchemeOption.spatialCinema);
+    await c.settings.setColorScheme(ColorSchemeOption.spatialCinema);
     await _mountSpatial(tester, c, const Size(1440, 1000));
     await tester.tap(find.byKey(const ValueKey('spatial-menu-games')));
     await tester.pumpAndSettle();
@@ -397,7 +397,7 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       try {
-        await c.setColorScheme(ColorSchemeOption.spatialCinema);
+        await c.settings.setColorScheme(ColorSchemeOption.spatialCinema);
         await _mountSpatial(tester, c, const Size(1440, 1000), native: true);
         expect(find.byType(SpatialScene), findsNothing);
         expect(find.byType(SpatialCapsule), findsNothing);
@@ -489,7 +489,7 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
       SharedPreferences.setMockInitialValues({});
       final c = context.controller;
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await c.setColorScheme(ColorSchemeOption.spatialCinema);
+      await c.settings.setColorScheme(ColorSchemeOption.spatialCinema);
       await _mountSpatial(tester, c, size);
       expect(find.byType(DesktopWorkspace), findsNothing);
       expect(find.byType(SpatialGlass), findsOneWidget);
@@ -569,7 +569,7 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
         SharedPreferences.setMockInitialValues({});
         final c = context.controller;
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        await c.setColorScheme(ColorSchemeOption.spatialCinema);
+        await c.settings.setColorScheme(ColorSchemeOption.spatialCinema);
         await _mountSpatial(tester, c, size);
         final shelf = find.byKey(const ValueKey('spatial-game-shelf'));
         expect(
@@ -644,7 +644,7 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
       SharedPreferences.setMockInitialValues({});
       final c = context.controller;
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await c.setColorScheme(ColorSchemeOption.spatialCinema);
+      await c.settings.setColorScheme(ColorSchemeOption.spatialCinema);
       await _mountSpatial(tester, c, const Size(1440, 1000));
       final glass = find.byType(SpatialGlass);
       final clip = tester.widget<ClipRRect>(
@@ -673,7 +673,7 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
     SharedPreferences.setMockInitialValues({});
     final c = context.controller;
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await c.setColorScheme(ColorSchemeOption.spatialCinema);
+    await c.settings.setColorScheme(ColorSchemeOption.spatialCinema);
     await _mountSpatial(tester, c, const Size(1280, 800), scale: 2);
     await tester.tap(find.byKey(const ValueKey('spatial-menu-settings')));
     await tester.pumpAndSettle();
@@ -693,7 +693,7 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
         );
         addTearDown(c!.dispose);
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        await c.setColorScheme(ColorSchemeOption.spatialCinema);
+        await c.settings.setColorScheme(ColorSchemeOption.spatialCinema);
         final cache = PaintingBinding.instance.imageCache.maximumSizeBytes;
         PaintingBinding.instance.imageCache.maximumSizeBytes =
             512 * 1024 * 1024;

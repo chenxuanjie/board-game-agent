@@ -22,9 +22,11 @@ final class BoardHistoryStorage
   final _encoded = <String, String>{};
 
   @override
-  Future<BoardHistoryProjection?> readProjection() async {
+  Future<BoardHistoryProjection?> readProjection({
+    void Function(void Function())? stage,
+  }) async {
     const timeout = Duration(seconds: 8);
-    final changes = await store.loadChanges().timeout(timeout);
+    final changes = await store.loadChanges(stage: stage).timeout(timeout);
     if (changes != null) {
       return (
         updated: changes.updated,

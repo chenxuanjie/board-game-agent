@@ -26,7 +26,7 @@ extension AppAssistantRunController on AppController {
         contextKey: _conversationIdForContext(
           useGlobalMode: generation.useGlobalMode,
         ),
-        model: (generation.requestConfig ?? _aiApiConfig).model,
+        model: (generation.requestConfig ?? ai.aiApiConfig).model,
       ),
     );
   }
@@ -109,7 +109,7 @@ extension AppAssistantRunController on AppController {
         timestamp: timestamp,
         stageId: stageId,
         contextKey: generation.contextKey,
-        model: (generation.requestConfig ?? _aiApiConfig).model,
+        model: (generation.requestConfig ?? ai.aiApiConfig).model,
       ),
     );
   }
@@ -127,12 +127,12 @@ extension AppAssistantRunController on AppController {
         timestamp: timestamp,
         stageId: 'answering',
         contextKey: generation.contextKey,
-        model: (generation.requestConfig ?? _aiApiConfig).model,
+        model: (generation.requestConfig ?? ai.aiApiConfig).model,
         stageResult: AiStageResult(
           stageId: 'answering',
           scope: const AiKnowledgeScope.general(),
           status: AiStageStatus.answered,
-          model: (generation.requestConfig ?? _aiApiConfig).model,
+          model: (generation.requestConfig ?? ai.aiApiConfig).model,
           startedAt: generation.runStartedAt,
           completedAt: timestamp,
         ),
@@ -176,7 +176,7 @@ extension AppAssistantRunController on AppController {
           type: type,
           timestamp: completedAt,
           contextKey: generation.contextKey,
-          model: (generation.requestConfig ?? _aiApiConfig).model,
+          model: (generation.requestConfig ?? ai.aiApiConfig).model,
         ),
       );
     }
@@ -213,7 +213,8 @@ extension AppAssistantRunController on AppController {
       responseId: terminal.responseId,
       sessionId: terminal.sessionId,
       contextKey: terminal.contextKey ?? conversationId,
-      model: terminal.model ?? (generation.requestConfig ?? _aiApiConfig).model,
+      model:
+          terminal.model ?? (generation.requestConfig ?? ai.aiApiConfig).model,
       startedAt: generation.runStartedAt ?? first.timestamp,
       completedAt: generation.runCompletedAt ?? terminal.timestamp,
       errorCode: terminal.errorCode,

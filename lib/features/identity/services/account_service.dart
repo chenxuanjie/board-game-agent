@@ -1,19 +1,19 @@
 import 'dart:async';
-import 'dart:convert';
-import 'package:crypto/crypto.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/state/workspace_lifecycle.dart';
+import '../state/service_connection_provider.dart';
+import '../../community/state/game_comments_provider.dart';
+import '../../community/state/public_sync_provider.dart';
 import 'package:app_client/app_client.dart';
 import 'package:app_identity/app_identity.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 // Use the existing platform proxy policy instead of an ad-hoc HTTP client.
 import 'package:app_core/http_client.dart';
 import '../../../app/state/app_controller.dart';
 import '../models/service_configuration.dart';
-import '../../community/services/game_comments_service.dart';
 import '../../community/services/board_public_sync.dart';
-import '../../community/services/public_publication.dart';
 import 'saved_login_store.dart';
 import 'service_identity_gateway.dart';
 import 'board_personal_store.dart';
@@ -47,11 +47,32 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
        _browserOrigin = browserOrigin,
        usesWebAccount = browserAccounts ?? kIsWeb,
        supportsSignIn = signInSupported ?? true {
+    connection.bind(
+      web: usesWebAccount,
+      canChange: () =>
+          !isBusy &&
+          !isSignedIn &&
+          !_disposed &&
+          !providers.read(workspaceLifecycleProvider).isPreparingUpdate,
+      setBusy: (busy) {
+        _initializing = busy;
+        if (busy) _setupError = null;
+        if (!_disposed) notifyListeners();
+      },
+      disconnect: _disconnect,
+      connect: () => _connect(restoreSession: false),
+    );
     _controller.configureAccountReactions(requireAccount: true);
   }
 
   static const authenticationTimeout = Duration(seconds: 45);
-  static const serviceOriginKey = 'board_game_agent.app_service.origin.v1';
+  ProviderContainer get providers => _controller.providers;
+  late final connection = providers.read(serviceConnectionProvider.notifier);
+  late final commentController = providers.read(
+    commentsControllerProvider.notifier,
+  );
+  late final publicSync = providers.read(publicSyncProvider.notifier);
+  ProviderSubscription<bool>? _resumeSwitch;
   final AppController _controller;
   final bool usesWebAccount, supportsSignIn;
   final Uri? _browserOrigin;
@@ -63,7 +84,6 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   _personalStoreFactory;
   final Future<void> Function(String?)? _switchScope;
   final SavedLoginStore _savedLogins;
-  ServiceConfiguration? _serviceConfiguration;
   IdentityGateway? _gateway;
   IdentityController? _identity;
   Timer? _verificationTimer;
@@ -76,27 +96,17 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   final _scopeGeneration = WorkspaceGeneration();
   final _loginGeneration = WorkspaceGeneration();
   Future<void> _scopeQueue = Future.value();
-  BoardPersonalStore? _personalStore;
+  BoardPersonalStore? get _personalStore =>
+      providers.read(activeAccountScopeProvider).personalStore;
   AppJsonClient? _businessClient;
-  GameCommentsService? _comments;
-  BoardPublicSync? _publicSync;
-  String? _publicSyncError;
-  final _publicGeneration = WorkspaceGeneration();
   final _statisticsReaders = <String, ServiceGameStatistics>{};
-
-  /// The application shell owns native discovery; public sync never installs.
-  Future<void> Function(Uri, List<PublicPublication>)? onPublications;
-  String? get publicSyncError => _publicSyncError ?? _publicSync?.error;
   final _personalWatchers = <StreamSubscription<dynamic>>[];
   _PersonalRefresh? _personalRefresh;
   bool _personalForeground = true;
   String? get personalSyncError => _personalStore?.syncError;
 
   AppController get controller => _controller;
-  ServiceConfiguration? get serviceConfiguration => _serviceConfiguration;
-  String get serviceAddress => _serviceConfiguration?.origin.origin ?? '';
   IdentityUser? get user => _identity?.user;
-  bool get isConfigured => _serviceConfiguration != null;
   bool get isSignedIn => user != null;
   bool get isOffline =>
       user != null && _identity?.state.trust == IdentityTrust.cached;
@@ -115,14 +125,10 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   String get displayName =>
       _nickname?.isNotEmpty == true ? _nickname! : user?.displayName ?? '账号';
   String? get currentAccountScope =>
-      user == null ? null : _serviceConfiguration!.accountScope(user!.id);
+      user == null ? null : connection.configuration!.accountScope(user!.id);
   String get nicknameKey => user == null
       ? 'mobile_profile_nickname'
       : 'app_service.profile.$currentAccountScope.nickname';
-
-  // These capabilities are not supplied by authentication. Their old NAS
-  // transports are never attached to a new service session.
-  GameCommentsService? get comments => _comments;
 
   Future<String> aiAccessToken() async {
     final gateway = _gateway,
@@ -145,7 +151,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   List<SavedLogin> get savedLogins => _savedLogins.entries
-      .where((e) => e.environment == _serviceConfiguration?.environmentId)
+      .where((e) => e.environment == connection.configuration?.environmentId)
       .toList(growable: false);
   String? _savedLoginError;
   String? get savedLoginError => _savedLoginError;
@@ -178,7 +184,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> initialize() async {
     if (_initializing || _disposed) return;
     if (_identity != null) {
-      if (_serviceConfiguration case final config?) {
+      if (connection.configuration case final config?) {
         _controller.configureApplicationLibrary(config.origin);
       }
       await restore();
@@ -191,15 +197,8 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     }
     notifyListeners();
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final address = usesWebAccount
-          ? (_browserOrigin ?? Uri.base).origin
-          : prefs.getString(serviceOriginKey) ??
-                ServiceConfiguration.defaultUpdateOrigin;
-      if (address.isNotEmpty) {
-        _serviceConfiguration = ServiceConfiguration(Uri.parse(address));
-        await _connect();
-      }
+      await connection.restore(_browserOrigin);
+      if (!_disposed && connection.isConfigured) await _connect();
       _setupError = null;
       unawaited(loadSavedLogins());
     } catch (_) {
@@ -210,29 +209,8 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> configureService(String address) async {
-    if (usesWebAccount) throw StateError('账号服务由当前站点管理');
-    if (isBusy || isSignedIn || _disposed) throw StateError('请先退出账号');
-    final next = ServiceConfiguration(Uri.parse(address.trim()));
-    _initializing = true;
-    notifyListeners();
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (!await prefs.setString(serviceOriginKey, next.origin.origin)) {
-        throw StateError('Service configuration could not be saved');
-      }
-      await _disconnect();
-      _serviceConfiguration = next;
-      _setupError = null;
-      await _connect(restoreSession: false);
-    } finally {
-      _initializing = false;
-      if (!_disposed) notifyListeners();
-    }
-  }
-
   Future<void> _connect({bool restoreSession = true}) async {
-    final config = _serviceConfiguration!;
+    final config = connection.configuration!;
     _controller.configureApplicationLibrary(config.origin);
     IdentityGateway gateway;
     if (_gatewayFactory != null) {
@@ -271,6 +249,14 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
       await gateway.dispose();
       return;
     }
+    final client = _businessClient = AppJsonClient(
+      config.origin,
+      applicationId: ServiceConfiguration.applicationId,
+      client: _httpClientFactory(),
+      baseUri: config.origin.resolve(usesWebAccount ? '/api/' : '/'),
+      maxResponseBytes: 4 * 1024 * 1024,
+      requestTimeout: const Duration(seconds: 20),
+    );
     _gateway = gateway;
     _identity = IdentityController(
       gateway: gateway,
@@ -280,8 +266,22 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     )..addListener(_identityChanged);
     if (restoreSession) await _identity!.initialize();
     _identityChanged();
-    if (_comments == null && _requestedScope == null) _queueScope(null);
+    if (commentController.service == null &&
+        _requestedScope == null &&
+        !_scopeChanging) {
+      _queueScope(null);
+    }
     await _scopeQueue;
+    if (_disposed) return;
+    unawaited(
+      publicSync.connect(
+        client: client,
+        factory: _publicSyncFactory,
+        refreshLibrary: (revision) =>
+            _controller.refreshPublishedLibrary(knownRevision: revision),
+        refreshStatistics: _refreshStatistics,
+      ),
+    );
     _verificationTimer?.cancel();
     _verificationTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (!_disposed && !isBusy && isSignedIn) unawaited(restore());
@@ -291,8 +291,14 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   void _identityChanged() {
     if (_disposed) return;
     final target = currentAccountScope;
+    final gateway = _gateway;
+    final datasetChanged =
+        target != null &&
+        gateway is ServiceIdentityGateway &&
+        gateway.datasetId != null &&
+        gateway.datasetId != _personalStore?.datasetId;
     if (target != _requestedScope ||
-        target != _appliedScope && !_scopeChanging) {
+        (target != _appliedScope || datasetChanged) && !_scopeChanging) {
       _requestedScope = target;
       _queueScope(target);
     }
@@ -306,37 +312,20 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     _scopeError = null;
     _nickname = null;
     _controller.configureAccountReactions(requireAccount: true);
-    final config = _serviceConfiguration;
+    final config = connection.configuration;
     final selectedUser = user;
     final gateway = _gateway;
     _scopeQueue = _scopeQueue.catchError((Object _) {}).then((_) async {
       if (_disposed || !_scopeGeneration.isCurrent(generation)) return;
-      BoardPersonalStore? nextStore;
       try {
-        final oldStore = _personalStore;
-        await _stopPublicSync();
+        if (_deferForUpdate()) return;
         _statisticsReaders.clear();
-        await _comments?.drain();
-        _comments?.dispose();
-        _comments = null;
-        _businessClient?.close();
-        _businessClient = null;
         for (final watcher in _personalWatchers) {
           await watcher.cancel();
         }
         _personalWatchers.clear();
-        await oldStore?.database.disconnect();
-        final client = config == null
-            ? null
-            : AppJsonClient(
-                config.origin,
-                applicationId: ServiceConfiguration.applicationId,
-                client: _httpClientFactory(),
-                baseUri: config.origin.resolve(usesWebAccount ? '/api/' : '/'),
-                maxResponseBytes: 4 * 1024 * 1024,
-                requestTimeout: const Duration(seconds: 20),
-              );
-        _businessClient = client;
+        final client = _businessClient;
+        String? dataset;
         Future<String>? access() =>
             gateway is ServiceIdentityGateway && selectedUser != null
             ? gateway.accessToken(selectedUser.id)
@@ -345,7 +334,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
             gateway is ServiceIdentityGateway &&
             selectedUser != null &&
             client != null) {
-          var dataset = gateway.datasetId;
+          dataset = gateway.datasetId;
           if (dataset == null) {
             final result = await client.request(
               '/v1/datasets',
@@ -355,28 +344,32 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
             dataset =
                 ((result['datasets'] as List).single as Map)['id'] as String;
           }
-          nextStore = await _personalStoreFactory(target, dataset);
         }
-        if (_disposed || !_scopeGeneration.isCurrent(generation)) {
-          await nextStore?.close();
-          nextStore = null;
+        if (_disposed ||
+            !_scopeGeneration.isCurrent(generation) ||
+            _deferForUpdate()) {
           return;
         }
         if (_switchScope != null) {
+          await commentController.drainLocalWrites();
           await _switchScope(target);
         } else {
+          final datasetId = dataset;
           await _controller.switchIdentityScope(
             target,
-            personalStore: nextStore,
+            userId: selectedUser?.id,
+            datasetId: datasetId,
+            isCurrent: () =>
+                !_disposed && _scopeGeneration.isCurrent(generation),
+            openStore: datasetId == null
+                ? null
+                : () => _personalStoreFactory(target!, datasetId),
           );
         }
-        _personalStore = nextStore;
-        _controller.configureAccountAi(target);
-        nextStore = null;
-        await oldStore?.close();
-        _appliedScope = target;
         if (_disposed || !_scopeGeneration.isCurrent(generation)) return;
+        _appliedScope = target;
         _scopeChanging = false;
+        if (_switchScope == null) _controller.ai.configureAccountAi(target);
         bool active() =>
             !_disposed &&
             _scopeGeneration.isCurrent(generation) &&
@@ -390,21 +383,12 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
             : null;
         if (client != null && config != null) {
           final scope = target ?? 'public-${config.environmentId}';
-          _comments = GameCommentsService(
+          commentController.bind(
             client: client,
             scope: scope,
+            userId: selectedUser?.id,
             token: token,
-            uid: selectedUser == null
-                ? ''
-                : sha256
-                      .convert(
-                        utf8.encode(
-                          'board_game_agent.public.v1|${selectedUser.id}',
-                        ),
-                      )
-                      .toString(),
-            isActive: active,
-            writesBlocked: () => _controller.updateInProgress?.call() ?? false,
+            active: active,
             displayName: () => displayName,
           );
           for (final namespace in [
@@ -425,13 +409,12 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
           }
           _controller.configureAccountReactions(
             scope: scope,
-            error: () => publicSyncError,
+            error: () => publicSync.error,
             publicationError: () => personalSyncError,
-            recoverRealtime: retryPublicSync,
+            recoverRealtime: publicSync.retry,
             provider: (namespace) => _statisticsReaders[namespace]!,
           );
         }
-        if (client != null) unawaited(_startPublicSync(client, active));
         if (_personalStore case final store?) {
           store.addListener(() {
             if (active() && identical(_personalStore, store)) notifyListeners();
@@ -480,7 +463,6 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
           );
         }
       } catch (_) {
-        await nextStore?.close();
         if (!_disposed && _scopeGeneration.isCurrent(generation)) {
           _scopeError = '账号数据切换未完成，请重试';
         }
@@ -569,111 +551,38 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     _personalRefresh = null;
   }
 
-  Future<void> _startPublicSync(
-    AppJsonClient client,
-    bool Function() active,
-  ) async {
-    final generation = _publicGeneration.advance();
-    bool valid() =>
-        !_disposed &&
-        _publicGeneration.isCurrent(generation) &&
-        active() &&
-        identical(_businessClient, client);
-    BoardPublicSync? next;
-    try {
-      next = await _publicSyncFactory(
-        client: client,
-        active: valid,
-        onStatusChanged: () {
-          if (valid()) notifyListeners();
-        },
-        refreshPublications: (publications) async {
-          if (!valid()) throw StateError('Public service changed');
-          int? revision;
-          for (final item in publications.where(
-            (item) => item.topic == 'catalog',
-          )) {
-            if (revision == null || item.revision > revision) {
-              revision = item.revision;
-            }
-          }
-          await Future.wait<void>([
-            if (publications.isEmpty || revision != null)
-              _controller.refreshPublishedLibrary(knownRevision: revision),
-            if (onPublications case final handler?)
-              handler(client.origin, publications),
-          ]);
-          if (!valid()) throw StateError('Public service changed');
-        },
-        refresh: (statistics, games) async {
-          if (!valid()) throw StateError('Account changed');
-          if (statistics) {
-            try {
-              await Future.wait(
-                _statisticsReaders.values.map((reader) => reader.synchronize()),
-              );
-            } catch (_) {
-              if (valid()) {
-                _controller.favoriteStatistics.markPublicFailure();
-                _controller.gameVotes.markPublicFailure();
-              }
-              rethrow;
-            }
-            if (!valid()) throw StateError('Public statistics unavailable');
-          }
-          final comments = _comments;
-          if (comments != null) {
-            await comments.initialize();
-            if (!valid()) throw StateError('Account changed');
-            if (comments.pending || comments.error != null) {
-              await comments.synchronize();
-            } else if (games.any(comments.watchedGames.contains)) {
-              await comments.refreshGames(games);
-            }
-            if (!valid() || comments.error != null) {
-              throw StateError('Comments unavailable');
-            }
-          }
-        },
-      );
-      if (!valid()) {
-        await next.close();
-        return;
-      }
-      _publicSyncError = null;
-      _publicSync = next;
-      await next.start();
-    } catch (_) {
-      await next?.close().catchError((Object _) {});
-      if (valid()) {
-        if (identical(_publicSync, next)) _publicSync = null;
-        _publicSyncError = '公共数据实时更新未完成，请重试';
-        notifyListeners();
-      }
+  bool _deferForUpdate() {
+    if (!providers.read(workspaceLifecycleProvider).isPreparingUpdate) {
+      return false;
     }
+    _resumeSwitch ??= providers.listen(
+      workspaceLifecycleProvider.select((s) => s.isPreparingUpdate),
+      (_, locked) {
+        if (locked) return;
+        _resumeSwitch?.close();
+        _resumeSwitch = null;
+        if (!_disposed) _queueScope(_requestedScope);
+      },
+    );
+    return true;
   }
 
-  Future<void> retryPublicSync() async {
-    if (_disposed || _scopeChanging) return;
-    final sync = _publicSync;
-    if (sync != null) {
-      try {
-        _publicSyncError = null;
-        notifyListeners();
-        await sync.setForeground(true);
-      } catch (_) {
-        _publicSyncError = '公共数据实时更新未完成，请重试';
-        if (!_disposed) notifyListeners();
-      }
-    } else if (_businessClient case final client?) {
-      final generation = _scopeGeneration.current;
-      await _startPublicSync(
-        client,
-        () =>
-            !_disposed &&
-            _scopeGeneration.isCurrent(generation) &&
-            !_scopeChanging,
+  Future<void> _refreshStatistics() async {
+    final generation = _scopeGeneration.current;
+    if (!dataScopeReady) throw StateError('Account changing');
+    try {
+      await Future.wait(
+        _statisticsReaders.values.map((reader) => reader.synchronize()),
       );
+    } catch (_) {
+      if (!_disposed && _scopeGeneration.isCurrent(generation)) {
+        _controller.favoriteStatistics.markPublicFailure();
+        _controller.gameVotes.markPublicFailure();
+      }
+      rethrow;
+    }
+    if (_disposed || !_scopeGeneration.isCurrent(generation)) {
+      throw StateError('Account changed');
     }
   }
 
@@ -690,6 +599,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     await _identity!.restore();
+    if (!_disposed && _scopeError == null) _identityChanged();
     await _scopeQueue;
   }
 
@@ -727,7 +637,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
       if (!usesWebAccount) {
         try {
           await _savedLogins.remember(
-            environment: _serviceConfiguration!.environmentId,
+            environment: connection.configuration!.environmentId,
             username: account,
             password: password,
             savePassword: savePassword,
@@ -759,20 +669,8 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     await _scopeQueue;
   }
 
-  /// Confirm only local comment durability; an offline upload is not required.
-  Future<void> drainLocalWrites() async {
-    final generation = _scopeGeneration.current;
-    if (_scopeChanging || _disposed) throw StateError('账号数据正在切换，请稍后重试');
-    await _comments?.drain();
-    if (_scopeChanging ||
-        _disposed ||
-        !_scopeGeneration.isCurrent(generation)) {
-      throw StateError('账号数据正在切换，请稍后重试');
-    }
-  }
-
   Future<void> saveNickname(String nickname) async {
-    if (_controller.updateInProgress?.call() == true) {
+    if (providers.read(workspaceMutationsBlockedProvider)) {
       throw StateError('正在准备安装更新，请稍后重试');
     }
     if (user == null || isBusy || nickname.trim().length > 80) return;
@@ -786,22 +684,16 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> clearConfiguration() async {
-    if (isBusy || isSignedIn) throw StateError('请先退出账号');
-    await _disconnect();
-    if (!await (await SharedPreferences.getInstance()).remove(
-      serviceOriginKey,
-    )) {
-      throw StateError('连接清除失败');
-    }
-    _serviceConfiguration = null;
-    _setupError = null;
-    notifyListeners();
-  }
-
   Future<void> _disconnect() async {
     _stopPersonalRefresh();
-    await _stopPublicSync();
+    _resumeSwitch?.close();
+    _resumeSwitch = null;
+    _scopeGeneration.advance();
+    final shutdown = Future.wait([
+      publicSync.stop(),
+      commentController.disconnect(),
+    ]);
+    shutdown.ignore();
     _verificationTimer?.cancel();
     _identity?.removeListener(_identityChanged);
     _identity?.dispose();
@@ -813,24 +705,14 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
       await watcher.cancel();
     }
     _personalWatchers.clear();
-    await _comments?.drain();
-    _comments?.dispose();
-    _comments = null;
-    _businessClient?.close();
-    _businessClient = null;
-    await _scopeQueue;
-    await _personalStore?.close();
-    _personalStore = null;
-  }
-
-  Future<void> _stopPublicSync() async {
-    _publicGeneration.advance();
-    final sync = _publicSync;
-    _publicSync = null;
-    _publicSyncError = null;
-    // Invalidated callbacks can no longer write. A failed public database close
-    // must not strand identity cleanup or turn login into a public-sync error.
-    await sync?.close().catchError((Object _) {});
+    try {
+      await shutdown;
+      await _scopeQueue;
+    } finally {
+      _businessClient?.close();
+      _businessClient = null;
+      _statisticsReaders.clear();
+    }
   }
 
   @override
@@ -842,30 +724,17 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
         refresh.conversationsPending = true;
         _armPersonalRefresh(refresh);
       }
-      final sync = _publicSync;
-      if (sync != null) {
-        unawaited(sync.setForeground(true).catchError((Object _) {}));
-      } else if (_businessClient case final client?
-          when !_scopeChanging && !_disposed) {
-        final generation = _scopeGeneration.current;
-        unawaited(
-          _startPublicSync(
-            client,
-            () =>
-                !_disposed &&
-                _scopeGeneration.isCurrent(generation) &&
-                !_scopeChanging,
-          ),
-        );
-      }
+      unawaited(publicSync.setForeground(true));
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       _personalForeground = false;
       _personalRefresh?.timer?.cancel();
       _personalRefresh?.timer = null;
-      unawaited(_publicSync?.setForeground(false).catchError((Object _) {}));
+      unawaited(publicSync.setForeground(false));
     }
-    if (state == AppLifecycleState.resumed && !isBusy && isConfigured) {
+    if (state == AppLifecycleState.resumed &&
+        !isBusy &&
+        connection.isConfigured) {
       unawaited(restore());
     }
   }
@@ -897,7 +766,11 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
     _loginGeneration.advance();
     _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
-    unawaited(_disconnect());
+    unawaited(
+      _disconnect().catchError((Object _) {
+        debugPrint('[account] local cleanup failed');
+      }),
+    );
     super.dispose();
   }
 }

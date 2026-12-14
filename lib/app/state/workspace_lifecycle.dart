@@ -195,6 +195,27 @@ abstract interface class ScopedWorkParticipant {
   );
 }
 
+/// Device-wide write queues join the barrier without reading personal rows.
+final class DeviceWriteParticipant implements ScopedWorkParticipant {
+  const DeviceWriteParticipant(this.participantId, this._drain);
+  @override
+  final String participantId;
+  final Future<void> Function() _drain;
+  @override
+  bool get isIdle => true;
+  @override
+  String? get updateBlockingReason => null;
+  @override
+  Future<void> abortTransientWork() async {}
+  @override
+  Future<void> drainLocalWrites() => _drain();
+  @override
+  Future<VoidCallback> readForReload(
+    ActiveAccountScope scope,
+    ScopeReloadHint hint,
+  ) async => () {};
+}
+
 final initialAccountScopeProvider = Provider<ActiveAccountScope>(
   (ref) => ActiveAccountScope.guest(
     preferences: PreferencesService(),
@@ -263,6 +284,7 @@ final class WorkspaceLifecycleCoordinator
     };
   }
 
+  Future<void>? get reloadWork => _reloadCompleter?.future;
   bool get allParticipantsIdle =>
       _participants.values.every((participant) => participant.isIdle);
 
@@ -280,6 +302,8 @@ final class WorkspaceLifecycleCoordinator
     required String? targetScopeKey,
     String? targetDatasetId,
     required Future<ActiveAccountScope> Function(int nextEpoch) openNextScope,
+    bool Function()? isCurrent,
+    Future<void> Function(ActiveAccountScope scope)? activateScope,
     Future<void> Function(ActiveAccountScope scope)? closeScope,
     Duration drainTimeout = defaultDrainTimeout,
   }) {
@@ -320,6 +344,8 @@ final class WorkspaceLifecycleCoordinator
         targetScopeKey: targetScopeKey,
         targetDatasetId: targetDatasetId,
         openNextScope: openNextScope,
+        isCurrent: isCurrent,
+        activateScope: activateScope,
         closeScope: closeScope,
         drainTimeout: drainTimeout,
       ),
@@ -335,6 +361,8 @@ final class WorkspaceLifecycleCoordinator
     required String? targetScopeKey,
     required String? targetDatasetId,
     required Future<ActiveAccountScope> Function(int nextEpoch) openNextScope,
+    bool Function()? isCurrent,
+    Future<void> Function(ActiveAccountScope scope)? activateScope,
     Future<void> Function(ActiveAccountScope scope)? closeScope,
     required Duration drainTimeout,
   }) async {
@@ -374,6 +402,9 @@ final class WorkspaceLifecycleCoordinator
         },
       );
       final store = openedNext.personalStore;
+      if (isCurrent?.call() == false) {
+        throw StateError('Workspace request superseded');
+      }
       if (openedNext.epoch != nextEpoch ||
           openedNext.userId != targetUserId ||
           openedNext.scopeKey != targetScopeKey ||
@@ -408,10 +439,14 @@ final class WorkspaceLifecycleCoordinator
         pendingTargetUserId: state.pendingTargetUserId,
         pendingTargetScopeKey: state.pendingTargetScopeKey,
       );
+      final committed = openedNext;
       openedNext = null;
-
-      if (store == null || !identical(previousScope.personalStore, store)) {
-        await _closeScope(previousScope, closeScope).timeout(drainTimeout);
+      try {
+        await activateScope?.call(committed).timeout(drainTimeout);
+      } finally {
+        if (store == null || !identical(previousScope.personalStore, store)) {
+          await _closeScope(previousScope, closeScope).timeout(drainTimeout);
+        }
       }
 
       if (ref.mounted &&

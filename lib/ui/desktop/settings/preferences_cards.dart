@@ -52,7 +52,7 @@ class _GeneralCard extends StatelessWidget {
               '启动应用时自动检查当前平台的新版本',
               'Automatically check for updates on startup',
             ),
-            value: controller.checkForUpdates,
+            value: controller.settings.checkForUpdates,
             onChanged: saving ? null : onStartupUpdates,
           ),
         SettingsSwitchRow(
@@ -154,8 +154,8 @@ class _SkinShopCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppCopy copy = controller.copy;
     final SettingsKitStyle style = SettingsKitScope.of(context);
-    final bool hasSeasonalFree = controller.hasActiveSeasonalFreeSkin();
-    final bool canClaimFree = controller.canClaimFreeSkin;
+    final bool hasSeasonalFree = controller.skins.hasActiveSeasonalFreeSkin();
+    final bool canClaimFree = controller.skins.canClaimFreeSkin;
     return SettingsGroupCard(
       key: ValueKey<String>(
         'desktop-settings-card-${copy.localized('皮肤商店', 'Skin Shop')}',
@@ -170,8 +170,8 @@ class _SkinShopCard extends StatelessWidget {
                 : canClaimFree
                 ? copy.localized('首款免费', '1 Free Pick')
                 : copy.localized(
-                    '${controller.skinCoins} 金币',
-                    '${controller.skinCoins} coins',
+                    '${controller.skins.skinCoins} 金币',
+                    '${controller.skins.skinCoins} coins',
                   ),
             tone: hasSeasonalFree || canClaimFree
                 ? SettingsStatusTone.success

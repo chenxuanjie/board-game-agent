@@ -240,8 +240,8 @@ void main() {
             timestamp: DateTime(2026),
           ),
         ];
-        await controller.saveAiApiConfig(
-          controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+        await controller.ai.saveAiApiConfig(
+          controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
         );
         await _mount(
           tester,
@@ -513,13 +513,13 @@ void main() {
   ) async {
     final ai = _ModelDiscoveryAi();
     final controller = _Controller(_Speech(), ai: ai);
-    controller.configureAccountAi('user-a');
+    controller.ai.configureAccountAi('user-a');
     expect(ai.requests, hasLength(1));
     await _mount(tester, controller, desktop: true);
     expect(ai.requests, hasLength(1));
     ai.requests.single.completeError(StateError('offline'));
     await tester.pumpAndSettle();
-    expect(controller.availableAiModels, hasLength(1));
+    expect(controller.ai.availableAiModels, hasLength(1));
     await tester.tap(find.byKey(const ValueKey('desktop-model-selector')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -529,7 +529,7 @@ void main() {
       AiModel(id: 'gpt-6.1-sol'),
     ]);
     await tester.pumpAndSettle();
-    expect(controller.hasLoadedAiModelCatalog, isTrue);
+    expect(controller.ai.hasLoadedAiModelCatalog, isTrue);
     expect(
       find.byKey(const ValueKey('desktop-model-option-gpt-5.6')),
       findsOneWidget,

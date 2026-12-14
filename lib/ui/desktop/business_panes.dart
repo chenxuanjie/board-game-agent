@@ -1,3 +1,5 @@
+import 'package:board_game_agent/ui/shared/workspace_consumer.dart';
+import 'package:board_game_agent/features/activities/state/activities_provider.dart';
 import 'dart:async';
 import 'dart:math' as math;
 

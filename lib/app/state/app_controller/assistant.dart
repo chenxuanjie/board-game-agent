@@ -591,7 +591,7 @@ extension AppAssistantController on AppController {
       return false;
     }
     _lastPromptSaveError = null;
-    final AiApiConfig requestConfig = _aiApiConfig;
+    final AiApiConfig requestConfig = ai.aiApiConfig;
     final GameInfo game = useGlobalMode ? selectedGame : assistantGame;
     final bool useCurrentGameKnowledge = useGlobalMode
         ? globalUseCurrentGameKnowledge
@@ -608,10 +608,12 @@ extension AppAssistantController on AppController {
         AiModelIssue.modelNotAllowed => copy.aiApiModelNotAllowed,
         AiModelIssue.unsupportedEffort => copy.aiApiReasoningUnsupported,
       };
-      _aiConnectivityStatus = ConnectivityStatus(
-        state: ConnectivityState.failure,
-        message: notice,
-        checkedAt: DateTime.now(),
+      ai.reportStatus(
+        ConnectivityStatus(
+          state: ConnectivityState.failure,
+          message: notice,
+          checkedAt: DateTime.now(),
+        ),
       );
       _recordActivity(
         kind: AppActivityKind.aiFailed,
@@ -719,6 +721,7 @@ extension AppAssistantController on AppController {
 
     BoardGameAiAnswer? finalAnswer;
     bool promptCommitted = false;
+    final replyCopy = copy;
     void finishStoppedReply() {
       _finishRunPresentation(generation, AiRunStatus.cancelled);
       final draft = _messageById(messages, draftId);
@@ -727,7 +730,7 @@ extension AppAssistantController on AppController {
         draft,
         promptCommitted: promptCommitted,
         prompt: trimmed,
-        copy: copy,
+        copy: replyCopy,
         answer: finalAnswer,
       );
       if (reply == null) {

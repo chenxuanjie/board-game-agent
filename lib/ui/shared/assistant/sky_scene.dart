@@ -1,3 +1,6 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:board_game_agent/ui/shared/workspace_consumer.dart';
+import 'package:board_game_agent/features/skins/state/skin_shop_provider.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -66,11 +69,15 @@ class AssistantBackdrop extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: controller,
+  Widget build(BuildContext context) => WorkspaceConsumer(
+    container: controller.providers,
     child: Builder(builder: builder),
-    builder: (context, child) {
-      final id = controller.equippedSkinIdFor(SkinSlot.workspaceBackdrop);
+    builder: (context, ref, child) {
+      final id = ref.watch(
+        skinShopProvider.select(
+          (s) => s.equippedIdFor(SkinSlot.workspaceBackdrop),
+        ),
+      );
       if (MediaQuery.highContrastOf(context)) return child!;
       final Widget scene;
       if (id == SkinShopCatalog.sunlitPoolId) {

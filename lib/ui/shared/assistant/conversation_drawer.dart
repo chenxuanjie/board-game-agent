@@ -1,3 +1,6 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:board_game_agent/ui/shared/workspace_consumer.dart';
+import 'package:board_game_agent/features/assistant/state/ai_config_provider.dart';
 import 'package:app_ai_assistant/app_ai_assistant.dart'
     show
         AssistantHistoryView,
@@ -164,12 +167,14 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: Listenable.merge([
+  Widget build(BuildContext context) => WorkspaceConsumer(
+    container: widget.controller.providers,
+    listenable: Listenable.merge([
       widget.controller,
       widget.controller.assistantSession,
     ]),
-    builder: (context, _) {
+    builder: (context, ref, _) {
+      ref.watch(aiConfigProvider.select((s) => s.config.name));
       final controller = widget.controller;
       final copy = controller.copy;
       final palette = AppPalette.of(context);
@@ -193,7 +198,7 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
       }
 
       final docked = widget.persistent;
-      final configured = controller.aiApiConfig.isConfigured;
+      final configured = controller.ai.aiApiConfig.isConfigured;
       final gameNames = {
         for (final game in controller.games) game.id: game.title,
       };
@@ -230,7 +235,7 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
             ? (id) => ValueKey('desktop-conversation-group-$id')
             : null,
         status: configured
-            ? controller.aiApiConfig.name
+            ? controller.ai.aiApiConfig.name
             : copy.localized('尚未配置 AI 服务', 'AI service not configured'),
         statusColor: configured ? palette.success : palette.textSecondary,
         title: (chat) => chat.title,

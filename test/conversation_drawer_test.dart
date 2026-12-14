@@ -141,13 +141,13 @@ void main() {
       final controller = _buildController(store);
       addTearDown(controller.dispose);
       await tester.runAsync(controller.initialize);
-      await controller.equipSkin(
+      await controller.skins.equipSkin(
         SkinSlot.composer,
         SkinShopCatalog.composerDefaultId,
       );
       controller.openGlobalAssistant();
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       await _mount(
         tester,
@@ -228,8 +228,8 @@ void main() {
           expect(tester.widget<TextField>(field).controller!.text, '空白页的草稿');
         }
         expect(store.writes, 0);
-        await controller.saveAiApiConfig(
-          controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+        await controller.ai.saveAiApiConfig(
+          controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
         );
         await tester.pumpAndSettle();
         await tester.tap(
@@ -294,7 +294,7 @@ void main() {
         final controller = _buildController(store);
         addTearDown(controller.dispose);
         await tester.runAsync(controller.initialize);
-        await controller.equipSkin(
+        await controller.skins.equipSkin(
           SkinSlot.composer,
           SkinShopCatalog.composerDefaultId,
         );
@@ -690,8 +690,8 @@ void main() {
       controller.openGameAssistant('puerto-rico');
       final legacy = controller.selectedConversationId!;
       final first = await controller.createConversation(useGlobalMode: false);
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       final response = controller.sendPrompt('建筑如何计分？');
       await ai.started.future;
@@ -785,8 +785,8 @@ void main() {
         unawaited(ai.events.close());
       });
       controller.openGlobalAssistant();
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       final source = controller.selectedConversationId!;
       final run = controller.sendPrompt('保存期间切换', useGlobalMode: true);
@@ -826,8 +826,8 @@ void main() {
         addTearDown(controller.dispose);
         addTearDown(ai.events.close);
         controller.openGlobalAssistant();
-        await controller.saveAiApiConfig(
-          controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+        await controller.ai.saveAiApiConfig(
+          controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
         );
         final source = controller.selectedConversationId!;
         String? target;
@@ -878,8 +878,8 @@ void main() {
     final controller = await _controller(store, ai: ai, tts: tts);
     addTearDown(controller.dispose);
     controller.openGlobalAssistant();
-    await controller.saveAiApiConfig(
-      controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+    await controller.ai.saveAiApiConfig(
+      controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
     );
     final first = controller.selectedConversationId!;
     final a = controller.sendPrompt('问题一', useGlobalMode: true);
@@ -925,8 +925,8 @@ void main() {
     final ai = _SessionStreams();
     final controller = await _controller(MemoryConversationStore(), ai: ai);
     controller.openGlobalAssistant();
-    await controller.saveAiApiConfig(
-      controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+    await controller.ai.saveAiApiConfig(
+      controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
     );
     final first = controller.sendPrompt('后台问题', useGlobalMode: true);
     await tester.pump();
@@ -952,8 +952,8 @@ void main() {
       controller.openGlobalAssistant();
       final first = controller.selectedConversationId!;
       final current = await controller.createConversation(useGlobalMode: true);
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       store.fail = true;
       await expectLater(controller.deleteConversation(first), throwsStateError);
@@ -997,8 +997,8 @@ void main() {
       final controller = await _controller(store, ai: ai);
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       final send = controller.sendPrompt('保存故障时保留回答', useGlobalMode: true);
       await ai.started.future;
@@ -1119,8 +1119,8 @@ void main() {
       final controller = await _controller(MemoryConversationStore(), ai: ai);
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       String? clipboard;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -1169,8 +1169,8 @@ void main() {
       final controller = await _controller(store, ai: ai);
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       await _mount(tester, controller, const Size(390, 844));
       final response = controller.sendPrompt('  取消回归  ', useGlobalMode: true);
@@ -1217,8 +1217,8 @@ void main() {
       );
       final controller = await _controller(MemoryConversationStore(), ai: ai);
       addTearDown(controller.dispose);
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       final response = controller.sendPrompt('取消回归', useGlobalMode: true);
       var finished = false;
@@ -1260,8 +1260,8 @@ void main() {
       );
       final controller = await _controller(MemoryConversationStore(), ai: ai);
       addTearDown(controller.dispose);
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       var finished = false;
       final response = controller.sendPrompt('完成回归', useGlobalMode: true);
@@ -1406,7 +1406,7 @@ void main() {
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
       controller.openGameAssistant('puerto-rico');
-      await controller.setLanguage(AppLanguage.en);
+      await controller.settings.setLanguage(AppLanguage.en);
       await _mount(tester, controller, size, desktop: true, textScale: 1.5);
       final trigger = find.byKey(
         const ValueKey('assistant-conversations-trigger'),
@@ -1458,7 +1458,7 @@ void main() {
       controller.openGlobalAssistant();
       await _submitQuestion(controller, useGlobalMode: true);
       final globalChat = controller.selectedConversationId!;
-      await controller.setLanguage(AppLanguage.en);
+      await controller.settings.setLanguage(AppLanguage.en);
       await _mount(tester, controller, const Size(1440, 900), desktop: true);
       final sidebar = find.byKey(
         const ValueKey('desktop-conversation-sidebar'),
@@ -1648,11 +1648,11 @@ void main() {
       final controller = (await tester.runAsync(() async {
         final controller = await _controller(store);
         await controller.initialize();
-        await controller.equipSkin(
+        await controller.skins.equipSkin(
           SkinSlot.composer,
           SkinShopCatalog.composerDefaultId,
         );
-        await controller.setLanguage(AppLanguage.en);
+        await controller.settings.setLanguage(AppLanguage.en);
         return controller;
       }))!;
       addTearDown(controller.dispose);
@@ -1799,10 +1799,10 @@ void main() {
       final controller = (await tester.runAsync(() async {
         final controller = await _controller(store);
         await controller.initialize();
-        await controller.saveAiApiConfig(
-          controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+        await controller.ai.saveAiApiConfig(
+          controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
         );
-        await controller.equipSkin(
+        await controller.skins.equipSkin(
           SkinSlot.composer,
           SkinShopCatalog.composerDefaultId,
         );
@@ -1897,7 +1897,8 @@ void main() {
 
       // Verify dark Spatial Cinema palette contrast & high-contrast model pill.
       await tester.runAsync(
-        () => controller.setColorScheme(ColorSchemeOption.spatialCinema),
+        () =>
+            controller.settings.setColorScheme(ColorSchemeOption.spatialCinema),
       );
       await tester.pumpWidget(
         MaterialApp(
@@ -1932,17 +1933,17 @@ void main() {
 
       // Verify decorated skins (Fireside & FrostSnow) keep safe inner padding.
       await tester.runAsync(
-        () => controller.unlockSkin(SkinShopCatalog.composerFiresideId),
+        () => controller.skins.unlockSkin(SkinShopCatalog.composerFiresideId),
       );
       for (final skinId in [
         SkinShopCatalog.composerFiresideId,
         SkinShopCatalog.composerFrostSnowId,
       ]) {
         await tester.runAsync(
-          () => controller.equipSkin(SkinSlot.composer, skinId),
+          () => controller.skins.equipSkin(SkinSlot.composer, skinId),
         );
         await tester.pumpAndSettle();
-        expect(controller.equippedSkinIdFor(SkinSlot.composer), skinId);
+        expect(controller.skins.equippedSkinIdFor(SkinSlot.composer), skinId);
         final box = tester.getRect(
           find.byKey(const ValueKey('desktop-composer-box')),
         );
@@ -1962,9 +1963,9 @@ void main() {
       final controller = await _controller(MemoryConversationStore());
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
-      await controller.setLanguage(language);
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await controller.settings.setLanguage(language);
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       await _mount(tester, controller, const Size(390, 844));
       await _capture(tester, 'assistant-compact-${language.name}');
@@ -2007,7 +2008,7 @@ void main() {
         find.byKey(const ValueKey('desktop-reasoning-option-high')),
       );
       await tester.pumpAndSettle();
-      expect(controller.aiApiConfig.reasoningEffort, AiReasoningEffort.high);
+      expect(controller.ai.aiApiConfig.reasoningEffort, AiReasoningEffort.high);
       await tester.ensureVisible(
         find.byKey(const ValueKey('assistant-service-tier-fast')),
       );
@@ -2015,7 +2016,7 @@ void main() {
         find.byKey(const ValueKey('assistant-service-tier-fast')),
       );
       await tester.pumpAndSettle();
-      expect(controller.aiApiConfig.responseSpeed, AiResponseSpeed.fast);
+      expect(controller.ai.aiApiConfig.responseSpeed, AiResponseSpeed.fast);
       tester.view.viewInsets = FakeViewPadding(
         bottom: 300 * tester.view.devicePixelRatio,
       );
@@ -2040,8 +2041,8 @@ void main() {
       final controller = await _controller(MemoryConversationStore(), ai: ai);
       addTearDown(controller.dispose);
       controller.openGlobalAssistant();
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       await _mount(tester, controller, const Size(390, 844));
       await tester.enterText(
@@ -2198,8 +2199,8 @@ Future<void> _submitQuestion(
   AppController controller, {
   bool useGlobalMode = false,
 }) async {
-  await controller.saveAiApiConfig(
-    controller.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+  await controller.ai.saveAiApiConfig(
+    controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
   );
   await controller.sendPrompt('已发送的问题', useGlobalMode: useGlobalMode);
 }

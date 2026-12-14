@@ -152,17 +152,9 @@ extension AppServiceStatusController on AppController {
 
   Future<void> _refreshServiceStatuses() async {
     final identityEpoch = _identityScopeEpoch;
-    final DateTime startedAt = DateTime.now();
-    _aiConnectivityStatus = ConnectivityStatus(
-      state: ConnectivityState.loading,
-      message: '正在检查 AI 服务',
-      checkedAt: startedAt,
-    );
-    _notifyListeners();
-
     try {
       await Future.wait<void>(<Future<void>>[
-        refreshAiServiceStatus(),
+        ai.refreshAiServiceStatus(),
         refreshAssetAccessStatus(),
       ]);
       _recordActivity(
@@ -170,7 +162,7 @@ extension AppServiceStatusController on AppController {
         kind: AppActivityKind.serviceRefresh,
         title: copy.activityServiceRefreshTitle,
         message: copy.activityServiceRefreshMessage(
-          _aiConnectivityStatus.message,
+          ai.aiConnectivityStatus.message,
           _assetConnectivityStatus.message,
         ),
       );
@@ -183,131 +175,6 @@ extension AppServiceStatusController on AppController {
       );
       rethrow;
     }
-  }
-
-  /// Refreshes the AI endpoint without also probing resource sources.
-  ///
-  /// This is the shared settings boundary for `/models` discovery and the
-  /// optional chat-path health check. Platform-specific settings UIs should
-  /// call this method instead of rebuilding the provider protocol themselves.
-  Future<void> refreshAiServiceStatus({
-    void Function(AiServiceCheckStage stage)? onStage,
-  }) {
-    final Future<void>? active = _aiServiceStatusRefreshFuture;
-    if (active != null) {
-      return active;
-    }
-    final int generation = ++_aiServiceStatusGeneration;
-    _aiConnectivityStatus = ConnectivityStatus(
-      state: ConnectivityState.loading,
-      message: copy.localized(
-        '正在获取模型列表（/models）',
-        'Fetching model list (/models)',
-      ),
-      checkedAt: DateTime.now(),
-    );
-    onStage?.call(AiServiceCheckStage.models);
-    _notifyListeners();
-    final Future<void> future = _refreshAiServiceStatus(
-      generation: generation,
-      onStage: onStage,
-    );
-    _aiServiceStatusRefreshFuture = future;
-    future
-        .whenComplete(() {
-          if (identical(_aiServiceStatusRefreshFuture, future)) {
-            _aiServiceStatusRefreshFuture = null;
-          }
-        })
-        .catchError((Object _) {});
-    return future;
-  }
-
-  Future<void> _refreshAiServiceStatus({
-    required int generation,
-    void Function(AiServiceCheckStage stage)? onStage,
-  }) async {
-    final AiApiConfig config = _aiApiConfig;
-    if (!config.isConfigured ||
-        (config.accountService && !accountAiAvailable)) {
-      _modelCatalog.reset();
-      _aiConnectivityStatus = ConnectivityStatus(
-        state: ConnectivityState.failure,
-        message: config.accountService ? '请登录后使用 Loomex' : '未配置 AI 服务',
-        checkedAt: DateTime.now(),
-      );
-      _notifyListeners();
-      return;
-    }
-
-    try {
-      final List<AiModel> models = await refreshAiModels();
-      if (generation != _aiServiceStatusGeneration) return;
-      if (models.isEmpty) {
-        _aiConnectivityStatus = ConnectivityStatus(
-          state: ConnectivityState.failure,
-          message: copy.aiApiModelsEmpty,
-          checkedAt: DateTime.now(),
-        );
-      } else if (!hasSelectedAiModel) {
-        _aiConnectivityStatus = ConnectivityStatus(
-          state: ConnectivityState.warning,
-          message: copy.localized(
-            '接口可用，请选择模型',
-            'Endpoint available; select a model',
-          ),
-          checkedAt: DateTime.now(),
-        );
-      } else if (!selectedAiModelResolution.isUsable) {
-        _aiConnectivityStatus = ConnectivityStatus(
-          state: ConnectivityState.failure,
-          message:
-              selectedAiModelResolution.issue == AiModelIssue.unsupportedEffort
-              ? copy.aiApiReasoningUnsupported
-              : copy.aiApiModelNotAllowed,
-          checkedAt: DateTime.now(),
-        );
-      } else {
-        _aiConnectivityStatus = ConnectivityStatus(
-          state: ConnectivityState.loading,
-          message: copy.localized(
-            '正在探测 Chat Completions（不含推理强度和 Fast）',
-            'Probing Chat Completions (without effort or Fast)',
-          ),
-          checkedAt: DateTime.now(),
-        );
-        onStage?.call(AiServiceCheckStage.chatProbe);
-        _notifyListeners();
-        final AiHealthResult health = await _aiService.checkConnection(config);
-        if (generation != _aiServiceStatusGeneration) return;
-        _aiConnectivityStatus = ConnectivityStatus(
-          state: health.success
-              ? ConnectivityState.success
-              : ConnectivityState.failure,
-          message: health.success
-              ? copy.localized(
-                  'Chat Completions 可连接；推理强度与 Fast 未验证',
-                  'Chat Completions connected; effort and Fast unverified',
-                )
-              : copy.localized(
-                  'Chat Completions 探测失败: ${_safeStatusError(health.message)}',
-                  'Chat Completions probe failed: ${_safeStatusError(health.message)}',
-                ),
-          checkedAt: DateTime.now(),
-        );
-      }
-    } catch (error) {
-      if (generation != _aiServiceStatusGeneration) return;
-      _aiConnectivityStatus = ConnectivityStatus(
-        state: ConnectivityState.failure,
-        message: copy.localized(
-          'AI 服务失败: ${_safeStatusError(error)}',
-          'AI service failed: ${_safeStatusError(error)}',
-        ),
-        checkedAt: DateTime.now(),
-      );
-    }
-    if (generation == _aiServiceStatusGeneration) _notifyListeners();
   }
 
   String _safeStatusError(Object error) {

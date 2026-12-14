@@ -229,7 +229,7 @@ AgentToolDispatcher bindAppAgentTools({
       if (game == null) {
         return const AgentToolResult.failure('game_not_found_or_ambiguous');
       }
-      final comments = account.comments;
+      final comments = account.commentController.service;
       if (comments == null) {
         return const AgentToolResult.failure('comments_unavailable');
       }
@@ -351,7 +351,7 @@ AgentToolDispatcher bindAppAgentTools({
               )) {
             return const AgentToolResult.failure('user_authorization_required');
           }
-          final comments = account.comments;
+          final comments = account.commentController.service;
           if ((kind == AppWriteKind.comment ||
                   kind == AppWriteKind.deleteComment) &&
               comments?.canWrite != true) {
@@ -437,7 +437,8 @@ AgentToolDispatcher bindAppAgentTools({
             ),
             AppWriteKind.comment ||
             AppWriteKind.deleteComment => await () async {
-              if (!identical(comments, account.comments) || !canSave()) {
+              if (!identical(comments, account.commentController.service) ||
+                  !canSave()) {
                 return (false, 'cancelled');
               }
               final key = sha256

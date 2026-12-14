@@ -23,10 +23,12 @@ class DesktopActivityPopupState extends State<DesktopActivityPopup> {
   Widget build(BuildContext context) {
     final AppPalette palette = AppPalette.of(context);
     final AppCopy copy = widget.controller.copy;
-    return AnimatedBuilder(
-      animation: widget.controller,
-      builder: (BuildContext context, Widget? child) {
-        final List<AppActivity> activities = widget.controller.activities
+    return WorkspaceConsumer(
+      container: widget.controller.providers,
+      builder: (context, ref, child) {
+        final List<AppActivity> activities = ref
+            .watch(activitiesProvider)
+            .items
             .map(widget.controller.resolveActivityTarget)
             .toList(growable: false);
         return LayoutBuilder(

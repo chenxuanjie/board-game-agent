@@ -26,7 +26,9 @@ void main() {
           savedLoginStorage: MemoryStorage(),
           switchScope: (_) async {},
         );
-        await service.configureService('https://service.example.test');
+        await service.connection.configureService(
+          'https://service.example.test',
+        );
       });
       addTearDown(service.dispose);
       await tester.pumpWidget(

@@ -147,14 +147,14 @@ class _Fixture {
     conversationStore: _Conversations(),
   );
   late final service = SettingsTransferService(
-    controller: app,
+    aiSettings: app.ai,
     webDav: dav,
     journal: journal,
   );
   Future<void> setup() async {
     await dav.load();
     app.configureApplicationLibrary(Uri.parse('https://service.example.test'));
-    await app.saveAiApiConfig(_oldAi);
+    await app.ai.saveAiApiConfig(_oldAi);
   }
 
   void dispose() {
@@ -421,7 +421,7 @@ void main() {
           dav: scope == ConfigurationScope.ai ? null : _newDav,
         );
         expect(
-          f.app.aiApiConfig.baseUrl,
+          f.app.ai.aiApiConfig.baseUrl,
           scope == ConfigurationScope.webDav ? _oldAi.baseUrl : _newAi.baseUrl,
         );
         expect(
@@ -448,7 +448,7 @@ void main() {
         f.service.apply(ai: _newAi, dav: _newDav),
         throwsA(isA<ConfigurationTransferException>()),
       );
-      expect(f.app.aiApiConfig.toMap(), _oldAi.toMap());
+      expect(f.app.ai.aiApiConfig.toMap(), _oldAi.toMap());
       expect(f.preferences.ai.toMap(), _oldAi.toMap());
       expect(f.dav.saved.mode, _oldDav.mode);
       expect(f.store.value.baseUrl, _oldDav.baseUrl);
@@ -470,7 +470,7 @@ void main() {
       expect(f.journal.value!['committed'], isTrue);
       f.journal.failClear = false;
       await f.service.recover();
-      expect(f.app.aiApiConfig.toMap(), _newAi.toMap());
+      expect(f.app.ai.aiApiConfig.toMap(), _newAi.toMap());
       expect(f.dav.saved.baseUrl, _newDav.baseUrl);
       expect(f.journal.value, isNull);
     },
@@ -492,10 +492,10 @@ void main() {
           'password': _oldDav.password,
         },
       };
-      await f.app.saveAiApiConfig(_newAi);
+      await f.app.ai.saveAiApiConfig(_newAi);
       await f.dav.saveConfiguration(_newDav);
       await f.service.recover();
-      expect(f.app.aiApiConfig.toMap(), _oldAi.toMap());
+      expect(f.app.ai.aiApiConfig.toMap(), _oldAi.toMap());
       expect(f.dav.saved.baseUrl, _oldDav.baseUrl);
       expect(f.dav.saved.mode, _oldDav.mode);
       expect(f.journal.value, isNull);
@@ -529,7 +529,7 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('transfer-recognize')));
       await tester.pumpAndSettle();
-      expect(f.app.aiApiConfig.toMap(), _oldAi.toMap());
+      expect(f.app.ai.aiApiConfig.toMap(), _oldAi.toMap());
       expect(
         tester
             .widget<TextField>(find.byKey(const ValueKey('transfer-ai-apiKey')))
@@ -544,7 +544,7 @@ void main() {
       await tester.ensureVisible(apply);
       await tester.tap(apply);
       await tester.pumpAndSettle();
-      expect(f.app.aiApiConfig.toMap(), _newAi.toMap());
+      expect(f.app.ai.aiApiConfig.toMap(), _newAi.toMap());
       expect(f.dav.saved.baseUrl, _oldDav.baseUrl);
       expect(f.tester.calls, 0);
       expect(tester.takeException(), isNull);
@@ -667,7 +667,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('transfer-apply')), findsNothing);
-      expect(f.app.aiApiConfig.toMap(), _oldAi.toMap());
+      expect(f.app.ai.aiApiConfig.toMap(), _oldAi.toMap());
       expect(f.tester.calls, 0);
     },
   );

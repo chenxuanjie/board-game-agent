@@ -253,14 +253,14 @@ void main() {
     testWidgets('model picker stays compact and updates effort at $size', (
       tester,
     ) async {
-      await controller.saveAiApiConfig(
-        controller.aiApiConfig.copyWith(
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(
           apiKey: 'test-key',
           model: 'gpt-6-astra',
           reasoningEffort: AiReasoningEffort.max,
         ),
       );
-      await controller.refreshAiModels();
+      await controller.ai.refreshAiModels();
       await _mount(tester, controller, size);
       await _navigate(tester, 'AI助手');
       await tester.tap(find.byKey(const ValueKey('assistant-draft')));
@@ -296,7 +296,7 @@ void main() {
         find.byKey(const ValueKey<String>('desktop-model-option-gpt-5.6-sol')),
       );
       await tester.pumpAndSettle();
-      expect(controller.aiApiConfig.model, 'gpt-5.6-sol');
+      expect(controller.ai.aiApiConfig.model, 'gpt-5.6-sol');
       expect(
         find.byKey(const ValueKey<String>('desktop-reasoning-option-none')),
         findsNothing,
@@ -312,13 +312,13 @@ void main() {
         find.byKey(const ValueKey<String>('desktop-reasoning-option-high')),
       );
       await tester.pumpAndSettle();
-      expect(controller.aiApiConfig.reasoningEffort, AiReasoningEffort.high);
+      expect(controller.ai.aiApiConfig.reasoningEffort, AiReasoningEffort.high);
       expect(panel, findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('assistant-service-tier-fast')),
       );
       await tester.pumpAndSettle();
-      expect(controller.aiApiConfig.responseSpeed, AiResponseSpeed.fast);
+      expect(controller.ai.aiApiConfig.responseSpeed, AiResponseSpeed.fast);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(panel, findsNothing);
@@ -475,6 +475,14 @@ Future<AppController> _createController({
 }
 
 class _InMemoryPreferencesService extends PreferencesService {
+  AppLanguage _language = AppLanguage.zhHans;
+  @override
+  Future<void> saveLanguage(AppLanguage value) async {
+    _language = value;
+  }
+
+  @override
+  Future<AppLanguage> loadLanguage() async => _language;
   final gallerySelections = <String, String>{};
   @override
   Future<Map<String, String>> loadGameGallerySelections() async =>

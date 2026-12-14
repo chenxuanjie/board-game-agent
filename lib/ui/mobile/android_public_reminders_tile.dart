@@ -65,7 +65,7 @@ class _AndroidPublicRemindersTileState extends State<AndroidPublicRemindersTile>
   Future<void> _change(bool enabled) async {
     if (_busy) return;
     final origin =
-        AccountScope.maybeOf(context)?.serviceConfiguration?.origin ??
+        AccountScope.maybeOf(context)?.connection.configuration?.origin ??
         Uri.parse(ServiceConfiguration.defaultUpdateOrigin);
     ++_generation;
     setState(() {

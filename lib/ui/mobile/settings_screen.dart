@@ -1,3 +1,8 @@
+import 'package:board_game_agent/ui/shared/workspace_consumer.dart';
+import 'package:board_game_agent/features/settings/state/app_settings_provider.dart';
+import 'package:board_game_agent/features/assistant/state/ai_config_provider.dart';
+import 'package:board_game_agent/features/skins/state/skin_shop_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:app_ai_assistant/model_access.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -52,7 +57,7 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
   final _realtimeVoiceInfoKey = GlobalKey<TooltipState>();
   late final SettingsTransferService _transfer =
       widget.transferService ??
-      SettingsTransferService(controller: widget.controller);
+      SettingsTransferService(aiSettings: widget.controller.ai);
   late final Future<String?> _version = _loadVersion();
 
   Future<String?> _loadVersion() async {
@@ -99,7 +104,10 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
   Future<void> _openSkinShop() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => SkinShopScreen(controller: widget.controller),
+        builder: (_) => UncontrolledProviderScope(
+          container: widget.controller.providers,
+          child: SkinShopScreen(),
+        ),
       ),
     );
     if (mounted) setState(() {});
@@ -121,7 +129,7 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
       ],
     );
     if (picked != null && picked != controller.language) {
-      await controller.setLanguage(picked);
+      await controller.settings.setLanguage(picked);
     }
   }
 
@@ -171,13 +179,13 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
     AppController controller,
     AppCopy copy,
   ) {
-    final AiApiConfig config = controller.aiApiConfig;
+    final AiApiConfig config = controller.ai.aiApiConfig;
     final bool hasKey =
         config.accountService || config.apiKey.trim().isNotEmpty;
     if (!hasKey) {
       return (copy.localized('未配置', 'Not set'), SettingsStatusTone.neutral);
     }
-    return switch (controller.aiConnectivityStatus.state) {
+    return switch (controller.ai.aiConnectivityStatus.state) {
       ConnectivityState.success => (
         copy.localized('已连通', 'Ready'),
         SettingsStatusTone.success,
@@ -202,7 +210,7 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
   }
 
   String _aiSummary(AppController controller, AppCopy copy) {
-    final AiApiConfig config = controller.aiApiConfig;
+    final AiApiConfig config = controller.ai.aiApiConfig;
     final String provider = switch (config.providerPreset) {
       AiProviderPreset.loomex => 'Loomex',
       AiProviderPreset.openAi => copy.aiProviderPresetName(
@@ -231,9 +239,14 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
       );
     }
 
-    return AnimatedBuilder(
-      animation: widget.controller,
-      builder: (BuildContext context, Widget? _) {
+    return WorkspaceConsumer(
+      container: widget.controller.providers,
+      listenable: widget.controller,
+      builder: (context, ref, _) {
+        ref.watch(appSettingsProvider);
+        ref.watch(skinShopProvider);
+        ref.watch(aiConfigProvider.select((s) => s.config));
+        ref.watch(aiConnectivityProvider);
         final AppController controller = widget.controller;
         final AppCopy copy = controller.copy;
         final AppPalette palette = AppPalette.of(context);
@@ -301,7 +314,8 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                                 selected: controller.colorScheme == scheme,
                                 title: copy.colorSchemeName(scheme),
                                 activeLabel: copy.localized('使用中', 'Active'),
-                                onTap: () => controller.setColorScheme(scheme),
+                                onTap: () =>
+                                    controller.settings.setColorScheme(scheme),
                               );
                             },
                           ),
@@ -370,17 +384,17 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                         ),
                         title: copy.localized('皮肤商店', 'Skin Shop'),
                         trailingBadge: SettingsStatusBadge(
-                          label: controller.hasActiveSeasonalFreeSkin()
+                          label: controller.skins.hasActiveSeasonalFreeSkin()
                               ? copy.localized('限时免费', 'Limited free')
-                              : controller.canClaimFreeSkin
+                              : controller.skins.canClaimFreeSkin
                               ? copy.localized('首款免费', 'Free pick')
                               : copy.localized(
-                                  '${controller.skinCoins} 金币',
-                                  '${controller.skinCoins} coins',
+                                  '${controller.skins.skinCoins} 金币',
+                                  '${controller.skins.skinCoins} coins',
                                 ),
                           tone:
-                              controller.hasActiveSeasonalFreeSkin() ||
-                                  controller.canClaimFreeSkin
+                              controller.skins.hasActiveSeasonalFreeSkin() ||
+                                  controller.skins.canClaimFreeSkin
                               ? SettingsStatusTone.success
                               : SettingsStatusTone.warning,
                           compact: true,
@@ -416,12 +430,12 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                             'mobile-settings-startup-update-check',
                           ),
                           title: copy.checkForUpdatesTitle,
-                          value: controller.checkForUpdates,
-                          onChanged: controller.setCheckForUpdates,
+                          value: controller.settings.checkForUpdates,
+                          onChanged: controller.settings.setCheckForUpdates,
                         ),
                       if (AndroidPublicReminders.supported)
                         AndroidPublicRemindersTile(
-                          checkUpdates: controller.checkForUpdates,
+                          checkUpdates: controller.settings.checkForUpdates,
                           isChinese: copy.isChinese,
                           compact: true,
                         ),
@@ -613,7 +627,7 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
   @override
   void initState() {
     super.initState();
-    final AiApiConfig config = widget.controller.aiApiConfig;
+    final AiApiConfig config = widget.controller.ai.aiApiConfig;
     final List<_AiPresetOption> options = _presetOptions(widget.controller);
     _selectedPreset = _presetForConfig(options, config);
     _nameController = TextEditingController(
@@ -671,7 +685,7 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
       if (draft.isConfigured) {
         models = await _refreshModels(draft);
       } else {
-        controller.invalidateAiModels();
+        controller.ai.invalidateAiModels();
       }
     } catch (error) {
       modelError = error;
@@ -679,7 +693,7 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
 
     final AiApiConfig next = _draftConfig();
     try {
-      await controller.saveAiApiConfig(next);
+      await controller.ai.saveAiApiConfig(next);
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -706,9 +720,9 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
       succeeded = false;
     } else if (modelError != null) {
       final String detail =
-          controller.aiModelLoadState == AiModelLoadState.empty
+          controller.ai.aiModelLoadState == AiModelLoadState.empty
           ? copy.aiApiModelsEmpty
-          : controller.aiModelLoadError ?? '$modelError';
+          : controller.ai.aiModelLoadError ?? '$modelError';
       resultMessage = copy.aiApiSavedWithModelFailure(detail);
       succeeded = false;
     } else {
@@ -731,13 +745,13 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
         .firstWhere(
           (_AiPresetOption option) =>
               option.id ==
-              (widget.controller.accountAiAvailable
+              (widget.controller.ai.accountAiAvailable
                   ? 'builtin:loomex'
                   : 'builtin:openai'),
         );
     _applyPreset(defaultPreset);
     final AiApiConfig next = _draftConfig();
-    await widget.controller.saveAiApiConfig(next);
+    await widget.controller.ai.saveAiApiConfig(next);
     if (!mounted) return;
     setState(() {
       _lastTestMessage = null;
@@ -749,7 +763,7 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
   }
 
   AiApiConfig _draftConfig() {
-    final AiApiConfig current = widget.controller.aiApiConfig;
+    final AiApiConfig current = widget.controller.ai.aiApiConfig;
     return current.copyWith(
       accountService: _selectedPreset.config.accountService,
       accountContext: _selectedPreset.config.accountService
@@ -784,7 +798,7 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
       _lastTestMessage = null;
       _lastTestSucceeded = null;
     });
-    widget.controller.invalidateAiModels();
+    widget.controller.ai.invalidateAiModels();
   }
 
   List<_AiPresetOption> _presetOptions(AppController controller) {
@@ -805,7 +819,7 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
         label: copy.aiProviderPresetName(AiProviderPreset.deepSeek),
         config: AiApiConfig.defaultDeepSeek,
       ),
-      ...controller.customAiPresets
+      ...controller.ai.customAiPresets
           .where(
             (AiApiConfig config) =>
                 !AiApiConfig.isBuiltInProviderName(config.name),
@@ -859,7 +873,7 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
       _lastTestMessage = null;
       _lastTestSucceeded = null;
     });
-    widget.controller.invalidateAiModels();
+    widget.controller.ai.invalidateAiModels();
   }
 
   bool _isCrossOriginWebUrl(String value) {
@@ -875,7 +889,7 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
   }
 
   Future<List<AiModel>> _refreshModels(AiApiConfig config) async {
-    final List<AiModel> models = await widget.controller.refreshAiModels(
+    final List<AiModel> models = await widget.controller.ai.refreshAiModels(
       config: config.copyWith(model: ''),
     );
     if (!mounted) return models;
@@ -885,11 +899,13 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: widget.controller,
-      builder: (BuildContext context, Widget? _) {
+    return WorkspaceConsumer(
+      container: widget.controller.providers,
+      listenable: widget.controller,
+      builder: (context, ref, _) {
+        ref.watch(aiConfigProvider);
         final AppController controller = widget.controller;
-        final AppCopy copy = controller.copy;
+        final AppCopy copy = ref.watch(appCopyProvider);
         final AppPalette palette = AppPalette.of(context);
         final SettingsKitStyle style = _mobileSettingsKitStyle(context);
         final List<_AiPresetOption> presetOptions = _presetOptions(controller);
@@ -905,18 +921,18 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
             AiModelPolicy.selectableReasoningEfforts(_selectedModel ?? '') ??
             const <AiReasoningEffort>[];
         final List<AiModel> models =
-            managed && controller.availableAiModels.isEmpty
+            managed && controller.ai.availableAiModels.isEmpty
             ? const <AiModel>[
                 AiModel(id: AiApiConfig.defaultLoomexModel, ownedBy: 'loomex'),
               ]
-            : controller.availableAiModels;
+            : controller.ai.availableAiModels;
         final List<String> modelIds = models
             .map((AiModel m) => m.id)
             .toList(growable: false);
         final Map<String, String> modelLabels = <String, String>{
           for (final AiModel model in models) model.id: model.label,
         };
-        final String modelHint = switch (controller.aiModelLoadState) {
+        final String modelHint = switch (controller.ai.aiModelLoadState) {
           AiModelLoadState.loading => copy.aiApiModelsLoading,
           AiModelLoadState.failure => copy.aiApiModelsFailed,
           AiModelLoadState.empty => copy.aiApiModelsEmpty,
@@ -938,23 +954,23 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
                 copy.localized('未配置 · 填写密钥后保存并检测', 'Add API key then save'),
                 SettingsStatusTone.neutral,
               )
-            : switch (controller.aiConnectivityStatus.state) {
+            : switch (controller.ai.aiConnectivityStatus.state) {
                 ConnectivityState.success => (
-                  controller.aiConnectivityStatus.message.isNotEmpty
-                      ? controller.aiConnectivityStatus.message
+                  controller.ai.aiConnectivityStatus.message.isNotEmpty
+                      ? controller.ai.aiConnectivityStatus.message
                       : copy.localized('连接正常', 'Connection ready'),
                   SettingsStatusTone.success,
                 ),
                 ConnectivityState.loading => (
-                  controller.aiConnectivityStatus.message,
+                  controller.ai.aiConnectivityStatus.message,
                   SettingsStatusTone.info,
                 ),
                 ConnectivityState.warning => (
-                  controller.aiConnectivityStatus.message,
+                  controller.ai.aiConnectivityStatus.message,
                   SettingsStatusTone.warning,
                 ),
                 ConnectivityState.failure => (
-                  controller.aiConnectivityStatus.message,
+                  controller.ai.aiConnectivityStatus.message,
                   SettingsStatusTone.error,
                 ),
                 ConnectivityState.unknown => (
@@ -967,13 +983,13 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
             _selectedModel != null &&
                 !AiModelPolicy.allowsModel(_selectedModel!)
             ? copy.aiApiModelNotAllowed
-            : controller.aiModelLoadState == AiModelLoadState.empty
+            : controller.ai.aiModelLoadState == AiModelLoadState.empty
             ? copy.aiApiModelsEmpty
-            : controller.aiModelLoadState == AiModelLoadState.failure
-            ? '${copy.aiApiModelsFailed}: ${controller.aiModelLoadError ?? ''}'
+            : controller.ai.aiModelLoadState == AiModelLoadState.failure
+            ? '${copy.aiApiModelsFailed}: ${controller.ai.aiModelLoadError ?? ''}'
             : null;
         final SettingsStatusTone modelHelperTone =
-            controller.aiModelLoadState == AiModelLoadState.failure
+            controller.ai.aiModelLoadState == AiModelLoadState.failure
             ? SettingsStatusTone.error
             : SettingsStatusTone.warning;
 
@@ -1154,7 +1170,7 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
                           'mobile-settings-ai-model',
                         ),
                         formFieldKey: ValueKey<String>(
-                          'mobile-model-${controller.aiModelLoadState.name}-$_selectedModel-${models.length}',
+                          'mobile-model-${controller.ai.aiModelLoadState.name}-$_selectedModel-${models.length}',
                         ),
                         value:
                             _selectedModel != null &&
@@ -1166,7 +1182,7 @@ class _MobileAiSettingsPageState extends State<_MobileAiSettingsPage> {
                         enabled: !_isTesting,
                         hintText: modelHint,
                         loading:
-                            controller.aiModelLoadState ==
+                            controller.ai.aiModelLoadState ==
                             AiModelLoadState.loading,
                         onChanged: (String? model) {
                           setState(() {

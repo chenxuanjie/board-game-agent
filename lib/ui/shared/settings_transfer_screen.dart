@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webdav_settings/webdav_settings.dart';
-import '../../app/state/app_controller.dart';
 
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/color_scheme_option.dart';
@@ -27,7 +26,7 @@ class SettingsTransferMenu extends StatelessWidget {
   final Widget? child;
   @override
   Widget build(BuildContext context) {
-    final copy = service.controller.copy;
+    final copy = service.aiSettings.copy;
     return PopupMenuButton<bool>(
       key: ValueKey('settings-transfer-menu-${scope.name}'),
       enabled: enabled && !service.isBusy,
@@ -128,8 +127,8 @@ class _SettingsTransferScreenState extends State<SettingsTransferScreen> {
   }
 
   String _error(Object error) => error is ConfigurationTransferException
-      ? error.message(service.controller.copy)
-      : service.controller.copy.localized(
+      ? error.message(service.aiSettings.copy)
+      : service.aiSettings.copy.localized(
           '操作未完成，请重试。',
           'The operation did not complete. Try again.',
         );
@@ -146,7 +145,7 @@ class _SettingsTransferScreenState extends State<SettingsTransferScreen> {
         'ai',
         ConfigurationTransfer.prepareAi(
           parsed.ai,
-          service.controller.aiApiConfig,
+          service.aiSettings.aiApiConfig,
         ),
       );
       _populate(
@@ -187,7 +186,7 @@ class _SettingsTransferScreenState extends State<SettingsTransferScreen> {
       if (!mounted) return;
       if (value?.text?.trim().isNotEmpty != true) {
         _notice(
-          service.controller.copy.localized(
+          service.aiSettings.copy.localized(
             '剪贴板没有文本，也可以手动粘贴。',
             'No clipboard text. You can paste manually.',
           ),
@@ -199,7 +198,7 @@ class _SettingsTransferScreenState extends State<SettingsTransferScreen> {
       _recognize();
     } catch (_) {
       _notice(
-        service.controller.copy.localized(
+        service.aiSettings.copy.localized(
           '无法读取剪贴板，请手动粘贴。',
           'Clipboard access failed. Paste manually.',
         ),
@@ -223,7 +222,7 @@ class _SettingsTransferScreenState extends State<SettingsTransferScreen> {
         final original = parts.first == 'ai'
             ? ConfigurationTransfer.prepareAi(
                 _parsed!.ai,
-                service.controller.aiApiConfig,
+                service.aiSettings.aiApiConfig,
               )
             : ConfigurationTransfer.prepareWebDav(
                 _parsed!.webDav,
@@ -284,7 +283,7 @@ class _SettingsTransferScreenState extends State<SettingsTransferScreen> {
     if (group == 'ai' &&
         !_explicitAiKey &&
         _fields['ai.baseUrl']!.text.trim() !=
-            service.controller.aiApiConfig.baseUrl.trim()) {
+            service.aiSettings.aiApiConfig.baseUrl.trim()) {
       _fields['ai.apiKey']!.clear();
     }
     if (group == 'webdav' &&
@@ -329,7 +328,7 @@ class _SettingsTransferScreenState extends State<SettingsTransferScreen> {
       if (!mounted) return;
       setState(() => _applied = true);
       _notice(
-        service.controller.copy.localized(
+        service.aiSettings.copy.localized(
           _dav ? '配置已保存。WebDAV 检测后启用。' : 'AI 配置已保存，下次发送生效。',
           _dav
               ? 'Saved. Test WebDAV to enable it.'
@@ -360,14 +359,14 @@ class _SettingsTransferScreenState extends State<SettingsTransferScreen> {
           succeeded = true;
           widget.onApplied?.call();
           _notice(
-            service.controller.copy.localized(
+            service.aiSettings.copy.localized(
               'WebDAV 已连接并启用。',
               'WebDAV connected and enabled.',
             ),
           );
         } else {
           _notice(
-            service.controller.copy.localized(
+            service.aiSettings.copy.localized(
               'WebDAV 检测失败，配置已保留，可以重试。',
               'WebDAV check failed. Settings were retained; try again.',
             ),
@@ -375,18 +374,18 @@ class _SettingsTransferScreenState extends State<SettingsTransferScreen> {
           );
         }
       } else {
-        final result = await service.controller.testAiApiConfig(
-          service.controller.aiApiConfig,
+        final result = await service.aiSettings.testAiApiConfig(
+          service.aiSettings.aiApiConfig,
         );
-        succeeded = result == service.controller.copy.aiApiTestSuccess;
+        succeeded = result == service.aiSettings.copy.aiApiTestSuccess;
         _notice(
           result,
-          error: result != service.controller.copy.aiApiTestSuccess,
+          error: result != service.aiSettings.copy.aiApiTestSuccess,
         );
       }
     } catch (_) {
       _notice(
-        service.controller.copy.localized(
+        service.aiSettings.copy.localized(
           '连接检测失败，配置已保留，可以重试。',
           'Connection check failed. Settings were retained; try again.',
         ),
@@ -409,11 +408,11 @@ class _SettingsTransferScreenState extends State<SettingsTransferScreen> {
     try {
       await Clipboard.setData(ClipboardData(text: _exportText.text));
       _notice(
-        service.controller.copy.localized('配置已复制。', 'Configuration copied.'),
+        service.aiSettings.copy.localized('配置已复制。', 'Configuration copied.'),
       );
     } catch (_) {
       _notice(
-        service.controller.copy.localized(
+        service.aiSettings.copy.localized(
           '复制失败，可以选中文本手动复制。',
           'Copy failed. Select the text to copy manually.',
         ),
@@ -426,7 +425,7 @@ class _SettingsTransferScreenState extends State<SettingsTransferScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final copy = service.controller.copy;
+    final copy = service.aiSettings.copy;
     final palette = AppPalette.of(context);
     return PopScope(
       canPop: !_busy,
@@ -490,7 +489,7 @@ class _SettingsTransferScreenState extends State<SettingsTransferScreen> {
   }
 
   List<Widget> _importContent() {
-    final copy = service.controller.copy;
+    final copy = service.aiSettings.copy;
     final unresolved = _parsed?.unassigned.length ?? 0;
     return [
       if (_editInput) ...[
@@ -658,7 +657,7 @@ class _SettingsTransferScreenState extends State<SettingsTransferScreen> {
 
   Widget _testMotionButton(bool dav) {
     final palette = AppPalette.of(context);
-    final copy = service.controller.copy;
+    final copy = service.aiSettings.copy;
     return LoadingActionButton(
       key: ValueKey(dav ? 'transfer-test-webdav' : 'transfer-test-ai'),
       onPressed: _busy ? null : () => _test(dav),
@@ -678,7 +677,7 @@ class _SettingsTransferScreenState extends State<SettingsTransferScreen> {
 
   Widget _configurationCard(bool dav) {
     final group = dav ? 'webdav' : 'ai';
-    final copy = service.controller.copy;
+    final copy = service.aiSettings.copy;
     final available = !dav || service.webDav != null;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -744,7 +743,7 @@ class _SettingsTransferScreenState extends State<SettingsTransferScreen> {
 
   Widget _field(String group, String key) {
     if (group == 'ai' && ['reasoningEffort', 'responseSpeed'].contains(key)) {
-      final copy = service.controller.copy;
+      final copy = service.aiSettings.copy;
       final values = key == 'reasoningEffort'
           ? {
               for (final effort in AiReasoningEffort.values)
@@ -792,16 +791,16 @@ class _SettingsTransferScreenState extends State<SettingsTransferScreen> {
         enableSuggestions: false,
         onChanged: (_) => setState(() => _fieldChanged(group, key)),
         decoration: InputDecoration(
-          labelText: ConfigurationTransfer.label(key, service.controller.copy),
+          labelText: ConfigurationTransfer.label(key, service.aiSettings.copy),
         ),
       ),
     );
   }
 
   List<Widget> _exportContent() {
-    final copy = service.controller.copy;
+    final copy = service.aiSettings.copy;
     final payload = ConfigurationTransfer.payload(
-      service.controller.aiApiConfig,
+      service.aiSettings.aiApiConfig,
       service.webDav?.saved,
       _scope,
       includeSecrets: _includeSecrets,

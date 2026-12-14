@@ -1,8 +1,8 @@
 import 'package:app_ai_assistant/model_access.dart';
 import 'package:app_ai_assistant_services/app_ai_assistant_services.dart';
 
-import '../../features/assistant/models/ai_api_config.dart';
-import '../../features/assistant/models/ai_model_policy.dart';
+import '../models/ai_api_config.dart';
+import '../models/ai_model_policy.dart';
 
 enum AiModelLoadState { idle, loading, success, empty, failure }
 

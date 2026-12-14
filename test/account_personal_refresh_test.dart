@@ -1,4 +1,10 @@
 import 'support/voice_fakes.dart';
+import 'package:board_game_agent/app/state/workspace_lifecycle.dart';
+import 'package:board_game_agent/features/community/state/game_comments_provider.dart';
+import 'package:board_game_agent/features/identity/state/service_connection_provider.dart';
+import 'package:board_game_agent/features/activities/state/activities_provider.dart';
+import 'package:board_game_agent/features/settings/state/app_settings_provider.dart';
+import 'package:board_game_agent/core/models/app_activity.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -30,6 +36,125 @@ void main() {
     h = await _Harness.open();
   });
   tearDown(() => h.close());
+
+  test(
+    'installer cancellation resumes the latest identity and retains the old draft',
+    () async {
+      final providers = h.app.providers;
+      final previous = providers.read(activeAccountScopeProvider);
+      expect(previous.userId, h.user);
+      expect(previous.scopeKey, h.service.currentAccountScope);
+      expect(previous.personalStore, same(h.store));
+      expect(
+        previous.preferences.personalStore,
+        same(previous.conversationStore.personalStore),
+      );
+      final old = providers.read(commentsControllerProvider)!;
+      await old.saveDraft('cabo', null, {'text': 'private'});
+      final release = await h.app.workspace.prepareForAppUpdate();
+      try {
+        await h.service.signOut();
+        expect(h.service.dataScopeReady, isFalse);
+        expect(providers.read(activeAccountScopeProvider), same(previous));
+        expect(h.store.closed, isFalse);
+      } finally {
+        release();
+      }
+      await _until(() => h.service.dataScopeReady);
+      expect(providers.read(activeAccountScopeProvider).isSignedIn, isFalse);
+      expect(h.store.closed, isTrue);
+      expect(
+        await providers
+            .read(commentsControllerProvider)!
+            .readDraft('cabo', null),
+        isNull,
+      );
+      await expectLater(
+        old.saveDraft('cabo', null, {'text': 'late'}),
+        throwsStateError,
+      );
+    },
+  );
+
+  test(
+    'public game pages share one watch, survive logout and release the last listener',
+    () async {
+      final providers = h.app.providers;
+      final first = providers.listen(gameCommentsProvider('cabo'), (_, _) {});
+      final second = providers.listen(gameCommentsProvider('cabo'), (_, _) {});
+      final origin = providers.read(serviceConnectionProvider);
+      final old = providers.read(commentsControllerProvider)!;
+      expect(old.watchedGames, {'cabo'});
+      await h.service.signOut();
+      expect(providers.read(serviceConnectionProvider), same(origin));
+      final guest = providers.read(commentsControllerProvider)!;
+      expect(guest.readOnly, isTrue);
+      expect(old.watchedGames, isEmpty);
+      expect(guest.watchedGames, {'cabo'});
+      first.close();
+      await providers.pump();
+      expect(guest.watchedGames, {'cabo'});
+      second.close();
+      await providers.pump();
+      expect(guest.watchedGames, isEmpty);
+      expect(providers.read(commentsControllerProvider), same(guest));
+    },
+  );
+
+  test(
+    'activity persistence does not invalidate application appearance',
+    () async {
+      final providers = h.app.providers;
+      var changes = 0;
+      final language = providers.listen(
+        appLanguageProvider,
+        (_, _) => changes++,
+      );
+      final palette = providers.listen(
+        colorSchemeProvider,
+        (_, _) => changes++,
+      );
+      final log = providers.read(activitiesProvider.notifier);
+      log.record(
+        kind: AppActivityKind.appUpdate,
+        title: 'upgrade',
+        message: 'test',
+      );
+      expect(providers.read(unreadActivityCountProvider), 1);
+      await log.markActivitiesRead();
+      await log.drainLocalWrites();
+      expect(providers.read(unreadActivityCountProvider), 0);
+      expect(
+        (await providers
+                .read(activeAccountScopeProvider)
+                .preferences
+                .loadActivities())
+            .single
+            .isRead,
+        isTrue,
+      );
+      expect(changes, 0);
+      language.close();
+      palette.close();
+    },
+  );
+
+  test(
+    'restoring the same user on a new dataset rebinds both stores',
+    () async {
+      final previous = h.app.providers.read(activeAccountScopeProvider);
+      h.datasetSuffix = '-next';
+      await h.service.restore();
+      expect(h.service.error, isNull);
+      final next = h.app.providers.read(activeAccountScopeProvider);
+      expect(next.userId, previous.userId);
+      expect(next.scopeKey, previous.scopeKey);
+      expect(next.epoch, previous.epoch + 1);
+      expect(next.personalStore?.datasetId, 'dataset-${h.user}-next');
+      expect(next.preferences.personalStore, same(h.store));
+      expect(next.conversationStore.personalStore, same(h.store));
+    },
+  );
 
   test('collection and preference changes skip chat version scans', () async {
     final store = h.store;
@@ -228,6 +353,13 @@ class _Hold {
 }
 
 class _SlowStore extends BoardPersonalStore {
+  bool closed = false;
+  @override
+  Future<void> close() {
+    closed = true;
+    return super.close();
+  }
+
   _SlowStore({required super.database, required super.datasetId});
   _Hold? favoriteHold, preferenceHold, writeHold;
   final holds = <_Hold>[];
@@ -238,9 +370,9 @@ class _SlowStore extends BoardPersonalStore {
   int conversationReads = 0;
   @override
   Future<({Map<String, dynamic> updated, Set<String> deleted})>
-  loadConversationChanges() {
+  loadConversationChanges({void Function(VoidCallback)? stage}) {
     conversationReads++;
-    return super.loadConversationChanges();
+    return super.loadConversationChanges(stage: stage);
   }
 
   _Hold holdFavorites() {
@@ -250,15 +382,18 @@ class _SlowStore extends BoardPersonalStore {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> loadCollection(String table) async {
-    if (table != 'favorites') return super.loadCollection(table);
+  Future<List<Map<String, dynamic>>> loadCollection(
+    String table, {
+    void Function(VoidCallback)? stage,
+  }) async {
+    if (table != 'favorites') return super.loadCollection(table, stage: stage);
     favoriteReads++;
     concurrentReads++;
     if (concurrentReads > maxConcurrentReads) {
       maxConcurrentReads = concurrentReads;
     }
     try {
-      final rows = await super.loadCollection(table);
+      final rows = await super.loadCollection(table, stage: stage);
       final hold = favoriteHold;
       favoriteHold = null;
       if (hold != null) {
@@ -340,6 +475,7 @@ class _Harness {
   final stores = <_SlowStore>[];
   _SlowStore get store => stores.last;
   String user = 'a' * 64;
+  String datasetSuffix = '';
 
   static Future<_Harness> open() async {
     final directory = await Directory.systemTemp.createTemp(
@@ -373,7 +509,7 @@ class _Harness {
             'display_name': 'Reader',
             'access_token': 'fixture-access',
             'refresh_token': 'fixture-refresh',
-            'dataset_id': 'dataset-${h.user}',
+            'dataset_id': 'dataset-${h.user}${h.datasetSuffix}',
           }),
           200,
         );
@@ -397,7 +533,9 @@ class _Harness {
             onStatusChanged,
           }) async => _PublicSync(),
     );
-    await h.service.configureService('https://projection.example.test');
+    await h.service.connection.configureService(
+      'https://projection.example.test',
+    );
     await h.login(h.user);
     return h;
   }
@@ -417,7 +555,7 @@ class _Harness {
       }
     }
     await service.signOut();
-    await service.clearConfiguration();
+    await service.connection.clearConfiguration();
     service.dispose();
     await app.disposeServices();
     app.dispose();

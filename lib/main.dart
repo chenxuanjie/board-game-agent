@@ -1,3 +1,4 @@
+import 'features/community/state/public_sync_provider.dart';
 import 'features/assistant/services/conversation_store.dart';
 import 'dart:async';
 import 'core/platform/native_window_surface.dart';
@@ -6,7 +7,7 @@ import 'ui/shared/spatial/spatial_workspace.dart';
 import 'package:app_update/app_update.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show Override;
+import 'features/settings/state/app_settings_provider.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/foundation.dart';
@@ -39,12 +40,12 @@ import 'features/assistant/services/responses_rules_workflow.dart';
 import 'features/identity/services/account_service.dart';
 import 'features/identity/models/service_configuration.dart';
 import 'app/state/app_controller.dart';
-import 'app/state/provider_runtime.dart';
+
 import 'app/state/workspace_lifecycle.dart';
 import 'core/localization/app_language.dart';
 import 'core/theme/color_scheme_option.dart';
 import 'core/theme/app_theme.dart';
-import 'core/theme/app_palette.dart';
+
 import 'ui/mobile/home_screen.dart';
 import 'ui/mobile/settings_screen.dart';
 import 'ui/mobile/game_detail_screen.dart';
@@ -87,7 +88,7 @@ Future<void> main() async {
   );
   final modelHttpClient = aiTransport();
   final remoteAssets = RemoteAssetService(
-    serviceOrigin: () => accountService.serviceConfiguration?.origin,
+    serviceOrigin: () => accountService.connection.configuration?.origin,
   );
   final responsesClient = OpenAiDartResponsesAiClient(
     httpClient: modelHttpClient,
@@ -197,8 +198,6 @@ class BoardGameAgentApp extends StatefulWidget {
     this.accountService,
     this.rankingNavigation,
     this.writeConfirmation,
-    this.providerContainer,
-    this.providerOverrides = const <Override>[],
   });
 
   final AppController controller;
@@ -206,19 +205,16 @@ class BoardGameAgentApp extends StatefulWidget {
   final AccountService? accountService;
   final RankingNavigation? rankingNavigation;
   final AgentWriteConfirmation? writeConfirmation;
-  final ProviderContainer? providerContainer;
-  final List<Override> providerOverrides;
-
   @override
   State<BoardGameAgentApp> createState() => _BoardGameAgentAppState();
 }
 
 class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     with WidgetsBindingObserver {
-  late final ProviderContainer _providerContainer;
-  late final bool _ownsProviderContainer;
+  ProviderContainer get _providerContainer => widget.controller.providers;
+  late final ProviderSubscription<bool> _updates;
   late final SettingsTransferService _transferService = SettingsTransferService(
-    controller: widget.controller,
+    aiSettings: widget.controller.ai,
     webDav: widget.updateSettingsController,
     account: widget.accountService,
   );
@@ -231,15 +227,8 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   bool _initializationComplete = false;
   bool _showAccountLoginAtRoot = false;
   bool _startupUpdateCheckScheduled = false;
-  late (AppLanguage, ColorSchemeOption, AppPalette) _lastRootAppearance;
   late ({String? key, bool? ready, bool? signedIn, String? error, bool login})
   _lastRootAccount;
-
-  (AppLanguage, ColorSchemeOption, AppPalette) get _rootAppearance => (
-    widget.controller.language,
-    widget.controller.colorScheme,
-    widget.controller.palette,
-  );
 
   ({String? key, bool? ready, bool? signedIn, String? error, bool login})
   get _rootAccount => (
@@ -251,11 +240,11 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   );
   String? _lastResourceConnection;
   String? _releaseNotificationContext;
-  late bool _lastCheckUpdates = widget.controller.checkForUpdates;
+  late bool _lastCheckUpdates = widget.controller.settings.checkForUpdates;
   late final _releaseMonitor = PublicReleaseMonitor(
     origin: _publicOrigin,
     enabled: () =>
-        widget.controller.checkForUpdates &&
+        widget.controller.settings.checkForUpdates &&
         widget.accountService?.dataScopeReady != false,
     platform: kIsWeb
         ? null
@@ -272,35 +261,26 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   );
 
   Uri _publicOrigin() =>
-      widget.accountService?.serviceConfiguration?.origin ??
+      widget.accountService?.connection.configuration?.origin ??
       Uri.parse(ServiceConfiguration.defaultUpdateOrigin);
 
   @override
   void initState() {
     super.initState();
-    _ownsProviderContainer = widget.providerContainer == null;
-    _providerContainer =
-        widget.providerContainer ??
-        createAppProviderContainer(
-          overrides: [
-            legacyAppControllerProvider.overrideWithValue(widget.controller),
-            legacyAccountServiceProvider.overrideWithValue(
-              widget.accountService,
-            ),
-            ...widget.providerOverrides,
-          ],
-        );
-    widget.controller.updateInProgress = () =>
-        _providerContainer.read(workspaceLifecycleProvider).isPreparingUpdate;
     widget.rankingNavigation?.resolveNavigator = _rankingNavigator;
     widget.writeConfirmation?.resolveNavigator = _agentRootNavigator;
     WidgetsBinding.instance.addObserver(this);
-    _lastRootAppearance = _rootAppearance;
+
     _lastRootAccount = _rootAccount;
-    _lastCheckUpdates = widget.controller.checkForUpdates;
-    widget.controller.addListener(_handleControllerChange);
+    _lastCheckUpdates = widget.controller.settings.checkForUpdates;
+    _updates = _providerContainer.listen(
+      checkForUpdatesProvider,
+      (_, enabled) => _handleUpdatePreference(enabled),
+    );
     widget.accountService?.addListener(_handleAccountChange);
-    widget.accountService?.onPublications = _releaseMonitor.refresh;
+    _providerContainer
+        .read(publicReleaseMonitorProvider.notifier)
+        .attach(_releaseMonitor);
     _initialization = _initialize();
   }
 
@@ -427,25 +407,25 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
 
   @override
   void dispose() {
-    widget.controller.updateInProgress = null;
     widget.rankingNavigation?.resolveNavigator = null;
     widget.writeConfirmation?.resolveNavigator = null;
     WidgetsBinding.instance.removeObserver(this);
-    widget.controller.removeListener(_handleControllerChange);
+    _updates.close();
     widget.accountService?.removeListener(_handleAccountChange);
-    widget.accountService?.onPublications = null;
+    _providerContainer.read(publicReleaseMonitorProvider.notifier).attach(null);
     _releaseMonitor.dispose();
     widget.accountService?.dispose();
+    final controller = widget.controller;
     unawaited(
-      widget.controller.disposeServices().catchError((Object _) {
-        debugPrint('[chat] local save incomplete during service disposal');
-      }),
+      controller
+          .disposeServices()
+          .catchError((Object _) {
+            debugPrint('[chat] local save incomplete during service disposal');
+          })
+          .whenComplete(controller.dispose),
     );
     widget.updateSettingsController.dispose();
     _windowChrome.sidebarVisible.dispose();
-    if (_ownsProviderContainer) {
-      _providerContainer.dispose();
-    }
     super.dispose();
   }
 
@@ -458,7 +438,13 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
 
   @override
   Widget build(BuildContext context) {
-    final app = _buildApplication(context);
+    final app = Consumer(
+      builder: (context, ref, _) {
+        ref.watch(appLanguageProvider);
+        ref.watch(colorSchemeProvider);
+        return _buildApplication(context);
+      },
+    );
     final accounts = widget.accountService;
     final scoped = accounts == null
         ? app
@@ -676,7 +662,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     // native update preferences must never trigger an installer check here.
     if (kIsWeb ||
         _startupUpdateCheckScheduled ||
-        !widget.controller.checkForUpdates) {
+        !widget.controller.settings.checkForUpdates) {
       return;
     }
     _startupUpdateCheckScheduled = true;
@@ -745,8 +731,9 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
             .read(workspaceLifecycleProvider.notifier)
             .prepareForAppUpdate(
               drainAdditionalWrites: () async {
-                await widget.controller.prepareForAppUpdate();
-                await widget.accountService?.drainLocalWrites();
+                if (widget.accountService?.dataScopeReady == false) {
+                  throw StateError('账号数据正在切换');
+                }
                 if (_transferService.isBusy) throw StateError('设置正在保存');
               },
             );
@@ -761,26 +748,21 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     try {
       await AndroidPublicReminders.configure(
         _publicOrigin(),
-        widget.controller.checkForUpdates,
+        widget.controller.settings.checkForUpdates,
       );
     } catch (_) {
       // Optional reminder setup must not block normal startup or account state.
     }
   }
 
-  void _handleControllerChange() {
-    final enabled = widget.controller.checkForUpdates;
+  void _handleUpdatePreference(bool enabled) {
     if (_lastCheckUpdates != enabled && _initializationComplete) {
       unawaited(_configurePublicReminders());
     }
     if (!_lastCheckUpdates && enabled) {
-      unawaited(widget.accountService?.retryPublicSync());
+      unawaited(widget.accountService?.publicSync.retry());
     }
     _lastCheckUpdates = enabled;
-    final appearance = _rootAppearance;
-    if (mounted && appearance != _lastRootAppearance) {
-      setState(() => _lastRootAppearance = appearance);
-    }
   }
 
   void _returnFromAccountLogin() {
@@ -806,13 +788,13 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
       _windowChrome.reset();
     }
     final notificationContext = account?.dataScopeReady == true
-        ? '${account!.serviceAddress}|$key'
+        ? '${account!.connection.serviceAddress}|$key'
         : null;
     if (_releaseNotificationContext != notificationContext) {
       _releaseNotificationContext = notificationContext;
       _releaseMonitor.resetNotificationContext();
     }
-    final connection = account?.serviceAddress;
+    final connection = account?.connection.serviceAddress;
     if (connection != null && connection != _lastResourceConnection) {
       _lastResourceConnection = connection;
       if (_initializationComplete) unawaited(_configurePublicReminders());

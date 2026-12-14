@@ -120,7 +120,7 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
     _app.addListener(_appChanged);
     _app.assistantContentChanges.addListener(_updateContent);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(controller.ensureAiModelsLoaded());
+      if (mounted) unawaited(controller.ai.ensureAiModelsLoaded());
     });
   }
 
@@ -180,7 +180,7 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   }
 
   void _appChanged() {
-    unawaited(controller.ensureAiModelsLoaded());
+    unawaited(controller.ai.ensureAiModelsLoaded());
     _updateContent();
     setState(() {});
   }
@@ -236,7 +236,7 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   Future<void> _submit([ChatMessage? retry]) async {
     final owner = session;
     final version = owner.selectionVersion;
-    if (controller.hasSelectedAiModel &&
+    if (controller.ai.hasSelectedAiModel &&
         !controller.isSendingForContext(useGlobalMode: useGlobalMode)) {
       onSubmitting();
       scrollFollow.followLatest(animated: false);

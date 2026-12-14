@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:board_game_agent/ui/shared/workspace_consumer.dart';
+import 'package:board_game_agent/features/assistant/state/ai_config_provider.dart';
 import 'package:app_ai_assistant/app_ai_assistant.dart';
 import 'assistant_theme.dart';
 
@@ -53,10 +56,11 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
   AppController get controller => widget.controller;
 
   List<AssistantOption> _models() {
-    final selected = controller.aiApiConfig.model.trim();
+    final selected = controller.ai.aiApiConfig.model.trim();
     final labels = {
       selected: selected,
-      for (final model in controller.availableAiModels) model.id: model.label,
+      for (final model in controller.ai.availableAiModels)
+        model.id: model.label,
     };
     return [
       for (final entry in labels.entries)
@@ -72,7 +76,7 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
   Future<List<AssistantOption>> _refresh() async {
     final owner = controller;
     try {
-      await owner.refreshAiModels();
+      await owner.ai.refreshAiModels();
     } catch (_) {
       // The catalog exposes a single retryable error for automatic and manual refresh.
     }
@@ -81,11 +85,11 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
 
   AssistantModelSetting _providers() {
     final owner = controller;
-    final active = owner.aiApiConfig;
+    final active = owner.ai.aiApiConfig;
     final copy = owner.copy;
     final services = [
-      if (owner.accountAiAvailable) AiApiConfig.defaultLoomex,
-      ...owner.customAiPresets.where((p) => p.isConfigured),
+      if (owner.ai.accountAiAvailable) AiApiConfig.defaultLoomex,
+      ...owner.ai.customAiPresets.where((p) => p.isConfigured),
     ];
     final selected = services.indexWhere(
       (p) => active.accountService
@@ -117,11 +121,14 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
       onSelected: (id) async {
         if (!mounted ||
             owner != controller ||
-            owner.aiApiConfig != active ||
+            owner.ai.aiApiConfig != active ||
             id == '$selected') {
           return null;
         }
-        await owner.saveAiApiConfig(services[int.parse(id)], forNextRun: true);
+        await owner.ai.saveAiApiConfig(
+          services[int.parse(id)],
+          forNextRun: true,
+        );
         if (!mounted || owner != controller) return null;
         return _refresh();
       },
@@ -129,15 +136,18 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) => WorkspaceConsumer(
+    container: controller.providers,
     listenable: controller,
-    builder: (context, _) {
-      final config = controller.aiApiConfig;
+    builder: (context, ref, _) {
+      final config = ref.watch(aiConfigProvider.select((s) => s.config));
+      final catalog = ref.watch(aiModelCatalogProvider);
+      ref.watch(aiConfigProvider.select((s) => (s.account, s.presets)));
       final copy = controller.copy;
       final model = config.model.trim();
       final models = _models();
       final efforts = AiModelPolicy.selectableReasoningEfforts(model);
-      final loading = controller.aiModelLoadState == AiModelLoadState.loading;
+      final loading = catalog.status == AiModelLoadState.loading;
       return AssistantModelMenu(
         selected: model,
         copy: copy.assistantCopy,
@@ -148,13 +158,13 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
           widget.onOpenChanged?.call(open);
           if (open &&
               config.isConfigured &&
-              (controller.aiModelLoadState == AiModelLoadState.idle ||
-                  controller.aiModelLoadState == AiModelLoadState.failure)) {
+              (controller.ai.aiModelLoadState == AiModelLoadState.idle ||
+                  controller.ai.aiModelLoadState == AiModelLoadState.failure)) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted &&
-                  controller.aiApiConfig == config &&
-                  (controller.aiModelLoadState == AiModelLoadState.idle ||
-                      controller.aiModelLoadState ==
+                  controller.ai.aiApiConfig == config &&
+                  (controller.ai.aiModelLoadState == AiModelLoadState.idle ||
+                      controller.ai.aiModelLoadState ==
                           AiModelLoadState.failure)) {
                 unawaited(_refresh());
               }
@@ -172,11 +182,12 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
         useRootTheme: true,
         options: AssistantPageOptions(
           models: models,
-          saveModel: controller.setAiModel,
+          saveModel: controller.ai.setAiModel,
           refreshModels: config.isConfigured ? _refresh : null,
           modelsLoading: loading,
-          modelsPlaceholderOnly: !controller.hasLoadedAiModelCatalog,
-          modelsError: controller.aiModelLoadState == AiModelLoadState.failure
+          modelsPlaceholderOnly: !controller.ai.hasLoadedAiModelCatalog,
+          modelsError:
+              controller.ai.aiModelLoadState == AiModelLoadState.failure
               ? copy.aiApiModelsFailed
               : null,
           emptyModelsLabel: !config.isConfigured
@@ -215,7 +226,7 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
                     ),
                 ],
                 onSelected: (id) async {
-                  await controller.setAiReasoningEffort(
+                  await controller.ai.setAiReasoningEffort(
                     efforts.firstWhere((e) => e.storageValue == id),
                   );
                   return null;
@@ -237,9 +248,9 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
                   final tier = AiResponseSpeed.selectableValues.firstWhere(
                     (tier) => tier.name == id,
                   );
-                  if (controller.aiApiConfig.responseSpeed != tier) {
-                    await controller.saveAiApiConfig(
-                      controller.aiApiConfig.copyWith(responseSpeed: tier),
+                  if (controller.ai.aiApiConfig.responseSpeed != tier) {
+                    await controller.ai.saveAiApiConfig(
+                      controller.ai.aiApiConfig.copyWith(responseSpeed: tier),
                       forNextRun: true,
                     );
                   }
@@ -263,12 +274,12 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
   ) {
     final AppPalette palette = AppPalette.of(context);
     final AppCopy copy = widget.controller.copy;
-    final String model = widget.controller.aiApiConfig.model.trim();
+    final String model = widget.controller.ai.aiApiConfig.model.trim();
     final loading =
-        widget.controller.aiModelLoadState == AiModelLoadState.loading &&
-        !widget.controller.hasLoadedAiModelCatalog;
+        widget.controller.ai.aiModelLoadState == AiModelLoadState.loading &&
+        !widget.controller.ai.hasLoadedAiModelCatalog;
     final AiReasoningEffort effort =
-        widget.controller.aiApiConfig.reasoningEffort;
+        widget.controller.ai.aiApiConfig.reasoningEffort;
     final String effortLabel =
         AiModelPolicy.selectableReasoningEfforts(model)?.contains(effort) ==
             true

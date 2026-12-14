@@ -30,7 +30,7 @@ extension AppRankingController on AppController {
       GameFavoriteRanker.rank(_games, favoriteStatistics.count);
 
   Future<void> refreshFavoriteRankings() async {
-    if (_controllerDisposed || _identityScopeRequests > 0) {
+    if (_controllerDisposed || _switchingIdentityScope) {
       throw StateError('账号不可用');
     }
     final epoch = _identityScopeEpoch;
@@ -41,7 +41,7 @@ extension AppRankingController on AppController {
       final remaining = deadline.difference(DateTime.now());
       if (remaining <= Duration.zero) throw TimeoutException('本机提交等待超时');
       await _personalReloadWork!.timeout(remaining);
-      if (epoch != _identityScopeEpoch || _identityScopeRequests > 0) {
+      if (epoch != _identityScopeEpoch || _switchingIdentityScope) {
         throw StateError('账号已切换');
       }
     }

@@ -1,3 +1,8 @@
+import 'package:board_game_agent/ui/shared/workspace_consumer.dart';
+import 'package:board_game_agent/features/settings/state/app_settings_provider.dart';
+import 'package:board_game_agent/features/assistant/state/ai_config_provider.dart';
+import 'package:board_game_agent/features/skins/state/skin_shop_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:async';
 
 import 'package:app_ai_assistant/model_access.dart';
@@ -66,13 +71,13 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
   late final SettingsTransferService _transfer =
       widget.transferService ??
       SettingsTransferService(
-        controller: widget.controller,
+        aiSettings: widget.controller.ai,
         webDav: widget.webDavSettingsController,
       );
 
   void _importApplied() {
     if (!mounted) return;
-    final ai = widget.controller.aiApiConfig;
+    final ai = widget.controller.ai.aiApiConfig;
     setState(() {
       _aiProvider.text = ai.name;
       _aiModel.text = ai.model;
@@ -116,8 +121,10 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
   Future<void> _openSkinShop() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            SkinShopScreen(controller: widget.controller, desktop: true),
+        builder: (_) => UncontrolledProviderScope(
+          container: widget.controller.providers,
+          child: SkinShopScreen(desktop: true),
+        ),
       ),
     );
   }
@@ -147,8 +154,8 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
     _activeTab = widget.focusAiSettings
         ? _DesktopSettingsTab.ai
         : _DesktopSettingsTab.general;
-    _desktopAiSettings = DesktopAiSettingsService(widget.controller);
-    final AiApiConfig config = widget.controller.aiApiConfig;
+    _desktopAiSettings = DesktopAiSettingsService(widget.controller.ai);
+    final AiApiConfig config = widget.controller.ai.aiApiConfig;
     _aiProvider = TextEditingController(text: config.name);
     _aiModel = TextEditingController(text: config.model);
     _aiApiKey = TextEditingController(text: config.apiKey);
@@ -299,9 +306,9 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
   List<_DesktopAiProviderOption> _providerOptions() {
     final AppCopy copy = widget.controller.copy;
     final List<AiApiConfig> custom = <AiApiConfig>[
-      ...widget.controller.customAiPresets,
+      ...widget.controller.ai.customAiPresets,
     ];
-    final AiApiConfig current = widget.controller.aiApiConfig;
+    final AiApiConfig current = widget.controller.ai.aiApiConfig;
     if (current.providerPreset == AiProviderPreset.custom &&
         current.normalizedName.isNotEmpty &&
         custom.every(
@@ -363,7 +370,7 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
       _aiFeedback = null;
       _aiFeedbackSucceeded = null;
     });
-    widget.controller.invalidateAiModels();
+    widget.controller.ai.invalidateAiModels();
   }
 
   void _invalidateAiDiscovery(String _) {
@@ -375,7 +382,7 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
       _aiFeedback = null;
       _aiFeedbackSucceeded = null;
     });
-    widget.controller.invalidateAiModels();
+    widget.controller.ai.invalidateAiModels();
   }
 
   void _selectAiModel(String? model) {
@@ -393,9 +400,13 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) => WorkspaceConsumer(
+    container: widget.controller.providers,
     listenable: widget.controller,
-    builder: (context, _) {
+    builder: (context, ref, _) {
+      ref.watch(appSettingsProvider);
+      ref.watch(skinShopProvider);
+      ref.watch(aiConfigProvider);
       final SettingsKitStyle kitStyle = _desktopSettingsKitStyle(context);
       final AppCopy copy = widget.controller.copy;
       final List<SettingsTabSpec> tabs = <SettingsTabSpec>[
@@ -428,10 +439,13 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
                 controller: widget.controller,
                 saving: _saving,
                 onLanguage: (AppLanguage language) => unawaited(
-                  _save(() => widget.controller.setLanguage(language)),
+                  _save(() => widget.controller.settings.setLanguage(language)),
                 ),
                 onStartupUpdates: (bool enabled) => unawaited(
-                  _save(() => widget.controller.setCheckForUpdates(enabled)),
+                  _save(
+                    () =>
+                        widget.controller.settings.setCheckForUpdates(enabled),
+                  ),
                 ),
                 onVoiceReply: (bool enabled) => unawaited(
                   _save(() => widget.controller.setVoiceReplyEnabled(enabled)),
@@ -442,7 +456,9 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
                 controller: widget.controller,
                 saving: _saving,
                 onSelectTheme: (ColorSchemeOption scheme) => unawaited(
-                  _save(() => widget.controller.setColorScheme(scheme)),
+                  _save(
+                    () => widget.controller.settings.setColorScheme(scheme),
+                  ),
                 ),
               ),
               SizedBox(height: kitStyle.px(20)),

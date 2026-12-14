@@ -8,7 +8,7 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
         context.controller.recordAppUpdate(version: '9.0.0', build: 900);
         await _mount(tester, context.controller, size);
         expect(find.byTooltip('通知'), findsNothing);
-        expect(context.controller.unreadActivityCount, 1);
+        expect(context.controller.activityLog.unreadActivityCount, 1);
         await tester.tap(find.byKey(const ValueKey('account-menu-button')));
         await tester.pumpAndSettle();
         expect(find.text('1'), findsOneWidget);
@@ -20,7 +20,7 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
           find.byKey(const ValueKey('desktop-activity-popup')),
           findsOneWidget,
         );
-        expect(context.controller.unreadActivityCount, 0);
+        expect(context.controller.activityLog.unreadActivityCount, 0);
         await tester.tap(find.byTooltip(context.controller.copy.dialogClose));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('account-menu-button')));
@@ -705,7 +705,9 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
 
   testWidgets('English recommendation cards keep full facts', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    await tester.runAsync(() => context.controller.setLanguage(AppLanguage.en));
+    await tester.runAsync(
+      () => context.controller.settings.setLanguage(AppLanguage.en),
+    );
     await _mount(tester, context.controller, const Size(1280, 800));
     final game = context.controller.dailyRecommendedGames.first;
     final card = find.byKey(
@@ -796,7 +798,7 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
       await context.controller.refreshLibraryResources(force: true);
       expect(context.controller.libraryLoadError, isNotNull);
       expect(
-        context.controller.activities.any(
+        context.controller.activityLog.activities.any(
           (activity) => activity.kind == AppActivityKind.libraryLoadFailed,
         ),
         isTrue,

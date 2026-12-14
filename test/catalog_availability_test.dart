@@ -235,7 +235,7 @@ void main() {
       manifests
         ..gate = null
         ..games = [];
-      await c.setLanguage(AppLanguage.en);
+      await c.settings.setLanguage(AppLanguage.en);
       gate.complete();
       await old;
       expect(c.games, isEmpty);
@@ -436,9 +436,12 @@ void main() {
         final c = _controller(manifests, ai: ai);
         addTearDown(c.dispose);
         await tester.runAsync(c.initialize);
-        await c.equipSkin(SkinSlot.composer, SkinShopCatalog.composerDefaultId);
-        await c.saveAiApiConfig(
-          c.aiApiConfig.copyWith(
+        await c.skins.equipSkin(
+          SkinSlot.composer,
+          SkinShopCatalog.composerDefaultId,
+        );
+        await c.ai.saveAiApiConfig(
+          c.ai.aiApiConfig.copyWith(
             apiKey: 'test-only',
             model: 'gpt-6-astra',
             baseUrl: 'https://test.example/v1',
