@@ -43,6 +43,7 @@ extension AppSkinShopController on AppController {
     DateTime? now,
     bool notify = true,
   }) async {
+    if (preparingUpdate) return false;
     final next = _withSeasonalSkinAutoEquip(
       _skinShopState,
       now ?? DateTime.now(),
@@ -85,6 +86,7 @@ extension AppSkinShopController on AppController {
   }
 
   Future<SkinCheckInResult> checkInForSkinCoins({DateTime? now}) async {
+    if (preparingUpdate) throw StateError('正在准备安装更新，请稍后重试');
     final DateTime clock = (now ?? DateTime.now()).toLocal();
     final String todayKey = SkinShopState.formatDateKey(clock);
     if (_skinShopState.lastCheckInDate == todayKey) {
@@ -124,6 +126,7 @@ extension AppSkinShopController on AppController {
     String skinId, {
     bool allowFreeClaim = true,
   }) async {
+    if (preparingUpdate) throw StateError('正在准备安装更新，请稍后重试');
     final SkinDefinition? skin = SkinShopCatalog.byId(skinId);
     if (skin == null) return SkinUnlockOutcome.notFound;
     if (_skinShopState.isOwned(skinId)) {
@@ -162,6 +165,7 @@ extension AppSkinShopController on AppController {
     ColorSchemeOption? switchThemeTo,
     DateTime? now,
   }) async {
+    if (preparingUpdate) throw StateError('正在准备安装更新，请稍后重试');
     final DateTime clock = now ?? DateTime.now();
     if (!_skinShopState.isUsable(skinId, now: clock)) return;
     final Map<SkinSlot, String> nextEquipped = <SkinSlot, String>{

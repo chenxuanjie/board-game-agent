@@ -205,8 +205,12 @@ class AppController extends ChangeNotifier {
   int _identityScopeRequests = 0;
   Future<void>? _personalReloadWork;
   bool _personalReloadCommit = false;
+
+  /// The app root holds this gate through native installer handoff.
+  bool Function()? updateInProgress;
+  bool get preparingUpdate => updateInProgress?.call() ?? false;
   bool get _personalMutationsBlocked =>
-      _switchingIdentityScope || _personalReloadCommit;
+      _switchingIdentityScope || _personalReloadCommit || preparingUpdate;
   bool _controllerDisposed = false;
   bool get personalDataIdle =>
       !_controllerDisposed &&
@@ -1031,11 +1035,17 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Wait for durable writes before handing the app to a Windows installer.
+  /// Wait for durable writes before handing off to the platform installer.
   Future<void> prepareForAppUpdate() async {
     void checkIdle() {
+      if (_switchingIdentityScope ||
+          _personalReloadCommit ||
+          _controllerDisposed) {
+        throw StateError('账号数据正在切换，请稍后重试');
+      }
       if (_generationStates.values.any((state) => state.isSending) ||
-          _isListening) {
+          _isListening ||
+          _startingListening) {
         throw StateError('请先结束 AI 回复或语音输入，再安装更新');
       }
     }
@@ -1054,6 +1064,9 @@ class AppController extends ChangeNotifier {
     ]).timeout(const Duration(seconds: 15));
     await _commitConversationState();
     await _drainActivityWrites();
+    await _preferencesService.drainPersonalWrites().timeout(
+      const Duration(seconds: 15),
+    );
     checkIdle();
   }
 

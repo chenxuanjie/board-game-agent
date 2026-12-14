@@ -5,6 +5,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:board_game_agent/core/platform/background_transfer_notifications.dart';
 import 'package:board_game_agent/features/settings/services/android_background_update_service.dart';
+import 'package:board_game_agent/features/settings/services/workspace_update_service.dart';
+import 'package:board_game_agent/app/state/workspace_lifecycle.dart';
+import 'support/riverpod_test_harness.dart';
 
 const available = AppUpdateInfo(
   status: AppUpdateStatus.available,
@@ -92,6 +95,56 @@ class _Updater implements AppUpdateService, CancellableAppUpdateService {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'workspace stays locked until native handoff or Android cancellation',
+    () async {
+      final c = createTestProviderContainer();
+      final w = c.read(workspaceLifecycleProvider.notifier);
+      final notices = _Notices();
+      final inner = _Updater();
+      final service = WorkspaceUpdateService(
+        create: (beforeInstall) {
+          final android = AndroidBackgroundUpdateService(
+            inner: inner,
+            notifications: notices,
+          );
+          inner.prepare = () => android.beforeInstall(beforeInstall);
+          return android;
+        },
+        prepare: () async {
+          final release = await w.prepareForAppUpdate();
+          notices.foreground = Completer<void>();
+          return release;
+        },
+      );
+      addTearDown(service.dispose);
+      for (final cancel in [true, false]) {
+        notices.foreground = null;
+        final progress = <AppUpdateProgress>[];
+        final task = service.install(available, onProgress: progress.add);
+        await Future<void>.delayed(Duration.zero);
+        expect(progress.last.phase, AppUpdatePhase.verifying);
+        expect(w.canMutate(0), isFalse);
+        await expectLater(
+          service.install(available),
+          throwsA(isA<AppUpdateFailure>()),
+        );
+        expect(w.canMutate(0), isFalse);
+        if (cancel) {
+          final failure = expectLater(task, throwsA(isA<AppUpdateFailure>()));
+          expect(service.canCancel, isTrue);
+          service.cancel();
+          await failure;
+          expect(inner.installs, 0);
+        } else {
+          notices.foreground!.complete();
+          await task;
+          expect(inner.installs, 1);
+        }
+        expect(w.canMutate(0), isTrue);
+      }
+    },
+  );
   test(
     'APK download keeps real progress and cannot install until foreground',
     () async {

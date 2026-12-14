@@ -6,6 +6,7 @@ extension AppAiConfigurationController on AppController {
     bool forNextRun = false,
     bool rememberPreset = true,
   }) async {
+    if (preparingUpdate) throw StateError('正在准备安装更新，请稍后重试');
     final write = (_aiConfigSaveQueue ?? Future<void>.value()).then(
       (_) => _saveAiApiConfig(
         next,

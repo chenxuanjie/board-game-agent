@@ -404,6 +404,7 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
                       )
                       .toString(),
             isActive: active,
+            writesBlocked: () => _controller.updateInProgress?.call() ?? false,
             displayName: () => displayName,
           );
           for (final namespace in [
@@ -771,6 +772,9 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> saveNickname(String nickname) async {
+    if (_controller.updateInProgress?.call() == true) {
+      throw StateError('正在准备安装更新，请稍后重试');
+    }
     if (user == null || isBusy || nickname.trim().length > 80) return;
     final key = nicknameKey;
     final store = _personalStore;

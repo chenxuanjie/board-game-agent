@@ -25,6 +25,7 @@ dependencies:
   app_notifications:
     path: ../apps/app-foundation/packages/app_notifications
   crypto: ^3.0.7
+  flutter_riverpod: ^3.3.0
   flutter_secure_storage: ^9.2.4
   flutter_svg: ^2.3.0
   http: ^1.6.0

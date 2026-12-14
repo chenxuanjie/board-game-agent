@@ -5,6 +5,8 @@ import 'ui/shared/spatial/spatial_workspace.dart';
 
 import 'package:app_update/app_update.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/foundation.dart';
@@ -24,6 +26,7 @@ import 'features/settings/services/settings_transfer_service.dart';
 import 'features/library/services/remote_asset_service.dart';
 
 import 'features/settings/services/board_game_app_update_service.dart';
+import 'features/settings/services/workspace_update_service.dart';
 import 'features/settings/services/public_release_monitor.dart';
 import 'features/community/services/android_realtime_reminders.dart';
 import 'core/platform/android_public_reminders.dart';
@@ -36,6 +39,8 @@ import 'features/assistant/services/responses_rules_workflow.dart';
 import 'features/identity/services/account_service.dart';
 import 'features/identity/models/service_configuration.dart';
 import 'app/state/app_controller.dart';
+import 'app/state/provider_runtime.dart';
+import 'app/state/workspace_lifecycle.dart';
 import 'core/localization/app_language.dart';
 import 'core/theme/color_scheme_option.dart';
 import 'core/theme/app_theme.dart';
@@ -192,6 +197,8 @@ class BoardGameAgentApp extends StatefulWidget {
     this.accountService,
     this.rankingNavigation,
     this.writeConfirmation,
+    this.providerContainer,
+    this.providerOverrides = const <Override>[],
   });
 
   final AppController controller;
@@ -199,6 +206,8 @@ class BoardGameAgentApp extends StatefulWidget {
   final AccountService? accountService;
   final RankingNavigation? rankingNavigation;
   final AgentWriteConfirmation? writeConfirmation;
+  final ProviderContainer? providerContainer;
+  final List<Override> providerOverrides;
 
   @override
   State<BoardGameAgentApp> createState() => _BoardGameAgentAppState();
@@ -206,6 +215,8 @@ class BoardGameAgentApp extends StatefulWidget {
 
 class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     with WidgetsBindingObserver {
+  late final ProviderContainer _providerContainer;
+  late final bool _ownsProviderContainer;
   late final SettingsTransferService _transferService = SettingsTransferService(
     controller: widget.controller,
     webDav: widget.updateSettingsController,
@@ -267,6 +278,20 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   @override
   void initState() {
     super.initState();
+    _ownsProviderContainer = widget.providerContainer == null;
+    _providerContainer =
+        widget.providerContainer ??
+        createAppProviderContainer(
+          overrides: [
+            legacyAppControllerProvider.overrideWithValue(widget.controller),
+            legacyAccountServiceProvider.overrideWithValue(
+              widget.accountService,
+            ),
+            ...widget.providerOverrides,
+          ],
+        );
+    widget.controller.updateInProgress = () =>
+        _providerContainer.read(workspaceLifecycleProvider).isPreparingUpdate;
     widget.rankingNavigation?.resolveNavigator = _rankingNavigator;
     widget.writeConfirmation?.resolveNavigator = _agentRootNavigator;
     WidgetsBinding.instance.addObserver(this);
@@ -402,6 +427,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
 
   @override
   void dispose() {
+    widget.controller.updateInProgress = null;
     widget.rankingNavigation?.resolveNavigator = null;
     widget.writeConfirmation?.resolveNavigator = null;
     WidgetsBinding.instance.removeObserver(this);
@@ -417,6 +443,9 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     );
     widget.updateSettingsController.dispose();
     _windowChrome.sidebarVisible.dispose();
+    if (_ownsProviderContainer) {
+      _providerContainer.dispose();
+    }
     super.dispose();
   }
 
@@ -431,7 +460,13 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   Widget build(BuildContext context) {
     final app = _buildApplication(context);
     final accounts = widget.accountService;
-    return accounts == null ? app : AccountScope(service: accounts, child: app);
+    final scoped = accounts == null
+        ? app
+        : AccountScope(service: accounts, child: app);
+    return UncontrolledProviderScope(
+      container: _providerContainer,
+      child: scoped,
+    );
   }
 
   Widget _buildApplication(BuildContext context) {
@@ -695,24 +730,32 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     }
   }
 
-  AppUpdateService _createUpdateService() => createBoardGameUpdateService(
-    originProvider: () =>
-        widget.accountService?.serviceConfiguration?.origin ??
-        Uri.parse(ServiceConfiguration.defaultUpdateOrigin),
-    beforeInstall: () async {
+  AppUpdateService _createUpdateService() => WorkspaceUpdateService(
+    create: (beforeInstall) => createBoardGameUpdateService(
+      originProvider: _publicOrigin,
+      beforeInstall: beforeInstall,
+      onWindowsInstallerLaunched: () => windowManager.destroy(),
+    ),
+    prepare: () async {
       if (_transferService.isBusy) {
         throw AppUpdateFailure('设置正在保存，请完成后重试');
       }
       try {
-        await widget.controller.prepareForAppUpdate();
-        await widget.accountService?.drainLocalWrites();
+        return await _providerContainer
+            .read(workspaceLifecycleProvider.notifier)
+            .prepareForAppUpdate(
+              drainAdditionalWrites: () async {
+                await widget.controller.prepareForAppUpdate();
+                await widget.accountService?.drainLocalWrites();
+                if (_transferService.isBusy) throw StateError('设置正在保存');
+              },
+            );
       } on ConversationSaveException catch (error) {
         throw AppUpdateFailure(error.message);
       } catch (_) {
         throw AppUpdateFailure('请结束正在进行的操作，再重试更新');
       }
     },
-    onWindowsInstallerLaunched: () => windowManager.destroy(),
   );
   Future<void> _configurePublicReminders() async {
     try {

@@ -70,6 +70,33 @@ void main() {
       expect(restarted.pendingIds, [id]);
     },
   );
+  test('update blocks new comment writes but retains prior drafts', () async {
+    final api = client((_) async => throw StateError('No network expected'));
+    addTearDown(api.close);
+    var blocked = false;
+    final service = GameCommentsService(
+      client: api,
+      scope: 'test',
+      token: () async => 'test',
+      isActive: () => true,
+      displayName: () => 'Test',
+      writesBlocked: () => blocked,
+    );
+    addTearDown(service.dispose);
+    await service.saveDraft('cabo', null, {'text': 'before'});
+    blocked = true;
+    expect(service.canWrite, isFalse);
+    await expectLater(service.saveDraft('cabo', null, null), throwsStateError);
+    await expectLater(
+      service.publish(game: 'cabo', text: 'new'),
+      throwsStateError,
+    );
+    await service.drain();
+    expect((await service.readDraft('cabo', null))?['text'], 'before');
+    blocked = false;
+    await service.saveDraft('cabo', null, null);
+    expect(await service.readDraft('cabo', null), isNull);
+  });
   test('failed drafts retry actual content after scope invalidation', () async {
     final store = FailingPreferencesStore()..install();
     store.reject = (key) => key.contains('.draft.');

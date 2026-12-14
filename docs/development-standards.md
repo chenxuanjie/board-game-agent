@@ -457,6 +457,8 @@ Web 运行镜像按引擎、同步/PDF 运行库、字体、图片与业务代�
 
 ### 13.1 新账号生命周期与阶段 2、3
 
+2026-12-14，`refactor/riverpod-architecture` 分支接入 Riverpod 根容器与工作区协调器。安装前的本地排空已接入协调器，保护持续到平台安装交接结束。生产账号切换和 PowerSync 回刷仍由 `AccountService` 与 `AppController` 管理。阶段接口和验证记录见 [Riverpod 改造交接方案](riverpod-refactor-plan.md#phase-05)。
+
 首次登录超时修复已先行提交：桌游 `7f1a663`、后台 `38aa1bd`。阶段 2、3 在 `codex/board-service-business` 和后台 `feature/board-game-business` 继续开发，未构建或部署。
 
 - 固定 `board_game_agent` 应用 ID。原生走 `/v1/apps/board_game_agent/`，Web 走同源 `/api/v1/apps/board_game_agent/`；不探测旧 DSM 会话或旧 Web 网关。

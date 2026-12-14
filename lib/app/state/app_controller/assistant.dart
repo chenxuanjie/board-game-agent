@@ -572,7 +572,9 @@ extension AppAssistantController on AppController {
     required bool useGlobalMode,
     String? retryTargetId,
   }) async {
-    if (_controllerDisposed || _switchingIdentityScope) return false;
+    if (_controllerDisposed || _switchingIdentityScope || preparingUpdate) {
+      return false;
+    }
     if (_personalReloadWork != null) {
       final selected = _selectedConversationId;
       if (!await _awaitPersonalReloadBeforeMutation() ||

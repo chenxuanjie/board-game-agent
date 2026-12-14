@@ -3,6 +3,7 @@ import 'support/voice_fakes.dart';
 import 'support/catalog_fixture.dart';
 import 'support/failing_preferences_store.dart';
 import 'support/memory_conversation_store.dart';
+import 'support/riverpod_test_harness.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -15,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:board_game_agent/features/games/models/game_vote_record.dart';
 
 import 'package:board_game_agent/app/state/app_controller.dart';
+import 'package:board_game_agent/app/state/workspace_lifecycle.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/core/models/app_activity.dart';
 import 'package:board_game_agent/core/theme/color_scheme_option.dart';
@@ -42,6 +44,28 @@ import 'package:board_game_agent/features/identity/services/board_personal_store
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test(
+    'installer gate blocks legacy personal commands until release',
+    () async {
+      final c = createTestProviderContainer();
+      final w = c.read(workspaceLifecycleProvider.notifier);
+      final app = await _app();
+      app.updateInProgress = () =>
+          c.read(workspaceLifecycleProvider).isPreparingUpdate;
+      final release = await w.prepareForAppUpdate(
+        drainAdditionalWrites: app.prepareForAppUpdate,
+      );
+      expect(await app.reloadServicePersonalState(), isFalse);
+      expect(await app.recordRecentlyViewed(app.games.first), isFalse);
+      expect(await app.sendPrompt('blocked', useGlobalMode: true), isFalse);
+      await expectLater(app.checkInForSkinCoins(), throwsStateError);
+      await expectLater(app.saveAiApiConfig(app.aiApiConfig), throwsStateError);
+      release();
+      expect(await app.recordRecentlyViewed(app.games.first), isTrue);
+      expect((await app.checkInForSkinCoins()).succeeded, isTrue);
+    },
+  );
 
   test('saved game conversation stays separate from active browsing', () async {
     const account = 'a';
