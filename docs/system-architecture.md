@@ -7,7 +7,7 @@
 <a id="system"></a>
 ## 1. 当前系统全景
 
-[main.dart](../lib/main.dart) 调用 [createWorkspace](../lib/app/state/app_bootstrap.dart) 创建根容器，通过 [bindAccount](../lib/features/identity/state/account_runtime.dart) 接入账号。桌面、手机和空间影院在同一个 `UncontrolledProviderScope` 内读取业务状态。退出时根组件先等待 `AppBootstrap.disposeServices`，再释放容器。
+[main.dart](../lib/main.dart) 调用 [createWorkspace](../lib/app/state/app_bootstrap.dart) 创建根容器，通过 [bindAccount](../lib/features/identity/state/account_runtime.dart) 接入账号。桌面、手机和空间影院在同一个 `UncontrolledProviderScope` 内读取业务状态。[应用根组件](../lib/app/board_game_agent_app.dart) 等待工作区排空后释放容器。
 
 ```mermaid
 flowchart TD

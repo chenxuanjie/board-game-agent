@@ -50,7 +50,8 @@
 
 | 位置 | 归属 |
 | --- | --- |
-| `lib/main.dart` | 创建和持有根 ProviderContainer、接入账号、选择平台界面，退出时等待服务排空后释放容器 |
+| `lib/main.dart` | 平台初始化、根容器与生产依赖装配 |
+| `lib/app/board_game_agent_app.dart`、`agent_page_routes.dart` | 根界面、启动与退出、Agent 页面路由 |
 | `lib/app/state/` | 容器重试策略、工作区启动与关闭、账号切换和回刷协调、跨布局浏览状态 |
 | `lib/features/<域>/state/` | 手写 Riverpod Provider、领域状态、动作与生命周期接线，依赖指向业务服务和基础设施 |
 | `lib/core/localization/`、`theme/`、`models/`、`platform/` | 文案、主题令牌、基础类型与平台适配 |

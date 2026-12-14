@@ -21,8 +21,8 @@ import '../../features/assistant/state/voice_provider.dart';
 import '../../features/identity/state/account_runtime.dart';
 import '../../features/library/state/service_connectivity_provider.dart';
 import '../../features/settings/models/configuration_transfer.dart';
-import '../../features/settings/services/settings_transfer_service.dart';
 import '../../features/settings/state/app_settings_provider.dart';
+import '../../features/settings/state/settings_transfer_provider.dart';
 import '../../features/skins/state/skin_shop_provider.dart';
 import '../shared/account_screen.dart';
 import '../shared/library_check_actions.dart';
@@ -40,12 +40,10 @@ class MobileSettingsScreen extends ConsumerStatefulWidget {
     super.key,
     required this.onOpenAbout,
     this.focusAiSettings = false,
-    this.transferService,
   });
 
   final bool focusAiSettings;
   final VoidCallback onOpenAbout;
-  final SettingsTransferService? transferService;
 
   @override
   ConsumerState<MobileSettingsScreen> createState() =>
@@ -54,9 +52,6 @@ class MobileSettingsScreen extends ConsumerStatefulWidget {
 
 class _MobileSettingsScreenState extends ConsumerState<MobileSettingsScreen> {
   final _realtimeVoiceInfoKey = GlobalKey<TooltipState>();
-  late final SettingsTransferService _transfer =
-      widget.transferService ??
-      SettingsTransferService(aiSettings: ref.read(aiConfigProvider.notifier));
   late final Future<String?> _version = _loadVersion();
 
   Future<String?> _loadVersion() async {
@@ -77,8 +72,7 @@ class _MobileSettingsScreenState extends ConsumerState<MobileSettingsScreen> {
   Future<void> _openAiSettings() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            _MobileAiSettingsPage(transfer: _transfer, revealFocus: false),
+        builder: (_) => _MobileAiSettingsPage(revealFocus: false),
       ),
     );
     if (mounted) setState(() {});
@@ -87,10 +81,7 @@ class _MobileSettingsScreenState extends ConsumerState<MobileSettingsScreen> {
   Future<void> _openDataConnections() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => _MobileDataConnectionsPage(
-          transfer: _transfer,
-          onImported: _importApplied,
-        ),
+        builder: (_) => _MobileDataConnectionsPage(onImported: _importApplied),
       ),
     );
     if (mounted) setState(() {});
@@ -232,8 +223,9 @@ class _MobileSettingsScreenState extends ConsumerState<MobileSettingsScreen> {
     ref.watch(skinShopProvider);
     ref.watch(voiceControllerProvider);
 
+    final transfer = ref.watch(settingsTransferServiceProvider);
     if (widget.focusAiSettings) {
-      return _MobileAiSettingsPage(transfer: _transfer, revealFocus: true);
+      return _MobileAiSettingsPage(revealFocus: true);
     }
 
     return Consumer(
@@ -273,14 +265,14 @@ class _MobileSettingsScreenState extends ConsumerState<MobileSettingsScreen> {
                 title: copy.localized('设置', 'Settings'),
                 backgroundColor: palette.pageBackground,
                 headerTrailing: SettingsTransferMenu(
-                  service: _transfer,
+                  service: transfer,
                   scope: ConfigurationScope.all,
                   onApplied: _importApplied,
-                  enabled: !_transfer.isBusy,
+                  enabled: !transfer.isBusy,
                   child: SettingsHeaderActionButton(
                     icon: Icons.import_export_rounded,
                     label: copy.localized('导入 / 导出', 'Import / Export'),
-                    enabled: !_transfer.isBusy,
+                    enabled: !transfer.isBusy,
                   ),
                 ),
                 children: <Widget>[
@@ -618,12 +610,8 @@ class _MobileSettingsScreenState extends ConsumerState<MobileSettingsScreen> {
 }
 
 class _MobileAiSettingsPage extends ConsumerStatefulWidget {
-  const _MobileAiSettingsPage({
-    required this.transfer,
-    required this.revealFocus,
-  });
+  const _MobileAiSettingsPage({required this.revealFocus});
 
-  final SettingsTransferService transfer;
   final bool revealFocus;
 
   @override
@@ -1328,12 +1316,8 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
 }
 
 class _MobileDataConnectionsPage extends ConsumerStatefulWidget {
-  const _MobileDataConnectionsPage({
-    required this.transfer,
-    required this.onImported,
-  });
+  const _MobileDataConnectionsPage({required this.onImported});
 
-  final SettingsTransferService transfer;
   final VoidCallback onImported;
 
   @override
@@ -1378,14 +1362,13 @@ class _MobileDataConnectionsPageState
   }
 
   Future<void> _editResourceConnection() async {
-    if (widget.transfer.webDav == null ||
-        _isTestingAssets ||
-        widget.transfer.isBusy) {
+    final transfer = ref.read(settingsTransferServiceProvider);
+    if (transfer.webDav == null || _isTestingAssets || transfer.isBusy) {
       return;
     }
     await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
-        builder: (_) => ResourceConnectionScreen(service: widget.transfer),
+        builder: (_) => ResourceConnectionScreen(service: transfer),
       ),
     );
     if (mounted) {
@@ -1413,7 +1396,7 @@ class _MobileDataConnectionsPageState
       ConnectivityState.failure => SettingsStatusTone.error,
       ConnectivityState.unknown => SettingsStatusTone.neutral,
     };
-    final webDav = widget.transfer.webDav;
+    final webDav = ref.watch(settingsTransferServiceProvider).webDav;
     final String? webDavStatus = webDav == null
         ? null
         : webDav.saved.baseUrl.trim().isNotEmpty

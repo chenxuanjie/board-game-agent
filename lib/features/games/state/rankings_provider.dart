@@ -36,15 +36,6 @@ final rankingsProvider = Provider((ref) {
   ref.onDispose(service.dispose);
   return service;
 });
-final favoriteRankingsProvider = Provider(
-  (ref) => ref.watch(rankingsProvider).favoriteStatistics,
-);
-final gameVotesProvider = Provider(
-  (ref) => ref.watch(rankingsProvider).gameVotes,
-);
-final nationalDayListProvider = Provider(
-  (ref) => ref.watch(rankingsProvider).nationalDayList,
-);
 
 /// The three ranking services share one immutable database and one barrier.
 final class Rankings implements ScopedWorkParticipant {

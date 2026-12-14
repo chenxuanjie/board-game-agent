@@ -22,7 +22,6 @@ import '../../../app/state/browse_session.dart';
 import '../../../core/models/app_activity.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../features/games/models/game_info.dart';
-import '../../../features/settings/services/settings_transfer_service.dart';
 import '../../desktop/business_panes.dart';
 import '../../desktop/desktop_responsive.dart';
 import '../../desktop/game_detail_pane.dart';
@@ -58,14 +57,13 @@ class SpatialWorkspace extends ConsumerStatefulWidget {
     super.key,
     required this.onOpenAbout,
     this.onCheckUpdates,
-    this.transferService,
+
     this.navigatorKey,
     this.onGenerateRoute,
   });
 
   final VoidCallback onOpenAbout;
   final VoidCallback? onCheckUpdates;
-  final SettingsTransferService? transferService;
   final GlobalKey<NavigatorState>? navigatorKey;
   final RouteFactory? onGenerateRoute;
   @override

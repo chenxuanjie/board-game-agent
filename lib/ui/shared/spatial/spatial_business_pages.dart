@@ -142,7 +142,6 @@ extension _SpatialBusinessPages on _SpatialWorkspaceState {
             'settings',
             DesktopSettingsPane(
               focusAiSettings: focusAi,
-              transferService: widget.transferService,
               onOpenAbout: widget.onOpenAbout,
             ),
           ),
@@ -150,7 +149,6 @@ extension _SpatialBusinessPages on _SpatialWorkspaceState {
       : MobileSettingsScreen(
           focusAiSettings: focusAi,
           onOpenAbout: widget.onOpenAbout,
-          transferService: widget.transferService,
         );
 
   Widget _detailPage({required bool wide}) => wide

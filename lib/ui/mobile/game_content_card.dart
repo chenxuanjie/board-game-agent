@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/games/models/game_info.dart';
 import '../shared/content_cards.dart';
 import 'game_cover.dart';
 
-class GameContentCard extends ConsumerWidget {
+class GameContentCard extends StatelessWidget {
   const GameContentCard({
     super.key,
     required this.game,
@@ -22,7 +21,7 @@ class GameContentCard extends ConsumerWidget {
   final Key? attributesKey;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ContentCardSurface(
+  Widget build(BuildContext context) => ContentCardSurface(
     onTap: onTap,
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,

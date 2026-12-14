@@ -18,7 +18,6 @@ import '../../features/games/state/browsing_history_provider.dart';
 import '../../features/games/state/catalog_provider.dart';
 import '../../features/library/state/document_resolver_provider.dart';
 import '../../features/library/state/library_updates_provider.dart';
-import '../../features/settings/services/settings_transfer_service.dart';
 import '../../features/settings/state/app_settings_provider.dart';
 import '../shared/app_failure_notice.dart';
 import '../shared/app_modals.dart';
@@ -44,13 +43,12 @@ class HomeScreen extends ConsumerStatefulWidget {
     super.key,
     required this.onOpenAbout,
     this.onCheckUpdates,
-    this.transferService,
+
     this.initialDestination,
   });
 
   final VoidCallback onOpenAbout;
   final VoidCallback? onCheckUpdates;
-  final SettingsTransferService? transferService;
   final String? initialDestination;
 
   @override
@@ -255,10 +253,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _openSettings() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => MobileSettingsScreen(
-          transferService: widget.transferService,
-          onOpenAbout: widget.onOpenAbout,
-        ),
+        builder: (_) => MobileSettingsScreen(onOpenAbout: widget.onOpenAbout),
       ),
     );
   }

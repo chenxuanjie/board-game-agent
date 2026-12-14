@@ -447,9 +447,6 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
   _assistantDesignTest(
     'resource access shows the application service on demand',
     (tester) async {
-      final controller = _createSourcePreviewWorkspace();
-      await controller.connectivity.refreshAssetAccessStatus();
-      addTearDown(controller.dispose);
       final webDav = WebDavSettingsController(
         store: _MemoryWebDavSettingsStore(
           const WebDavSettings(
@@ -461,12 +458,10 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       );
       await webDav.load();
       addTearDown(webDav.dispose);
-      await _mount(
-        tester,
-        controller,
-        const Size(1280, 800),
-        webDavSettingsController: webDav,
-      );
+      final controller = _createSourcePreviewWorkspace(webDav);
+      await controller.connectivity.refreshAssetAccessStatus();
+      addTearDown(controller.dispose);
+      await _mount(tester, controller, const Size(1280, 800));
       await _navigate(tester, '设置');
       await _selectDesktopSettingsTab(tester, 'data');
       final summary = find.byKey(const ValueKey('resource-access-summary'));
@@ -1214,7 +1209,12 @@ class _NextSendAi extends _FakeAiService {
   }
 }
 
-ProviderContainer _createSourcePreviewWorkspace() => createTestWorkspace(
+ProviderContainer _createSourcePreviewWorkspace(
+  WebDavSettingsController webDav,
+) => createTestWorkspace(
+  providerOverrides: [
+    webDavSettingsControllerProvider.overrideWithValue(webDav),
+  ],
   preferencesService: _InMemoryPreferencesService(),
   aiService: _FakeAiService(),
   gameManifestService: FixtureGameManifestService(),

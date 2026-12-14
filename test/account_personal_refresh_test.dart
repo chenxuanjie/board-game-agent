@@ -58,9 +58,9 @@ void main() {
       expect(agent.accountScope, auth.scopeKey);
       final browse = providers.read(browseSessionProvider)
         ..destination = 'assistant';
-      final rankings = providers.read(gameVotesProvider);
-      final list = providers.read(nationalDayListProvider);
-      final public = providers.read(favoriteRankingsProvider);
+      final rankings = providers.read(rankingsProvider).gameVotes;
+      final list = providers.read(rankingsProvider).nationalDayList;
+      final public = providers.read(rankingsProvider).favoriteStatistics;
       final hold = _Hold();
       old.writeHold = hold;
       final write = h.service.saveNickname('first profile');
@@ -80,9 +80,15 @@ void main() {
       expect(providers.read(userProfileProvider), isEmpty);
       expect(providers.read(browseSessionProvider), isNot(same(browse)));
       expect(providers.read(browseSessionProvider).destination, 'home');
-      expect(providers.read(gameVotesProvider), isNot(same(rankings)));
-      expect(providers.read(nationalDayListProvider), isNot(same(list)));
-      expect(providers.read(favoriteRankingsProvider), isNot(same(public)));
+      expect(providers.read(rankingsProvider).gameVotes, isNot(same(rankings)));
+      expect(
+        providers.read(rankingsProvider).nationalDayList,
+        isNot(same(list)),
+      );
+      expect(
+        providers.read(rankingsProvider).favoriteStatistics,
+        isNot(same(public)),
+      );
     },
   );
   test(

@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_palette.dart';
@@ -9,7 +8,7 @@ import '../../features/games/models/game_info.dart';
 import '../../features/games/models/game_metadata_text.dart';
 import 'desktop_resolved_image.dart';
 
-class DesktopLibraryPosterCard extends ConsumerStatefulWidget {
+class DesktopLibraryPosterCard extends StatefulWidget {
   const DesktopLibraryPosterCard({
     super.key,
     required this.game,
@@ -20,11 +19,10 @@ class DesktopLibraryPosterCard extends ConsumerStatefulWidget {
   final VoidCallback onTap;
 
   @override
-  ConsumerState<DesktopLibraryPosterCard> createState() =>
-      _DesktopPosterCardState();
+  State<DesktopLibraryPosterCard> createState() => _DesktopPosterCardState();
 }
 
-class _DesktopPosterCardState extends ConsumerState<DesktopLibraryPosterCard> {
+class _DesktopPosterCardState extends State<DesktopLibraryPosterCard> {
   static const double _previewWidth = 290;
   static const double _previewGap = 14;
   static const double _previewViewportMargin = 16;
@@ -346,7 +344,7 @@ class _ViewportClampedPreviewDelegate extends SingleChildLayoutDelegate {
       preferLeft != oldDelegate.preferLeft;
 }
 
-class _DesktopGameHoverPreview extends ConsumerWidget {
+class _DesktopGameHoverPreview extends StatelessWidget {
   const _DesktopGameHoverPreview({
     required this.game,
     required this.enterFromRight,
@@ -356,7 +354,7 @@ class _DesktopGameHoverPreview extends ConsumerWidget {
   final bool enterFromRight;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final AppPalette palette = AppPalette.of(context);
     final Color accent = Color(game.cardAccent);
     final bool isLight =

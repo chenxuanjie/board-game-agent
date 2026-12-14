@@ -22,7 +22,7 @@ import 'package:board_game_agent/features/library/models/asset_source_config.dar
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/settings/state/app_settings_provider.dart';
-import 'package:board_game_agent/main.dart';
+import 'package:board_game_agent/app/board_game_agent_app.dart';
 import 'package:board_game_agent/ui/desktop/window_controls.dart';
 import 'package:board_game_agent/ui/desktop/workspace.dart';
 import 'package:board_game_agent/ui/shared/account_screen.dart';
@@ -36,7 +36,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:powersync/powersync.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:webdav_settings/webdav_settings.dart';
 
 import 'support/catalog_fixture.dart';
 import 'support/memory_conversation_store.dart';
@@ -92,16 +91,7 @@ void main() {
 
       final bootstrap = controller.read(appBootstrapProvider) as _TestBootstrap;
 
-      await tester.pumpWidget(
-        BoardGameAgentApp(
-          providers: controller,
-
-          updateSettingsController: WebDavSettingsController(
-            store: _Store(),
-            connectionTester: _Tester(),
-          ),
-        ),
-      );
+      await tester.pumpWidget(BoardGameAgentApp(providers: controller));
       for (var frame = 0; frame < 5; frame++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
@@ -208,10 +198,7 @@ void main() {
       final remote = _ProbeRemote();
       final controller = _createWorkspace(remote: remote);
       final gateway = _Gateway()..current = null;
-      final settings = WebDavSettingsController(
-        store: _Store(),
-        connectionTester: _Tester(),
-      );
+
       late AccountRuntime account;
       await tester.runAsync(() async {
         account = bindAccount(
@@ -226,13 +213,7 @@ void main() {
         );
       });
       final bootstrap = controller.read(appBootstrapProvider) as _TestBootstrap;
-      await tester.pumpWidget(
-        BoardGameAgentApp(
-          providers: controller,
-
-          updateSettingsController: settings,
-        ),
-      );
+      await tester.pumpWidget(BoardGameAgentApp(providers: controller));
       // Drain native storage replies between frames without waiting for the
       // empty fixture's content loading animation to settle.
       for (var attempt = 0; attempt < 20; attempt++) {
@@ -315,19 +296,10 @@ void main() {
             'https://service.example.test',
           );
         });
-        final settings = WebDavSettingsController(
-          store: _Store(),
-          connectionTester: _Tester(),
-        );
+
         final bootstrap =
             controller.read(appBootstrapProvider) as _TestBootstrap;
-        await tester.pumpWidget(
-          BoardGameAgentApp(
-            providers: controller,
-
-            updateSettingsController: settings,
-          ),
-        );
+        await tester.pumpWidget(BoardGameAgentApp(providers: controller));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 30)),
         );
@@ -551,19 +523,6 @@ class _ProbeRemote extends RemoteAssetService {
 class _Ai extends Fake implements AiService {
   @override
   void dispose() {}
-}
-
-class _Store implements WebDavSettingsStore {
-  @override
-  Future<WebDavSettings?> load() async => null;
-  @override
-  Future<void> save(WebDavSettings settings) async {}
-}
-
-class _Tester implements WebDavConnectionTester {
-  @override
-  Future<WebDavConnectionTestResult> test(WebDavSettings settings) async =>
-      const WebDavConnectionTestResult.success();
 }
 
 class _Gateway implements IdentityGateway, IdentityLocalSessionCleanup {

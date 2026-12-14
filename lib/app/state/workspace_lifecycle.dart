@@ -640,6 +640,19 @@ final class WorkspaceLifecycleCoordinator
     );
   }
 
+  /// Flushes the final writes after the application stops its producers.
+  Future<void> drainForShutdown() async {
+    final previous = _draining;
+    if (previous != null) {
+      try {
+        await previous;
+      } catch (_) {
+        // A fresh drain retries any writes left pending by an earlier barrier.
+      }
+    }
+    if (ref.mounted) await _drainAllParticipants();
+  }
+
   Future<void> _drainAllParticipants() {
     // A previous timeout may have released an update/reload lock. Its drain
     // cannot certify writes admitted since then. Require a fresh snapshot.

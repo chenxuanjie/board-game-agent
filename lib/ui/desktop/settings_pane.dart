@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:webdav_settings/webdav_settings.dart';
 
 import '../../core/localization/app_copy.dart';
 import '../../core/localization/app_language.dart';
@@ -25,6 +24,7 @@ import '../../features/settings/models/configuration_transfer.dart';
 import '../../features/settings/services/desktop_ai_settings_service.dart';
 import '../../features/settings/services/settings_transfer_service.dart';
 import '../../features/settings/state/app_settings_provider.dart';
+import '../../features/settings/state/settings_transfer_provider.dart';
 import '../../features/skins/state/skin_shop_provider.dart';
 import '../shared/account_screen.dart';
 import '../shared/library_check_actions.dart';
@@ -49,16 +49,13 @@ class DesktopSettingsPane extends ConsumerStatefulWidget {
     super.key,
     required this.onOpenAbout,
     this.onCheckUpdates,
-    this.webDavSettingsController,
+
     this.focusAiSettings = false,
-    this.transferService,
   });
 
   final bool focusAiSettings;
   final VoidCallback onOpenAbout;
   final VoidCallback? onCheckUpdates;
-  final WebDavSettingsController? webDavSettingsController;
-  final SettingsTransferService? transferService;
 
   @override
   ConsumerState<DesktopSettingsPane> createState() =>
@@ -66,12 +63,8 @@ class DesktopSettingsPane extends ConsumerStatefulWidget {
 }
 
 class _DesktopSettingsPaneState extends ConsumerState<DesktopSettingsPane> {
-  late final SettingsTransferService _transfer =
-      widget.transferService ??
-      SettingsTransferService(
-        aiSettings: ref.read(aiConfigProvider.notifier),
-        webDav: widget.webDavSettingsController,
-      );
+  SettingsTransferService get _transfer =>
+      ref.read(settingsTransferServiceProvider);
 
   void _importApplied() {
     if (!mounted) return;
@@ -533,7 +526,6 @@ class _DesktopSettingsPaneState extends ConsumerState<DesktopSettingsPane> {
               ? null
               : () => _editResourceConnection(),
 
-          settingsController: widget.webDavSettingsController,
           checking: _checkingSources,
           onCheckSources: _checkResourceSources,
         ),

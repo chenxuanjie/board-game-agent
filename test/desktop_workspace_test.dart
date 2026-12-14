@@ -34,6 +34,7 @@ import 'package:board_game_agent/features/library/models/desktop_library_resourc
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/desktop_ai_settings_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
+import 'package:board_game_agent/features/settings/state/settings_transfer_provider.dart';
 import 'package:board_game_agent/ui/desktop/business_panes.dart';
 import 'package:board_game_agent/ui/desktop/desktop_resolved_image.dart';
 import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
@@ -366,7 +367,6 @@ Future<void> _mount(
   VoidCallback? onOpenAbout,
   VoidCallback? onCheckUpdates,
   bool settle = true,
-  WebDavSettingsController? webDavSettingsController,
   TextScaler textScaler = TextScaler.noScaling,
   bool? disableAnimations,
 }) async {
@@ -389,7 +389,6 @@ Future<void> _mount(
             child: child!,
           ),
           home: DesktopWorkspace(
-            webDavSettingsController: webDavSettingsController,
             onOpenAbout: onOpenAbout ?? () {},
             onCheckUpdates: onCheckUpdates,
           ),
@@ -462,6 +461,7 @@ Future<void> _navigate(
 
 Future<ProviderContainer> _createController({
   PreferencesService? preferencesService,
+  WebDavSettingsController? webDav,
   ConversationStore? conversationStore,
   TtsService? ttsService,
   AiService? aiService,
@@ -477,6 +477,10 @@ Future<ProviderContainer> _createController({
     gameManifestService: FixtureGameManifestService(),
     remoteAssetService: remoteAssetService ?? OfflineAssets(),
     speechService: SpeechService(),
+    providerOverrides: [
+      if (webDav != null)
+        webDavSettingsControllerProvider.overrideWithValue(webDav),
+    ],
     ttsService: ttsService ?? TtsService(),
   );
   await controller.catalog.reloadGames();

@@ -154,7 +154,9 @@ ProviderContainer createWorkspace({
 final appBootstrapProvider = Provider((ref) => AppBootstrap(ref));
 
 class AppBootstrap {
-  AppBootstrap(this._ref);
+  AppBootstrap(this._ref) {
+    _ref.onDispose(() => _midnight?.cancel());
+  }
   final Ref _ref;
   ProviderContainer get providers => _ref.container;
   bool _closing = false;
@@ -162,6 +164,23 @@ class AppBootstrap {
   int _identityScopeEpoch = 0;
   Future<void>? _initializationFuture;
   bool _startupDataRestored = false;
+  Timer? _midnight;
+
+  void scheduleDailyRefresh({bool refreshNow = false}) {
+    if (_isClosed) return;
+    if (refreshNow) {
+      unawaited(
+        providers.read(dailyRecommendationsProvider.notifier).generate(),
+      );
+    }
+    _midnight?.cancel();
+    final now = DateTime.now();
+    _midnight = Timer(
+      DateTime(now.year, now.month, now.day + 1).difference(now),
+      () => scheduleDailyRefresh(refreshNow: true),
+    );
+  }
+
   void _bind() {
     providers.read(appSettingsProvider);
     providers.read(aiConfigProvider);
@@ -272,33 +291,30 @@ class AppBootstrap {
 
   Future<void> disposeServices() async {
     _closing = true;
+    _midnight?.cancel();
     providers.read(aiConfigProvider.notifier).resetDiscovery();
     providers.read(catalogProvider.notifier).cancel();
     providers.read(serviceConnectivityProvider.notifier).cancel();
 
-    providers.read(assistantServicesProvider).closing = true;
-    providers.read(aiRunControllerProvider).stopAll();
-    Object? saveFailure;
-    StackTrace? saveStack;
-    const timeout = Duration(seconds: 15);
+    final services = providers.read(assistantServicesProvider)..closing = true;
+    final runs = providers.read(aiRunControllerProvider)..stopAll();
+    final coordinator = providers.read(workspaceLifecycleProvider.notifier);
+    final scope = providers.read(activeAccountScopeProvider);
+    const timeout = WorkspaceLifecycleCoordinator.defaultDrainTimeout;
+
     Future<void> saveAfterGeneration() async {
-      await providers
-          .read(aiRunControllerProvider)
-          .waitForRuns()
-          .timeout(timeout);
-      // A slow microphone or transport cleanup must not skip the local commit.
-      await Future.wait([
-        providers.read(conversationListProvider).commitConversationState(),
-        providers.read(activitiesProvider.notifier).drainLocalWrites(),
-        providers.read(skinShopProvider.notifier).drainLocalWrites(),
-        providers
-            .read(aiRunControllerProvider)
-            .drainLocalWrites()
-            .timeout(timeout),
-      ]);
+      // Generation finalizers can enqueue their last local writes.
+      try {
+        await runs.waitForRuns().timeout(timeout);
+      } finally {
+        // Still flush pending writes if a run fails to stop. A failure keeps
+        // the personal store open for the work that may still be finishing.
+        await coordinator.drainForShutdown().timeout(timeout);
+      }
     }
 
     try {
+      // Slow or failed audio teardown must not skip the local commit.
       await Future.wait([
         saveAfterGeneration(),
         providers
@@ -306,26 +322,10 @@ class AppBootstrap {
             .abortTransientWork()
             .timeout(timeout),
       ]);
-    } catch (error, stack) {
-      saveFailure = error;
-      saveStack = stack;
+      await scope.personalStore?.close();
+    } finally {
+      services.ai.dispose();
     }
-    await providers.read(aiConfigProvider.notifier).drain();
-    await providers.read(appSettingsProvider.notifier).drain();
-    await Future.wait([
-      providers.read(favoritesProvider.notifier).drainLocalWrites(),
-      providers.read(recentGamesProvider.notifier).drainLocalWrites(),
-      providers.read(searchHistoryProvider.notifier).drainLocalWrites(),
-      providers.read(gallerySelectionsProvider.notifier).drainLocalWrites(),
-      providers.read(dailyRecommendationsProvider.notifier).drainLocalWrites(),
-      providers.read(rankingsProvider).drainLocalWrites(),
-    ]);
-
-    providers.read(assistantServicesProvider).ai.dispose();
-    if (saveFailure == null) {
-      await providers.read(activeAccountScopeProvider).personalStore?.close();
-    }
-    if (saveFailure != null) Error.throwWithStackTrace(saveFailure, saveStack!);
   }
 
   Future<void> _abortStartup() async {

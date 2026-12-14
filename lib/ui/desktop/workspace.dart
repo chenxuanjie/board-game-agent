@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:webdav_settings/webdav_settings.dart';
 
 import '../../app/state/browse_session_provider.dart';
 import '../../core/models/app_activity.dart';
@@ -20,7 +19,6 @@ import '../../features/games/state/favorites_provider.dart';
 import '../../features/library/models/desktop_library_resource.dart';
 import '../../features/library/state/document_resolver_provider.dart';
 import '../../features/library/state/library_updates_provider.dart';
-import '../../features/settings/services/settings_transfer_service.dart';
 import '../../features/settings/state/app_settings_provider.dart';
 import '../shared/account_menu.dart';
 import '../shared/account_screen.dart';
@@ -49,8 +47,7 @@ class DesktopWorkspace extends ConsumerStatefulWidget {
     super.key,
     required this.onOpenAbout,
     this.onCheckUpdates,
-    this.webDavSettingsController,
-    this.transferService,
+
     this.initialPage = 'home',
     this.navigationEntry = false,
     this.initialSearch = false,
@@ -59,8 +56,6 @@ class DesktopWorkspace extends ConsumerStatefulWidget {
 
   final VoidCallback onOpenAbout;
   final VoidCallback? onCheckUpdates;
-  final WebDavSettingsController? webDavSettingsController;
-  final SettingsTransferService? transferService;
   final String initialPage;
   final bool navigationEntry;
   final bool initialSearch;
@@ -841,10 +836,7 @@ class _DesktopWorkspaceState extends ConsumerState<DesktopWorkspace> {
                                 onOpenGame: _game,
                               ),
                               'settings' => DesktopSettingsPane(
-                                transferService: widget.transferService,
                                 focusAiSettings: _focusAiSettings,
-                                webDavSettingsController:
-                                    widget.webDavSettingsController,
                                 onOpenAbout: widget.onOpenAbout,
                                 onCheckUpdates: widget.onCheckUpdates,
                               ),

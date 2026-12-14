@@ -2,13 +2,11 @@ part of '../settings_pane.dart';
 
 class _LibraryConnectionsCard extends ConsumerWidget {
   const _LibraryConnectionsCard({
-    required this.settingsController,
     required this.checking,
     required this.onCheckSources,
     this.onManageConnections,
   });
 
-  final WebDavSettingsController? settingsController;
   final bool checking;
   final VoidCallback onCheckSources;
   final VoidCallback? onManageConnections;

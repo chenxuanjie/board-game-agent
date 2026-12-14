@@ -107,6 +107,29 @@ ActiveAccountScope _scope({
 );
 
 void main() {
+  test('shutdown waits for an existing drain and flushes again', () async {
+    final container = createTestProviderContainer();
+    final coordinator = container.read(workspaceLifecycleProvider.notifier);
+    final participant = _FakeParticipant('settings')
+      ..drainGate = Completer<void>();
+    coordinator.registerParticipant(participant);
+
+    final prepare = coordinator.prepareForAppUpdate();
+    final shutdown = coordinator.drainForShutdown();
+    expect(participant.log, ['drain-start:settings']);
+
+    participant.drainGate!.complete();
+    final release = await prepare;
+    await shutdown;
+    expect(participant.log, [
+      'drain-start:settings',
+      'drain-done:settings',
+      'drain-start:settings',
+      'drain-done:settings',
+    ]);
+    release();
+  });
+
   test(
     'switchScope completes abort and drain before publishing next scope',
     () async {

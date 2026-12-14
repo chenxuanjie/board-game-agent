@@ -12,6 +12,7 @@ import 'package:board_game_agent/features/library/state/library_source_provider.
 import 'package:board_game_agent/features/settings/models/configuration_transfer.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/settings/services/settings_transfer_service.dart';
+import 'package:board_game_agent/features/settings/state/settings_transfer_provider.dart';
 import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
 import 'package:board_game_agent/ui/desktop/settings_pane.dart';
 import 'package:board_game_agent/ui/mobile/settings_screen.dart';
@@ -139,12 +140,13 @@ class _Fixture {
     store: store,
     connectionTester: tester,
   );
-  late final app = createTestWorkspace(
+  late final ProviderContainer app = createTestWorkspace(
     preferencesService: preferences,
     aiService: _NoAi(),
     gameManifestService: FixtureGameManifestService(),
     remoteAssetService: EmptyFileCache(),
     providerOverrides: [
+      settingsTransferServiceProvider.overrideWith((ref) => service),
       librarySourceProvider.overrideWith(
         (ref) => LibrarySource(
           ref.read(remoteAssetServiceProvider),
@@ -216,10 +218,7 @@ void main() {
         container: f.app,
         child: MaterialApp(
           theme: AppTheme.buildTheme(f.app.palette),
-          home: MobileSettingsScreen(
-            transferService: f.service,
-            onOpenAbout: () {},
-          ),
+          home: MobileSettingsScreen(onOpenAbout: () {}),
         ),
       ),
     );
@@ -737,10 +736,7 @@ void main() {
           child: MaterialApp(
             key: UniqueKey(),
             theme: AppTheme.buildTheme(f.app.palette),
-            home: MobileSettingsScreen(
-              transferService: f.service,
-              onOpenAbout: () {},
-            ),
+            home: MobileSettingsScreen(onOpenAbout: () {}),
           ),
         ),
       );
@@ -761,11 +757,7 @@ void main() {
               body: DesktopMetricsScope(
                 metrics: DesktopResponsive.metricsFor(const Size(1280, 800)),
                 child: SingleChildScrollView(
-                  child: DesktopSettingsPane(
-                    transferService: f.service,
-                    webDavSettingsController: f.dav,
-                    onOpenAbout: () {},
-                  ),
+                  child: DesktopSettingsPane(onOpenAbout: () {}),
                 ),
               ),
             ),

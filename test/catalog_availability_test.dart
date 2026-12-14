@@ -24,7 +24,7 @@ import 'package:board_game_agent/features/library/services/remote_asset_service.
 import 'package:board_game_agent/features/library/state/library_source_provider.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'package:board_game_agent/features/skins/models/skin_shop_models.dart';
-import 'package:board_game_agent/main.dart';
+import 'package:board_game_agent/app/board_game_agent_app.dart';
 import 'package:board_game_agent/ui/desktop/business_panes.dart';
 import 'package:board_game_agent/ui/mobile/game_search_screen.dart';
 import 'package:board_game_agent/ui/mobile/rule_materials_screen.dart';
@@ -37,7 +37,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:webdav_settings/webdav_settings.dart';
 
 import 'support/catalog_fixture.dart';
 import 'support/pump_local_commit.dart';
@@ -342,13 +341,8 @@ void main() {
   ) async {
     final preferences = _RetryPreferences()..failures = 1;
     final c = _controller(_Manifests(), preferences: preferences);
-    final settings = WebDavSettingsController(
-      store: _Store(),
-      connectionTester: _Tester(),
-    );
-    await tester.pumpWidget(
-      BoardGameAgentApp(providers: c, updateSettingsController: settings),
-    );
+
+    await tester.pumpWidget(BoardGameAgentApp(providers: c));
     Future<void> settleStartup() async {
       for (var i = 0; i < 15; i++) {
         await tester.runAsync(
@@ -561,13 +555,8 @@ void main() {
           _Manifests()..failure = true,
           preferences: preferences,
         );
-        final settings = WebDavSettingsController(
-          store: _Store(),
-          connectionTester: _Tester(),
-        );
-        await tester.pumpWidget(
-          BoardGameAgentApp(providers: c, updateSettingsController: settings),
-        );
+
+        await tester.pumpWidget(BoardGameAgentApp(providers: c));
         for (var i = 0; i < 12; i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 15)),
@@ -733,17 +722,4 @@ class _ReplyAi extends _Ai {
 class _Speech extends NoopCancelSpeech {
   @override
   Future<bool> initialize({VoidCallback? onListeningStopped}) async => false;
-}
-
-class _Store implements WebDavSettingsStore {
-  @override
-  Future<WebDavSettings?> load() async => null;
-  @override
-  Future<void> save(WebDavSettings settings) async {}
-}
-
-class _Tester implements WebDavConnectionTester {
-  @override
-  Future<WebDavConnectionTestResult> test(WebDavSettings settings) async =>
-      const WebDavConnectionTestResult.success();
 }

@@ -214,12 +214,9 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
     );
     await webDav.load();
     addTearDown(webDav.dispose);
-    await _mount(
-      tester,
-      context.controller,
-      const Size(1280, 800),
-      webDavSettingsController: webDav,
-    );
+    final providers = await _createController(webDav: webDav);
+    addTearDown(providers.dispose);
+    await _mount(tester, providers, const Size(1280, 800));
     await _navigate(tester, '设置');
     await _selectDesktopSettingsTab(tester, 'data');
     final entry = find.byKey(const ValueKey('desktop-settings-webdav-config'));
@@ -528,11 +525,13 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
       );
       await webDav.load();
       addTearDown(webDav.dispose);
+      final providers = await _createController(webDav: webDav);
+      addTearDown(providers.dispose);
       await tester.binding.setSurfaceSize(const Size(1280, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
         UncontrolledProviderScope(
-          container: context.controller,
+          container: providers,
           child: MaterialApp(
             theme: buildDesktopTheme(),
             home: Scaffold(
@@ -541,7 +540,6 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
                 child: SingleChildScrollView(
                   child: DesktopSettingsPane(
                     focusAiSettings: true,
-                    webDavSettingsController: webDav,
                     onOpenAbout: () {},
                     onCheckUpdates: () {},
                   ),
