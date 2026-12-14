@@ -63,41 +63,44 @@ API 响应流直接转交，不整份缓存 PDF/模型流；保留多条 Set-Coo
 
 ## 来源与发布
 
-正式 NAS 发布使用开发标准第 12.1 节的统一批次。先通过 `scripts/prepare-app-release.ps1 -Mode prepare -Version <已选语义版本>` 申请编号，提交 pubspec、`release-batch.json`、源码与更新后的依赖快照，再执行 `-Mode freeze`。补平台和重试复用原批次，源码或依赖改变须显式准备新批次；构建步骤不自行编号。
+Web GHCR 发布与原生 APK/EXE 的 NAS 后台发布解耦，不再要求配置 GitHub Secret `RELEASE_PUBLISH_KEY` 或让 Actions 回调 NAS 后台。云端发布只使用 GitHub Actions 自带的 `GITHUB_TOKEN`（`packages: write`），本机直推使用本机/WSL Docker 的 GHCR 登录凭据。
 
-API 须先部署支持 `0018_release_batches` 的版本并执行迁移。仓库设置 secret `RELEASE_PUBLISH_KEY` 为已有应用发布密钥；变量 `RELEASE_SERVICE_ORIGIN` 为 Actions 可访问的 HTTPS 应用服务 origin（未设时为 `https://cznas.pp.ua:18281`）。这些凭据只供机器发布，不传入 Web 编译、镜像层或公开记录。此版源码未配置 GitHub secret、未部署 NAS；正式 NAS 发布缺批次或服务配置时会提前阻止，普通测试镜像构建不要求此服务。
+### 路径一：GitHub Actions 云端发布（已提交源码）
 
-正式交付前提交版本及相关源码，公共库必须已提交且干净。公共库目前没有远端，运行：
+公共库目前没有远端，公共包有变化时在本地运行：
 
 ```powershell
 python scripts/ghcr_web_release.py snapshot
 ```
 
-该工具从 `../apps/app-foundation/packages/` 和 `../apps/app-foundation/packages/` 的实际依赖闭包读取已提交的 `lib`、`assets`、pubspec 和许可，记录完整提交、版本和每个文件摘要。快照与锁定文件一起提交；依赖目录或内容变化时重新生成两份文件。
+该工具从 `../apps/app-foundation/packages/` 与 `../apps/app-foundation/legacy_packages/` 的实际依赖闭包读取已提交的 `lib`、`assets`、pubspec 和许可，记录完整提交、版本和每个文件摘要。快照（`packaging/ci/shared-packages.tar.gz`）与锁定文件（`packaging/ci/shared-packages.lock.json`）一起提交。
 
-Actions 使用当前提交与固定依赖快照生成白名单构建上下文，不复制工作区其他应用或私有 profile。先构建实际镜像，再在隔离容器中核对静态资源、跨源隔离响应头、WASM MIME、同源路径、Cookie/CSRF、PDF Range/HEAD、SSE/WebSocket 和模型代理边界；验收通过后按所选模式输出构建记录或推送 GHCR，推送后生成固定镜像 digest 的 Compose。未请求完整业务测试时不自动运行 Flutter/后台全套测试，不把模拟接口验证描述为 NAS 登录验收。
+- **触发方式**：任意分支推送（忽略纯文档和纯测试路径）、推送 `web-nas-v*` 标签，或手动触发 `workflow_dispatch`。
+- **模式**：统一为 `publish-nas`（默认）和 `build`（仅构建验证不推送）。除手动选 `build` 外，其余触发统一共享 `web-images-nas` 并发组，避免并发覆盖。
+- **执行流程**：先检出并执行 `python3 scripts/ghcr_web_release.py restore` 在隔离目录恢复公共库快照 → 登录 GHCR（兼容公开与私有包）→ 检查已发布的 `board-game-agent-web-ai:nas` 的 `io.board-game-agent.build-inputs` 摘要决定是否复用 AI 代理 → 宿主机 `flutter-action` 校验并编译 `build/web` → 使用轻量 `Dockerfile` 分层打包并执行 `scripts/verify-ghcr-web.py` 容器冒烟验收 → `publish-nas` 模式下直接推送 `board-game-agent:nas`（及变更时的 `board-game-agent-web-ai:nas`）并核对远端 manifest 摘要。
+- **GHCR 标签**：统一只保留 `:nas` 渠道标签，不推送 `branch-*` 等临时标签；不可变 `@sha256:...` 摘要记录在 Actions `web-ghcr-deployment` 附件的 `release.json` 和固定摘要 `docker-compose.yml` 中供追溯与回退。
 
-Web 镜像提供固定版本/提交标签和分支标签。模型代理以 Linux amd64、固定基础镜像、带摘要的依赖锁及代理源码计算 `inputs-<sha256>` 标签；输入未变时拉取并验证已发布镜像，保留其原始源码提交，不随网页提交重新编译代理。只有仓库明确返回 404 才构建新代理，鉴权或网络错误直接报告。发布记录分别保存 Web 和代理的来源，部署始终固定实际镜像 digest；分支别名仅用于显式追踪。
+### 路径二：本机直接打包推送（支持未提交改动）
 
-`main`/`develop` 推送、面向这两个分支的 PR 和手动触发执行镜像工作流；普通功能分支推送不自动构建。纯文档和纯测试的分支变更不触发工作流，手动触发仍执行构建/复用判断。代理及 Web 通过实际镜像检查后才发布。
+在本地已完成 `flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --base-href=/` 时，可通过共享 `flutter-app-delivery` Skill 的 `push-local` 模式直接基于现有 `build/web` 打包并推送到 GHCR，无需先提交 Git 或重新生成公共库快照：
 
-日常 NAS 部署使用长期不变的 [docker-compose.ghcr.yml](../packaging/docker/docker-compose.ghcr.yml)：两张镜像都引用 `:nas`，设置 `pull_policy: always`。后续发布无需修改 YAML；在群晖重新应用项目，拉取镜像并重新创建容器。只停止/启动既有容器不会检查新镜像，也不意味着后台自动升级。端口、API 地址和其他部署配置变化时仍需调整 Compose。
+```powershell
+$entry = 'C:/Users/win10/.codex/skills/flutter-app-delivery/scripts/flutter-release.ps1'
+# 直接打包当前 build/web 并推送到 ghcr.io/chenxuanjie/board-game-agent:nas
+pwsh -NoProfile -File $entry docker -Project C:/Study/MyCode/MyProject/board-game-agent -DockerMode push-local
+# 可选：推送到临时标签、跳过本地冒烟检查，或一并推送 web-ai:nas
+pwsh -NoProfile -File $entry docker -Project C:/Study/MyCode/MyProject/board-game-agent -DockerMode push-local -DockerChannel dev -SkipVerify -IncludeAuxiliary
+```
 
-手动触发工作流时选择 `delivery_mode`。默认 `build` 只运行镜像构建或复用与验收。`push` 推送版本及分支镜像，`publish-nas` 进一步更新两张镜像的 `nas` 渠道。PR 使用 `build`，`main`/`develop` 的常规推送使用 `push`。也可将完成验证的候选提交标记为附注标签 `web-nas-v<版本>-rc.<序号>+<构建号>`，按授权推送该标签来发布 NAS 渠道。NAS 发布运行共享同一并发组。
+首次使用前需在本机/WSL Docker 中使用带 `write:packages` 权限的 GitHub PAT 执行一次 `docker login ghcr.io`。`push-local` 与云端共用同一份轻量 `Dockerfile`，打包前仍会拦截 `build/web` 中的游戏文档与 `.pdf`，并在 `release/ghcr/local-push.json` 写下本次推送记录（含 `dirtySource` 标记）。
 
-本机可使用 flutter-release-publisher 的 `docker` 入口和桌游助手 GHCR profile。`-DockerMode plan` 只读检查登记，`build`、`push`、`publish-nas` 触发对应 Actions，`-DockerRef` 可指定已经指向当前提交的远端分支或标签。`-DockerMode verify -DockerRunId <编号>` 获取指定运行的交付附件。发布器核对远端提交和工作流，校验成功状态、附件摘要及镜像引用后保存到 `release/ghcr/<编号>/`。
+### 群晖 NAS 部署
 
-NAS 发布在构建前核对冻结的应用与依赖提交；镜像通过检查并推送后，先用不可变 digest 登记 built，再更新两张 nas 别名，最后登记 published。构建失败只登记对应目标的安全错误码；其他阶段中断保留已有状态，排查后以同一批次重试。已 published 的相同摘要接受重试且不降级为 built；不同内容拒绝。SQL 与 GHCR 之间没有跨系统事务，不能将“已登记 built”视为渠道切换完成；NAS 本身也不会随 SQL 状态自动部署。
-
-相同 Web 版本及源码标签已经存在时，Actions 拉取并重新检查原镜像，跳过重编译和重推不可变标签；辅助镜像仍按输入摘要复用。仅收到明确 404 才构建新标签，鉴权/网络错误直接停止，避免重试制造同标签不同 digest。
-
-工作流 `web-ghcr-deployment` 附件包含构建记录、验证报告与校验和。`push` 另外提供固定 digest 的 `docker-compose.yml`，供定位和回退，`publish-nas` 另提供渠道版 `docker-compose.nas.yml`。固定 digest 版由仓库的渠道 Compose 生成，只替换镜像引用。两版部署拓扑、端口及环境配置来自同一源文件。NAS 按所选 Compose 拉取镜像并重建容器。
+日常 NAS 部署使用长期不变的 [docker-compose.ghcr.yml](../packaging/docker/docker-compose.ghcr.yml)：两张镜像都引用 `:nas`，设置 `pull_policy: always`。后续发布无需修改 YAML；在群晖重新应用项目，拉取镜像并重新创建容器。只停止/启动既有容器不会检查新镜像。需要回退时，使用 Actions 附件中的固定摘要 `docker-compose.yml`。
 
 ## 构建缓存与更新流量
 
-构建上下文生成独立的 `dependency-manifests`，包含实际 path 依赖闭包的包声明及锁文件，先执行 `flutter pub get --enforce-lockfile` 再复制完整源码。只在依赖缓存副本中将根应用版本规范为 `0.0.0`；最终编译恢复真实 pubspec，镜像检查必须核对 `/version.json` 的真实版本和构建号。应用构建号递增不应导致重新下载所有 Dart 依赖。
-
-编译输出由 `scripts/prepare-web-layers.py` 分成引擎、PowerSync、PDF、字体、图片和业务代码六组，保留完整路径及文件字节。生成清单进入业务代码组；每组的时间戳和权限统一，再用 `COPY --link` 形成独立镜像层。不能直接把整个 `build/web` 再复制一遍，重复写入会抵消分层收益。运行镜像不包含 SDK、分组清单或编译缓存。当前 Nginx/Python 基础镜像固定 digest；更新依赖时显式调整并重新验证。
+云端构建在 Actions 宿主机利用 `subosito/flutter-action` 的缓存完成依赖解析与 Flutter Web 编译；`Dockerfile` 只负责把已编好的 `build/web` 经 `scripts/prepare-web-layers.py` 分成引擎、PowerSync、PDF、字体、图片和业务代码六组并装入 `nginx:1.28-alpine`。生成清单进入业务代码组，每组统一时间戳与权限后通过 `COPY --link` 形成独立镜像层，且直接拒绝 `.pdf` 或游戏 `docs/` 文件进入 Web 镜像。运行镜像不包含 SDK、分组清单或编译缓存。当前 Nginx/Python 基础镜像固定 digest。
 
 Nginx 使用构建时生成的 SHA-256 ETag 映射，支持强/弱 ETag、列表及通配符重验证；映射独立存放在站点目录之外。静态资源不使用统一时间戳推导的旧 ETag 或 If-Modified-Since 判断，避免同大小内容更新仍命中旧缓存。API 的 ETag、Range、SSE 和 WebSocket 转发保持原契约。构建步骤只复制 Flutter 编译所需输入，运行配置或资源分层脚本变化不应单独触发 Flutter 重编译。
 

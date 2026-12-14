@@ -2,19 +2,16 @@ name: Build and publish Web images
 
 on:
   push:
-    branches: [main, develop]
+    branches: ['**']
     tags: ['web-nas-v*']
-    paths-ignore: ['**/*.md', 'test/**', 'integration_test/**', 'scripts/tests/**', 'services/web_account/tests/**']
-  pull_request:
-    branches: [main, develop]
     paths-ignore: ['**/*.md', 'test/**', 'integration_test/**', 'scripts/tests/**', 'services/web_account/tests/**']
   workflow_dispatch:
     inputs:
       delivery_mode:
-        description: Build only, push to GHCR, or publish the NAS channel
+        description: Publish the verified NAS channel or verify build only
         type: choice
-        options: [build, push, publish-nas]
-        default: build
+        options: [publish-nas, build]
+        default: publish-nas
       expected_commit:
         description: Optional exact commit for a publisher-triggered run
         type: string
@@ -23,84 +20,102 @@ permissions:
   contents: read
 
 env:
-  DELIVERY_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.delivery_mode || github.event_name == 'pull_request' && 'build' || startsWith(github.ref, 'refs/tags/web-nas-v') && 'publish-nas' || 'push' }}
+  FLUTTER_VERSION: '3.41.9'
+  PUB_HOSTED_URL: https://pub.flutter-io.cn
+  DELIVERY_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.delivery_mode || 'publish-nas' }}
 
 concurrency:
-  group: web-images-${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/web-nas-v')) || inputs.delivery_mode == 'publish-nas') && 'nas' || github.ref }}
+  group: web-images-${{ (github.event_name == 'workflow_dispatch' && inputs.delivery_mode == 'build') && github.ref || 'nas' }}
   cancel-in-progress: false
 
 jobs:
   images:
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 120
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
       - name: Check dispatched source
         if: github.event_name == 'workflow_dispatch' && inputs.expected_commit != ''
         env:
           EXPECTED_COMMIT: ${{ inputs.expected_commit }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
-      - name: Prepare pinned sources
+
+      - name: Prepare metadata and restore shared packages
         id: meta
         run: |
           python3 -m pip install --disable-pip-version-check PyYAML==6.0.3
-          python3 scripts/ghcr_web_release.py metadata --repository "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --branch "$GITHUB_REF_NAME" --github-output "$GITHUB_OUTPUT"
-          python3 scripts/ghcr_web_release.py prepare --destination "$RUNNER_TEMP/bga-context"
+          python3 scripts/ghcr_web_release.py metadata --repository "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --github-output "$GITHUB_OUTPUT"
+          python3 scripts/ghcr_web_release.py restore
           test -z "$(git status --porcelain)"
-      - name: Resolve unchanged relay inputs
+
+      - name: Log in to GHCR
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve unchanged BYOK relay image
         id: relay
         env:
-          AI_IMAGE: ${{ steps.meta.outputs.aiImage }}
-        run: python3 scripts/ghcr_web_release.py resolve-ai --image "$AI_IMAGE" --github-output "$GITHUB_OUTPUT"
-      - name: Resolve the immutable Web image
-        id: web
-        env:
-          WEB_IMAGE: ${{ steps.meta.outputs.webImage }}
-        run: python3 scripts/ghcr_web_release.py resolve-web --image "$WEB_IMAGE" --github-output "$GITHUB_OUTPUT"
-      - name: Verify the frozen NAS release batch
-        id: batch
-        if: env.DELIVERY_MODE == 'publish-nas'
-        env:
-          RELEASE_SERVICE_ORIGIN: ${{ vars.RELEASE_SERVICE_ORIGIN || 'https://cznas.pp.ua:18281' }}
-          RELEASE_PUBLISH_KEY: ${{ secrets.RELEASE_PUBLISH_KEY }}
-        run: python3 scripts/ghcr_web_release.py registry verify
+          AI_CHANNEL_IMAGE: ${{ steps.meta.outputs.aiChannelImage }}
+          AI_INPUT_DIGEST: ${{ steps.meta.outputs.aiInputDigest }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: python3 scripts/ghcr_web_release.py resolve-ai --image "$AI_CHANNEL_IMAGE" --expected-digest "$AI_INPUT_DIGEST" --github-output "$GITHUB_OUTPUT"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@fd55f4c5af5b953cc57a2be44cb082c8f6635e8e # v2.21.0
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Build Flutter Web
+        run: |
+          python3 scripts/prepare-web-assets.py pubspec.yaml >/dev/null
+          flutter pub get --enforce-lockfile
+          flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --no-pub --base-href=/
+          test -s build/web/index.html
+          test -s build/web/main.dart.js
+          test -z "$(git status --porcelain)"
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
       - name: Build Web image
-        id: web_build
-        if: steps.web.outputs.build == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
-          context: ${{ runner.temp }}/bga-context
-          file: ${{ runner.temp }}/bga-context/board-game-agent/Dockerfile
+          context: .
+          file: Dockerfile
           platforms: linux/amd64
           load: true
           push: false
-          tags: ${{ steps.meta.outputs.webImage }}
+          provenance: false
+          tags: ${{ steps.meta.outputs.webBuildImage }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ steps.meta.outputs.applicationVersion }}
           cache-from: type=gha,scope=bga-web-amd64
           cache-to: type=gha,mode=max,scope=bga-web-amd64
-      - name: Reuse the existing Web image for the same source
-        if: steps.web.outputs.build != 'true'
-        env:
-          WEB_IMAGE: ${{ steps.meta.outputs.webImage }}
-        run: docker pull "$WEB_IMAGE"
+
       - name: Build BYOK relay image
-        id: ai_build
         if: steps.relay.outputs.build == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
-          context: ${{ runner.temp }}/bga-context/board-game-agent
-          file: ${{ runner.temp }}/bga-context/board-game-agent/packaging/docker/Dockerfile.ai
+          context: .
+          file: packaging/docker/Dockerfile.ai
           platforms: linux/amd64
           load: true
           push: false
-          tags: ${{ steps.meta.outputs.aiImage }}
+          provenance: false
+          tags: ${{ steps.meta.outputs.aiBuildImage }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -108,79 +123,65 @@ jobs:
             io.board-game-agent.build-inputs=${{ steps.meta.outputs.aiInputDigest }}
           cache-from: type=gha,scope=bga-web-ai-amd64
           cache-to: type=gha,mode=max,scope=bga-web-ai-amd64
-      - name: Reuse the matching published relay
+
+      - name: Reuse the published BYOK relay image
         if: steps.relay.outputs.build != 'true'
         env:
-          AI_IMAGE: ${{ steps.meta.outputs.aiImage }}
-        run: docker pull "$AI_IMAGE"
+          AI_CHANNEL_IMAGE: ${{ steps.meta.outputs.aiChannelImage }}
+        run: docker pull "$AI_CHANNEL_IMAGE"
+
       - name: Check the built images before publishing
         env:
-          WEB_IMAGE: ${{ steps.meta.outputs.webImage }}
-          AI_IMAGE: ${{ steps.meta.outputs.aiImage }}
+          WEB_IMAGE: ${{ steps.meta.outputs.webBuildImage }}
+          AI_IMAGE: ${{ steps.relay.outputs.build == 'true' && steps.meta.outputs.aiBuildImage || steps.meta.outputs.aiChannelImage }}
           AI_INPUT_DIGEST: ${{ steps.meta.outputs.aiInputDigest }}
           APPLICATION_VERSION: ${{ steps.meta.outputs.applicationVersion }}
         run: |
           python3 scripts/verify-ghcr-web.py --web-image "$WEB_IMAGE" --ai-image "$AI_IMAGE" --ai-input-digest "$AI_INPUT_DIGEST" --expected-version "$APPLICATION_VERSION" --output release/ghcr/validation.json
           test -z "$(git status --porcelain)"
-      - name: Log in to GHCR
-        if: env.DELIVERY_MODE == 'push' || env.DELIVERY_MODE == 'publish-nas'
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish the validated images
-        if: env.DELIVERY_MODE == 'push' || env.DELIVERY_MODE == 'publish-nas'
+
+      - name: Publish verified NAS channel images
+        if: env.DELIVERY_MODE == 'publish-nas'
         env:
-          WEB_IMAGE: ${{ steps.meta.outputs.webImage }}
-          AI_IMAGE: ${{ steps.meta.outputs.aiImage }}
-          BRANCH_TAG: ${{ steps.meta.outputs.branchTag }}
+          WEB_BUILD_IMAGE: ${{ steps.meta.outputs.webBuildImage }}
+          WEB_CHANNEL_IMAGE: ${{ steps.meta.outputs.webChannelImage }}
+          AI_BUILD_IMAGE: ${{ steps.meta.outputs.aiBuildImage }}
+          AI_CHANNEL_IMAGE: ${{ steps.meta.outputs.aiChannelImage }}
           BUILD_AI: ${{ steps.relay.outputs.build }}
-          BUILD_WEB: ${{ steps.web.outputs.build }}
-          RELEASE_SERVICE_ORIGIN: ${{ vars.RELEASE_SERVICE_ORIGIN || 'https://cznas.pp.ua:18281' }}
-          RELEASE_PUBLISH_KEY: ${{ secrets.RELEASE_PUBLISH_KEY }}
         run: |
-          for image in "$WEB_IMAGE" "$AI_IMAGE"; do
-            if { [ "$image" = "$WEB_IMAGE" ] && [ "$BUILD_WEB" = "true" ]; } || { [ "$image" = "$AI_IMAGE" ] && [ "$BUILD_AI" = "true" ]; }; then
-              docker push "$image"
-            fi
-            repository="${image%:*}"
-            docker tag "$image" "$repository:$BRANCH_TAG"
-            docker push "$repository:$BRANCH_TAG"
-          done
+          set -euo pipefail
+          docker tag "$WEB_BUILD_IMAGE" "$WEB_CHANNEL_IMAGE"
+          docker push "$WEB_CHANNEL_IMAGE"
+          web_digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$WEB_CHANNEL_IMAGE")
+          test -n "$web_digest"
+          if [ "$BUILD_AI" = "true" ]; then
+            docker tag "$AI_BUILD_IMAGE" "$AI_CHANNEL_IMAGE"
+            docker push "$AI_CHANNEL_IMAGE"
+          fi
+          ai_digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$AI_CHANNEL_IMAGE")
+          test -n "$ai_digest"
           extra=()
           if [ "$BUILD_AI" != "true" ]; then extra+=(--reuse-ai); fi
-          python3 scripts/write-ghcr-delivery.py --web-image "$WEB_IMAGE" --ai-image "$AI_IMAGE" --output release/ghcr "${extra[@]}"
-          if [ "$DELIVERY_MODE" = "publish-nas" ]; then
-            python3 scripts/ghcr_web_release.py registry record --record release/ghcr/release.json --status built
-            for image in "$WEB_IMAGE" "$AI_IMAGE"; do
-              repository="${image%:*}"
-              docker tag "$image" "$repository:nas"
-              docker push "$repository:nas"
-            done
-            python3 scripts/ghcr_web_release.py registry record --record release/ghcr/release.json --status published
-            python3 scripts/write-ghcr-delivery.py --web-image "$WEB_IMAGE" --ai-image "$AI_IMAGE" --output release/ghcr --nas-channel "${extra[@]}"
-          fi
-      - name: Record the verified build
+          python3 scripts/write-ghcr-delivery.py --mode publish-nas \
+            --web-image "$WEB_CHANNEL_IMAGE" --ai-image "$AI_CHANNEL_IMAGE" \
+            --web-digest "$web_digest" --ai-digest "$ai_digest" \
+            --output release/ghcr "${extra[@]}"
+          printf 'Published Web: `%s@%s`\nPublished AI relay: `%s@%s`\n' \
+            "${WEB_CHANNEL_IMAGE%:*}" "$web_digest" "${AI_CHANNEL_IMAGE%:*}" "$ai_digest" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Record build-only verification
         if: env.DELIVERY_MODE == 'build'
         env:
-          WEB_IMAGE: ${{ steps.meta.outputs.webImage }}
-          AI_IMAGE: ${{ steps.meta.outputs.aiImage }}
+          WEB_IMAGE: ${{ steps.meta.outputs.webBuildImage }}
+          AI_IMAGE: ${{ steps.relay.outputs.build == 'true' && steps.meta.outputs.aiBuildImage || steps.meta.outputs.aiChannelImage }}
           BUILD_AI: ${{ steps.relay.outputs.build }}
         run: |
-          extra=(--build-only)
+          extra=()
           if [ "$BUILD_AI" != "true" ]; then extra+=(--reuse-ai); fi
-          python3 scripts/write-ghcr-delivery.py --web-image "$WEB_IMAGE" --ai-image "$AI_IMAGE" --output release/ghcr "${extra[@]}"
-      - name: Record the failed build target
-        if: failure() && steps.batch.outcome == 'success'
-        env:
-          RELEASE_SERVICE_ORIGIN: ${{ vars.RELEASE_SERVICE_ORIGIN || 'https://cznas.pp.ua:18281' }}
-          RELEASE_PUBLISH_KEY: ${{ secrets.RELEASE_PUBLISH_KEY }}
-          WEB_OUTCOME: ${{ steps.web_build.outcome }}
-          AI_OUTCOME: ${{ steps.ai_build.outcome }}
-        run: |
-          if [ "$WEB_OUTCOME" = "failure" ]; then python3 scripts/ghcr_web_release.py registry failure --component web; fi
-          if [ "$AI_OUTCOME" = "failure" ]; then python3 scripts/ghcr_web_release.py registry failure --component web-ai; fi
+          python3 scripts/write-ghcr-delivery.py --mode build \
+            --web-image "$WEB_IMAGE" --ai-image "$AI_IMAGE" \
+            --output release/ghcr "${extra[@]}"
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

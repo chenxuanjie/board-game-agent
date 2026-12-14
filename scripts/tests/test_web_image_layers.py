@@ -58,6 +58,17 @@ class WebImageLayersTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 layers.prepare(root / "missing", root / "result")
 
+    def test_rejects_game_documents_and_pdfs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "web"
+            (source / "assets/games/sample/docs").mkdir(parents=True)
+            (source / "index.html").write_bytes(b"html")
+            (source / "main.dart.js").write_bytes(b"code")
+            (source / "assets/games/sample/docs/rulebook.pdf").write_bytes(b"%PDF")
+            with self.assertRaisesRegex(ValueError, "Game documents"):
+                layers.prepare(source, root / "out")
+
     def test_download_is_missing_whole_layers_and_tag_does_not_matter(self):
         base = {"digest": "sha256:base", "size": 100}
         old = {"layers": [base, {"digest": "sha256:old", "size": 90}]}

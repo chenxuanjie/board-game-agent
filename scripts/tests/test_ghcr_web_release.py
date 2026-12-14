@@ -1,3 +1,4 @@
+import base64
 import importlib.util
 import io
 import json
@@ -6,8 +7,10 @@ import sys
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 import urllib.error
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -22,8 +25,11 @@ delivery_spec.loader.exec_module(delivery)
 class GhcrWebTests(unittest.TestCase):
     def test_build_only_delivery_accepts_unpushed_images_and_has_no_deployment_compose(self):
         source = "a" * 40
-        labels = {"org.opencontainers.image.revision": source, "org.opencontainers.image.version": "5.0.1+56",
-                  "io.board-game-agent.build-inputs": "b" * 64}
+        labels = {
+            "org.opencontainers.image.revision": source,
+            "org.opencontainers.image.version": "5.5.1+73",
+            "io.board-game-agent.build-inputs": "b" * 64,
+        }
         inspect = json.dumps([{"Id": "sha256:" + "c" * 64, "Os": "linux", "Architecture": "amd64",
                                "RepoDigests": [], "Config": {"Labels": labels}}])
         with tempfile.TemporaryDirectory() as directory:
@@ -33,8 +39,9 @@ class GhcrWebTests(unittest.TestCase):
             output = root / "output"
             output.mkdir()
             (output / "validation.json").write_text('{"passed": true}', encoding="utf-8")
-            args = ["write-ghcr-delivery.py", "--output", str(output), "--build-only", "--web-image",
-                    "ghcr.io/example/site:source", "--ai-image", "ghcr.io/example/relay:source"]
+            args = ["write-ghcr-delivery.py", "--output", str(output), "--mode", "build", "--web-image",
+                    "ghcr.io/chenxuanjie/board-game-agent:build-" + source, "--ai-image",
+                    "ghcr.io/chenxuanjie/board-game-agent-web-ai:build-" + source]
             with (patch.object(delivery, "ROOT", root), patch.object(sys, "argv", args),
                   patch.object(delivery, "git", side_effect=lambda _, operation, *rest: source if operation == "rev-parse" else ""),
                   patch.object(delivery, "ai_input_digest", return_value="b" * 64),
@@ -48,43 +55,61 @@ class GhcrWebTests(unittest.TestCase):
             self.assertNotIn("reference", record["images"]["web"])
             self.assertEqual({path.name for path in output.iterdir()}, {"validation.json", "checksums.sha256", "release.json"})
 
-    def test_registry_rejects_a_frozen_dependency_or_version_mismatch(self):
+    def test_publish_nas_delivery_writes_pinned_and_channel_compose_without_batch_mismatch_block(self):
+        source = "a" * 40
+        ai_source = "f" * 40
+        web_inspect = json.dumps([{"Id": "sha256:" + "c" * 64, "Os": "linux", "Architecture": "amd64",
+                                   "RepoDigests": [],
+                                   "Config": {"Labels": {"org.opencontainers.image.revision": source,
+                                                         "org.opencontainers.image.version": "5.6.0+74"}}}])
+        ai_inspect = json.dumps([{"Id": "sha256:" + "d" * 64, "Os": "linux", "Architecture": "amd64",
+                                  "RepoDigests": [],
+                                  "Config": {"Labels": {"org.opencontainers.image.revision": ai_source,
+                                                        "io.board-game-agent.build-inputs": "b" * 64}}}])
+
+        def fake_inspect(command, **kwargs):
+            return ai_inspect if "web-ai" in command[-1] else web_inspect
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "packaging/ci").mkdir(parents=True)
-            (root / "pubspec.yaml").write_text("name: board_game_agent\nversion: 5.0.1+56\n")
-            descriptor = {"schemaVersion": 1, "appId": "board_game_agent", "batchId": "00000000-0000-4000-8000-000000000001", "versionName": "5.0.1", "buildNumber": 56}
-            (root / "release-batch.json").write_text(json.dumps(descriptor))
-            (root / release.LOCK).write_text(json.dumps({"packages": [{"name": "app_client", "commit": "b" * 40}]}))
-            frozen = {**descriptor, "state": "frozen", "sourceRevision": "a" * 40, "dependencyRevisions": {"app_client": "b" * 40}}
-            def git(_, *args):
-                return "" if args[0] == "status" else "a" * 40
-            with patch.object(release, "git", side_effect=git), patch.object(release, "registry_request", return_value=frozen):
-                self.assertEqual(release.verify_batch(root)["buildNumber"], 56)
-                frozen["dependencyRevisions"] = {"app_client": "c" * 40}
-                with self.assertRaisesRegex(ValueError, "dependencies"):
-                    release.verify_batch(root)
-                (root / "pubspec.yaml").write_text("version: 5.0.1+57\n")
-                with self.assertRaisesRegex(ValueError, "version differ"):
-                    release.verify_batch(root)
-
-    def test_registry_image_registration_preserves_the_reused_proxy_source(self):
-        batch = {"batchId": "00000000-0000-4000-8000-000000000001", "versionName": "5.0.1", "buildNumber": 56, "sourceRevision": "a" * 40}
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "release.json"
-            path.write_text(json.dumps({"dirtySource": False, "sourceRevision": "a" * 40, "applicationVersion": "5.0.1+56", "images": {
-                "web": {"reference": "ghcr.io/example/web@sha256:" + "c" * 64, "sourceRevision": "a" * 40},
-                "webAi": {"reference": "ghcr.io/example/relay@sha256:" + "d" * 64, "sourceRevision": "b" * 40, "reused": True, "inputDigest": "e" * 64}}}))
-            with patch.object(release, "verify_batch", return_value=batch), patch.object(release, "registry_request", return_value={}) as request:
-                release.register_images(path, "published")
-                records = [call.args[2] for call in request.call_args_list]
-                self.assertEqual([record["sourceRevision"] for record in records], ["a" * 40, "b" * 40])
-                self.assertTrue(records[1]["reused"])
-                retry = json.loads(path.read_text())
-                retry["images"]["webAi"].update(sourceRevision="a" * 40, reused=True)
-                path.write_text(json.dumps(retry))
-                release.register_images(path, "published")
-                self.assertFalse(request.call_args.args[2]["reused"])
+            (root / delivery.LOCK).parent.mkdir(parents=True)
+            (root / delivery.LOCK).write_text('{"packages": []}', encoding="utf-8")
+            # A stale release-batch.json from an older batch must not block branch NAS publishing.
+            (root / "release-batch.json").write_text(json.dumps({
+                "schemaVersion": 1, "appId": "board_game_agent",
+                "batchId": "00000000-0000-4000-8000-000000000001",
+                "versionName": "5.5.1", "buildNumber": 73,
+            }), encoding="utf-8")
+            output = root / "output"
+            output.mkdir()
+            (output / "validation.json").write_text('{"passed": true}', encoding="utf-8")
+            args = [
+                "write-ghcr-delivery.py", "--output", str(output), "--mode", "publish-nas",
+                "--web-image", "ghcr.io/chenxuanjie/board-game-agent:nas",
+                "--ai-image", "ghcr.io/chenxuanjie/board-game-agent-web-ai:nas",
+                "--web-digest", "sha256:" + "1" * 64,
+                "--ai-digest", "sha256:" + "2" * 64,
+                "--reuse-ai",
+            ]
+            with (patch.object(delivery, "ROOT", root), patch.object(sys, "argv", args),
+                  patch.object(delivery, "git", side_effect=lambda _, operation, *rest: source if operation == "rev-parse" else ""),
+                  patch.object(delivery, "ai_input_digest", return_value="b" * 64),
+                  patch.object(delivery.subprocess, "check_output", side_effect=fake_inspect),
+                  patch.object(delivery.subprocess, "run") as compose_command, patch("sys.stdout", io.StringIO())):
+                delivery.main()
+                self.assertEqual(compose_command.call_count, 2)
+            record = json.loads((output / "release.json").read_text(encoding="utf-8"))
+            self.assertTrue(record["published"])
+            self.assertTrue(record["nasChannelPublished"])
+            self.assertNotIn("batchId", record)
+            self.assertEqual(record["images"]["web"]["reference"],
+                             "ghcr.io/chenxuanjie/board-game-agent@sha256:" + "1" * 64)
+            self.assertEqual(record["images"]["webAi"]["sourceRevision"], ai_source)
+            self.assertTrue(record["images"]["webAi"]["reused"])
+            self.assertEqual(
+                {path.name for path in output.iterdir()},
+                {"validation.json", "checksums.sha256", "release.json", "docker-compose.yml", "docker-compose.nas.yml"},
+            )
 
     def test_relay_inputs_ignore_web_edits_and_include_dependency_and_base_changes(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -104,35 +129,57 @@ class GhcrWebTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "dependency lock"):
                 release.ai_input_digest(root)
 
-    def test_registry_miss_and_denied_access_are_different(self):
-        image = "ghcr.io/example/board-game-agent-web-ai:inputs-" + "a" * 64
+    def test_ai_channel_matches_checks_label_with_auth_and_handles_404_and_403(self):
+        image = "ghcr.io/example/board-game-agent-web-ai:nas"
+        digest_val = "a" * 64
+        seen_headers = []
+
+        def fake_open(req, timeout=15):
+            seen_headers.append((req.full_url, dict(req.header_items())))
+            if "/token?" in req.full_url:
+                return io.BytesIO(b'{"token":"bearer-tok"}')
+            if "/manifests/nas" in req.full_url:
+                return io.BytesIO(json.dumps({
+                    "manifests": [{"platform": {"os": "linux", "architecture": "amd64"},
+                                   "digest": "sha256:" + "1" * 64}]
+                }).encode())
+            if "/manifests/sha256:" in req.full_url:
+                return io.BytesIO(json.dumps({"config": {"digest": "sha256:" + "2" * 64}}).encode())
+            return io.BytesIO(json.dumps({"config": {"Labels": {
+                "io.board-game-agent.build-inputs": digest_val,
+            }}}).encode())
+
+        with patch.object(release.urllib.request, "urlopen", side_effect=fake_open):
+            self.assertTrue(release.ai_channel_matches(image, digest_val, username="alice", token="tok-123"))
+            expected_basic = "Basic " + base64.b64encode(b"alice:tok-123").decode("ascii")
+            self.assertEqual(seen_headers[0][1]["Authorization"], expected_basic)
+
+        with patch.object(release.urllib.request, "urlopen", side_effect=fake_open):
+            self.assertFalse(release.ai_channel_matches(image, "b" * 64))
+
         for status in (404, 403):
-            token = io.BytesIO(b'{"token":"fixture"}')
             failure = urllib.error.HTTPError("https://ghcr.io", status, "fixture", {}, None)
-            with patch.object(release.urllib.request, "urlopen", side_effect=[token, failure]):
+            with patch.object(release.urllib.request, "urlopen",
+                              side_effect=[io.BytesIO(b'{"token":"fixture"}'), failure]):
                 if status == 404:
-                    self.assertFalse(release.ai_image_exists(image))
+                    self.assertFalse(release.ai_channel_matches(image, digest_val))
                 else:
                     with self.assertRaisesRegex(RuntimeError, "403"):
-                        release.ai_image_exists(image)
-        response = MagicMock()
-        response.__enter__.return_value.status = 200
-        with patch.object(release.urllib.request, "urlopen", side_effect=[io.BytesIO(b'{"token":"fixture"}'), response]):
-            self.assertTrue(release.ai_image_exists(image))
+                        release.ai_channel_matches(image, digest_val)
 
     def test_compose_has_new_ports_and_no_old_nas_data_dependencies(self):
         web = "ghcr.io/chenxuanjie/board-game-agent@sha256:" + "a" * 64
         relay = "ghcr.io/chenxuanjie/board-game-agent-web-ai@sha256:" + "b" * 64
         text = release.compose(web, relay)
         document = release.yaml.safe_load(text)
-        services = document['services']
-        self.assertEqual(set(services), {'board-game-agent', 'web-ai'})
-        self.assertNotIn('ports', services['web-ai'])
-        self.assertEqual(services['board-game-agent']['environment']['APP_SERVICE_UPSTREAM'],
-                         'http://192.168.1.55:18280')
-        nginx = (ROOT / 'packaging/docker/nginx.conf').read_text()
-        self.assertIn('http://web-ai:8000', nginx)
-        self.assertIn('proxy_pass ${APP_SERVICE_UPSTREAM}/;', nginx)
+        services = document["services"]
+        self.assertEqual(set(services), {"board-game-agent", "web-ai"})
+        self.assertNotIn("ports", services["web-ai"])
+        self.assertEqual(services["board-game-agent"]["environment"]["APP_SERVICE_UPSTREAM"],
+                         "http://192.168.1.55:18280")
+        nginx = (ROOT / "packaging/docker/nginx.conf").read_text()
+        self.assertIn("http://web-ai:8000", nginx)
+        self.assertIn("proxy_pass ${APP_SERVICE_UPSTREAM}/;", nginx)
         self.assertEqual(document["services"]["board-game-agent"]["ports"], ["8083:8080"])
         self.assertEqual(document["services"]["web-ai"]["environment"]["WEB_PUBLIC_ORIGIN"], "https://cznas.pp.ua:8084")
         self.assertNotIn("18887", text)
@@ -173,6 +220,7 @@ services:
         self.assertTrue(all(service["pull_policy"] == "always" for service in services.values()))
         self.assertEqual(services["board-game-agent"]["ports"], ["8083:8080"])
         self.assertNotIn("volumes:", text)
+        self.assertFalse((ROOT / "docker-compose.ghcr.yml").exists())
 
     def test_archive_escape_and_incomplete_snapshots_are_rejected(self):
         for path in ("../private", "/private", "apps/app-foundation/legacy_packages/example/lib/value.dart"):
@@ -231,23 +279,16 @@ services:
             with self.assertRaisesRegex(ValueError, "Commit dependency changes first"):
                 release.snapshot(board)
 
-    def test_prepare_requires_pins_for_the_committed_dependency_graph(self):
+    def test_restore_extracts_beside_isolated_checkout_and_rejects_existing_foundation(self):
         with tempfile.TemporaryDirectory() as directory:
-            board = Path(directory) / "board-game-agent"
-            (board / "scripts").mkdir(parents=True)
-            (board / "scripts/docker_build_context.py").write_text(
-                "def stage_build_context(project, destination):\n    destination.mkdir()\n",
+            workspace = Path(directory)
+            board = workspace / "board-game-agent"
+            board.mkdir()
+            (board / "pubspec.yaml").write_text(
+                "name: board\ndependencies:\n  assistant:\n"
+                "    path: ../apps/app-foundation/packages/assistant\n",
                 encoding="utf-8",
             )
-            manifest = (
-                b"name: board\ndependencies:\n  assistant:\n"
-                b"    path: ../apps/app-foundation/packages/assistant\n"
-            )
-            project = io.BytesIO()
-            with tarfile.open(fileobj=project, mode="w") as archive:
-                item = tarfile.TarInfo("pubspec.yaml")
-                item.size = len(manifest)
-                archive.addfile(item, io.BytesIO(manifest))
             assistant_path = "apps/app-foundation/packages/assistant"
             contract_path = "apps/app-foundation/packages/contract"
             files = {
@@ -255,46 +296,53 @@ services:
                     b"name: assistant\nversion: 0.1.0\ndependencies:\n"
                     b"  contract:\n    path: ../contract\n"
                 ),
+                f"{contract_path}/pubspec.yaml": b"name: contract\nversion: 0.1.0\n",
             }
-            pins = [{"path": assistant_path, "name": "assistant", "version": "0.1.0"}]
+            pins = [
+                {"path": assistant_path, "name": "assistant", "version": "0.1.0", "commit": "a" * 40},
+                {"path": contract_path, "name": "contract", "version": "0.1.0", "commit": "a" * 40},
+            ]
             (board / release.LOCK).parent.mkdir(parents=True)
+            packed = io.BytesIO()
+            with tarfile.open(fileobj=packed, mode="w:gz") as archive:
+                for name, content in files.items():
+                    member = tarfile.TarInfo(name)
+                    member.size = len(content)
+                    archive.addfile(member, io.BytesIO(content))
+            blob = packed.getvalue()
+            (board / release.SNAPSHOT).write_bytes(blob)
+            (board / release.LOCK).write_text(json.dumps({
+                "schemaVersion": 1,
+                "archiveSha256": release.digest(blob),
+                "files": {name: release.digest(content) for name, content in files.items()},
+                "packages": pins,
+            }), encoding="utf-8")
 
-            def write_snapshot():
-                packed = io.BytesIO()
-                with tarfile.open(fileobj=packed, mode="w:gz") as archive:
-                    for name, content in files.items():
-                        member = tarfile.TarInfo(name)
-                        member.size = len(content)
-                        archive.addfile(member, io.BytesIO(content))
-                snapshot = packed.getvalue()
-                (board / release.SNAPSHOT).write_bytes(snapshot)
-                record = {"schemaVersion": 1, "archiveSha256": release.digest(snapshot),
-                          "files": {name: release.digest(content) for name, content in files.items()},
-                          "packages": pins}
-                (board / release.LOCK).write_text(json.dumps(record), encoding="utf-8")
-
-            destination = Path(directory) / "context"
-            with patch.object(release, "git", return_value=project.getvalue()):
-                write_snapshot()
-                with self.assertRaisesRegex(ValueError, "packages/contract/pubspec.yaml"):
-                    release.prepare(destination, board)
-                self.assertFalse(destination.exists())
-
-                files[f"{contract_path}/pubspec.yaml"] = b"name: contract\nversion: 0.1.0\n"
-                write_snapshot()
-                with self.assertRaisesRegex(ValueError, "snapshot does not match"):
-                    release.prepare(destination, board)
-                self.assertFalse(destination.exists())
-
-                pins.append({"path": contract_path, "name": "contract", "version": "0.1.0"})
-                write_snapshot()
-                release.prepare(destination, board)
-                self.assertTrue(destination.is_dir())
+            release.restore(board)
+            self.assertTrue((workspace / contract_path / "pubspec.yaml").is_file())
+            with self.assertRaisesRegex(ValueError, "isolated CI checkout"):
+                release.restore(board)
 
     def test_metadata_is_scoped_to_the_requested_owner_and_commit(self):
-        record = release.metadata("Example/board-game-agent", "a" * 40, "codex/board-service-business")
-        self.assertEqual(record["webImage"].split(":")[0], "ghcr.io/example/board-game-agent")
-        self.assertTrue(record["webImage"].endswith("-aaaaaaaaaaaa"))
-        self.assertEqual(record["branchTag"], "branch-codex-board-service-business")
+        record = release.metadata("Example/board-game-agent", "a" * 40)
+        self.assertEqual(record["webChannelImage"], "ghcr.io/example/board-game-agent:nas")
+        self.assertEqual(record["aiChannelImage"], "ghcr.io/example/board-game-agent-web-ai:nas")
+        self.assertEqual(record["webBuildImage"], "ghcr.io/example/board-game-agent:build-" + "a" * 40)
+        self.assertNotIn("branchTag", record)
         with self.assertRaises(ValueError):
-            release.metadata("example/board-game-agent", "HEAD", "main")
+            release.metadata("example/board-game-agent", "HEAD")
+
+    def test_workflow_triggers_any_branch_uses_two_modes_and_logs_in_before_resolve(self):
+        text = (ROOT / ".github/workflows/web-ghcr.yml").read_text(encoding="utf-8")
+        self.assertNotIn("RELEASE_PUBLISH_KEY", text)
+        self.assertNotIn("branchTag", text)
+        workflow = yaml.safe_load(text)
+        triggers = workflow.get("on", workflow.get(True))
+        self.assertEqual(triggers["push"]["branches"], ["**"])
+        self.assertNotIn("pull_request", triggers)
+        delivery_input = triggers["workflow_dispatch"]["inputs"]["delivery_mode"]
+        self.assertEqual(delivery_input["options"], ["publish-nas", "build"])
+        self.assertEqual(delivery_input["default"], "publish-nas")
+        steps = workflow["jobs"]["images"]["steps"]
+        names = [step.get("name", "") for step in steps]
+        self.assertLess(names.index("Log in to GHCR"), names.index("Resolve unchanged BYOK relay image"))

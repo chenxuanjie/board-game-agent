@@ -1,20 +1,17 @@
 """Committed dependency snapshots, GHCR metadata and self-contained Web Compose."""
 import argparse
+import base64
 import gzip
 import hashlib
-import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tarfile
-import tempfile
 import time
-import os
 import urllib.error
-import urllib.parse
 import urllib.request
 
 import yaml
@@ -28,83 +25,19 @@ SHARED_PACKAGE_PREFIXES = (
     "apps/app-foundation/legacy_packages/",
     "apps/app-foundation/packages/",
 )
-AI_INPUTS = ("packaging/docker/Dockerfile.ai", "packaging/docker/ai-requirements.lock", "services/web_account/requirements.txt",
-             "services/web_account/ai_app.py", "services/web_account/ai_proxy.py")
-
-
-class NoRegistryRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        raise ValueError("Release registry redirects are forbidden")
-
-
-def registry_request(method, suffix, body=None):
-    origin = os.environ.get("RELEASE_SERVICE_ORIGIN", "")
-    uri = urllib.parse.urlsplit(origin)
-    key = os.environ.get("RELEASE_PUBLISH_KEY", "")
-    if (uri.scheme != "https" or not uri.hostname or uri.username or uri.password
-            or uri.path not in ("", "/") or uri.query or uri.fragment
-            or not re.fullmatch(r"[\x21-\x7e]{32,256}", key)):
-        raise ValueError("Configure the release service origin and private publishing secret")
-    request = urllib.request.Request(origin.rstrip("/") + "/v1/apps/board_game_agent/releases/batches/" + suffix,
-        method=method, data=None if body is None else json.dumps(body).encode(),
-        headers={"X-Release-Publish-Key": key, "Content-Type": "application/json"})
-    try:
-        with urllib.request.build_opener(NoRegistryRedirect()).open(request, timeout=25) as response:
-            raw = response.read(256 * 1024 + 1)
-            if response.status != 200 or len(raw) > 256 * 1024:
-                raise ValueError("Invalid release registry response")
-            return json.loads(raw)
-    except urllib.error.HTTPError as error:
-        raise ValueError(f"Release registry HTTP {error.code}; no publication confirmed") from None
-    except (urllib.error.URLError, TimeoutError):
-        raise ValueError("Release registry unavailable") from None
-
-
-def verify_batch(root=ROOT):
-    descriptor = json.loads((root / "release-batch.json").read_text(encoding="utf-8"))
-    version = str(yaml.safe_load((root / "pubspec.yaml").read_text(encoding="utf-8-sig"))["version"])
-    if (descriptor.get("schemaVersion") != 1 or descriptor.get("appId") != "board_game_agent"
-            or f"{descriptor.get('versionName')}+{descriptor.get('buildNumber')}" != version
-            or not re.fullmatch(r"[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}", descriptor.get("batchId", ""))):
-        raise ValueError("Release batch descriptor and program version differ")
-    if git(root, "status", "--porcelain"):
-        raise ValueError("Freeze clean sources before a NAS release")
-    batch = registry_request("GET", descriptor["batchId"])
-    dependencies = json.loads((root / LOCK).read_text(encoding="utf-8"))["packages"]
-    if (batch.get("state") != "frozen" or batch.get("sourceRevision") != git(root, "rev-parse", "HEAD")
-            or batch.get("dependencyRevisions") != {p["name"]: p["commit"] for p in dependencies}
-            or any(batch.get(key) != value for key, value in descriptor.items() if key != "schemaVersion")):
-        raise ValueError("Registry batch is not frozen to this source and dependencies")
-    return batch
-
-
-def register_images(record_path, status, root=ROOT):
-    batch = verify_batch(root)
-    record = json.loads(record_path.read_text(encoding="utf-8"))
-    if (record.get("dirtySource") is not False or record.get("sourceRevision") != batch["sourceRevision"]
-            or record.get("applicationVersion") != f"{batch['versionName']}+{batch['buildNumber']}"):
-        raise ValueError("Image publication source differs from its frozen batch")
-    for name, component in (("web", "web"), ("webAi", "web-ai")):
-        image = record["images"][name]
-        reference = image["reference"]
-        if not re.fullmatch(r"ghcr\.io/[a-z0-9_./-]+@sha256:[a-f0-9]{64}", reference):
-            raise ValueError("Expected an immutable published image digest")
-        registry_request("PUT", batch["batchId"] + "/targets", {
-            "component": component, "kind": "image", "platform": "linux", "architecture": "amd64",
-            "channel": "nas", "status": status, "sha256": reference.rsplit(":", 1)[1],
-            "reference": reference, "sourceRevision": image["sourceRevision"],
-            # Persist provenance, not whether this particular retry pulled an
-            # image already built by the same batch. That must be idempotent.
-            "reused": image["sourceRevision"] != batch["sourceRevision"],
-            "inputDigest": image.get("inputDigest")})
-
-
-def record_failure(component, root=ROOT):
-    batch = verify_batch(root)
-    registry_request("PUT", batch["batchId"] + "/targets", {
-        "component": component, "kind": "image", "platform": "linux", "architecture": "amd64",
-        "channel": "nas", "status": "failed", "errorCode": "build_failed",
-        "sourceRevision": batch["sourceRevision"]})
+AI_INPUTS = (
+    "packaging/docker/Dockerfile.ai",
+    "packaging/docker/ai-requirements.lock",
+    "services/web_account/requirements.txt",
+    "services/web_account/ai_app.py",
+    "services/web_account/ai_proxy.py",
+)
+MANIFEST_ACCEPT = ",".join((
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+))
 
 
 def ai_input_digest(root=ROOT):
@@ -120,37 +53,81 @@ def ai_input_digest(root=ROOT):
     return value.hexdigest()
 
 
-def ai_image_exists(image):
-    if not re.fullmatch(r"ghcr\.io/[a-z0-9_./-]+:inputs-[a-f0-9]{64}", image):
-        raise ValueError("Expected the input-addressed GHCR relay image")
-    return tagged_image_exists(image)
+def _ghcr_token(repository, *, username="", token=""):
+    headers = {}
+    if token:
+        actor = username or "x-access-token"
+        encoded = base64.b64encode(f"{actor}:{token}".encode("utf-8")).decode("ascii")
+        headers["Authorization"] = "Basic " + encoded
+    request = urllib.request.Request(
+        "https://ghcr.io/token?service=ghcr.io&scope=repository:" + repository + ":pull",
+        headers=headers,
+    )
+    with urllib.request.urlopen(request, timeout=15) as response:
+        return json.load(response)["token"]
 
 
-def tagged_image_exists(image):
+def _ghcr_json(url, bearer, *, accept=None):
+    headers = {"Authorization": "Bearer " + bearer}
+    if accept:
+        headers["Accept"] = accept
+    request = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(request, timeout=15) as response:
+        return json.load(response)
+
+
+def ai_channel_matches(image, expected_digest, *, username="", token=""):
+    """Check whether the published GHCR relay tag already matches expected_digest."""
     match = re.fullmatch(r"ghcr\.io/([a-z0-9_./-]+):([a-zA-Z0-9_.-]+)", image)
     if not match:
         raise ValueError("Expected a fixed GHCR image tag")
+    if not re.fullmatch(r"[a-f0-9]{64}", expected_digest):
+        raise ValueError("Expected a 64-char SHA-256 input digest")
     repository, tag = match.groups()
     for attempt in range(3):
         try:
-            with urllib.request.urlopen(
-                    "https://ghcr.io/token?service=ghcr.io&scope=repository:" + repository + ":pull",
-                    timeout=15) as response:
-                token = json.load(response)["token"]
-            request = urllib.request.Request("https://ghcr.io/v2/" + repository + "/manifests/" + tag,
-                method="HEAD", headers={"Authorization": "Bearer " + token,
-                "Accept": "application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json"})
-            with urllib.request.urlopen(request, timeout=15) as response:
-                return response.status == 200
+            bearer = _ghcr_token(repository, username=username, token=token)
+            manifest = _ghcr_json(
+                f"https://ghcr.io/v2/{repository}/manifests/{tag}",
+                bearer,
+                accept=MANIFEST_ACCEPT,
+            )
+            if "manifests" in manifest:
+                selected = next(
+                    (
+                        item["digest"]
+                        for item in manifest["manifests"]
+                        if (item.get("platform") or {}).get("os") == "linux"
+                        and (item.get("platform") or {}).get("architecture") == "amd64"
+                    ),
+                    None,
+                )
+                if not selected:
+                    return False
+                manifest = _ghcr_json(
+                    f"https://ghcr.io/v2/{repository}/manifests/{selected}",
+                    bearer,
+                    accept=MANIFEST_ACCEPT,
+                )
+            config_digest = (manifest.get("config") or {}).get("digest", "")
+            if not re.fullmatch(r"sha256:[a-f0-9]{64}", config_digest):
+                return False
+            config_blob = _ghcr_json(
+                f"https://ghcr.io/v2/{repository}/blobs/{config_digest}",
+                bearer,
+            )
+            labels = (config_blob.get("config") or {}).get("Labels") or {}
+            return labels.get("io.board-game-agent.build-inputs") == expected_digest
         except urllib.error.HTTPError as error:
             if error.code == 404:
                 return False
             if error.code < 500 or attempt == 2:
-                raise RuntimeError("Cannot check relay registry access (HTTP " + str(error.code) + ")") from None
+                raise RuntimeError(f"Cannot check GHCR relay access (HTTP {error.code})") from None
         except (urllib.error.URLError, TimeoutError):
             if attempt == 2:
-                raise RuntimeError("Cannot check relay registry connectivity") from None
+                raise RuntimeError("Cannot check GHCR relay connectivity") from None
         time.sleep(attempt + 1)
+    return False
 
 
 def git(folder, *args, binary=False):
@@ -175,8 +152,10 @@ def dependencies(root, *, from_snapshot=False):
         manifest = folder / "pubspec.yaml"
         if from_snapshot and not manifest.is_file():
             path = folder.relative_to(root.parent).as_posix()
-            raise ValueError(f"Missing {path}/pubspec.yaml in the Web build inputs. "
-                             "Commit the dependency and regenerate the shared-package snapshot.")
+            raise ValueError(
+                f"Missing {path}/pubspec.yaml in the Web build inputs. "
+                "Commit the dependency and regenerate the shared-package snapshot."
+            )
         document = yaml.safe_load(manifest.read_text(encoding="utf-8-sig"))
         for section in ("dependencies", "dev_dependencies", "dependency_overrides"):
             for value in (document.get(section) or {}).values():
@@ -248,52 +227,53 @@ def extract(archive, destination, expected=None):
         raise ValueError("Dependency snapshot is incomplete")
 
 
-def prepare(destination, root=ROOT):
-    if destination.exists():
-        raise ValueError("Use a new build context directory")
+def restore(root=ROOT):
+    """Restore committed shared-package snapshot beside an isolated app checkout."""
+    workspace = root.resolve().parent
+    if (workspace / "apps/app-foundation").exists():
+        raise ValueError("Restore the snapshot beside an isolated CI checkout without local app-foundation")
     record = json.loads((root / LOCK).read_text(encoding="utf-8"))
     packed = (root / SNAPSHOT).read_bytes()
     if record["schemaVersion"] != 1 or digest(packed) != record["archiveSha256"]:
         raise ValueError("Dependency archive digest mismatch")
-    with tempfile.TemporaryDirectory(prefix="bga-ci-workspace-") as temporary:
-        workspace = Path(temporary)
-        project = workspace / "board-game-agent"
-        project.mkdir()
-        with tarfile.open(fileobj=io.BytesIO(git(root, "archive", "HEAD", binary=True))) as archive:
-            extract(archive, project)
-        with tarfile.open(fileobj=io.BytesIO(packed), mode="r:gz") as archive:
-            extract(archive, workspace, record["files"])
-        required = {
-            folder.relative_to(workspace).as_posix(): (document["name"], document.get("version"))
-            for folder, document in dependencies(project, from_snapshot=True)
-        }
-        pinned = {item["path"]: (item["name"], item["version"]) for item in record["packages"]}
-        if required != pinned or len(pinned) != len(record["packages"]):
-            raise ValueError("The shared-package snapshot does not match the application's path dependencies. "
-                             "Regenerate the snapshot before preparing the Web build.")
-        spec = importlib.util.spec_from_file_location("bga_build_context", root / "scripts/docker_build_context.py")
-        helper = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(helper)
-        helper.stage_build_context(project, destination)
-    print("Prepared allowlisted context from the committed application and pinned dependencies")
+    with tarfile.open(fileobj=io.BytesIO(packed), mode="r:gz") as archive:
+        extract(archive, workspace, record["files"])
+    required = {
+        folder.relative_to(workspace).as_posix(): (document["name"], document.get("version"))
+        for folder, document in dependencies(root.resolve(), from_snapshot=True)
+    }
+    pinned = {item["path"]: (item["name"], item["version"]) for item in record["packages"]}
+    if required != pinned or len(pinned) != len(record["packages"]):
+        raise ValueError(
+            "The shared-package snapshot does not match the application's path dependencies. "
+            "Regenerate the snapshot before building."
+        )
+    print(f"Restored {len(pinned)} pinned shared packages beside {root.name}")
 
 
-def metadata(repository, commit, branch, root=ROOT):
+def metadata(repository, commit, root=ROOT):
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise ValueError("Expected GitHub owner/repository")
     if not re.fullmatch(r"[a-f0-9]{40}", commit):
         raise ValueError("Expected a complete source commit")
-    version = str(yaml.safe_load((root / "pubspec.yaml").read_text(encoding="utf-8"))["version"])
+    version = str(yaml.safe_load((root / "pubspec.yaml").read_text(encoding="utf-8-sig"))["version"])
     if not re.fullmatch(r"\d+\.\d+\.\d+\+\d+", version):
         raise ValueError("Expected an application version with a build number")
-    tag = version.replace("+", "-") + "-" + commit[:12]
-    branch_tag = "branch-" + re.sub(r"[^a-z0-9_.-]+", "-", branch.lower()).strip(".-")[:100]
     owner = repository.split("/")[0].lower()
+    web_repo = f"ghcr.io/{repository.lower()}"
+    ai_repo = f"ghcr.io/{owner}/board-game-agent-web-ai"
     ai_digest = ai_input_digest(root)
-    return {"applicationVersion": version, "sourceRevision": commit, "imageTag": tag,
-            "branchTag": branch_tag, "webImage": f"ghcr.io/{repository.lower()}:{tag}",
-            "aiInputDigest": ai_digest,
-            "aiImage": f"ghcr.io/{owner}/board-game-agent-web-ai:inputs-{ai_digest}"}
+    return {
+        "applicationVersion": version,
+        "sourceRevision": commit,
+        "webRepository": web_repo,
+        "aiRepository": ai_repo,
+        "webBuildImage": f"{web_repo}:build-{commit}",
+        "aiBuildImage": f"{ai_repo}:build-{commit}",
+        "webChannelImage": f"{web_repo}:nas",
+        "aiChannelImage": f"{ai_repo}:nas",
+        "aiInputDigest": ai_digest,
+    }
 
 
 def compose(web_image, ai_image):
@@ -308,59 +288,40 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("snapshot")
-    prepare_parser = commands.add_parser("prepare")
-    prepare_parser.add_argument("--destination", type=Path, required=True)
+    commands.add_parser("restore")
     meta_parser = commands.add_parser("metadata")
     meta_parser.add_argument("--repository", required=True)
     meta_parser.add_argument("--commit", required=True)
-    meta_parser.add_argument("--branch", required=True)
     meta_parser.add_argument("--github-output", type=Path)
     relay_parser = commands.add_parser("resolve-ai")
     relay_parser.add_argument("--image", required=True)
+    relay_parser.add_argument("--expected-digest", required=True)
     relay_parser.add_argument("--github-output", type=Path, required=True)
-    web_parser = commands.add_parser("resolve-web")
-    web_parser.add_argument("--image", required=True)
-    web_parser.add_argument("--github-output", type=Path, required=True)
     compose_parser = commands.add_parser("compose")
     compose_parser.add_argument("--web-image", required=True)
     compose_parser.add_argument("--ai-image", required=True)
     compose_parser.add_argument("--output", type=Path, required=True)
     nas_parser = commands.add_parser("nas-compose")
     nas_parser.add_argument("--output", type=Path, required=True)
-    registry_parser = commands.add_parser("registry")
-    registry_parser.add_argument("operation", choices=("verify", "record", "failure"))
-    registry_parser.add_argument("--record", type=Path)
-    registry_parser.add_argument("--status", choices=("built", "published"), default="published")
-    registry_parser.add_argument("--component", choices=("web", "web-ai"))
     args = parser.parse_args()
     if args.command == "snapshot":
         snapshot()
-    elif args.command == "prepare":
-        prepare(args.destination)
+    elif args.command == "restore":
+        restore()
     elif args.command == "metadata":
-        record = metadata(args.repository, args.commit, args.branch)
+        record = metadata(args.repository, args.commit)
         print(json.dumps(record, indent=2))
         if args.github_output:
             with args.github_output.open("a", encoding="utf-8") as output:
                 for key, value in record.items():
                     output.write(f"{key}={value}\n")
-    elif args.command in ("resolve-ai", "resolve-web"):
-        exists = (ai_image_exists if args.command == "resolve-ai" else tagged_image_exists)(args.image)
+    elif args.command == "resolve-ai":
+        token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GHCR_TOKEN") or ""
+        actor = os.environ.get("GITHUB_ACTOR") or ""
+        matches = ai_channel_matches(args.image, args.expected_digest, username=actor, token=token)
         with args.github_output.open("a", encoding="utf-8") as output:
-            output.write("build=" + ("false" if exists else "true") + "\n")
-        print("Reuse the existing immutable image" if exists else "New image tag; build once")
-    elif args.command == "registry":
-        if args.operation == "verify":
-            verify_batch()
-        elif args.operation == "failure":
-            if not args.component:
-                parser.error("failure requires --component")
-            record_failure(args.component)
-        else:
-            if not args.record:
-                parser.error("record requires --record")
-            register_images(args.record, args.status)
-        print("Release registry " + args.operation + " passed")
+            output.write("build=" + ("false" if matches else "true") + "\n")
+        print("Reuse the published relay channel image" if matches else "Relay inputs changed or missing; build once")
     elif args.command == "nas-compose":
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(nas_compose(), encoding="utf-8")

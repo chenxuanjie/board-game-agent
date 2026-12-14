@@ -44,6 +44,8 @@ def prepare(source, destination):
         if not path.is_file():
             continue
         relative = path.relative_to(source)
+        if relative.suffix.lower() == ".pdf" or ("games" in relative.parts and "docs" in relative.parts):
+            raise ValueError(f"Game documents cannot enter the Web image: {relative.as_posix()}")
         group = group_for(relative)
         target = destination / group / relative
         target.parent.mkdir(parents=True, exist_ok=True)

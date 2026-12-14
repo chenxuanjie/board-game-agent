@@ -1,0 +1,10 @@
+# Allowlist for the standalone BYOK model relay image.
+**
+!packaging/
+!packaging/docker/
+!packaging/docker/Dockerfile.ai
+!packaging/docker/ai-requirements.lock
+!services/
+!services/web_account/
+!services/web_account/ai_app.py
+!services/web_account/ai_proxy.py

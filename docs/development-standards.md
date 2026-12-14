@@ -403,15 +403,15 @@ Flutter 交互优先复用现有 SDK/组件。既有动效参考 Fluent 2 Motion
 | --- | --- |
 | Android | 完整版本保持 `语义版本+构建号`；APK 名为 `board_game_agent-<完整版本>.apk`，清单、安装包元数据及发布记录一致 |
 | Windows | 同一批次使用同一完整版本；安装器名为 `board_game_agent-<完整版本>-windows-<架构>-setup.exe`，显示版本与原生数值字段由同一版本源生成 |
-| Web 应用镜像 | 不可变标签采用 `<语义版本>-<构建号>-<提交前12位>`，完整提交、应用版本、平台和镜像 digest 写入交付记录；Docker 标签中的 `-` 只是对 `+` 的编码 |
-| BYOK 辅助镜像 | 保留当前 `inputs-<sha256>` 输入寻址方式；输入未变则复用，记录其自身原始提交与 digest，不伪造为本次重新构建或改标成本次来源。仅辅助服务变化不推进客户端程序版本，组件分别记录来源 |
+| Web 应用镜像 | GHCR 统一发布固定 `:nas` 渠道标签，完整提交、应用版本、平台和不可变 `@sha256:` digest 写入交付记录与摘要 Compose |
+| BYOK 辅助镜像 | 发布固定 `:nas` 渠道标签，并在镜像标签 `io.board-game-agent.build-inputs` 记录输入摘要；输入未变时复用已发布 `:nas` 镜像并保留其原始提交与 digest |
 | 独立后台镜像 | 读取后台自身语义版本，不引入客户端构建号；不可变标签采用 `<服务版本>-<提交前12位>`，记录完整提交、平台和 digest。功能影响按同一语义规则判断，失败重试不递增 |
 | 第三方镜像 | PostgreSQL、PowerSync 等保留上游版本与 digest，不随客户端版本递增或强制重建 |
-| 渠道与本地交付入口 | `nas`、分支镜像别名和固定 TAR 路径是可更新入口；实际内容通过本次交付记录追溯。历史不可变版本不随入口更新而改写 |
+| 渠道与本地交付入口 | `:nas` 渠道标签是日常拉取入口；实际内容通过交付记录与固定 `@sha256:` Compose 追溯，支持通过共享 skill 的 `push-local` 直接由本地 `build/web` 推送 |
 
 本地 TAR、报告目录和保留数量继续遵守第 12.2、12.3 节，不为统一版本额外生成版本化 TAR 或归档目录。版本附注标签保留完整版本与明确的候选/验收状态；当前 NAS 标签触发约定见 [Web GHCR 交付](web-ghcr.md)。Git 标签、镜像标签和发布成功记录分别核对，不能用其中一项代替另外两项。
 
-SQL 的发布计数器、批次和目标记录分别管理编号、冻结来源与各平台结果；沿用应用级机器发布权限和数据库应用隔离，不使用专用用户账号，不向游客暴露发布管理接口。安装包对象验证后，发布清单与批次目标在同一事务中登记；镜像先登记不可变 digest，再更新渠道别名及状态。SQL 和 GHCR 之间不宣称原子切换，中断时核对状态并幂等重试，不能在渠道更新成功前宣布发布。版本、来源、签名、平台及产物完整性检查保留，构建或推送不自动绑定全量业务测试。
+SQL 的发布计数器、批次和目标记录主要用于原生安装包（APK/EXE）的编号、冻结来源与发布管理；沿用应用级机器发布权限和数据库应用隔离，不使用专用用户账号，不向游客暴露发布管理接口。Web GHCR 镜像交付不再强依赖 NAS 后台批次登记或 GitHub 侧托管 `RELEASE_PUBLISH_KEY`，直接由工作流自带 `GITHUB_TOKEN` 或本机已登录的 GHCR 凭据完成推送；详见 [Web GHCR 交付](web-ghcr.md)。版本、来源、签名、平台及产物完整性检查保留，构建或推送不自动绑定全量业务测试。
 
 旧原生编号与 WebDAV APK/EXE 发布源码已保存在本机 `%USERPROFILE%/.codex/backups/flutter-webdav-release-legacy.bak/`，含冻结依赖、摘要和 RESTORE.md。该目录不注册为 skill，是历史工具备份而非第二套现行标准；普通发布不启用、不自动回退，未来复用须核对当前编号及客户端升级来源。备份不含私有凭据、签名文件或历史安装包，不要求旧实现继续留在活动工程中。
 
@@ -428,7 +428,7 @@ Native 构建复用共享 `flutter-release-publisher`，本地已有结果的打
 
 仅在发布/推送已获授权时使用对应 `-Mode release` 或 `-Mode push`；本地 `package` 不等于重新编译。发布设置与凭据保留在私有 profile，不进入工程。
 
-Web 镜像的受支持交付入口为 `.github/workflows/web-ghcr.yml`，复用 `scripts/ghcr_web_release.py` 和 `scripts/docker_build_context.py`；NAS 使用 `packaging/docker/docker-compose.ghcr.yml` 或工作流生成的固定摘要 Compose。旧 `build-docker-release.py/.ps1`、`package-docker.ps1`、`verify-docker-release.py`、`packaging/docker/deploy.sh` 与根 Compose 已退役，必须在修改产物或容器之前明确失败，不再生成账号网关交付。历史镜像和 NAS 数据不因此删除。版本准备遵守第 12.1 节，构建不自行递增或回滚编号；桌游正式准备使用 `scripts/prepare-app-release.ps1 -Mode prepare -Version <目标语义版本>`，提交后执行 `-Mode freeze`；`verify` 核对冻结来源，`status` 查询平台结果。真正开启下一批次时 prepare 增加 `-New`，失败重试不加。
+Web 镜像的受支持交付入口为 `.github/workflows/web-ghcr.yml`（云端任意分支推送、标签或手动触发默认直接验证并推送 `:nas`）与共享 `flutter-app-delivery` 的 `-DockerMode push-local`（允许未提交改动，直接打包本地 `build/web` 并推送 `:nas`）；复用 `scripts/ghcr_web_release.py` 与轻量 `Dockerfile`，NAS 使用 `packaging/docker/docker-compose.ghcr.yml` 或工作流生成的固定摘要 Compose。旧 `build-docker-release.py/.ps1`、`package-docker.ps1`、`verify-docker-release.py`、`packaging/docker/deploy.sh` 与根 Compose 已退役，必须在修改产物或容器之前明确失败，不再生成账号网关交付。历史镜像和 NAS 数据不因此删除。原生安装包版本准备继续遵守第 12.1 节，使用 `scripts/prepare-app-release.ps1 -Mode prepare -Version <目标语义版本>` 与 `-Mode freeze`。
 
 本机构建先检查 Linux Docker、Buildx 和已配置 HTTPS 代理到 Registry 鉴权接口的连通性；失败立即停止。构建及导出阶段输出与耗时保存在忽略的 `.local/task-logs/`，包括超时或取消前的输出；单张镜像构建预算 4 小时，导出预算 1 小时；长任务仍在运行时不因几分钟无新输出而取消。本机构建固定由 Windows PowerShell 发起、Ubuntu WSL 运行 Docker；后台测试固定使用 Windows `.venv` 的 `tools/run_checks.py`，持有 WSL 租约并预检真实 PostgreSQL，不临时切到 WSL 跑 pytest，不把数据库测试加入普通镜像构建。环境失败先定位当前阶段，不直接反复重跑完整流程。
 
@@ -438,13 +438,13 @@ Web 镜像的受支持交付入口为 `.github/workflows/web-ghcr.yml`，复用 
 | --- | --- |
 | Android | 最新 APK 与对应 `.release.json`，实际 APK 检查资源范围 |
 | Windows | 最新 Setup.exe、`.release.json` 与 Windows manifest；原始 EXE 运行目录必须包含 DLL、插件和 data，单个 EXE 不算独立安装包 |
-| 当前 Web GHCR | Actions 附件按运行编号追溯，本机验收缓存位于 `release/ghcr/<run-id>/` |
-| Web GHCR 配套文件 | 只构建出具构建与验收记录，推送追加固定摘要 Compose，发布 NAS 渠道追加渠道 Compose |
+| 当前 Web GHCR | Actions 附件按运行编号追溯，本机验收缓存位于 `release/ghcr/<run-id>/`；本机直推记录位于 `release/ghcr/local-push.json` |
+| Web GHCR 配套文件 | `build` 模式出具构建与验收记录，`publish-nas` 模式追加固定摘要 Compose 和渠道 Compose |
 | 开发源码包 | `build/docker-source/`，不与可导入镜像混放 |
 
 当前 Web GHCR 流程交付网页与独立 BYOK 模型代理两张镜像，新账号、资料和同步复用共用 API；日常 NAS Compose 使用固定 `nas` 渠道，交付附件同时保留固定镜像 digest 的 Compose，不依赖 `.env` 或本机变量。旧 TAR/账号网关配置仅用于历史交付追溯，不能代替新 Web 部署。构建在电脑/CI 完成，NAS 只拉取运行；是否已推送或部署按实际结果确认。
 
-Web 运行镜像按引擎、同步/PDF 运行库、字体、图片与业务代码分层，保持文件内容及资源路径完整，统一静态资源元数据以复用未变化层。依赖解析先于业务源码复制，最终镜像必须呈现真实版本；模型代理按固定输入复用并记录自身来源。NAS 日常更新使用固定 `nas` 通道的同一份 Compose，只有显式发布才更新通道，交付记录仍保留不可变镜像摘要。更新流量以相同架构镜像的实际压缩层差异衡量，区分首次切换和后续更新，具体流程见 [Web GHCR 交付](web-ghcr.md)。
+Web 运行镜像按引擎、同步/PDF 运行库、字体、图片与业务代码分层，保持文件内容及资源路径完整，统一静态资源元数据以复用未变化层。云端 Actions 与本机 `push-local` 共用同一份基于预编译 `build/web` 的轻量 `Dockerfile`，禁止游戏文档与 PDF 进入镜像层；模型代理按固定输入摘要比对已发布 `:nas` 镜像，未变化时直接复用。NAS 日常更新使用固定 `:nas` 通道的同一份 Compose，交付记录仍保留不可变镜像摘要。更新流量以相同架构镜像的实际压缩层差异衡量，具体流程见 [Web GHCR 交付](web-ghcr.md)。
 
 本机构建入口区分 WSL 启动与 Docker API 就绪，等待实际服务可用；已安装 Docker 或已登记的本机代理停止时只尝试启动对应服务，不重启整台 WSL。后台检查入口另等待现有开发 PostgreSQL 健康，Windows 原生转发失效且本机端口空闲时使用任务持有的 stdio 转发到同一数据库，结束清理；端口占用、权限不足或 WSL 无响应时报告对应故障层。恢复不创建数据库卷、不改生产配置，也不扩大普通构建的测试范围。
 
@@ -549,7 +549,7 @@ AI 回答的文字增量使用独立内容通知，按约 40ms 合批，不逐�
 | `scripts/prepare-app-release.ps1` 与 skill `release_batch.py` | 明确语义版本，统一申请编号；提交后冻结应用与依赖来源；丢失回执使用同一请求键 | 需先部署新 API 和迁移 `0018_release_batches`；尚未向 NAS 申请真实批次 |
 | `scripts/package-app-release.ps1` 与共享原生 publisher | 移除构建中递增；正式 service 发布校验冻结批次，提交 batchId 与来源；本地构建/dry-run 不申请编号 | 新 API 的发布写接口不接受缺少 batchId 的旧发布器；匿名升级协议不变 |
 | 共享 `flutter_docker_release.py` 与本机 profile | 删除平台自动递增和失败恢复编号；已移除桌游 profile 的旧开关 | 保留本地开发构建，正式交付仍须执行准备、冻结和来源门禁 |
-| `scripts/ghcr_web_release.py` 与 Actions | 显式 NAS 发布校验批次、依赖快照，登记镜像 digest 及 built/published/failed 状态，记录辅助镜像复用来源 | 需配置仓库 secret `RELEASE_PUBLISH_KEY` 与可达的服务地址；尚未运行此版远端工作流 |
+| `scripts/ghcr_web_release.py` 与 Actions | 统一 2 模式（默认 `publish-nas` 直推 `:nas`，可选 `build`），任意分支触发，支持私有仓先登录再查/拉镜像与 AI 代理复用，不再依赖 `RELEASE_PUBLISH_KEY` 回调 NAS 后台；同步支持 `flutter-app-delivery` 的 `push-local` 本机直推 | 已完成脚本单测与本机 `plan` 校验；远端工作流与本机实际 `docker push` 需按授权实际运行验收 |
 | Windows 原生字段 | publisher 在编译/打包前验证四段数值均在 0..65535，不截断 | 未编译/安装本次 Windows 产物 |
 
 第三阶段按授权交付新 API、更新发布器和 CI 配置，再验证一个真实批次的正式发布、失败重试、跨平台补构建及辅助镜像复用。只需更新 API 镜像并执行新增迁移；PostgreSQL/PowerSync 镜像和同步规则无需因此升级，桌游资料无需重新导入。源码检查和本地隔离 PostgreSQL 验证不等于 NAS 部署验收，也不授权实际发布。
