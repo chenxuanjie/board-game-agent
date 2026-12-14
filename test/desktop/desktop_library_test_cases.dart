@@ -115,7 +115,7 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
       return app;
     }))!;
     addTearDown(controller.dispose);
-    expect(controller.selectedConversationId, conversationId);
+    expect(controller.history.selectedConversationId, conversationId);
     expect(controller.selectedGame.id, conversationGame);
 
     await _mount(tester, controller, const Size(1440, 800));

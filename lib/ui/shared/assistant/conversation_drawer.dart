@@ -118,7 +118,7 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
         !owner.isCurrent(version)) {
       return;
     }
-    final index = widget.controller.conversations.indexWhere(
+    final index = widget.controller.history.conversations.indexWhere(
       (c) => c.id == conversation.id,
     );
     setState(() => _error = null);
@@ -150,10 +150,11 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
     final owner = widget.controller.assistantSession;
     try {
       final created = await owner.createConversation(
-        useGlobalMode: widget.controller.selectedConversation?.isGlobal ?? true,
+        useGlobalMode:
+            widget.controller.history.selectedConversation?.isGlobal ?? true,
       );
       if (mounted && created && owner == widget.controller.assistantSession) {
-        final conversation = widget.controller.selectedConversation;
+        final conversation = widget.controller.history.selectedConversation;
         widget.onClose();
         if (conversation != null) widget.onOpenConversation?.call(conversation);
       }
@@ -188,7 +189,7 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
         _error = null;
         _removalIdentity = identity;
       }
-      final conversations = [...controller.conversations];
+      final conversations = [...controller.history.conversations];
       final removed = _removed.values.toList()
         ..sort((a, b) => a.$2.compareTo(b.$2));
       for (final item in removed) {
@@ -292,7 +293,8 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
   }) {
     final controller = widget.controller;
     final palette = AppPalette.of(context);
-    final selected = conversation.id == controller.selectedConversationId;
+    final selected =
+        conversation.id == controller.history.selectedConversationId;
     final scope = conversation.isGlobal
         ? controller.copy.conversationGeneral
         : controller.games
@@ -304,7 +306,7 @@ class _ConversationHistoryPanelState extends State<ConversationHistoryPanel> {
         ? palette.surfaceVariant
         : Color.lerp(palette.pageBackground, palette.surfaceVariant, 0.8)!;
     final disabled = !enabled || (!docked && _creating) || _deletingId != null;
-    final running = controller.isConversationRunning(conversation.id);
+    final running = controller.runs.isConversationRunning(conversation.id);
     return AssistantHistoryRow(
       key: ValueKey('desktop-chat-row-${conversation.id}'),
       id: conversation.id,

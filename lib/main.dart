@@ -95,15 +95,6 @@ Future<void> main() async {
   final rankingNavigation = RankingNavigation();
   final writeConfirmation = AgentWriteConfirmation();
   late final AppController controller;
-  String? activeAccountScope() {
-    final scope = accountService.currentAccountScope;
-    return accountService.dataScopeReady &&
-            scope != null &&
-            scope == controller.identityUserId
-        ? scope
-        : null;
-  }
-
   controller = AppController(
     preferencesService: preferencesService,
     initialColorScheme: initialColorScheme,
@@ -120,11 +111,10 @@ Future<void> main() async {
         receiptStorage: const FlutterSecureStorage(),
         bindTools: (conversation, prompt, language, history) =>
             bindAppAgentTools(
-              controller: controller,
-              account: accountService,
+              context: controller.providers.read(appAgentToolContextProvider),
               navigation: rankingNavigation,
               confirmation: writeConfirmation,
-              accountScope: activeAccountScope,
+              accountReady: () => accountService.dataScopeReady,
               conversation: conversation,
               prompt: prompt,
               language: language,
@@ -451,8 +441,14 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     unawaited(
       controller
           .disposeServices()
-          .catchError((Object _) {
-            debugPrint('[chat] local save incomplete during service disposal');
+          .catchError((Object error) {
+            if (error is ConversationSaveException) {
+              debugPrint('[chat] conversation save failed during shutdown');
+            } else {
+              debugPrint(
+                '[app] service shutdown failed (${error.runtimeType})',
+              );
+            }
           })
           .whenComplete(controller.dispose),
     );

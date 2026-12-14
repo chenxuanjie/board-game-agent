@@ -1,6 +1,6 @@
-part of '../app_controller.dart';
+part of 'ai_run_provider.dart';
 
-extension AppAssistantRunController on AppController {
+extension AppAssistantRunController on AiRunController {
   void _startRunPresentation(_ChatGenerationState generation) {
     final DateTime startedAt = DateTime.now();
     final String runId = 'client-${startedAt.microsecondsSinceEpoch}';
@@ -23,7 +23,7 @@ extension AppAssistantRunController on AppController {
         sequence: generation.runSequence++,
         type: AiRunEventType.runStarted,
         timestamp: startedAt,
-        contextKey: _conversationIdForContext(
+        contextKey: history.conversationIdForContext(
           useGlobalMode: generation.useGlobalMode,
         ),
         model: (generation.requestConfig ?? ai.aiApiConfig).model,
@@ -189,7 +189,7 @@ extension AppAssistantRunController on AppController {
   ) {
     final String? conversationId = generation.contextKey;
     if (conversationId == null || conversationId.isEmpty) return;
-    final AiConversation? conversation = _conversations[conversationId];
+    final AiConversation? conversation = history.records[conversationId];
     if (conversation == null || generation.runEvents.isEmpty) return;
     final AiRunEvent terminal = generation.runEvents.lastWhere(
       (AiRunEvent event) =>
@@ -221,7 +221,7 @@ extension AppAssistantRunController on AppController {
       errorMessage: terminal.errorMessage,
     );
     conversation.lastRun = checkpoint;
-    _queueConversationSave(conversationId: conversationId);
+    history.queueConversationSave(conversationId: conversationId);
   }
 
   bool _hasTerminalRunEvent(_ChatGenerationState generation) {

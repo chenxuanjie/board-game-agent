@@ -1,3 +1,7 @@
+import 'package:board_game_agent/features/assistant/state/streaming_reply_provider.dart';
+import 'package:board_game_agent/features/assistant/state/ai_run_provider.dart';
+import 'package:board_game_agent/features/assistant/state/conversations_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'support/asset_fakes.dart';
 import 'support/memory_conversation_store.dart';
 import 'support/voice_fakes.dart';
@@ -145,7 +149,7 @@ void main() {
         SkinSlot.composer,
         SkinShopCatalog.composerDefaultId,
       );
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await controller.ai.saveAiApiConfig(
         controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
@@ -157,7 +161,9 @@ void main() {
         textScale: 1,
       );
       final list = find.byKey(
-        ValueKey('assistant-message-list-${controller.selectedConversationId}'),
+        ValueKey(
+          'assistant-message-list-${controller.history.selectedConversationId}',
+        ),
       );
       ScrollPosition position() =>
           tester.widget<ListView>(list).controller!.position;
@@ -181,7 +187,7 @@ void main() {
       // alongside widget frames without advancing the fake clock to a timeout.
       for (
         var frame = 0;
-        frame < 50 && controller.isSendingForContext(useGlobalMode: true);
+        frame < 50 && controller.runs.isSendingForContext(useGlobalMode: true);
         frame++
       ) {
         await tester.runAsync(() => Future<void>.delayed(Duration.zero));
@@ -189,7 +195,7 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(
-        controller.messagesForContext(useGlobalMode: true).last.text,
+        controller.history.messagesForContext(useGlobalMode: true).last.text,
         '已完成的回答',
       );
       expect(position().extentAfter, closeTo(0, 1));
@@ -203,14 +209,14 @@ void main() {
         final store = MemoryConversationStore();
         final controller = await _controller(store);
         addTearDown(controller.dispose);
-        controller.openGlobalAssistant();
+        controller.history.openGlobalAssistant();
         await _mount(
           tester,
           controller,
           desktop ? const Size(1280, 800) : const Size(320, 700),
           desktop: desktop,
         );
-        final initial = controller.selectedConversationId;
+        final initial = controller.history.selectedConversationId;
         final field = find.byKey(const ValueKey('assistant-draft'));
         final editor = find.descendant(
           of: field,
@@ -223,8 +229,8 @@ void main() {
             find.byKey(const ValueKey('assistant-header-new-conversation')),
           );
           await tester.pumpAndSettle();
-          expect(controller.selectedConversationId, initial);
-          expect(controller.conversations, isEmpty);
+          expect(controller.history.selectedConversationId, initial);
+          expect(controller.history.conversations, isEmpty);
           expect(tester.widget<TextField>(field).controller!.text, '空白页的草稿');
         }
         expect(store.writes, 0);
@@ -242,24 +248,27 @@ void main() {
         await tester.pump(const Duration(milliseconds: 40));
         expect(tester.state<EditableTextState>(editor), same(editable));
         await tester.pumpAndSettle();
-        expect(controller.conversations, hasLength(1));
-        expect(controller.conversations.single.messages.first.text, '空白页的草稿');
+        expect(controller.history.conversations, hasLength(1));
+        expect(
+          controller.history.conversations.single.messages.first.text,
+          '空白页的草稿',
+        );
         expect(tester.widget<TextField>(field).controller!.text, isEmpty);
         await _capture(tester, 'assistant-first-send-desktop-$desktop');
         await tester.tap(
           find.byKey(const ValueKey('assistant-header-new-conversation')),
         );
         await tester.pumpAndSettle();
-        final pending = controller.selectedConversationId;
+        final pending = controller.history.selectedConversationId;
         expect(pending, isNot(initial));
         await tester.enterText(field, '下一份草稿');
         await tester.tap(
           find.byKey(const ValueKey('assistant-header-new-conversation')),
         );
         await tester.pumpAndSettle();
-        expect(controller.selectedConversationId, pending);
+        expect(controller.history.selectedConversationId, pending);
         expect(tester.widget<TextField>(field).controller!.text, '下一份草稿');
-        expect(controller.conversations, hasLength(1));
+        expect(controller.history.conversations, hasLength(1));
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
@@ -354,7 +363,10 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('取消'));
         await tester.pumpAndSettle();
-        expect(controller.selectedConversation!.messages, hasLength(70));
+        expect(
+          controller.history.selectedConversation!.messages,
+          hasLength(70),
+        );
         await openMenu();
         await tester.tap(find.byKey(const ValueKey('assistant-menu-delete')));
         await tester.pumpAndSettle();
@@ -370,7 +382,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('操作未完成，请重试'), findsNothing);
-        expect(controller.selectedConversationId, isNot('global'));
+        expect(controller.history.selectedConversationId, isNot('global'));
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
@@ -389,11 +401,11 @@ void main() {
       TextEditingController editor() =>
           tester.widget<TextField>(field).controller!;
       await tester.enterText(field, '全局草稿');
-      expect(controller.openGameAssistant('puerto-rico'), isTrue);
+      expect(controller.history.openGameAssistant('puerto-rico'), isTrue);
       await tester.pumpAndSettle();
       expect(editor().text, isEmpty);
-      final id = controller.selectedConversationId;
-      final pending = controller.sendPrompt('先手是谁？');
+      final id = controller.history.selectedConversationId;
+      final pending = controller.runs.sendPrompt('先手是谁？');
       await tester.pump(const Duration(milliseconds: 250));
       expect(ai.started.isCompleted, isTrue);
       ai.events.add(const BoardGameAiStreamEvent(delta: '第一段'));
@@ -423,22 +435,28 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull, reason: '$size');
-        expect(controller.selectedConversationId, id, reason: '$size');
-        expect(controller.isSendingForContext(useGlobalMode: false), isTrue);
+        expect(controller.history.selectedConversationId, id, reason: '$size');
+        expect(
+          controller.runs.isSendingForContext(useGlobalMode: false),
+          isTrue,
+        );
         expect(editor().value, draft, reason: '$size');
       }
       ai.events.add(const BoardGameAiStreamEvent(delta: '第二段'));
       await tester.pump(const Duration(milliseconds: 100));
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await tester.pump();
-      expect(controller.isConversationRunning(id!), isTrue);
+      expect(controller.runs.isConversationRunning(id!), isTrue);
       _answer(ai.events, '第一段第二段');
       await tester.pumpAndSettle();
       await pending;
       expect(editor().text, '全局草稿');
-      controller.selectConversation(id);
+      controller.history.selectConversation(id);
       await tester.pumpAndSettle();
-      expect(controller.selectedConversation!.messages.last.text, '第一段第二段');
+      expect(
+        controller.history.selectedConversation!.messages.last.text,
+        '第一段第二段',
+      );
       expect(editor().text, '继续提问 ${sizes.last}');
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -450,7 +468,7 @@ void main() {
   ) async {
     final controller = await _controller(MemoryConversationStore());
     addTearDown(controller.dispose);
-    controller.openGameAssistant('puerto-rico');
+    controller.history.openGameAssistant('puerto-rico');
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
@@ -485,7 +503,7 @@ void main() {
     (tester) async {
       final controller = await _controller(MemoryConversationStore());
       addTearDown(controller.dispose);
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await _mount(tester, controller, const Size(320, 600), textScale: 1.5);
       await _capture(tester, 'assistant-small-large-text');
       for (final key in [
@@ -533,7 +551,7 @@ void main() {
   ) async {
     final controller = await _controller(MemoryConversationStore());
     addTearDown(controller.dispose);
-    controller.openGlobalAssistant();
+    controller.history.openGlobalAssistant();
     await _mount(tester, controller, const Size(320, 700));
     final button = find.byKey(
       const ValueKey('assistant-conversations-trigger'),
@@ -641,7 +659,7 @@ void main() {
     final controller = await _controller(MemoryConversationStore(), tts: voice);
     addTearDown(controller.dispose);
     await _mountResponsiveAssistant(tester, controller, spatial: false);
-    final run = controller.sendPrompt('朗读回答', useGlobalMode: true);
+    final run = controller.runs.sendPrompt('朗读回答', useGlobalMode: true);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     final stop = find.byTooltip('停止朗读');
@@ -664,17 +682,17 @@ void main() {
       );
       addTearDown(controller.dispose);
       await _mountResponsiveAssistant(tester, controller, spatial: true);
-      final run = controller.speakMessage('持续朗读', messageId: 'voice');
+      final run = controller.voice.speakMessage('持续朗读', messageId: 'voice');
       for (final width in [759.0, 760.0, 1280.0]) {
         await tester.binding.setSurfaceSize(Size(width, 800));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
-        expect(controller.isSpeakingMessage('voice'), isTrue);
+        expect(controller.voice.isSpeakingMessage('voice'), isTrue);
         expect(voice.stops, 0);
       }
-      controller.openGameAssistant(controller.games.first.id);
+      controller.history.openGameAssistant(controller.games.first.id);
       await tester.pump();
-      expect(controller.isSpeakingMessage('voice'), isFalse);
+      expect(controller.voice.isSpeakingMessage('voice'), isFalse);
       expect(voice.stops, 1);
       await run;
       await tester.pumpWidget(const SizedBox());
@@ -687,37 +705,53 @@ void main() {
       final store = MemoryConversationStore();
       final ai = _DelayedAi();
       final controller = await _controller(store, ai: ai);
-      controller.openGameAssistant('puerto-rico');
-      final legacy = controller.selectedConversationId!;
-      final first = await controller.createConversation(useGlobalMode: false);
+      controller.history.openGameAssistant('puerto-rico');
+      final legacy = controller.history.selectedConversationId!;
+      final first = await controller.history.createConversation(
+        useGlobalMode: false,
+      );
       await controller.ai.saveAiApiConfig(
         controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      final response = controller.sendPrompt('建筑如何计分？');
+      final response = controller.runs.sendPrompt('建筑如何计分？');
       await ai.started.future;
       expect(ai.requestedConversationId, first);
       ai.events.add(const BoardGameAiStreamEvent(delta: '部分答案'));
       await Future<void>.delayed(const Duration(milliseconds: 30));
-      final second = await controller.createConversation(useGlobalMode: false);
-      expect(controller.isConversationRunning(first), isTrue);
+      final second = await controller.history.createConversation(
+        useGlobalMode: false,
+      );
+      expect(controller.runs.isConversationRunning(first), isTrue);
       _answer(ai.events, '部分答案和后台补充');
       await response;
-      expect(controller.messagesForContext(useGlobalMode: false), isEmpty);
-      controller.selectConversation(first);
       expect(
-        controller.messagesForContext(useGlobalMode: false).first.text,
+        controller.history.messagesForContext(useGlobalMode: false),
+        isEmpty,
+      );
+      controller.history.selectConversation(first);
+      expect(
+        controller.history.messagesForContext(useGlobalMode: false).first.text,
         '建筑如何计分？',
       );
-      expect(controller.conversations, hasLength(1));
-      expect(controller.selectedConversation!.messages.last.text, '部分答案和后台补充');
+      expect(controller.history.conversations, hasLength(1));
       expect(
-        controller.selectedConversation!.lastRun!.status.name,
+        controller.history.selectedConversation!.messages.last.text,
+        '部分答案和后台补充',
+      );
+      expect(
+        controller.history.selectedConversation!.lastRun!.status.name,
         'completed',
       );
-      controller.selectConversation(second);
-      expect(controller.messagesForContext(useGlobalMode: false), isEmpty);
+      controller.history.selectConversation(second);
+      expect(
+        controller.history.messagesForContext(useGlobalMode: false),
+        isEmpty,
+      );
       expect(first, legacy);
-      expect(await controller.createConversation(useGlobalMode: false), second);
+      expect(
+        await controller.history.createConversation(useGlobalMode: false),
+        second,
+      );
       await controller.disposeServices();
       controller.dispose();
       final restored = _buildController(store);
@@ -725,11 +759,17 @@ void main() {
       // Let the startup warm-up finish before disposing its controller.
       await Future<void>.delayed(const Duration(milliseconds: 100));
       // Restore the completed background response but not the unsent workspace.
-      expect(restored.selectedConversationId, isNull);
-      expect(restored.conversations.map((c) => c.id), [first]);
-      restored.selectConversation(first);
-      expect(restored.selectedConversation!.messages.first.text, '建筑如何计分？');
-      expect(restored.selectedConversation!.messages.last.text, '部分答案和后台补充');
+      expect(restored.history.selectedConversationId, isNull);
+      expect(restored.history.conversations.map((c) => c.id), [first]);
+      restored.history.selectConversation(first);
+      expect(
+        restored.history.selectedConversation!.messages.first.text,
+        '建筑如何计分？',
+      );
+      expect(
+        restored.history.selectedConversation!.messages.last.text,
+        '部分答案和后台补充',
+      );
       await restored.disposeServices();
       restored.dispose();
     },
@@ -741,35 +781,46 @@ void main() {
       final store = MemoryConversationStore();
       final controller = await _controller(store);
       addTearDown(controller.dispose);
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       final drafts = await Future.wait(
         List.generate(
           12,
-          (_) => controller.createConversation(useGlobalMode: true),
+          (_) => controller.history.createConversation(useGlobalMode: true),
         ),
       );
       expect(drafts.toSet(), hasLength(1));
-      expect(controller.conversations, isEmpty);
-      await controller.sendPrompt('   ', useGlobalMode: true);
-      await controller.sendPrompt('尚未选择模型', useGlobalMode: true);
-      expect(controller.conversations, isEmpty);
+      expect(controller.history.conversations, isEmpty);
+      await controller.runs.sendPrompt('   ', useGlobalMode: true);
+      await controller.runs.sendPrompt('尚未选择模型', useGlobalMode: true);
+      expect(controller.history.conversations, isEmpty);
       expect(store.writes, 0);
-      controller.messagesForContext(useGlobalMode: false);
+      controller.history.messagesForContext(useGlobalMode: false);
       await _submitQuestion(controller, useGlobalMode: true);
       await controller.prepareForAppUpdate();
-      expect(controller.conversations, hasLength(1));
-      expect(controller.selectedConversationId, drafts.first);
+      expect(controller.history.conversations, hasLength(1));
+      expect(controller.history.selectedConversationId, drafts.first);
       final snapshot = jsonDecode(store.value!) as Map;
       expect((snapshot['conversations'] as Map).keys, [drafts.first]);
       final writes = store.writes;
-      final next = await controller.createConversation(useGlobalMode: true);
+      final next = await controller.history.createConversation(
+        useGlobalMode: true,
+      );
       expect(next, isNot(drafts.first));
-      expect(await controller.createConversation(useGlobalMode: true), next);
-      expect(controller.conversations, hasLength(1));
+      expect(
+        await controller.history.createConversation(useGlobalMode: true),
+        next,
+      );
+      expect(controller.history.conversations, hasLength(1));
       expect(store.writes, writes);
-      controller.selectConversation(drafts.first);
-      expect(await controller.createConversation(useGlobalMode: true), next);
-      expect(controller.messagesForContext(useGlobalMode: true), isEmpty);
+      controller.history.selectConversation(drafts.first);
+      expect(
+        await controller.history.createConversation(useGlobalMode: true),
+        next,
+      );
+      expect(
+        controller.history.messagesForContext(useGlobalMode: true),
+        isEmpty,
+      );
       await controller.disposeServices();
     },
   );
@@ -784,30 +835,33 @@ void main() {
       addTearDown(() {
         unawaited(ai.events.close());
       });
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await controller.ai.saveAiApiConfig(
         controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      final source = controller.selectedConversationId!;
-      final run = controller.sendPrompt('保存期间切换', useGlobalMode: true);
+      final source = controller.history.selectedConversationId!;
+      final run = controller.runs.sendPrompt('保存期间切换', useGlobalMode: true);
       await store.started.future.timeout(const Duration(seconds: 5));
-      controller.openGameAssistant(controller.games.last.id);
-      final destination = controller.selectedConversationId;
+      controller.history.openGameAssistant(controller.games.last.id);
+      final destination = controller.history.selectedConversationId;
       expect(ai.started.isCompleted, isFalse);
-      expect(controller.isConversationRunning(source), isTrue);
+      expect(controller.runs.isConversationRunning(source), isTrue);
       store.release.complete();
       await ai.started.future.timeout(const Duration(seconds: 5));
       _answer(ai.events, '后台回答');
       await run.timeout(const Duration(seconds: 5));
-      expect(controller.selectedConversationId, destination);
-      expect(controller.isConversationRunning(source), isFalse);
-      controller.selectConversation(source);
-      expect(controller.selectedConversation!.messages.last.text, '后台回答');
+      expect(controller.history.selectedConversationId, destination);
+      expect(controller.runs.isConversationRunning(source), isFalse);
+      controller.history.selectConversation(source);
       expect(
-        controller.selectedConversation!.lastRun!.status.name,
+        controller.history.selectedConversation!.messages.last.text,
+        '后台回答',
+      );
+      expect(
+        controller.history.selectedConversation!.lastRun!.status.name,
         'completed',
       );
-      expect(controller.isSendingForContext(useGlobalMode: true), isFalse);
+      expect(controller.runs.isSendingForContext(useGlobalMode: true), isFalse);
     },
   );
 
@@ -825,49 +879,125 @@ void main() {
         if (change == 'select') await controller.initialize();
         addTearDown(controller.dispose);
         addTearDown(ai.events.close);
-        controller.openGlobalAssistant();
+        controller.history.openGlobalAssistant();
         await controller.ai.saveAiApiConfig(
           controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
         );
-        final source = controller.selectedConversationId!;
+        final source = controller.history.selectedConversationId!;
         String? target;
         if (change == 'select') {
-          target = await controller.createConversation(useGlobalMode: true);
-          controller.selectConversation(source);
+          target = await controller.history.createConversation(
+            useGlobalMode: true,
+          );
+          controller.history.selectConversation(source);
         }
-        final pending = controller.sendPrompt('测试切换会话', useGlobalMode: true);
+        final pending = controller.runs.sendPrompt(
+          '测试切换会话',
+          useGlobalMode: true,
+        );
         await ai.started.future.timeout(const Duration(seconds: 5));
         ai.events.add(const BoardGameAiStreamEvent(delta: '已经生成的部分回答'));
         // Navigate before the 40ms text batch is painted, preserving buffered text.
         await Future<void>.delayed(Duration.zero);
         if (change == 'new') {
-          await controller.createConversation(useGlobalMode: true);
+          await controller.history.createConversation(useGlobalMode: true);
         } else if (change == 'select') {
-          controller.selectConversation(target!);
+          controller.history.selectConversation(target!);
         } else {
-          controller.openGameAssistant(controller.games.last.id);
+          controller.history.openGameAssistant(controller.games.last.id);
         }
-        final destination = controller.selectedConversationId!;
+        final destination = controller.history.selectedConversationId!;
         expect(destination, isNot(source));
-        expect(controller.isConversationRunning(source), isTrue);
-        expect(controller.isConversationRunning(destination), isFalse);
+        expect(controller.runs.isConversationRunning(source), isTrue);
+        expect(controller.runs.isConversationRunning(destination), isFalse);
         _answer(ai.events, '已经生成的部分回答和后续内容');
         await pending.timeout(const Duration(seconds: 5));
-        expect(controller.selectedConversationId, destination);
-        expect(controller.selectedConversation!.messages, isEmpty);
-        expect(controller.isConversationRunning(source), isFalse);
-        controller.selectConversation(source);
-        final message = controller.selectedConversation!.messages.last;
+        expect(controller.history.selectedConversationId, destination);
+        expect(controller.history.selectedConversation!.messages, isEmpty);
+        expect(controller.runs.isConversationRunning(source), isFalse);
+        controller.history.selectConversation(source);
+        final message = controller.history.selectedConversation!.messages.last;
         expect(message.text, '已经生成的部分回答和后续内容');
         expect(message.isStreaming, isFalse);
         expect(message.canRetry, isFalse);
         expect(
-          controller.selectedConversation!.lastRun!.status.name,
+          controller.history.selectedConversation!.lastRun!.status.name,
           'completed',
         );
       },
     );
   }
+
+  testWidgets(
+    '40ms batches reach only their conversation and final text precedes speech',
+    (tester) async {
+      final ai = _SessionStreams();
+      final tts = _HeldTts();
+      final controller = await _controller(
+        MemoryConversationStore(),
+        ai: ai,
+        tts: tts,
+      );
+      addTearDown(controller.dispose);
+      controller.history.openGlobalAssistant();
+      await controller.ai.saveAiApiConfig(
+        controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+      );
+      final id = controller.history.selectedConversationId!;
+      final reply = controller.runs.sendPrompt('流式隔离', useGlobalMode: true);
+      await tester.pump();
+      final container = controller.providers;
+      final changes = <String>[];
+      final subscriptions = [
+        container.listen(
+          conversationListProvider,
+          (_, _) => changes.add('list'),
+        ),
+        container.listen(
+          conversationMessagesProvider(id),
+          (_, _) => changes.add('messages'),
+        ),
+        container.listen(
+          aiRunStateProvider(id),
+          (_, _) => changes.add('activity'),
+        ),
+        container.listen(
+          streamingReplyProvider('other'),
+          (_, _) => changes.add('other'),
+        ),
+        container.listen(
+          streamingReplyProvider(id),
+          (_, next) => changes.add(next?.text ?? 'end'),
+        ),
+      ];
+      await tester.pump();
+      expect(container.read(aiRunStateProvider(id)).isSending, isTrue);
+      final events = ai.requests.single.events;
+      events.add(const BoardGameAiStreamEvent(delta: '一'));
+      events.add(const BoardGameAiStreamEvent(delta: '二'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 39));
+      expect(changes, isEmpty);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(changes, ['一二']);
+      _answer(events, '最终回答');
+      await tester.pump();
+      expect(tts.ended.isCompleted, isFalse);
+      expect(
+        container.read(conversationMessagesProvider(id)).last.text,
+        '最终回答',
+      );
+      expect(container.read(streamingReplyProvider(id)), isNull);
+      await controller.voice.stopSpeaking();
+      await reply;
+      await tester.pump();
+      expect(container.read(aiRunStateProvider(id)).isSending, isFalse);
+      for (final subscription in subscriptions) {
+        subscription.close();
+      }
+      await tester.pump(Duration.zero);
+    },
+  );
 
   testWidgets('concurrent chats isolate stop, history and automatic speech', (
     tester,
@@ -877,38 +1007,49 @@ void main() {
     final store = MemoryConversationStore();
     final controller = await _controller(store, ai: ai, tts: tts);
     addTearDown(controller.dispose);
-    controller.openGlobalAssistant();
+    controller.history.openGlobalAssistant();
     await controller.ai.saveAiApiConfig(
       controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
     );
-    final first = controller.selectedConversationId!;
-    final a = controller.sendPrompt('问题一', useGlobalMode: true);
+    final first = controller.history.selectedConversationId!;
+    final a = controller.runs.sendPrompt('问题一', useGlobalMode: true);
     await tester.pump();
-    final second = await controller.createConversation(useGlobalMode: true);
-    final b = controller.sendPrompt('问题二', useGlobalMode: true);
+    final second = await controller.history.createConversation(
+      useGlobalMode: true,
+    );
+    final b = controller.runs.sendPrompt('问题二', useGlobalMode: true);
     await tester.pump();
-    expect(controller.isConversationRunning(first), isTrue);
-    expect(controller.isConversationRunning(second), isTrue);
-    controller.selectConversation(first);
-    expect(await controller.sendPrompt('重复', useGlobalMode: true), isFalse);
+    expect(controller.runs.isConversationRunning(first), isTrue);
+    expect(controller.runs.isConversationRunning(second), isTrue);
+    controller.history.selectConversation(first);
+    expect(
+      await controller.runs.sendPrompt('重复', useGlobalMode: true),
+      isFalse,
+    );
     expect(ai.requests.map((r) => r.prompt), ['问题一', '问题二']);
-    controller.selectConversation(second);
-    await controller.stopGenerating(useGlobalMode: true);
+    controller.history.selectConversation(second);
+    await controller.runs.stopGenerating(useGlobalMode: true);
     await tester.pump();
     await b;
-    expect(controller.isConversationRunning(second), isFalse);
-    expect(controller.isConversationRunning(first), isTrue);
+    expect(controller.runs.isConversationRunning(second), isFalse);
+    expect(controller.runs.isConversationRunning(first), isTrue);
     _answer(ai.requests.first.events, '后台完成');
     await tester.pump();
     await a;
     expect(tts.spoken, isEmpty);
-    expect(controller.selectedConversationId, second);
-    expect(controller.selectedConversation!.lastRun!.status.name, 'cancelled');
-    expect(controller.selectedConversation!.messages.last.canRetry, isTrue);
-    controller.openGlobalAssistant();
-    expect(controller.selectedConversationId, first);
-    expect(controller.selectedConversation!.messages.last.text, '后台完成');
-    final c = controller.sendPrompt('问题三', useGlobalMode: true);
+    expect(controller.history.selectedConversationId, second);
+    expect(
+      controller.history.selectedConversation!.lastRun!.status.name,
+      'cancelled',
+    );
+    expect(
+      controller.history.selectedConversation!.messages.last.canRetry,
+      isTrue,
+    );
+    controller.history.openGlobalAssistant();
+    expect(controller.history.selectedConversationId, first);
+    expect(controller.history.selectedConversation!.messages.last.text, '后台完成');
+    final c = controller.runs.sendPrompt('问题三', useGlobalMode: true);
     await tester.pump();
     _answer(ai.requests.last.events, '前台完成');
     await tester.pump();
@@ -924,14 +1065,14 @@ void main() {
   ) async {
     final ai = _SessionStreams();
     final controller = await _controller(MemoryConversationStore(), ai: ai);
-    controller.openGlobalAssistant();
+    controller.history.openGlobalAssistant();
     await controller.ai.saveAiApiConfig(
       controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
     );
-    final first = controller.sendPrompt('后台问题', useGlobalMode: true);
+    final first = controller.runs.sendPrompt('后台问题', useGlobalMode: true);
     await tester.pump();
-    await controller.createConversation(useGlobalMode: true);
-    final second = controller.sendPrompt('前台问题', useGlobalMode: true);
+    await controller.history.createConversation(useGlobalMode: true);
+    final second = controller.runs.sendPrompt('前台问题', useGlobalMode: true);
     await tester.pump();
     expect(ai.requests, hasLength(2));
     expect(ai.requests.every((r) => r.events.hasListener), isTrue);
@@ -949,28 +1090,39 @@ void main() {
       final ai = _DelayedAi();
       final controller = await _controller(store, ai: ai);
       await controller.initialize();
-      controller.openGlobalAssistant();
-      final first = controller.selectedConversationId!;
-      final current = await controller.createConversation(useGlobalMode: true);
+      controller.history.openGlobalAssistant();
+      final first = controller.history.selectedConversationId!;
+      final current = await controller.history.createConversation(
+        useGlobalMode: true,
+      );
       await controller.ai.saveAiApiConfig(
         controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       store.fail = true;
-      await expectLater(controller.deleteConversation(first), throwsStateError);
-      expect(controller.conversations.map((item) => item.id), contains(first));
-      expect(controller.selectedConversationId, current);
+      await expectLater(
+        controller.history.deleteConversation(first),
+        throwsStateError,
+      );
+      expect(
+        controller.history.conversations.map((item) => item.id),
+        contains(first),
+      );
+      expect(controller.history.selectedConversationId, current);
       store.fail = false;
-      await controller.deleteConversation(first);
-      expect(controller.selectedConversationId, current);
-      final response = controller.sendPrompt('测试中途删除', useGlobalMode: true);
+      await controller.history.deleteConversation(first);
+      expect(controller.history.selectedConversationId, current);
+      final response = controller.runs.sendPrompt(
+        '测试中途删除',
+        useGlobalMode: true,
+      );
       await ai.started.future;
       ai.events.add(const BoardGameAiStreamEvent(delta: '部分内容'));
       await Future<void>.delayed(const Duration(milliseconds: 30));
-      await controller.deleteConversation(current);
-      final fresh = controller.selectedConversationId!;
+      await controller.history.deleteConversation(current);
+      final fresh = controller.history.selectedConversationId!;
       expect(fresh, isNot(current));
-      expect(controller.conversations, isEmpty);
-      expect(controller.selectedConversation!.messages, isEmpty);
+      expect(controller.history.conversations, isEmpty);
+      expect(controller.history.selectedConversation!.messages, isEmpty);
       ai.events.add(const BoardGameAiStreamEvent(delta: '已删除请求的迟到内容'));
       await ai.events.close();
       await response;
@@ -981,8 +1133,8 @@ void main() {
       final restored = _buildController(store);
       await restored.initialize();
       await Future<void>.delayed(const Duration(milliseconds: 100));
-      expect(restored.selectedConversationId, isNull);
-      expect(restored.conversations, isEmpty);
+      expect(restored.history.selectedConversationId, isNull);
+      expect(restored.history.conversations, isEmpty);
       await restored.disposeServices();
       restored.dispose();
     },
@@ -996,11 +1148,11 @@ void main() {
       final ai = _DelayedAi();
       final controller = await _controller(store, ai: ai);
       addTearDown(controller.dispose);
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await controller.ai.saveAiApiConfig(
         controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      final send = controller.sendPrompt('保存故障时保留回答', useGlobalMode: true);
+      final send = controller.runs.sendPrompt('保存故障时保留回答', useGlobalMode: true);
       await ai.started.future;
       store.fail = true;
       ai.events.add(
@@ -1039,9 +1191,9 @@ void main() {
         final store = MemoryConversationStore();
         final controller = await _controller(store);
         addTearDown(controller.dispose);
-        controller.openGlobalAssistant();
+        controller.history.openGlobalAssistant();
         await _submitQuestion(controller, useGlobalMode: true);
-        final deleted = controller.selectedConversationId!;
+        final deleted = controller.history.selectedConversationId!;
         await _mount(
           tester,
           controller,
@@ -1071,7 +1223,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('取消'));
         await tester.pumpAndSettle();
-        expect(controller.selectedConversationId, deleted);
+        expect(controller.history.selectedConversationId, deleted);
         store.fail = true;
         await tester.tap(remove);
         await tester.pumpAndSettle();
@@ -1080,7 +1232,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('删除失败，会话已保留，请重试。'), findsOneWidget);
-        expect(controller.selectedConversationId, deleted);
+        expect(controller.history.selectedConversationId, deleted);
         store.fail = false;
         await tester.tap(remove);
         await tester.pumpAndSettle();
@@ -1089,7 +1241,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(remove, findsNothing);
-        expect(controller.selectedConversationId, isNot(deleted));
+        expect(controller.history.selectedConversationId, isNot(deleted));
         await _capture(
           tester,
           desktop
@@ -1098,7 +1250,7 @@ void main() {
         );
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
-        controller.openGlobalAssistant();
+        controller.history.openGlobalAssistant();
         await tester.pumpAndSettle();
         expect(
           tester
@@ -1118,7 +1270,7 @@ void main() {
       final ai = _DelayedAi(honorAbort: true);
       final controller = await _controller(MemoryConversationStore(), ai: ai);
       addTearDown(controller.dispose);
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await controller.ai.saveAiApiConfig(
         controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
@@ -1139,11 +1291,11 @@ void main() {
         ),
       );
       await _mount(tester, controller, const Size(1280, 800), desktop: true);
-      final response = controller.sendPrompt('验证复制', useGlobalMode: true);
+      final response = controller.runs.sendPrompt('验证复制', useGlobalMode: true);
       await ai.started.future;
       ai.events.add(const BoardGameAiStreamEvent(delta: '保留的答案内容'));
       await tester.pump(const Duration(milliseconds: 250));
-      await controller.stopGenerating(useGlobalMode: true);
+      await controller.runs.stopGenerating(useGlobalMode: true);
       await tester.pump(const Duration(milliseconds: 250));
       await response;
       await tester.pumpAndSettle();
@@ -1152,7 +1304,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(clipboard, '保留的答案内容');
       expect(
-        controller.messagesForContext(useGlobalMode: true).last.source,
+        controller.history.messagesForContext(useGlobalMode: true).last.source,
         isNull,
       );
       expect(find.text(controller.copy.answerCopied), findsOneWidget);
@@ -1168,19 +1320,24 @@ void main() {
       final store = MemoryConversationStore();
       final controller = await _controller(store, ai: ai);
       addTearDown(controller.dispose);
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await controller.ai.saveAiApiConfig(
         controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       await _mount(tester, controller, const Size(390, 844));
-      final response = controller.sendPrompt('  取消回归  ', useGlobalMode: true);
+      final response = controller.runs.sendPrompt(
+        '  取消回归  ',
+        useGlobalMode: true,
+      );
       await tester.pump(const Duration(milliseconds: 250));
       expect(ai.requests.single.prompt, '取消回归');
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('assistant-composer-send')));
       await tester.pumpAndSettle();
       await response;
-      final reply = controller.messagesForContext(useGlobalMode: true).last;
+      final reply = controller.history
+          .messagesForContext(useGlobalMode: true)
+          .last;
       expect(reply.isFailed, isTrue);
       expect(reply.canRetry, isTrue);
       expect(reply.retryPrompt, '取消回归');
@@ -1194,10 +1351,10 @@ void main() {
       await tester.tap(retry);
       await tester.pump(const Duration(milliseconds: 250));
       expect(ai.requests.map((r) => r.prompt), ['取消回归', '取消回归']);
-      await controller.stopGenerating(useGlobalMode: true);
+      await controller.runs.stopGenerating(useGlobalMode: true);
       await tester.pumpAndSettle();
       expect(
-        controller
+        controller.history
             .messagesForContext(useGlobalMode: true)
             .where((m) => m.role == ChatRole.user),
         hasLength(1),
@@ -1220,26 +1377,26 @@ void main() {
       await controller.ai.saveAiApiConfig(
         controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      final response = controller.sendPrompt('取消回归', useGlobalMode: true);
+      final response = controller.runs.sendPrompt('取消回归', useGlobalMode: true);
       var finished = false;
       response.then((_) => finished = true);
       await ai.started.future;
       ai.events.add(const BoardGameAiStreamEvent(delta: '保留部分内容'));
       await tester.pump(const Duration(milliseconds: 20));
-      await controller.stopGenerating(useGlobalMode: true);
+      await controller.runs.stopGenerating(useGlobalMode: true);
       await tester.pump();
       expect(finished, isTrue);
       expect(cancellations, 1);
       expect(cleanup.isCompleted, isFalse);
-      expect(controller.isSendingForContext(useGlobalMode: true), isFalse);
+      expect(controller.runs.isSendingForContext(useGlobalMode: true), isFalse);
       expect(
-        controller.messagesForContext(useGlobalMode: true).last.text,
+        controller.history.messagesForContext(useGlobalMode: true).last.text,
         '保留部分内容',
       );
       ai.events.add(const BoardGameAiStreamEvent(delta: '迟到输出'));
       await tester.pump();
       expect(
-        controller.messagesForContext(useGlobalMode: true).last.text,
+        controller.history.messagesForContext(useGlobalMode: true).last.text,
         '保留部分内容',
       );
       cleanup.complete();
@@ -1264,7 +1421,7 @@ void main() {
         controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       var finished = false;
-      final response = controller.sendPrompt('完成回归', useGlobalMode: true);
+      final response = controller.runs.sendPrompt('完成回归', useGlobalMode: true);
       response.then((_) => finished = true);
       await ai.started.future;
       ai.events.add(
@@ -1281,7 +1438,7 @@ void main() {
       expect(finished, isTrue);
       expect(cancellations, 1);
       expect(
-        controller.messagesForContext(useGlobalMode: true).last.text,
+        controller.history.messagesForContext(useGlobalMode: true).last.text,
         '完整回答',
       );
       await response;
@@ -1295,10 +1452,10 @@ void main() {
     final store = MemoryConversationStore();
     final controller = await _controller(store);
     addTearDown(controller.dispose);
-    controller.openGameAssistant('puerto-rico');
+    controller.history.openGameAssistant('puerto-rico');
     await _submitQuestion(controller);
-    final game = controller.selectedConversationId!;
-    controller.openGlobalAssistant();
+    final game = controller.history.selectedConversationId!;
+    controller.history.openGlobalAssistant();
     await _submitQuestion(controller, useGlobalMode: true);
     await _mount(tester, controller, const Size(320, 700));
     await tester.enterText(find.byType(TextField).first, '通用草稿');
@@ -1313,7 +1470,7 @@ void main() {
     await tester.tap(find.byKey(ValueKey('assistant-conversation-$game')));
     await tester.pumpAndSettle();
     expect(panel, findsNothing);
-    expect(controller.selectedConversationIsGlobal, isFalse);
+    expect(controller.history.selectedConversationIsGlobal, isFalse);
     expect(
       tester.widget<TextField>(find.byType(TextField).first).controller!.text,
       isEmpty,
@@ -1337,13 +1494,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('assistant-new-conversation')));
     await tester.pumpAndSettle();
-    expect(controller.selectedConversationId, startsWith('conversation:'));
-    expect(controller.selectedConversationIsGlobal, isTrue);
+    expect(
+      controller.history.selectedConversationId,
+      startsWith('conversation:'),
+    );
+    expect(controller.history.selectedConversationIsGlobal, isTrue);
     expect(
       tester.widget<TextField>(find.byType(TextField).first).controller!.text,
       isEmpty,
     );
-    expect(controller.conversations, hasLength(2));
+    expect(controller.history.conversations, hasLength(2));
     expect(tester.takeException(), isNull);
   });
 
@@ -1353,7 +1513,7 @@ void main() {
       final store = MemoryConversationStore();
       final controller = await _controller(store);
       addTearDown(controller.dispose);
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await _mount(tester, controller, const Size(390, 844));
       store.fail = true;
       await tester.tap(
@@ -1365,8 +1525,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text(controller.copy.conversationSaveFailed), findsNothing);
-      expect(controller.selectedConversationId, 'global');
-      expect(controller.conversations, isEmpty);
+      expect(controller.history.selectedConversationId, 'global');
+      expect(controller.history.conversations, isEmpty);
       await tester.tap(
         find.byKey(const ValueKey('assistant-conversations-trigger')),
       );
@@ -1404,8 +1564,8 @@ void main() {
     ) async {
       final controller = await _controller(MemoryConversationStore());
       addTearDown(controller.dispose);
-      controller.openGlobalAssistant();
-      controller.openGameAssistant('puerto-rico');
+      controller.history.openGlobalAssistant();
+      controller.history.openGameAssistant('puerto-rico');
       await controller.settings.setLanguage(AppLanguage.en);
       await _mount(tester, controller, size, desktop: true, textScale: 1.5);
       final trigger = find.byKey(
@@ -1452,12 +1612,12 @@ void main() {
     (tester) async {
       final controller = await _controller(MemoryConversationStore());
       addTearDown(controller.dispose);
-      controller.openGameAssistant('puerto-rico');
+      controller.history.openGameAssistant('puerto-rico');
       await _submitQuestion(controller);
-      final gameChat = controller.selectedConversationId!;
-      controller.openGlobalAssistant();
+      final gameChat = controller.history.selectedConversationId!;
+      controller.history.openGlobalAssistant();
       await _submitQuestion(controller, useGlobalMode: true);
-      final globalChat = controller.selectedConversationId!;
+      final globalChat = controller.history.selectedConversationId!;
       await controller.settings.setLanguage(AppLanguage.en);
       await _mount(tester, controller, const Size(1440, 900), desktop: true);
       final sidebar = find.byKey(
@@ -1531,7 +1691,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(gameRow);
       await tester.pumpAndSettle();
-      expect(controller.selectedConversationId, gameChat);
+      expect(controller.history.selectedConversationId, gameChat);
       expect(inspector, findsOneWidget);
       expect(tester.getSize(inspector).width, 300);
       await tester.tap(inspectorToggle);
@@ -1576,15 +1736,15 @@ void main() {
         expect(tester.takeException(), isNull);
       }
 
-      final historyCount = controller.conversations.length;
+      final historyCount = controller.history.conversations.length;
       await tester.tap(draft);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
-      expect(controller.selectedConversationId, isNot(globalChat));
-      expect(controller.selectedConversation?.isDraft, isTrue);
-      expect(controller.conversations.length, historyCount);
+      expect(controller.history.selectedConversationId, isNot(globalChat));
+      expect(controller.history.selectedConversation?.isDraft, isTrue);
+      expect(controller.history.conversations.length, historyCount);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1962,7 +2122,7 @@ void main() {
     ) async {
       final controller = await _controller(MemoryConversationStore());
       addTearDown(controller.dispose);
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await controller.settings.setLanguage(language);
       await controller.ai.saveAiApiConfig(
         controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
@@ -1976,7 +2136,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(controller.selectedConversation!.messages, isEmpty);
+      expect(controller.history.selectedConversation!.messages, isEmpty);
       expect(
         tester
             .widget<TextField>(find.byKey(const ValueKey('assistant-draft')))
@@ -2040,7 +2200,7 @@ void main() {
       final ai = _DelayedAi(honorAbort: true);
       final controller = await _controller(MemoryConversationStore(), ai: ai);
       addTearDown(controller.dispose);
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await controller.ai.saveAiApiConfig(
         controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
@@ -2053,15 +2213,15 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('assistant-composer-send')));
       await tester.pump(const Duration(milliseconds: 250));
       expect(ai.started.isCompleted, isTrue);
-      expect(controller.isSendingForContext(useGlobalMode: true), isTrue);
+      expect(controller.runs.isSendingForContext(useGlobalMode: true), isTrue);
       ai.events.add(const BoardGameAiStreamEvent(delta: '这是部分答案'));
       await tester.pump(const Duration(milliseconds: 250));
       await _capture(tester, 'assistant-compact-stream');
       await tester.tap(find.byKey(const ValueKey('assistant-composer-send')));
       await tester.pump(const Duration(milliseconds: 250));
-      expect(controller.isSendingForContext(useGlobalMode: true), isFalse);
+      expect(controller.runs.isSendingForContext(useGlobalMode: true), isFalse);
       expect(
-        controller.messagesForContext(useGlobalMode: true).last.text,
+        controller.history.messagesForContext(useGlobalMode: true).last.text,
         contains('这是部分答案'),
       );
       await ai.events.close();
@@ -2075,7 +2235,7 @@ void main() {
     (tester) async {
       final controller = await _controller(MemoryConversationStore());
       addTearDown(controller.dispose);
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await _submitQuestion(controller, useGlobalMode: true);
       for (final (size, highContrast) in const [
         (Size(320, 640), false),
@@ -2202,7 +2362,7 @@ Future<void> _submitQuestion(
   await controller.ai.saveAiApiConfig(
     controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
   );
-  await controller.sendPrompt('已发送的问题', useGlobalMode: useGlobalMode);
+  await controller.runs.sendPrompt('已发送的问题', useGlobalMode: useGlobalMode);
 }
 
 MemoryConversationStore _usedConversationStore() {

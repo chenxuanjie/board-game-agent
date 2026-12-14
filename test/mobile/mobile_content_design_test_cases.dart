@@ -20,8 +20,20 @@ class _ContentDesignController extends AppController {
         remoteAssetService: EmptyAssetCache(),
         speechService: SpeechService(),
         ttsService: UnavailableTts(),
+        providerOverrides: [
+          conversationListProvider.overrideWith(
+            (ref) => _DesignHistory(
+              ref,
+              ref.watch(activeAccountScopeProvider),
+              ref.watch(assistantServicesProvider),
+            ),
+          ),
+        ],
       );
+}
 
+class _DesignHistory extends Conversations {
+  _DesignHistory(super.ref, super.scope, super.services);
   @override
   List<AiConversation> get conversations => [
     AiConversation(

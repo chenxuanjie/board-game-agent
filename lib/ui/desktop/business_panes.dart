@@ -1,3 +1,5 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:board_game_agent/features/assistant/state/conversations_provider.dart';
 import '../../features/games/state/catalog_provider.dart';
 import '../../features/library/state/library_resources_provider.dart';
 import 'package:board_game_agent/ui/shared/workspace_consumer.dart';

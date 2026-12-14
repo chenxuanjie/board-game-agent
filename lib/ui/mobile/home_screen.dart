@@ -163,7 +163,9 @@ class _HomeScreenState extends State<HomeScreen> {
             currentIndex: _tab,
             copy: copy,
             onTap: (index) {
-              if (index == 2) widget.controller.ensureAssistantSession();
+              if (index == 2) {
+                widget.controller.history.ensureAssistantSession();
+              }
               setState(() => _tab = index);
               widget.controller.browseSession.destination = const [
                 'home',
@@ -270,7 +272,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openAi() {
-    widget.controller.ensureAssistantSession();
+    widget.controller.history.ensureAssistantSession();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => UniversalAiScreen(controller: widget.controller),
@@ -353,7 +355,7 @@ class _HomeScreenState extends State<HomeScreen> {
     unawaited(widget.controller.activityLog.markActivitiesRead());
     await sheet;
     if (!mounted || selected == null) return;
-    final activity = widget.controller.resolveActivityTarget(selected!);
+    final activity = widget.controller.history.resolveActivityTarget(selected!);
     if (activity.kind == AppActivityKind.appUpdate) {
       (widget.onCheckUpdates ?? widget.onOpenAbout)();
     } else if (activity.kind == AppActivityKind.libraryUpdate) {
@@ -363,7 +365,7 @@ class _HomeScreenState extends State<HomeScreen> {
       widget.controller.browseSession.destination = 'games';
     } else if (activity.kind == AppActivityKind.aiCompleted ||
         activity.kind == AppActivityKind.aiFailed) {
-      final conversations = widget.controller.conversations.where(
+      final conversations = widget.controller.history.conversations.where(
         (item) => item.id == activity.conversationId,
       );
       if (conversations.isEmpty) {

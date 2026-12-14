@@ -70,7 +70,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         final scrollable = find.descendant(
           of: find.byKey(
             ValueKey(
-              'assistant-message-list-${controller.selectedConversationId}',
+              'assistant-message-list-${controller.history.selectedConversationId}',
             ),
           ),
           matching: find.byType(Scrollable),
@@ -119,15 +119,21 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
           baseUrl: 'https://test.example/v1',
         ),
       );
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await _mount(tester, controller, const Size(1280, 800));
       await _navigate(tester, 'AI助手');
-      final sending = controller.sendPrompt('stream test', useGlobalMode: true);
+      final sending = controller.runs.sendPrompt(
+        'stream test',
+        useGlobalMode: true,
+      );
       await pumpUntilLocalCommit(tester, () => ai.streams.isNotEmpty);
       await tester.pump(const Duration(milliseconds: 100));
       var globalChanges = 0, contentChanges = 0;
       controller.addListener(() => globalChanges++);
-      controller.assistantContentChanges.addListener(() => contentChanges++);
+      controller.providers.listen(
+        streamingReplyProvider(controller.history.selectedConversationId!),
+        (_, _) => contentChanges++,
+      );
       ai.streams.single.add(
         BoardGameAiStreamEvent(
           runEvent: AiRunEvent(
@@ -160,25 +166,25 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       expect(globalChanges, 0);
       expect(contentChanges, inInclusiveRange(8, 10));
       expect(
-        controller.selectedConversation!.messages.last.text,
+        controller.history.selectedConversation!.messages.last.text,
         List.filled(160, 'word ').join(),
       );
       expect(
-        controller
+        controller.runs
             .aiRunEventsForContext(useGlobalMode: true)
             .any((event) => event.type == AiRunEventType.textDelta),
         isFalse,
       );
       ai.streams.single.add(const BoardGameAiStreamEvent(delta: 'tail'));
       await tester.pump(); // Still buffered; stopping must flush it.
-      await controller.stopGenerating(useGlobalMode: true);
+      await controller.runs.stopGenerating(useGlobalMode: true);
       await tester.pump();
       await sending;
       expect(
-        controller.selectedConversation!.messages.last.text,
+        controller.history.selectedConversation!.messages.last.text,
         endsWith('tail'),
       );
-      expect(controller.isSendingForContext(useGlobalMode: true), isFalse);
+      expect(controller.runs.isSendingForContext(useGlobalMode: true), isFalse);
       expect(globalChanges, greaterThan(0));
       expect(tester.takeException(), isNull);
     },
@@ -327,12 +333,15 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
           baseUrl: 'https://test.example/v1',
         ),
       );
-      await controller.setAllowSmartSupplement(true, useGlobalMode: true);
-      controller.openGlobalAssistant();
+      await controller.history.setAllowSmartSupplement(
+        true,
+        useGlobalMode: true,
+      );
+      controller.history.openGlobalAssistant();
       await controller.ai.refreshAiModels();
       await _mount(tester, controller, const Size(1280, 800));
       await _navigate(tester, 'AI助手');
-      final sending = controller.sendPrompt('第一个问题', useGlobalMode: true);
+      final sending = controller.runs.sendPrompt('第一个问题', useGlobalMode: true);
       await pumpUntilLocalCommit(tester, () => ai.configs.isNotEmpty);
       await tester.pump();
       expect(ai.configs.single.model, 'gpt-6-astra');
@@ -345,7 +354,10 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(controller.allowSmartSupplement(useGlobalMode: true), isFalse);
+      expect(
+        controller.history.allowSmartSupplement(useGlobalMode: true),
+        isFalse,
+      );
       Navigator.of(
         tester.element(
           find.byKey(const ValueKey('assistant-context-knowledge')),
@@ -377,7 +389,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       );
       await tester.pump();
       await changingSpeed;
-      expect(controller.isSendingForContext(useGlobalMode: true), isTrue);
+      expect(controller.runs.isSendingForContext(useGlobalMode: true), isTrue);
       expect(ai.aborts, 0);
       ai.streams.first.add(const BoardGameAiStreamEvent(delta: '原请求继续完成'));
       ai.streams.first.add(
@@ -393,10 +405,16 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 80));
       await sending;
-      expect(controller.selectedConversation!.messages.last.text, '原请求继续完成');
-      expect(controller.selectedConversation!.lastRun!.model, 'gpt-6-astra');
       expect(
-        controller
+        controller.history.selectedConversation!.messages.last.text,
+        '原请求继续完成',
+      );
+      expect(
+        controller.history.selectedConversation!.lastRun!.model,
+        'gpt-6-astra',
+      );
+      expect(
+        controller.runs
             .aiRunEventsForContext(useGlobalMode: true)
             .where((event) => event.model != null)
             .every((event) => event.model == 'gpt-6-astra'),
@@ -409,14 +427,14 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       ).pop();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      final next = controller.sendPrompt('下一个问题', useGlobalMode: true);
+      final next = controller.runs.sendPrompt('下一个问题', useGlobalMode: true);
       await pumpUntilLocalCommit(tester, () => ai.configs.length == 2);
       await tester.pump();
       expect(ai.configs.last.model, 'gpt-5.6-sol');
       expect(ai.configs.last.reasoningEffort, AiReasoningEffort.high);
       expect(ai.configs.last.responseSpeed, AiResponseSpeed.fast);
       expect(ai.modes.last, AiAnswerMode.knowledgeOnly);
-      await controller.stopGenerating(useGlobalMode: true);
+      await controller.runs.stopGenerating(useGlobalMode: true);
       await tester.pump();
       await next;
       expect(ai.aborts, 1);
@@ -724,7 +742,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       );
       addTearDown(controller.dispose);
       await tester.runAsync(controller.catalog.reloadGames);
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await _mount(tester, controller, const Size(1280, 800));
       await _navigate(tester, 'AI助手');
       expect(find.text('通用 · 智能补充'), findsOneWidget);
@@ -750,17 +768,17 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         find.text('${controller.selectedGame.title} · 仅知识库'),
         findsOneWidget,
       );
-      expect(controller.globalUseCurrentGameKnowledge, isTrue);
+      expect(controller.history.globalUseCurrentGameKnowledge, isTrue);
       expect(preferences.savedUseContext, isTrue);
-      expect(controller.globalAnswerMode, AiAnswerMode.knowledgeOnly);
-      expect(controller.gameAnswerMode, AiAnswerMode.knowledgeOnly);
+      expect(controller.history.globalAnswerMode, AiAnswerMode.knowledgeOnly);
+      expect(controller.history.gameAnswerMode, AiAnswerMode.knowledgeOnly);
       preferences.completion = Completer<void>();
       preferences.fail = true;
       await tester.tap(smart);
       await tester.pump(const Duration(milliseconds: 180));
       preferences.completion.complete();
       await tester.pumpAndSettle();
-      expect(controller.globalAnswerMode, AiAnswerMode.knowledgeOnly);
+      expect(controller.history.globalAnswerMode, AiAnswerMode.knowledgeOnly);
       expect(preferences.saved, AiAnswerMode.knowledgeOnly);
       expect(find.text('设置未保存，请重试'), findsOneWidget);
       expect(tester.widget<ListTile>(smart).enabled, isTrue);
@@ -770,9 +788,12 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       await tester.pump(const Duration(milliseconds: 180));
       preferences.completion.complete();
       await tester.pumpAndSettle();
-      expect(controller.globalAnswerMode, AiAnswerMode.knowledgeThenDirect);
+      expect(
+        controller.history.globalAnswerMode,
+        AiAnswerMode.knowledgeThenDirect,
+      );
       expect(preferences.saved, AiAnswerMode.knowledgeThenDirect);
-      expect(controller.gameAnswerMode, AiAnswerMode.knowledgeOnly);
+      expect(controller.history.gameAnswerMode, AiAnswerMode.knowledgeOnly);
       expect(preferences.calls, 3);
       expect(tester.takeException(), isNull);
     },
@@ -935,7 +956,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       (tester) async {
         await tester.binding.setSurfaceSize(size);
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        context.controller.openGlobalAssistant();
+        context.controller.history.openGlobalAssistant();
         await context.controller.ai.saveAiApiConfig(
           context.controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
         );
@@ -989,10 +1010,16 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       );
       expect(draft.controller!.text, '帮我梳理一遍回合流程');
       expect(draft.focusNode!.hasFocus, isTrue);
-      expect(context.controller.selectedConversation!.messages, isEmpty);
+      expect(
+        context.controller.history.selectedConversation!.messages,
+        isEmpty,
+      );
       await tester.tap(find.byKey(const ValueKey('desktop-composer-send')));
       await tester.pump();
-      expect(context.controller.selectedConversation!.messages, isEmpty);
+      expect(
+        context.controller.history.selectedConversation!.messages,
+        isEmpty,
+      );
       expect(draft.controller!.text, '帮我梳理一遍回合流程');
       expect(
         find.text(context.controller.copy.aiApiModelRequired),
@@ -1022,10 +1049,10 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       await controller.ai.saveAiApiConfig(
         controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      await controller.sendPrompt('已有对话用于草稿恢复', useGlobalMode: true);
+      await controller.runs.sendPrompt('已有对话用于草稿恢复', useGlobalMode: true);
     });
     await tester.pumpAndSettle();
-    final original = controller.selectedConversationId!;
+    final original = controller.history.selectedConversationId!;
     await tester.enterText(
       find.byKey(const ValueKey('assistant-draft')),
       '原会话草稿',
@@ -1034,7 +1061,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       find.byKey(const ValueKey('assistant-header-new-conversation')),
     );
     await tester.pumpAndSettle();
-    expect(controller.selectedConversationId, isNot(original));
+    expect(controller.history.selectedConversationId, isNot(original));
     expect(
       tester
           .widget<TextField>(find.byKey(const ValueKey('assistant-draft')))
@@ -1070,7 +1097,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     await tester.pump();
-    expect(context.controller.selectedConversation!.messages, isEmpty);
+    expect(context.controller.history.selectedConversation!.messages, isEmpty);
     expect(find.text(context.controller.copy.aiApiModelRequired), findsNothing);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();

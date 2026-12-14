@@ -1,3 +1,4 @@
+import 'package:board_game_agent/features/assistant/state/conversations_provider.dart';
 import 'package:board_game_agent/features/library/state/service_connectivity_provider.dart';
 import 'package:board_game_agent/features/games/state/favorites_provider.dart';
 import 'package:board_game_agent/features/games/state/browsing_history_provider.dart';
@@ -76,7 +77,7 @@ class _MineFixture extends ChangeNotifier implements AppController {
   @override
   AppCopy get copy => AppCopy(AppLanguage.zhHans);
   @override
-  List<AiConversation> get conversations => [];
+  final Conversations history = _EmptyHistory();
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
@@ -191,4 +192,11 @@ class _UiGateway implements IdentityGateway, IdentityLocalSessionCleanup {
 
   @override
   Future<void> dispose() async {}
+}
+
+class _EmptyHistory implements Conversations {
+  @override
+  List<AiConversation> get conversations => [];
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }

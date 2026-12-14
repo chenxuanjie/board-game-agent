@@ -1194,7 +1194,7 @@ void main() {
         SkinSlot.workspaceBackdrop,
         SkinShopCatalog.sunlitPoolId,
       );
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       for (final wide in [true, false]) {
         tester.view.physicalSize = wide
             ? const Size(1000, 690)
@@ -1283,7 +1283,7 @@ void main() {
         saved.equippedIdFor(SkinSlot.workspaceBackdrop),
         SkinShopCatalog.noonSkyId,
       );
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await _loadBackdropFonts(tester);
       for (final wide in [true, false]) {
         tester.view.physicalSize = wide

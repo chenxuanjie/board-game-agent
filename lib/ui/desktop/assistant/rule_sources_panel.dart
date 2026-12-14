@@ -72,12 +72,12 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
   }) async {
     if (_opening) return;
     final controller = widget.controller;
-    final conversation = controller.selectedConversationId;
+    final conversation = controller.history.selectedConversationId;
     final identity = controller.identityUserId;
     setState(() => _opening = true);
     bool current() =>
         mounted &&
-        controller.selectedConversationId == conversation &&
+        controller.history.selectedConversationId == conversation &&
         controller.identityUserId == identity &&
         !controller.isSwitchingIdentityScope;
     try {

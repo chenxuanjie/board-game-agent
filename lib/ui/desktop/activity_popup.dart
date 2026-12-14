@@ -29,7 +29,7 @@ class DesktopActivityPopupState extends State<DesktopActivityPopup> {
         final List<AppActivity> activities = ref
             .watch(activitiesProvider)
             .items
-            .map(widget.controller.resolveActivityTarget)
+            .map(widget.controller.history.resolveActivityTarget)
             .toList(growable: false);
         return LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {

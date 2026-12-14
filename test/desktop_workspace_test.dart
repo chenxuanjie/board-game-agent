@@ -1,3 +1,4 @@
+import 'package:board_game_agent/features/assistant/state/streaming_reply_provider.dart';
 import 'support/asset_fakes.dart';
 import 'support/memory_conversation_store.dart';
 import 'support/voice_fakes.dart';
@@ -145,15 +146,15 @@ void main() {
   _registerSpatialTests(workspaceContext);
 
   test('opening a new assistant does not create a fake reply', () {
-    controller.openGlobalAssistant();
-    expect(controller.selectedConversation?.messages, isEmpty);
-    expect(controller.messagesForContext(useGlobalMode: true), isEmpty);
+    controller.history.openGlobalAssistant();
+    expect(controller.history.selectedConversation?.messages, isEmpty);
+    expect(controller.history.messagesForContext(useGlobalMode: true), isEmpty);
   });
 
   testWidgets(
     'desktop assistant shows the keyword notice for Exploding Kittens',
     (tester) async {
-      expect(controller.openGameAssistant('exploding-kittens'), isTrue);
+      expect(controller.history.openGameAssistant('exploding-kittens'), isTrue);
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.binding.setSurfaceSize(const Size(1280, 800));
       await tester.pumpWidget(
@@ -165,7 +166,7 @@ void main() {
       await tester.pumpAndSettle();
       final notice = find.text('当前使用新版 RAG，通过关键词检索规则资料。');
       expect(notice.hitTestable(), findsOneWidget);
-      controller.openGlobalAssistant();
+      controller.history.openGlobalAssistant();
       await tester.pumpAndSettle();
       expect(notice, findsNothing);
       expect(tester.takeException(), isNull);

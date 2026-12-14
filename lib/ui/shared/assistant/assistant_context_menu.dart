@@ -11,9 +11,11 @@ Future<void> showBoardAnswerSettings(
   required bool useGlobalMode,
 }) {
   final copy = controller.copy;
-  final available = controller.assistantKnowledgeAvailable;
+  final available = controller.history.assistantKnowledgeAvailable;
   final reason = available ? null : copy.assistantKnowledgeUnavailable;
-  final smart = controller.allowSmartSupplement(useGlobalMode: useGlobalMode);
+  final smart = controller.history.allowSmartSupplement(
+    useGlobalMode: useGlobalMode,
+  );
   return shared.showAssistantContextMenu(
     anchor,
     copy: copy.assistantCopy,
@@ -51,20 +53,23 @@ Future<void> showBoardAnswerSettings(
     selection: (
       model: null,
       mode: smart ? 'smart' : 'knowledge',
-      useContext: controller.globalUseCurrentGameKnowledge,
+      useContext: controller.history.globalUseCurrentGameKnowledge,
     ),
     readSelection: () => (
       model: null,
-      mode: controller.allowSmartSupplement(useGlobalMode: useGlobalMode)
+      mode:
+          controller.history.allowSmartSupplement(useGlobalMode: useGlobalMode)
           ? 'smart'
           : 'knowledge',
-      useContext: controller.globalUseCurrentGameKnowledge,
+      useContext: controller.history.globalUseCurrentGameKnowledge,
     ),
-    isRunning: controller.isSendingForContext(useGlobalMode: useGlobalMode),
-    onMode: (id) => controller.setAllowSmartSupplement(
+    isRunning: controller.runs.isSendingForContext(
+      useGlobalMode: useGlobalMode,
+    ),
+    onMode: (id) => controller.history.setAllowSmartSupplement(
       id == 'smart',
       useGlobalMode: useGlobalMode,
     ),
-    onContext: controller.setGlobalUseCurrentGameKnowledge,
+    onContext: controller.history.setGlobalUseCurrentGameKnowledge,
   );
 }

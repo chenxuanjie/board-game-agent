@@ -1,21 +1,55 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:app_ai_assistant/app_ai_assistant.dart'
     show AssistantSessionState;
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../features/assistant/models/assistant_mode.dart';
-import '../../features/assistant/models/chat_message.dart';
-import 'app_controller.dart';
+import '../../../app/state/workspace_lifecycle.dart';
+import '../../settings/state/app_settings_provider.dart';
+import '../models/assistant_mode.dart';
+import '../models/chat_message.dart';
+
+import 'ai_config_provider.dart';
+import 'ai_run_provider.dart';
+import 'assistant_domain.dart';
+import 'conversations_provider.dart';
+import 'voice_provider.dart';
 
 export 'package:app_ai_assistant/app_ai_assistant.dart'
     show AssistantConversationView, AssistantReadingPosition;
 
 class AssistantSessionController extends AssistantSessionState {
-  AssistantSessionController(this._app);
-  final AppController _app;
+  AssistantSessionController(this.ref);
+  final Ref ref;
+  Conversations get history => ref.read(conversationListProvider);
+  AiRunController get runs => ref.read(aiRunControllerProvider);
+  VoiceController get voice => ref.read(voiceControllerProvider);
+  void sync() {
+    if (disposed ||
+        !ref.mounted ||
+        ref.read(workspaceLifecycleProvider).isReloading) {
+      return;
+    }
+    synchronize(
+      epoch: ref.read(assistantServicesProvider).generation,
+      running: () => runs.isSendingForContext(
+        useGlobalMode: history.selectedConversationIsGlobal,
+      ),
+      selectedId: blocked ? null : history.selectedConversationId,
+      containsConversation: history.records.containsKey,
+    );
+  }
+
   @override
-  bool get blocked => _app.isSwitchingIdentityScope;
+  bool get blocked {
+    if (disposed || !ref.mounted) return true;
+    // The lifecycle listener fires synchronously, before derived providers
+    // are necessarily invalidated. Read the same source as that listener.
+    final state = ref.read(workspaceLifecycleProvider);
+    return state.isSwitching || state.hasFailure;
+  }
+
   @override
   void onScopeReset() {
     _creating = false;
@@ -30,7 +64,7 @@ class AssistantSessionController extends AssistantSessionState {
 
   @override
   void revealMessage(String? messageId) {
-    if (_app.selectedConversation?.messages.any(
+    if (history.selectedConversation?.messages.any(
           (m) => m.id == messageId?.trim(),
         ) ==
         true) {
@@ -45,8 +79,8 @@ class AssistantSessionController extends AssistantSessionState {
   bool get changing => creating || deletingId != null;
 
   void selectConversation(String id, {String? messageId}) {
-    if (disposed || _app.isSwitchingIdentityScope) return;
-    _app.selectConversation(id);
+    if (blocked) return;
+    history.selectConversation(id);
     if (current.id == id && messageId != null) revealMessage(messageId);
   }
 
@@ -56,7 +90,7 @@ class AssistantSessionController extends AssistantSessionState {
     _creating = true;
     notifyListeners();
     try {
-      final id = await _app.createConversation(useGlobalMode: useGlobalMode);
+      final id = await history.createConversation(useGlobalMode: useGlobalMode);
       return !disposed && generation == epoch && current.id == id;
     } finally {
       if (!disposed && generation == epoch) {
@@ -69,14 +103,14 @@ class AssistantSessionController extends AssistantSessionState {
   Future<bool> deleteConversation(String id) async {
     if (changing ||
         !isCurrent(selectionVersion) ||
-        !_app.conversations.any((conversation) => conversation.id == id)) {
+        !history.conversations.any((conversation) => conversation.id == id)) {
       return false;
     }
     final generation = epoch;
     _deletingId = id;
     notifyListeners();
     try {
-      await _app.deleteConversation(id);
+      await history.deleteConversation(id);
       return !disposed && generation == epoch;
     } finally {
       if (!disposed && generation == epoch) {
@@ -87,7 +121,7 @@ class AssistantSessionController extends AssistantSessionState {
   }
 
   /// Returns a validation notice for the originating view, if still active.
-  /// Once accepted, the run and its persistence are owned by AppController.
+  /// Once accepted, the run and its persistence are owned by the run controller.
   Future<String?> submit({
     required bool useGlobalMode,
     ChatMessage? retry,
@@ -97,12 +131,12 @@ class AssistantSessionController extends AssistantSessionState {
     final original = view.draft;
     if (!isCurrent(version) ||
         (deletingId != null && deletingId == view.id) ||
-        _app.isSendingForContext(useGlobalMode: useGlobalMode) ||
+        runs.isSendingForContext(useGlobalMode: useGlobalMode) ||
         (retry == null && original.text.trim().isEmpty)) {
       return null;
     }
     if (retry != null &&
-        !_app
+        !history
             .messagesForContext(useGlobalMode: useGlobalMode)
             .any(
               (m) =>
@@ -112,18 +146,21 @@ class AssistantSessionController extends AssistantSessionState {
             )) {
       return null;
     }
-    if (!_app.ai.hasSelectedAiModel) return _app.copy.aiApiModelRequired;
+    if (!ref.read(aiConfigProvider.notifier).hasSelectedAiModel) {
+      return ref.read(appSettingsProvider.notifier).copy.aiApiModelRequired;
+    }
     String? notice;
     await submitAction(
-      running: _app.isSendingForContext(useGlobalMode: useGlobalMode),
+      running: runs.isSendingForContext(useGlobalMode: useGlobalMode),
       retry: retry != null,
       dispatch: (text) async {
         final accepted = retry == null
-            ? await _app.sendPrompt(text, useGlobalMode: useGlobalMode)
-            : await _app.retryMessage(retry, useGlobalMode: useGlobalMode);
+            ? await runs.sendPrompt(text, useGlobalMode: useGlobalMode)
+            : await runs.retryMessage(retry, useGlobalMode: useGlobalMode);
         if (!accepted && isCurrent(version)) {
           notice =
-              _app.lastPromptSaveError ?? _app.ai.aiConnectivityStatus.message;
+              runs.lastPromptSaveError ??
+              ref.read(aiConfigProvider.notifier).aiConnectivityStatus.message;
         }
         return accepted;
       },
@@ -132,8 +169,8 @@ class AssistantSessionController extends AssistantSessionState {
   }
 
   Future<void> cancel({required bool useGlobalMode}) => cancelAction(
-    running: _app.isSendingForContext(useGlobalMode: useGlobalMode),
-    stop: () => _app.stopGenerating(useGlobalMode: useGlobalMode),
+    running: runs.isSendingForContext(useGlobalMode: useGlobalMode),
+    stop: () => runs.stopGenerating(useGlobalMode: useGlobalMode),
   );
 
   int _bindings = 0;
@@ -156,31 +193,39 @@ class AssistantSessionController extends AssistantSessionState {
   Future<void> stopDictation() async {
     final owned = dictating;
     endDictation();
-    if (owned || _app.isListening) await _app.stopListening();
+    if (owned || voice.isListening) await voice.stopListening();
   }
 
   Future<String?> toggleDictation() async {
     final version = selectionVersion;
     if (!isCurrent(version)) return null;
-    if (_app.isListening || _starting) {
+    if (voice.isListening || _starting) {
       await stopDictation();
       return null;
     }
-    if (_app.assistantMode == AssistantMode.realtimeVoice) {
-      return _app.copy.assistantRealtimeUnavailable;
+    if (voice.assistantMode == AssistantMode.realtimeVoice) {
+      return ref
+          .read(appSettingsProvider.notifier)
+          .copy
+          .assistantRealtimeUnavailable;
     }
-    if (!_app.speechAvailable) {
-      return [_app.copy.micUnavailable, ?_app.speechError].join(' ');
+    if (!voice.speechAvailable) {
+      return [
+        ref.read(appSettingsProvider.notifier).copy.micUnavailable,
+        ?voice.speechError,
+      ].join(' ');
     }
     final apply = beginDictation();
     _starting = true;
     try {
-      await _app.startListening(
+      await voice.startListening(
         onRecognizedText: (text) {
           apply(text);
         },
       );
-      return isCurrent(version) && !_app.isListening ? _app.speechError : null;
+      return isCurrent(version) && !voice.isListening
+          ? voice.speechError
+          : null;
     } catch (_) {
       if (isCurrent(version)) endDictation();
       rethrow;
@@ -189,3 +234,17 @@ class AssistantSessionController extends AssistantSessionState {
     }
   }
 }
+
+final assistantSessionProvider = Provider<AssistantSessionController>((ref) {
+  final controller = AssistantSessionController(ref);
+  ref.onDispose(controller.dispose);
+  ref.listen(conversationListProvider, (_, _) => controller.sync());
+  ref.listen(aiRunControllerProvider, (_, _) => controller.sync());
+  ref.listen(
+    workspaceLifecycleProvider.select(
+      (s) => (s.isSwitching, s.isReloading, s.hasFailure),
+    ),
+    (_, _) => controller.sync(),
+  );
+  return controller;
+});

@@ -136,7 +136,7 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
       if (menu == 'games') _restoreLibrarySearch();
     });
     if (menu == 'games') unawaited(c.updates.checkForLibraryUpdatesQuick());
-    if (menu == 'assistant') c.ensureAssistantSession();
+    if (menu == 'assistant') c.history.ensureAssistantSession();
   }
 
   void _openGame(GameInfo game) {
@@ -157,7 +157,7 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
   }
 
   void _askSpatialAi(GameInfo game) {
-    if (!c.openGameAssistant(game.id)) return;
+    if (!c.history.openGameAssistant(game.id)) return;
     setState(() {
       _detail = null;
       _page = _menu = 'assistant';
@@ -229,7 +229,7 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
       },
     );
     if (!mounted || selected == null) return;
-    final activity = c.resolveActivityTarget(selected!);
+    final activity = c.history.resolveActivityTarget(selected!);
     if (activity.kind == AppActivityKind.appUpdate) {
       (widget.onCheckUpdates ?? widget.onOpenAbout)();
       return;
@@ -242,7 +242,7 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
     } else if (activity.kind == AppActivityKind.libraryLoadFailed) {
       _select('downloads');
     } else if (activity.conversationId case final id?) {
-      if (!c.conversations.any((item) => item.id == id)) {
+      if (!c.history.conversations.any((item) => item.id == id)) {
         showAppFailureNotice(context, c.copy.activityConversationUnavailable);
         return;
       }

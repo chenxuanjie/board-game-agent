@@ -1,31 +1,4 @@
-part of '../app_controller.dart';
-
-class _StreamTextBatcher {
-  _StreamTextBatcher(this._onFlush);
-
-  final void Function(String delta) _onFlush;
-  final StringBuffer _buffer = StringBuffer();
-  Timer? _timer;
-
-  void add(String delta) {
-    if (delta.isEmpty) return;
-    _buffer.write(delta);
-    _timer ??= Timer(const Duration(milliseconds: 40), flush);
-  }
-
-  void flush() {
-    _timer?.cancel();
-    _timer = null;
-    if (_buffer.isEmpty) return;
-    final String delta = _buffer.toString();
-    _buffer.clear();
-    _onFlush(delta);
-  }
-
-  void dispose() {
-    flush();
-  }
-}
+part of 'ai_run_provider.dart';
 
 enum _StopReason { user, lifecycle }
 

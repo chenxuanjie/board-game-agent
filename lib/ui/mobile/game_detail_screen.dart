@@ -640,7 +640,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
       final ai = FilledButton.icon(
         key: const ValueKey('mobile-detail-ask-ai'),
         onPressed: () {
-          if (!controller.openGameAssistant(game.id)) return;
+          if (!controller.history.openGameAssistant(game.id)) return;
           Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => AssistantChatScreen(controller: controller),

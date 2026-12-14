@@ -448,7 +448,9 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
                   ),
                 ),
                 onVoiceReply: (bool enabled) => unawaited(
-                  _save(() => widget.controller.setVoiceReplyEnabled(enabled)),
+                  _save(
+                    () => widget.controller.voice.setVoiceReplyEnabled(enabled),
+                  ),
                 ),
               ),
               SizedBox(height: kitStyle.px(20)),

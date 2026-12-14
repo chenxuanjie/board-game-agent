@@ -17,23 +17,39 @@ class _CompactComposerController extends AppController {
         remoteAssetService: EmptyAssetCache(),
         speechService: SpeechService(),
         ttsService: UnavailableTts(),
+        providerOverrides: [
+          voiceControllerProvider.overrideWith(
+            (ref) => _ComposerVoice(
+              ref,
+              ref.watch(activeAccountScopeProvider),
+              ref.watch(assistantServicesProvider),
+            ),
+          ),
+          aiRunControllerProvider.overrideWith(
+            (ref) => _ComposerRuns(
+              ref,
+              ref.watch(activeAccountScopeProvider),
+              ref.watch(assistantServicesProvider),
+            ),
+          ),
+          conversationListProvider.overrideWith(
+            (ref) => _ComposerHistory(
+              ref,
+              ref.watch(activeAccountScopeProvider),
+              ref.watch(assistantServicesProvider),
+            ),
+          ),
+        ],
       );
 
-  bool listening = false;
-  bool sending = false;
-  // This fixture exercises controls for an available knowledge context.
-  @override
-  bool get assistantKnowledgeAvailable => true;
+  bool get listening => (voice as _ComposerVoice).listening;
+  bool get sending => (runs as _ComposerRuns).sending;
   AppLanguage testLanguage = AppLanguage.zhHans;
   @override
   AppCopy get copy => AppCopy(testLanguage);
-  @override
-  bool get isListening => listening;
-  @override
-  bool isSendingForContext({required bool useGlobalMode}) => sending;
   void update({bool? recording, bool? generating}) {
-    listening = recording ?? listening;
-    sending = generating ?? sending;
+    (voice as _ComposerVoice).listening = recording ?? listening;
+    (runs as _ComposerRuns).sending = generating ?? sending;
     notifyListeners();
   }
 }
@@ -644,9 +660,32 @@ void _registerCompactComposerTests() {
         find.byKey(const ValueKey('assistant-context-knowledge')),
       );
       await tester.pumpAndSettle();
-      expect(controller.allowSmartSupplement(useGlobalMode: true), isFalse);
+      expect(
+        controller.history.allowSmartSupplement(useGlobalMode: true),
+        isFalse,
+      );
       expect(controller.sending, isTrue);
       expect(tester.takeException(), isNull);
     },
   );
+}
+
+class _ComposerVoice extends VoiceController {
+  _ComposerVoice(super.ref, super.scope, super.services);
+  bool listening = false;
+  @override
+  bool get isListening => listening;
+}
+
+class _ComposerRuns extends AiRunController {
+  _ComposerRuns(super.ref, super.scope, super.services);
+  bool sending = false;
+  @override
+  bool isSendingForContext({required bool useGlobalMode}) => sending;
+}
+
+class _ComposerHistory extends Conversations {
+  _ComposerHistory(super.ref, super.scope, super.services);
+  @override
+  bool get assistantKnowledgeAvailable => true;
 }

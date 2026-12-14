@@ -82,7 +82,7 @@ class _MobileHomeContentState extends State<MobileHomeContent> {
     builder: (context, ref, _) {
       final copy = widget.controller.copy;
       final recentConversations =
-          widget.controller.conversations
+          widget.controller.history.conversations
               .where((conversation) => conversation.hasUserMessages)
               .toList()
             ..sort((left, right) => right.updatedAt.compareTo(left.updatedAt));

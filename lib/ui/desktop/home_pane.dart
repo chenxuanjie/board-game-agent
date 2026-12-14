@@ -1212,7 +1212,7 @@ class _ProfilePanel extends StatelessWidget {
         key: const ValueKey<String>('desktop-home-favorites-entry'),
       ),
       (
-        value: '${controller.conversations.length}',
+        value: '${controller.history.conversations.length}',
         label: 'AI对话',
         assetPath: 'assets/desktop/home/profile_ai_chat.png',
         onTap: () => onNavigate('assistant'),

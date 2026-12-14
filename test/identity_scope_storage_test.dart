@@ -52,7 +52,10 @@ void main() {
       final release = await app.workspace.prepareForAppUpdate();
       expect(await app.reloadServicePersonalState(), isFalse);
       expect(await app.recent.recordRecentlyViewed(app.games.first), isFalse);
-      expect(await app.sendPrompt('blocked', useGlobalMode: true), isFalse);
+      expect(
+        await app.runs.sendPrompt('blocked', useGlobalMode: true),
+        isFalse,
+      );
       await expectLater(app.skins.checkInForSkinCoins(), throwsStateError);
       await expectLater(
         app.ai.saveAiApiConfig(app.ai.aiApiConfig),
@@ -83,7 +86,7 @@ void main() {
 
     app.selectGame(first.id);
     await app.workspaceTransition.switchIdentityScope(account);
-    expect(app.selectedConversationId, conversationId);
+    expect(app.history.selectedConversationId, conversationId);
     expect(app.selectedGame.id, conversationGame);
 
     app.selectGame(first.id);
@@ -93,7 +96,7 @@ void main() {
       isTrue,
     );
     expect(app.selectedGame.id, first.id);
-    expect(app.selectedConversationId, conversationId);
+    expect(app.history.selectedConversationId, conversationId);
 
     final refreshing = app.reloadServicePersonalState();
     expect(app.personalDataIdle, isFalse);
@@ -101,13 +104,13 @@ void main() {
     expect(app.selectedGame.id, second.id);
     expect(await refreshing, isTrue);
     expect(app.selectedGame.id, second.id);
-    expect(app.selectedConversationId, conversationId);
+    expect(app.history.selectedConversationId, conversationId);
 
     await app.catalog.reloadGames();
     expect(app.selectedGame.id, second.id);
     await app.settings.setLanguage(AppLanguage.en);
     expect(app.selectedGame.id, second.id);
-    expect(app.selectedConversationId, conversationId);
+    expect(app.history.selectedConversationId, conversationId);
 
     final switching = app.workspaceTransition.switchIdentityScope('b');
     app.selectGame(first.id);
@@ -122,7 +125,7 @@ void main() {
       faults.snapshots['a'] = '{"conversations":{}}';
       final app = await _app(store: _FaultStore(faults));
       await app.workspaceTransition.switchIdentityScope('a');
-      app.openGlobalAssistant();
+      app.history.openGlobalAssistant();
       final session = app.assistantSession;
       final view = session.current;
       expect(view.id, 'global');
@@ -139,12 +142,12 @@ void main() {
       );
       await Future<void>.delayed(Duration.zero);
       expect(await app.reloadServicePersonalState(), isTrue);
-      expect(app.selectedConversationId, 'global');
+      expect(app.history.selectedConversationId, 'global');
       expect(session.current.draft, draft);
       expect(session.current.reading?.offset, 120);
       for (final account in ['b', 'a']) {
         await app.workspaceTransition.switchIdentityScope(account);
-        app.openGlobalAssistant();
+        app.history.openGlobalAssistant();
         expect(session.current.id, 'global');
         session.edit(view, draft);
         expect(session.current.draft, TextEditingValue.empty);
@@ -271,8 +274,8 @@ void main() {
       final game = app.games.firstWhere(
         (g) => g.knowledgeAssetPaths.isNotEmpty,
       );
-      app.openGameAssistant(game.id);
-      final sending = app.sendPrompt('规则问题');
+      app.history.openGameAssistant(game.id);
+      final sending = app.runs.sendPrompt('规则问题');
       await assets.started.future.timeout(const Duration(seconds: 2));
       await app.workspaceTransition
           .switchIdentityScope('next-account')
@@ -280,11 +283,11 @@ void main() {
       await sending;
       expect(client.requests, isEmpty);
       expect(app.identityUserId, 'next-account');
-      expect(app.conversations, isEmpty);
+      expect(app.history.conversations, isEmpty);
       assets.release.complete([1, 2, 3]);
       await Future<void>.delayed(Duration.zero);
       expect(client.requests, isEmpty);
-      expect(app.conversations, isEmpty);
+      expect(app.history.conversations, isEmpty);
     },
   );
   test(
@@ -498,39 +501,39 @@ void main() {
       await app.ai.saveAiApiConfig(
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      app.openGlobalAssistant();
-      await app.sendPrompt('guest question', useGlobalMode: true);
+      app.history.openGlobalAssistant();
+      await app.runs.sendPrompt('guest question', useGlobalMode: true);
       await app.searches.recordSearch('guest search');
       await app.recent.recordRecentlyViewed(app.games.first);
       await app.favorites.toggleFavorite(app.games.first);
-      final guestConversation = app.selectedConversationId;
-      app.setAiRunExpandedForContext(useGlobalMode: true, expanded: true);
+      final guestConversation = app.history.selectedConversationId;
+      app.runs.setAiRunExpandedForContext(useGlobalMode: true, expanded: true);
       await app.workspaceTransition.switchIdentityScope('a');
       expect(app.identityUserId, 'a');
       expect(app.favorites.favoriteCount, 0);
       expect(app.searches.items, isEmpty);
       expect(app.recent.items, isEmpty);
       expect(app.activityLog.activities, isEmpty);
-      expect(app.conversations, isEmpty);
-      expect(app.selectedConversationId, isNull);
-      expect(app.aiRunExpandedForContext(useGlobalMode: true), isNull);
-      expect(app.aiRunEventsForContext(useGlobalMode: true), isEmpty);
+      expect(app.history.conversations, isEmpty);
+      expect(app.history.selectedConversationId, isNull);
+      expect(app.runs.aiRunExpandedForContext(useGlobalMode: true), isNull);
+      expect(app.runs.aiRunEventsForContext(useGlobalMode: true), isEmpty);
       await app.searches.recordSearch('a search');
-      await app.createConversation(useGlobalMode: true);
-      await app.sendPrompt('account A question', useGlobalMode: true);
-      final aConversation = app.selectedConversationId;
+      await app.history.createConversation(useGlobalMode: true);
+      await app.runs.sendPrompt('account A question', useGlobalMode: true);
+      final aConversation = app.history.selectedConversationId;
       await app.workspaceTransition.switchIdentityScope('b');
       expect(app.searches.items, isEmpty);
-      expect(app.conversations, isEmpty);
+      expect(app.history.conversations, isEmpty);
       await app.searches.recordSearch('b search');
       await app.workspaceTransition.switchIdentityScope('a');
       expect(app.searches.items.single.query, 'a search');
-      expect(app.selectedConversationId, aConversation);
+      expect(app.history.selectedConversationId, aConversation);
       await app.workspaceTransition.switchIdentityScope(null);
       expect(app.favorites.favoriteCount, 1);
       expect(app.searches.items.single.query, 'guest search');
       expect(app.recent.items, hasLength(1));
-      expect(app.selectedConversationId, guestConversation);
+      expect(app.history.selectedConversationId, guestConversation);
     },
   );
 
@@ -567,8 +570,8 @@ void main() {
       await app.ai.saveAiApiConfig(
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      app.openGlobalAssistant();
-      final send = app.sendPrompt('guest question', useGlobalMode: true);
+      app.history.openGlobalAssistant();
+      final send = app.runs.sendPrompt('guest question', useGlobalMode: true);
       await ai.started.future;
       ai.events.add(const BoardGameAiStreamEvent(delta: 'old buffered delta'));
       await Future<void>.delayed(Duration.zero);
@@ -578,9 +581,9 @@ void main() {
       ai.events.add(const BoardGameAiStreamEvent(delta: 'late old output'));
       await ai.events.close();
       await Future<void>.delayed(const Duration(milliseconds: 30));
-      expect(app.conversations, isEmpty);
+      expect(app.history.conversations, isEmpty);
       expect(app.activityLog.activities, isEmpty);
-      expect(app.aiRunEventsForContext(useGlobalMode: true), isEmpty);
+      expect(app.runs.aiRunEventsForContext(useGlobalMode: true), isEmpty);
       expect(
         await ConversationStore(
           browserStorage: true,
@@ -597,15 +600,15 @@ void main() {
       final speech = _Speech();
       final app = await _app(speech: speech);
       final recognized = <String>[];
-      await app.startListening(onRecognizedText: recognized.add);
+      await app.voice.startListening(onRecognizedText: recognized.add);
       speech.result!('guest words');
       expect(recognized, ['guest words']);
       await app.workspaceTransition.switchIdentityScope('a');
       speech.result!('stale words');
       speech.level!(12);
       expect(recognized, ['guest words']);
-      expect(app.isListening, isFalse);
-      expect(app.speechLevel, 0);
+      expect(app.voice.isListening, isFalse);
+      expect(app.voice.speechLevel, 0);
       expect(speech.cancels, greaterThanOrEqualTo(2));
     },
   );
@@ -625,7 +628,7 @@ void main() {
       await app.ai.saveAiApiConfig(
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      final response = app.sendPrompt(
+      final response = app.runs.sendPrompt(
         'guest pending cleanup',
         useGlobalMode: true,
       );
@@ -647,7 +650,7 @@ void main() {
       cleanup.complete();
       await transition;
       expect(app.identityUserId, 'a');
-      expect(app.conversations, isEmpty);
+      expect(app.history.conversations, isEmpty);
       expect(app.searches.items, isEmpty);
       expect(app.isSwitchingIdentityScope, isFalse);
     },
@@ -720,25 +723,25 @@ void main() {
       final ai = _SavingAi(onStart: () => faults.failWrites = true);
       final app = await _app(store: _FaultStore(faults), ai: ai);
       addTearDown(() => faults.failWrites = false);
-      app.openGlobalAssistant();
+      app.history.openGlobalAssistant();
       await app.ai.saveAiApiConfig(
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      await app.sendPrompt('必须留存的提问', useGlobalMode: true);
+      await app.runs.sendPrompt('必须留存的提问', useGlobalMode: true);
       expect(ai.calls, 1);
       await expectLater(
         app.prepareForAppUpdate(),
         throwsA(isA<ConversationSaveException>()),
       );
-      expect(app.hasUnsavedConversations, isTrue);
-      expect(app.conversationSaveError, isNotNull);
-      final before = app
+      expect(app.history.hasUnsavedConversations, isTrue);
+      expect(app.history.conversationSaveError, isNotNull);
+      final before = app.history
           .messagesForContext(useGlobalMode: true)
           .map((message) => message.text)
           .toList();
       expect(await app.reloadServicePersonalState(), isFalse);
       expect(
-        app
+        app.history
             .messagesForContext(useGlobalMode: true)
             .map((message) => message.text)
             .toList(),
@@ -746,13 +749,13 @@ void main() {
       );
       faults.failWrites = false;
       await app.prepareForAppUpdate();
-      expect(app.hasUnsavedConversations, isFalse);
-      expect(app.conversationSaveError, isNull);
+      expect(app.history.hasUnsavedConversations, isFalse);
+      expect(app.history.conversationSaveError, isNull);
       expect(faults.snapshots[null], contains('已保存的回答'));
       final restored = await _app(store: _FaultStore(faults));
       await restored.initialize();
       expect(
-        restored
+        restored.history
             .messagesForContext(useGlobalMode: true)
             .map((message) => message.text),
         containsAll(['必须留存的提问', '已保存的回答']),
@@ -767,13 +770,15 @@ void main() {
       final ai = _SavingAi();
       final app = await _app(store: _FaultStore(faults), ai: ai);
       addTearDown(() => faults.failWrites = false);
-      app.openGlobalAssistant();
+      app.history.openGlobalAssistant();
       final config = app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna');
       await app.ai.saveAiApiConfig(config);
-      await app.sendPrompt('重试保留原问题', useGlobalMode: true);
+      await app.runs.sendPrompt('重试保留原问题', useGlobalMode: true);
       faults.failWrites = false;
       await app.prepareForAppUpdate();
-      final original = app.messagesForContext(useGlobalMode: true).toList();
+      final original = app.history
+          .messagesForContext(useGlobalMode: true)
+          .toList();
       Object? stored() => jsonDecode(
         faults.snapshots[null]!,
       )['conversations']['global']['messages'];
@@ -784,9 +789,9 @@ void main() {
           invalidModel ? config.copyWith(model: '') : config,
         );
         faults.rejectPrompt = !invalidModel;
-        await app.retryMessage(original.last, useGlobalMode: true);
+        await app.runs.retryMessage(original.last, useGlobalMode: true);
         expect(
-          app.messagesForContext(useGlobalMode: true),
+          app.history.messagesForContext(useGlobalMode: true),
           orderedEquals(original),
         );
         expect(ai.calls, 0);
@@ -800,10 +805,10 @@ void main() {
         session.submit(retry: original.last, useGlobalMode: true),
         session.submit(retry: original.last, useGlobalMode: true),
       ]);
-      await app.retryMessage(original.last, useGlobalMode: true);
+      await app.runs.retryMessage(original.last, useGlobalMode: true);
       expect(session.current.draft.text, '未发送的草稿');
       expect(ai.calls, 1);
-      final result = app.messagesForContext(useGlobalMode: true);
+      final result = app.history.messagesForContext(useGlobalMode: true);
       expect(result.first.id, original.first.id);
       expect(result, hasLength(2));
     },
@@ -815,7 +820,7 @@ void main() {
       final store = _HeldConversationStore();
       final ai = _SavingAi();
       final app = await _app(store: store, ai: ai);
-      app.openGlobalAssistant();
+      app.history.openGlobalAssistant();
       await app.ai.saveAiApiConfig(
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
@@ -837,8 +842,11 @@ void main() {
       store.release.complete();
       await pending;
       expect(ai.calls, 0);
-      expect(app.isSendingForContext(useGlobalMode: true), isFalse);
-      expect(app.messagesForContext(useGlobalMode: true).single.text, '只发送一次');
+      expect(app.runs.isSendingForContext(useGlobalMode: true), isFalse);
+      expect(
+        app.history.messagesForContext(useGlobalMode: true).single.text,
+        '只发送一次',
+      );
       expect(view.draft, newer);
       await session.submit(useGlobalMode: true);
       expect(ai.calls, 1);
@@ -851,7 +859,7 @@ void main() {
     () async {
       final faults = _StoreFaults()..rejectPrompt = true;
       final app = await _app(store: _FaultStore(faults));
-      app.openGlobalAssistant();
+      app.history.openGlobalAssistant();
       await app.ai.saveAiApiConfig(
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
@@ -871,7 +879,7 @@ void main() {
       session.edit(view, const TextEditingValue(text: '新输入'));
       await rejected;
       expect(view.draft.text, '新输入');
-      expect(app.messagesForContext(useGlobalMode: true), isEmpty);
+      expect(app.history.messagesForContext(useGlobalMode: true), isEmpty);
     },
   );
 
@@ -882,15 +890,18 @@ void main() {
       final ai = _SavingAi();
       final app = await _app(store: _FaultStore(faults), ai: ai);
       addTearDown(() => faults.failWrites = false);
-      app.openGlobalAssistant();
+      app.history.openGlobalAssistant();
       await app.ai.saveAiApiConfig(
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      await app.sendPrompt('尚未提交的问题', useGlobalMode: true);
+      await app.runs.sendPrompt('尚未提交的问题', useGlobalMode: true);
       expect(ai.calls, 0);
-      expect(app.messagesForContext(useGlobalMode: true).first.text, '尚未提交的问题');
       expect(
-        app.messagesForContext(useGlobalMode: true).last.text,
+        app.history.messagesForContext(useGlobalMode: true).first.text,
+        '尚未提交的问题',
+      );
+      expect(
+        app.history.messagesForContext(useGlobalMode: true).last.text,
         contains('未发送给模型'),
       );
       await expectLater(
@@ -898,19 +909,19 @@ void main() {
         throwsA(isA<ConversationSaveException>()),
       );
       faults.failWrites = false;
-      await app.retryMessage(
-        app.messagesForContext(useGlobalMode: true).last,
+      await app.runs.retryMessage(
+        app.history.messagesForContext(useGlobalMode: true).last,
         useGlobalMode: true,
       );
       await app.prepareForAppUpdate();
       expect(ai.calls, 1);
       expect(
-        app
+        app.history
             .messagesForContext(useGlobalMode: true)
             .where((message) => message.role == ChatRole.user),
         hasLength(1),
       );
-      expect(app.conversationSaveError, isNull);
+      expect(app.history.conversationSaveError, isNull);
     },
   );
 
@@ -922,11 +933,11 @@ void main() {
         onStart: () => expect(store.value, contains('先本机提交')),
       );
       final app = await _app(store: store, ai: ai);
-      app.openGlobalAssistant();
+      app.history.openGlobalAssistant();
       await app.ai.saveAiApiConfig(
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      final send = app.sendPrompt('先本机提交', useGlobalMode: true);
+      final send = app.runs.sendPrompt('先本机提交', useGlobalMode: true);
       await store.started.future;
       expect(ai.calls, 0);
       await expectLater(app.prepareForAppUpdate(), throwsStateError);
@@ -974,11 +985,11 @@ void main() {
         'sqlite-user',
         personalStore: store,
       );
-      app.openGlobalAssistant();
+      app.history.openGlobalAssistant();
       await app.ai.saveAiApiConfig(
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      await app.sendPrompt('真实事务提问', useGlobalMode: true);
+      await app.runs.sendPrompt('真实事务提问', useGlobalMode: true);
       await expectLater(
         app.prepareForAppUpdate(),
         throwsA(isA<ConversationSaveException>()),
@@ -988,7 +999,7 @@ void main() {
         isNot(contains('已保存的回答')),
       );
       await db.execute('DROP TRIGGER fail_answer_write');
-      await app.retryConversationSave();
+      await app.history.retryConversationSave();
       await app.prepareForAppUpdate();
       expect(
         (await store.records('messages')).map((row) => row['content']),
@@ -1004,7 +1015,7 @@ void main() {
         personalStore: store,
       );
       expect(
-        restored
+        restored.history
             .messagesForContext(useGlobalMode: true)
             .map((message) => message.text),
         containsAll(['真实事务提问', '已保存的回答']),
@@ -1037,21 +1048,21 @@ void main() {
         'sqlite-user',
         personalStore: store,
       );
-      app.openGlobalAssistant();
+      app.history.openGlobalAssistant();
       await app.ai.saveAiApiConfig(
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       for (final prompt in ['x' * 500000, '中' * 170000, 'invalid\u0000text']) {
-        expect(await app.sendPrompt(prompt, useGlobalMode: true), isFalse);
-        expect(app.lastPromptSaveError, isNotNull);
+        expect(await app.runs.sendPrompt(prompt, useGlobalMode: true), isFalse);
+        expect(app.runs.lastPromptSaveError, isNotNull);
       }
       expect(ai.calls, 0);
-      expect(app.messagesForContext(useGlobalMode: true), isEmpty);
+      expect(app.history.messagesForContext(useGlobalMode: true), isEmpty);
       expect(await store.records('messages'), isEmpty);
-      await app.sendPrompt('可以正常保存', useGlobalMode: true);
+      await app.runs.sendPrompt('可以正常保存', useGlobalMode: true);
       await app.prepareForAppUpdate();
       expect(ai.calls, 1);
-      expect(app.lastPromptSaveError, isNull);
+      expect(app.runs.lastPromptSaveError, isNull);
     },
   );
 
@@ -1062,18 +1073,18 @@ void main() {
       final ai = _SavingAi(onStart: () => faults.failWrites = true);
       final app = await _app(store: _FaultStore(faults), ai: ai);
       addTearDown(() => faults.failWrites = false);
-      app.openGlobalAssistant();
+      app.history.openGlobalAssistant();
       await app.ai.saveAiApiConfig(
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      await app.sendPrompt('退出前尚未保存', useGlobalMode: true);
+      await app.runs.sendPrompt('退出前尚未保存', useGlobalMode: true);
       await expectLater(
         app.disposeServices(),
         throwsA(isA<ConversationSaveException>()),
       );
       expect(ai.disposed, isTrue);
       faults.failWrites = false;
-      await app.retryConversationSave();
+      await app.history.retryConversationSave();
       expect(faults.snapshots[null], contains('已保存的回答'));
     },
   );
@@ -1083,11 +1094,11 @@ void main() {
     () async {
       final faults = _StoreFaults()..failWrites = true;
       final app = await _app(store: _FaultStore(faults), ai: _RecordingAi());
-      app.openGlobalAssistant();
+      app.history.openGlobalAssistant();
       await app.ai.saveAiApiConfig(
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      await app.sendPrompt('必须保存的真实提问', useGlobalMode: true);
+      await app.runs.sendPrompt('必须保存的真实提问', useGlobalMode: true);
       await expectLater(
         app.workspaceTransition.switchIdentityScope('a'),
         throwsStateError,
@@ -1100,7 +1111,7 @@ void main() {
       expect(app.identityUserId, 'a');
       expect(app.isSwitchingIdentityScope, isFalse);
       expect(faults.snapshots[null], contains('global'));
-      expect(app.conversations, isEmpty);
+      expect(app.history.conversations, isEmpty);
     },
   );
 
@@ -1110,15 +1121,15 @@ void main() {
       final faults = _StoreFaults()..failReadScope = 'a';
       final app = await _app(store: _FaultStore(faults));
       await app.searches.recordSearch('guest secret');
-      app.openGlobalAssistant();
+      app.history.openGlobalAssistant();
       await expectLater(
         app.workspaceTransition.switchIdentityScope('a'),
         throwsStateError,
       );
       expect(app.isSwitchingIdentityScope, isTrue);
       expect(app.searches.items, isEmpty);
-      expect(app.conversations, isEmpty);
-      expect(app.selectedConversationId, isNull);
+      expect(app.history.conversations, isEmpty);
+      expect(app.history.selectedConversationId, isNull);
       await app.workspaceTransition.switchIdentityScope('b');
       expect(app.identityUserId, 'b');
       expect(app.isSwitchingIdentityScope, isFalse);
@@ -1135,11 +1146,11 @@ void main() {
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       await app.workspaceTransition.switchIdentityScope('a');
-      await app.sendPrompt('A question', useGlobalMode: true);
+      await app.runs.sendPrompt('A question', useGlobalMode: true);
       await app.workspaceTransition.switchIdentityScope('b');
-      await app.sendPrompt('B question', useGlobalMode: true);
+      await app.runs.sendPrompt('B question', useGlobalMode: true);
       await app.workspaceTransition.switchIdentityScope(null);
-      await app.sendPrompt('guest question', useGlobalMode: true);
+      await app.runs.sendPrompt('guest question', useGlobalMode: true);
       expect(ai.ids.toSet(), hasLength(3));
       expect(
         ai.ids[0],
@@ -1166,13 +1177,13 @@ void main() {
       await app.ai.saveAiApiConfig(
         app.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      await app.sendPrompt('你好', useGlobalMode: true);
+      await app.runs.sendPrompt('你好', useGlobalMode: true);
       await app.workspaceTransition.switchIdentityScope('a');
-      await app.sendPrompt('你好', useGlobalMode: true);
+      await app.runs.sendPrompt('你好', useGlobalMode: true);
       await app.workspaceTransition.switchIdentityScope('b');
-      await app.sendPrompt('你好', useGlobalMode: true);
+      await app.runs.sendPrompt('你好', useGlobalMode: true);
       await app.workspaceTransition.switchIdentityScope('a');
-      await app.sendPrompt('你好', useGlobalMode: true);
+      await app.runs.sendPrompt('你好', useGlobalMode: true);
       expect(client.requests, hasLength(4));
       for (final request in client.requests.take(3)) {
         expect(

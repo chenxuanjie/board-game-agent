@@ -1,3 +1,4 @@
+import 'package:board_game_agent/features/assistant/services/app_agent_tools.dart';
 import 'package:board_game_agent/features/identity/state/auth_session_provider.dart';
 import 'package:board_game_agent/features/identity/state/user_profile_provider.dart';
 import 'package:board_game_agent/app/state/browse_session_provider.dart';
@@ -50,6 +51,9 @@ void main() {
       expect(auth.status, AuthStatus.signedIn);
       expect(auth.scopeKey, h.service.currentAccountScope);
       expect(auth.datasetId, h.store.datasetId);
+      final agent = providers.read(appAgentToolContextProvider);
+      expect(auth.scopeKey, isNot(auth.user!.id));
+      expect(agent.accountScope, auth.scopeKey);
       final browse = providers.read(browseSessionProvider)
         ..destination = 'assistant';
       final rankings = providers.read(gameVotesProvider);
@@ -65,10 +69,12 @@ void main() {
         () => providers.read(workspaceLifecycleProvider).isSwitching,
       );
       expect(old.closed, isFalse);
+      expect(agent.accountScope, isNull);
       hold.release.complete();
       await write;
       await change;
       expect(old.closed, isTrue);
+      expect(agent.accountScope, h.service.currentAccountScope);
       expect(providers.read(userProfileProvider), isEmpty);
       expect(providers.read(browseSessionProvider), isNot(same(browse)));
       expect(providers.read(browseSessionProvider).destination, 'home');
@@ -210,7 +216,7 @@ void main() {
     await store.loadConversationChanges(); // prepare actual session baselines
     final before = store.conversationReads;
     await store.saveConversationChanges({'chat': _session('first')}, {});
-    await _until(() => h.app.conversations.any((c) => c.id == 'chat'));
+    await _until(() => h.app.history.conversations.any((c) => c.id == 'chat'));
     expect(store.conversationReads, greaterThan(before));
     final checkpointReads = store.conversationReads;
     await store.saveConversationChanges({
@@ -237,9 +243,11 @@ void main() {
       await store.saveConversationChanges({'chat': _session('late chat')}, {});
       await Future<void>.delayed(const Duration(milliseconds: 400));
       hold.release.complete();
-      await _until(() => h.app.conversations.any((c) => c.id == 'chat'));
+      await _until(
+        () => h.app.history.conversations.any((c) => c.id == 'chat'),
+      );
       expect(
-        h.app.conversations
+        h.app.history.conversations
             .singleWhere((c) => c.id == 'chat')
             .messages
             .single
@@ -327,7 +335,7 @@ void main() {
     final store = h.store;
     final writing = _Hold();
     store.writeHold = writing;
-    final saving = h.app.setVoiceReplyEnabled(true);
+    final saving = h.app.voice.setVoiceReplyEnabled(true);
     await writing.entered.future.timeout(const Duration(seconds: 3));
     await store.addFavorite('cabo');
     await Future<void>.delayed(const Duration(milliseconds: 450));

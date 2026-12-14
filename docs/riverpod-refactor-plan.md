@@ -11,7 +11,7 @@
 1. [重构背景与不可违背红线](#constraints)
 2. [Phase 0 基线](#phase-0-done) 与 [Phase 0.5 工作区保护](#phase-05)
 3. [目标架构全景与 `codex/android-tv` 盘点](#target-architecture)
-4. [Phase 1 – 3 实施记录与 Phase 4 – 6 路线](#phases)
+4. [Phase 1 – 4 实施记录与 Phase 5 – 6 路线](#phases)
 5. [给接手 AI 的执行规范与高危坑位速查](#handoff-guide)
 
 ---
@@ -144,7 +144,7 @@ flowchart TD
 ---
 
 <a id="phases"></a>
-## 4. Phase 1 – 3 实施记录与 Phase 4 – 6 路线
+## 4. Phase 1 – 4 实施记录与 Phase 5 – 6 路线
 
 各阶段完成后执行 `dart format`、`flutter analyze`、专项回归和全量 `flutter test --no-pub`。检查通过后按用户授权独立提交，不把下个阶段的修改混入当前基线。
 
@@ -227,7 +227,7 @@ flutter test --no-pub test/workspace_lifecycle_coordinator_test.dart test/identi
 <a id="phase-3"></a>
 ### Phase 3  公开目录、资料库与资源服务（已完成）
 
-2026-12-14 从 `17b4714` 继续。下一步为 [Phase 4](#phase-4)。下列迁出源均指原 `lib/app/state/app_controller/` 下的文件。
+2026-12-14 从 `17b4714` 继续，本阶段提交为 `e2d9413`。下一步为 [Phase 4](#phase-4)。下列迁出源均指原 `lib/app/state/app_controller/` 下的文件。
 
 | 当前实现 | 迁出源 | 职责 |
 | --- | --- | --- |
@@ -248,35 +248,40 @@ flutter test --no-pub test/workspace_lifecycle_coordinator_test.dart test/identi
 flutter test --no-pub test/catalog_availability_test.dart test/public_library_service_test.dart test/library_update_flow_test.dart test/remote_library_update_test.dart test/desktop_library_download_test.dart test/desktop_library_index_test.dart test/public_release_monitor_test.dart test/pdf_first_open_test.dart test/document_failure_view_test.dart test/cancellable_asset_bytes_test.dart test/desktop_account_navigation_test.dart test/daily_game_recommender_test.dart test/settings_transfer_test.dart
 ```
 
-69 个变更的 Dart 文件格式检查通过，`flutter analyze --no-pub` 无问题。专项 105/105 通过，全量 `flutter test --no-pub` 943/943 通过。桌面退出测试仍有两条 `local save incomplete during service disposal` 日志，Phase 2 的全量日志也有同样记录，Phase 4 迁移会话时应复查。
+69 个变更的 Dart 文件格式检查通过，`flutter analyze --no-pub` 无问题。专项 105/105 通过，全量 `flutter test --no-pub` 943/943 通过。桌面退出测试仍有两条 `local save incomplete during service disposal` 日志，Phase 2 的全量日志也有同样记录，排查结果见 [Phase 4](#phase-4)。
 
 [资料更新回归](../test/library_update_flow_test.dart) 新增同源切号、旧源更新确认、迟到的文档和封面路径、取消受阻的目录与连通性探测、传输更换与弹窗嵌套释放五项测试。使用本地缓存和模拟服务，未连接真实 NAS 或构建平台产物。
 
 ---
 
 <a id="phase-4"></a>
-### Phase 4：AI 助手域深度拆解（最复杂核心，最后攻坚）
+### Phase 4  AI 助手、会话和语音（已完成）
 
-**目标**：拆解剩余 AI 与会话代码（`assistant.dart`、`conversations.dart`、`assistant_run.dart`、`assistant_generation.dart`、`assistant_errors.dart`、`assistant_session_controller.dart`），同时**严格保持流式性能、并发多会话生成、跨布局草稿/听写连续性和 Agent 工具写入确认机制零退化**。
+2026-12-14 从 `e2d9413` 继续。下表对应本阶段实现。旧控制器在 [Phase 5](#phase-5) 清退前仍负责启动、关闭与向尚未迁移的页面提供各域引用。
 
-| 目标模块 | 迁出源 | 核心 Provider 与职责 | 关键不变量 |
-| --- | --- | --- | --- |
-| `lib/features/assistant/state/conversations_provider.dart` | `app_controller/conversations.dart`（676L） | `conversationListProvider`（会话元数据列表、选中 ID、新建/删除、回答模式偏好）+ `conversationMessagesProvider.family(String id)`。内部持有 `BoardHistoryStorage` 与串行写队列，注册 `ScopedWorkParticipant`。 | 发模型前按真实 UTF-8 字节预算确认本机提交；同步回刷不得覆盖未提交会话；空白新会话草稿不入库 |
-| `lib/features/assistant/state/ai_run_provider.dart` | `app_controller/assistant.dart`（发送/重试/停止）+ `assistant_run.dart` + `assistant_generation.dart` | `aiRunControllerProvider` + `aiRunStateProvider.family(String conversationId)`（`isSending`、`runId`、`runStatus`、`events`、`runExpanded`、取消令牌、Provider stream cleanup 跟踪）。注册 `ScopedWorkParticipant`（`updateBlockingReason` 阻断生成中装包；`abortTransientWork` 终止流并排空 cleanup）。 | 切会话后台继续生成；多会话可并发、单会话串行；失败保留 `_failureNotice` 与已确认引用 |
-| `lib/features/assistant/state/streaming_reply_provider.dart` | `AppController.assistantContentChanges` + 40ms 合批缓冲 | **`streamingReplyProvider.family(String conversationId)`**（高频流式正文与尾块增量，保留 40ms 合批），仅由当前正在生成的 `MessageBubble` 订阅。 | 绝不通知 `conversationListProvider` 或应用外壳，保证历史消息与流式增量不重播 |
-| `lib/features/assistant/state/voice_provider.dart` | `app_controller/assistant.dart`（听写/TTS）+ `_speechLevelNotifier` | `voiceControllerProvider`（听写启停、朗读状态 `spokenMessageId`、`playingVoice`、自动朗读仅限当前会话）+ **`speechLevelProvider`**（高频音频电平隔离）。注册 `ScopedWorkParticipant`（切号/更新前取消听写与 TTS）。 | 后台完成回答不自动朗读；手动改稿/切会话/退出页面停止听写并拒绝迟到回调 |
-| `lib/features/assistant/state/assistant_session_provider.dart` | `lib/app/state/assistant_session_controller.dart`（191L） | 薄适配器，继续继承/包装 `app_ai_assistant` 的 `AssistantSessionState`（草稿、选区、阅读锚点、听写插入、搜索高亮），通过 `Ref` 调用上述细粒度 Provider。 | **不修改 `app-foundation` 公共包**；宽窄屏与空间影院切换保持同一草稿和阅读位置 |
-| `lib/features/assistant/services/app_agent_tools.dart` | 现直接吃 `AppController` + `AccountService` | 重构为接收窄接口 `AppAgentToolContext`（由 Riverpod Provider 装配，按 `Ref` 读取 `catalog`、`favorites`、`rankings`、`comments`、`aiRun`、`authSession`）。 | 保留删评二次确认、作用域与 `isCurrentAgentRun` 鉴权、72 KiB 证据包上限 |
-| `lib/ui/shared/assistant/assistant_workspace.dart` | 现为 `mixin on State<T>` 强依赖 `AppController` | 升级为面向 `ConsumerState<T>` 的 mixin（或读取细粒度 Provider），移除 `AppController` 依赖。 | 保留四套输入栏皮肤与两套界面氛围共用同一输入框 |
+**退出问题**　桌面账号测试卸载根组件后又直接释放控制器，应用仍在等待服务清理，后续访问已释放的容器触发异常。原来的统一日志将所有关闭异常都标为会话保存未完成。现在由应用按顺序关闭服务、释放容器，区分 `ConversationSaveException` 和其他清理错误。[桌面账号测试](../test/desktop_account_navigation_test.dart) 等待关闭流程，断言服务无错误、容器只释放一次且释放顺序正确。
 
-#### Phase 4 必跑回归
+| 实现 | 职责与验证边界 |
+| --- | --- |
+| [assistant_domain.dart](../lib/features/assistant/state/assistant_domain.dart) | 设备服务跨账号复用。会话、生成和语音分别按 `activeAccountScopeProvider` 建立并注册 `ScopedWorkParticipant`。切号先中止生成、听写和朗读，等旧请求结束并排空取消回调，再提交写队列。同步回刷分阶段读取，成功后统一发布。 |
+| [conversations_provider.dart](../lib/features/assistant/state/conversations_provider.dart) | `conversationListProvider` 管理会话、选中项、回答模式、目录刷新回调、`BoardHistoryStorage` 与串行保存队列。`conversationMessagesProvider(id)` 提供消息快照。发送前按 UTF-8 字节预算校验并等待本地提交。未发送的空白话题不落库。 |
+| [ai_run_provider.dart](../lib/features/assistant/state/ai_run_provider.dart) | `aiRunControllerProvider` 按会话持有任务和取消令牌。单会话串行，多会话并发。`aiRunStateProvider(id)` 提供活动、状态及展开设置。检查点、失败说明和已确认引用保留在同目录的 `assistant_run.dart`、`assistant_generation.dart` 和 `assistant_errors.dart`。 |
+| [streaming_reply_provider.dart](../lib/features/assistant/state/streaming_reply_provider.dart) | 正文按 40 ms 合批，完成或停止时排空尾块。只有当前流式消息行通过 `watch` 跟随正文渲染。滚动控制使用 `listen` 追踪未读内容，末行滚出视口后依旧有效。文字增量不刷新历史列表和外壳。 |
+| [voice_provider.dart](../lib/features/assistant/state/voice_provider.dart) | `voiceControllerProvider` 管理听写和朗读。仅当前会话可自动朗读，最终正文先于朗读完成显示。`speechLevelProvider` 隔离电平。安装更新前检查生成和听写状态并停止播放。 |
+| [assistant_session_provider.dart](../lib/features/assistant/state/assistant_session_provider.dart) 与 [assistant_workspace.dart](../lib/ui/shared/assistant/assistant_workspace.dart) | 复用公共包的 `AssistantSessionState`。会话适配器通过 `Ref` 获取业务域。桌面、移动和空间布局共用草稿、选区、听写和阅读位置。工作区通过容器订阅，文档打开由宿主提供。 |
+| [app_agent_tools.dart](../lib/features/assistant/services/app_agent_tools.dart) | `appAgentToolContextProvider` 组装目录、收藏、排行、评论、登录与生成状态。保留工作区就绪检查、账号和原始消息鉴权、删评确认及 72 KiB 证据包限制。 |
+
+#### Phase 4 回归记录
 ```powershell
 flutter test --no-pub test/conversation_drawer_test.dart test/assistant_scroll_follow_test.dart test/assistant_motion_test.dart test/assistant_draft_geometry_test.dart test/assistant_mode_test.dart test/mobile_assistant_interaction_test.dart test/ag_ui_conversation_test.dart test/ai_run_orchestrator_test.dart test/ai_run_activity_test.dart test/responses_rules_workflow_test.dart test/responses_context_window_test.dart test/board_game_ai_service_test.dart test/ai_error_presenter_test.dart test/message_bubble_test.dart
 ```
-再跑全量 `flutter test --no-pub` 与 `flutter analyze`；必要时运行 `flutter test --no-pub test/probes/personal_sync_profile.dart` 核对本地投影开销无明显回退。
+扩展回归还覆盖 `identity_scope_storage_test.dart`、`desktop_account_navigation_test.dart`、`account_personal_refresh_test.dart`、`desktop_workspace_test.dart`、`mobile_home_test.dart`、`account_menu_test.dart`。流式合批测试同时检查第 39 ms 和第 40 ms、其他会话与列表通知、朗读完成前的最终正文。账号切换测试还验证 Agent 按 `scopeKey` 校验工作区，切换期间无法取得旧账号作用域。
+
+2026-12-14 验证通过。54 个变更的 Dart 文件格式检查通过，`flutter analyze --no-pub` 无问题。上述专项 234/234、账号回刷 13/13、最终全量 `flutter test --no-pub` 944/944 通过。全量日志中未出现原退出警告或新的会话保存、服务关闭失败日志。未构建平台产物。
 
 ---
 
+<a id="phase-5"></a>
 ### Phase 5：清退旧壳与依赖透传 + 文档同步
 
 **目标**：完成架构收口，实现“零单体控制器、零兼容双轨”。
@@ -327,7 +332,7 @@ flutter test --no-pub test/conversation_drawer_test.dart test/assistant_scroll_f
 ### 5.1 接手后第一时间要做的 4 件事
 
 1. 先读 [development-standards.md](development-standards.md)（特别是 §1、§2、§6、§7、§11、§12）与本文件。
-2. 检查 `git status --short --branch` 和 `git log -1 --oneline`，核对 `refactor/riverpod-architecture` 上的 [Phase 3 实施记录](#phase-3)，保护后续未提交工作。
+2. 检查 `git status --short --branch` 和 `git log -1 --oneline`，核对 `refactor/riverpod-architecture` 上的 [Phase 4 实施记录](#phase-4)，保护后续未提交工作。
 3. 通读 [lib/app/state/workspace_lifecycle.dart](../lib/app/state/workspace_lifecycle.dart) 和 [test/workspace_lifecycle_coordinator_test.dart](../test/workspace_lifecycle_coordinator_test.dart)，确保新迁出的每个个人域都按 `ScopedWorkParticipant` 注册并清理（`ref.onDispose(coordinator.registerParticipant(...))`）。
 4. 涉及 Phase 6 电视/配对移植前，先用只读命令核对 `codex/android-tv` 的最新协议与测试：
    ```powershell

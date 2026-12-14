@@ -146,8 +146,8 @@ void main() {
       await c.initialize();
       expect(c.catalog.gameCatalogFailed, isTrue);
       expect(c.hasGames, isFalse);
-      c.openGlobalAssistant();
-      expect(c.selectedConversation?.isGlobal, isTrue);
+      c.history.openGlobalAssistant();
+      expect(c.history.selectedConversation?.isGlobal, isTrue);
       manifests
         ..failure = false
         ..games = [game];
@@ -155,7 +155,7 @@ void main() {
       expect(c.games.single.slug, 'cabo');
       expect(c.catalog.gameCatalogFailed, isFalse);
       expect(preferences.initializations, 1);
-      expect(c.selectedConversation?.isGlobal, isTrue);
+      expect(c.history.selectedConversation?.isGlobal, isTrue);
     },
   );
 
@@ -179,8 +179,8 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(requests, 1);
       expect(c.catalog.gameCatalogLoadState, LibraryLoadState.loading);
-      c.openGlobalAssistant();
-      expect(c.selectedConversation?.isGlobal, isTrue);
+      c.history.openGlobalAssistant();
+      expect(c.history.selectedConversation?.isGlobal, isTrue);
       gate.complete();
       await c.catalog.retryGameCatalog();
       expect(c.catalog.gameCatalogFailed, isTrue);
@@ -276,10 +276,10 @@ void main() {
       final c = _controller(_Manifests()..failure = true);
       addTearDown(c.dispose);
       await c.initialize();
-      expect(c.selectedConversationId, conversation.id);
-      expect(c.selectedConversation?.title, 'Saved chat');
+      expect(c.history.selectedConversationId, conversation.id);
+      expect(c.history.selectedConversation?.title, 'Saved chat');
       await c.catalog.retryGameCatalog();
-      expect(c.selectedConversationId, conversation.id);
+      expect(c.history.selectedConversationId, conversation.id);
     },
   );
 
@@ -407,22 +407,25 @@ void main() {
       final c = _controller(manifests, preferences: _KnowledgePreferences());
       addTearDown(c.dispose);
       await c.initialize();
-      expect(c.globalAnswerMode, AiAnswerMode.knowledgeOnly);
+      expect(c.history.globalAnswerMode, AiAnswerMode.knowledgeOnly);
       expect(
-        c.chatAnswerMode(useGlobalMode: true),
+        c.history.chatAnswerMode(useGlobalMode: true),
         AiAnswerMode.knowledgeThenDirect,
       );
-      expect(c.globalUseCurrentGameKnowledge, isFalse);
+      expect(c.history.globalUseCurrentGameKnowledge, isFalse);
       await expectLater(
-        c.setAllowSmartSupplement(false, useGlobalMode: true),
+        c.history.setAllowSmartSupplement(false, useGlobalMode: true),
         throwsStateError,
       );
       manifests
         ..failure = false
         ..games = [game];
       await c.catalog.retryGameCatalog();
-      expect(c.chatAnswerMode(useGlobalMode: true), AiAnswerMode.knowledgeOnly);
-      expect(c.globalUseCurrentGameKnowledge, isTrue);
+      expect(
+        c.history.chatAnswerMode(useGlobalMode: true),
+        AiAnswerMode.knowledgeOnly,
+      );
+      expect(c.history.globalUseCurrentGameKnowledge, isTrue);
     },
   );
 
@@ -448,7 +451,7 @@ void main() {
             baseUrl: 'https://test.example/v1',
           ),
         );
-        c.openGlobalAssistant();
+        c.history.openGlobalAssistant();
         await tester.pumpWidget(
           MaterialApp(
             theme: AppTheme.buildTheme(c.palette),
@@ -559,8 +562,8 @@ void main() {
         expect(find.text('启动失败'), findsNothing);
         expect(find.byKey(const ValueKey('app-startup-loading')), findsNothing);
         expect(find.byKey(const ValueKey('catalog-dismiss')), findsOneWidget);
-        c.openGlobalAssistant();
-        expect(c.selectedConversation?.isGlobal, isTrue);
+        c.history.openGlobalAssistant();
+        expect(c.history.selectedConversation?.isGlobal, isTrue);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },

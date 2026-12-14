@@ -27,7 +27,7 @@ void main() {
           remoteAssetService: RemoteAssetService(),
           speechService: SpeechService(),
           ttsService: SilentTts(),
-        )..openGlobalAssistant();
+        )..history.openGlobalAssistant();
         addTearDown(controller.dispose);
         await tester.binding.setSurfaceSize(Size(width, 800));
         addTearDown(() => tester.binding.setSurfaceSize(null));

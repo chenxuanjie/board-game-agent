@@ -35,7 +35,7 @@ void _personalRefreshFrameTests() {
         );
         await tester.pump(const Duration(milliseconds: 400));
         expect(controller.isSwitchingIdentityScope, isFalse);
-        expect(controller.selectedConversationId, 'global');
+        expect(controller.history.selectedConversationId, 'global');
 
         final draftField = find.byKey(const ValueKey('assistant-draft'));
         final composer = find.descendant(
@@ -44,6 +44,7 @@ void _personalRefreshFrameTests() {
         );
         await tester.enterText(draftField, '未发送的草稿');
         await tester.pump();
+        expect(controller.assistantSession.current.id, 'global');
         final editor = tester.state<EditableTextState>(composer);
         const selection = TextSelection(baseOffset: 1, extentOffset: 3);
         editor.widget.controller.selection = selection;
@@ -61,7 +62,7 @@ void _personalRefreshFrameTests() {
 
         void expectStableFrame() {
           expect(controller.isSwitchingIdentityScope, isFalse);
-          expect(controller.selectedConversationId, 'global');
+          expect(controller.history.selectedConversationId, 'global');
           expect(controller.rankings.favoriteRankingSourceReady, isTrue);
           expect(find.byType(CircularProgressIndicator), findsNothing);
           expect(find.bySemanticsLabel('正在切换账号会话'), findsNothing);
@@ -101,43 +102,46 @@ void _personalRefreshFrameTests() {
       await controller.ai.saveAiApiConfig(
         controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
-      await controller.retryConversationSave();
+      await controller.history.retryConversationSave();
       expect(controller.personalDataIdle, isTrue);
       store.holdRead();
       final firstReload = controller.reloadServicePersonalState();
       await store.entered!.future.timeout(const Duration(seconds: 2));
       var sent = false;
-      final sending = controller.sendPrompt('刷新期间发送', useGlobalMode: true).then(
-        (accepted) {
-          sent = true;
-          return accepted;
-        },
-      );
+      final sending = controller.runs
+          .sendPrompt('刷新期间发送', useGlobalMode: true)
+          .then((accepted) {
+            sent = true;
+            return accepted;
+          });
       await Future<void>.delayed(Duration.zero);
       expect(sent, isFalse);
       store.release!.complete();
       expect(await firstReload, isTrue);
       expect(await sending, isTrue);
-      expect(controller.selectedConversation?.messages.last.text, '已完成的回答');
+      expect(
+        controller.history.selectedConversation?.messages.last.text,
+        '已完成的回答',
+      );
 
-      await controller.retryConversationSave();
+      await controller.history.retryConversationSave();
       expect(controller.personalDataIdle, isTrue);
       store.holdRead();
       final secondReload = controller.reloadServicePersonalState();
       await store.entered!.future.timeout(const Duration(seconds: 2));
       var created = false;
-      final creating = controller.createConversation(useGlobalMode: true).then((
-        id,
-      ) {
-        created = true;
-        return id;
-      });
+      final creating = controller.history
+          .createConversation(useGlobalMode: true)
+          .then((id) {
+            created = true;
+            return id;
+          });
       await Future<void>.delayed(Duration.zero);
       expect(created, isFalse);
       store.release!.complete();
       expect(await secondReload, isTrue);
       final id = await creating;
-      expect(controller.selectedConversationId, id);
+      expect(controller.history.selectedConversationId, id);
       controller.dispose();
     },
     timeout: const Timeout(Duration(seconds: 10)),

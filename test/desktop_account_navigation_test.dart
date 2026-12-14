@@ -1,3 +1,4 @@
+import 'package:board_game_agent/features/assistant/state/voice_provider.dart';
 import 'dart:io';
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/core/models/app_activity.dart';
@@ -12,6 +13,7 @@ import 'package:board_game_agent/features/identity/services/board_personal_store
 import 'package:powersync/powersync.dart';
 
 import 'support/memory_conversation_store.dart';
+import 'support/pump_local_commit.dart';
 import 'support/voice_fakes.dart';
 import 'support/catalog_fixture.dart';
 import 'dart:convert';
@@ -110,7 +112,7 @@ void main() {
         controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
       );
       await tester.pump();
-      final sending = controller.sendPrompt('AI 故障', useGlobalMode: true);
+      final sending = controller.runs.sendPrompt('AI 故障', useGlobalMode: true);
       await tester.pump();
       await sending;
       expect(
@@ -122,11 +124,16 @@ void main() {
       await tester.pump();
       expect(rootBuilds, 0);
 
-      final listening = controller.startListening(onRecognizedText: (_) {});
+      final listening = controller.voice.startListening(
+        onRecognizedText: (_) {},
+      );
       await tester.pump();
       await listening;
       var inputLevelChanges = 0;
-      controller.speechLevelListenable.addListener(() => inputLevelChanges++);
+      controller.providers.listen(
+        speechLevelProvider,
+        (_, _) => inputLevelChanges++,
+      );
       var generalNotifications = 0;
       controller.addListener(() => generalNotifications++);
       for (var frame = 0; frame < 20; frame++) {
@@ -151,8 +158,8 @@ void main() {
       expect(store.syncError, isNull);
       expect(storeNotifications, 2);
       expect(rootBuilds, 0);
-      await controller.stopListening();
-      expect(controller.speechLevel, 0);
+      await controller.voice.stopListening();
+      expect(controller.voice.speechLevel, 0);
 
       final oldScheme = controller.colorScheme;
       final scheme = ColorSchemeOption.values.firstWhere(
@@ -179,6 +186,7 @@ void main() {
       );
 
       await tester.pumpWidget(const SizedBox.shrink());
+      await controller.verifyDisposal(tester);
     },
   );
 
@@ -255,7 +263,7 @@ void main() {
       expect(remote.resourceEvents, isNotEmpty);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
-      controller.dispose();
+      await controller.verifyDisposal(tester);
       await gateway.events.close();
     },
     variant: TargetPlatformVariant({
@@ -440,7 +448,7 @@ void main() {
         expect(find.byType(AccountScreen), findsNothing);
         expect(find.byType(DesktopWorkspace), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
-        controller.dispose();
+        await controller.verifyDisposal(tester);
         await gateway.events.close();
       },
       variant: TargetPlatformVariant.only(TargetPlatform.windows),
@@ -449,6 +457,39 @@ void main() {
 }
 
 class _Controller extends AppController {
+  bool _servicesFinished = false;
+  bool _disposedEarly = false;
+  int _disposals = 0;
+  Object? _disposalError;
+
+  @override
+  Future<void> disposeServices() async {
+    try {
+      await super.disposeServices();
+    } catch (error) {
+      _disposalError = error;
+      rethrow;
+    } finally {
+      _servicesFinished = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposedEarly |= !_servicesFinished;
+    _disposals++;
+    super.dispose();
+  }
+
+  // The application owns shutdown. Pump both clocks until its completion
+  // callback releases the provider container, including the slow logout case.
+  Future<void> verifyDisposal(WidgetTester tester) async {
+    await pumpUntilLocalCommit(tester, () => _disposals > 0);
+    expect(_disposedEarly, isFalse);
+    expect(_disposals, 1);
+    expect(_disposalError, isNull);
+  }
+
   _Controller({
     RemoteAssetService? remote,
     AiService? ai,

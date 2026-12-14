@@ -1,5 +1,8 @@
+import 'package:board_game_agent/features/assistant/state/ai_run_provider.dart';
+import 'package:board_game_agent/features/assistant/state/streaming_reply_provider.dart';
+import 'package:board_game_agent/features/assistant/state/assistant_domain.dart';
+import 'package:board_game_agent/app/state/workspace_lifecycle.dart';
 import 'support/voice_fakes.dart';
-import 'dart:collection';
 
 import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
@@ -47,7 +50,11 @@ void main() {
         await tester.pump();
         expect(focus.hasFocus, isFalse);
         expect(old.isScrollingNotifier.value, isTrue);
-        expect(controller.openGameAssistant(controller.games.first.id), isTrue);
+        expect(
+          controller.history.openGameAssistant(controller.games.first.id),
+          isTrue,
+        );
+        controller.seed(global: false);
         await tester.pump();
         expect(tester.widget<ListView>(_messageList(desktop)).key, isNot(key));
         expect(_position(tester, desktop), isNot(same(old)));
@@ -60,7 +67,9 @@ void main() {
     testWidgets(
       'reading anchor survives reflow and new content desktop=$desktop',
       (tester) async {
-        final controller = _HistoryController()..openGlobalAssistant();
+        final controller = _HistoryController()
+          ..history.openGlobalAssistant()
+          ..seed();
         addTearDown(controller.dispose);
         for (var i = 0; i < controller._history.length; i++) {
           final message = controller._history[i];
@@ -219,7 +228,11 @@ Future<_HistoryController> _mount(
   required bool desktop,
   _HistoryController? existing,
 }) async {
-  final controller = existing ?? (_HistoryController()..openGlobalAssistant());
+  final controller =
+      existing ??
+      (_HistoryController()
+        ..history.openGlobalAssistant()
+        ..seed());
   if (existing == null) addTearDown(controller.dispose);
   await tester.binding.setSurfaceSize(
     desktop ? const Size(1280, 800) : const Size(390, 844),
@@ -283,26 +296,38 @@ class _HistoryController extends AppController {
         remoteAssetService: RemoteAssetService(),
         speechService: SpeechService(),
         ttsService: NoopStopTts(),
+        providerOverrides: [
+          aiRunControllerProvider.overrideWith(
+            (ref) => _HistoryRuns(
+              ref,
+              ref.watch(activeAccountScopeProvider),
+              ref.watch(assistantServicesProvider),
+            ),
+          ),
+        ],
       );
-  bool _sending = false;
-  final _history = <ChatMessage>[
-    for (var i = 0; i < 60; i++)
-      ChatMessage(
-        id: 'history-$i',
-        role: i.isEven ? ChatRole.user : ChatRole.assistant,
-        text: '消息 $i\n${List.filled(i % 5 + 1, '用于验证阅读旧消息时的滚动。').join('\n')}',
-        timestamp: DateTime(2026).add(Duration(seconds: i)),
-      ),
-  ];
-  @override
-  UnmodifiableListView<ChatMessage> messagesForContext({
-    required bool useGlobalMode,
-  }) => UnmodifiableListView(_history);
-  @override
-  bool isSendingForContext({required bool useGlobalMode}) => _sending;
+  List<ChatMessage> get _history =>
+      history.editableMessages(useGlobalMode: true);
+  void seed({bool global = true}) {
+    history.editableMessages(useGlobalMode: global).addAll([
+      for (var i = 0; i < 60; i++)
+        ChatMessage(
+          id: 'history-$i',
+          role: i.isEven ? ChatRole.user : ChatRole.assistant,
+          text: '消息 $i\n${List.filled(i % 5 + 1, '用于验证阅读旧消息时的滚动。').join('\n')}',
+          timestamp: DateTime(2026).add(Duration(seconds: i)),
+        ),
+    ]);
+    history.publish();
+  }
+
   void setSending(bool value) {
-    _sending = value;
-    notifyListeners();
+    (runs as _HistoryRuns).sending = value;
+    _history.last = _history.last.copyWith(
+      state: value ? ChatMessageState.streaming : ChatMessageState.complete,
+    );
+    history.publish();
+    runs.publish();
   }
 
   void unrelatedChange() => notifyListeners();
@@ -310,8 +335,20 @@ class _HistoryController extends AppController {
     _history[_history.length - 1] = _history.last.copyWith(
       text: '${_history.last.text}追加内容',
     );
-    assistantContentChanges.notifyListeners();
+    final provider = streamingReplyProvider(history.selectedConversationId!);
+    if (providers.exists(provider)) {
+      providers.read(provider.notifier).replace(_history.last);
+    }
   }
 }
 
 class _UnusedAi extends Fake implements AiService {}
+
+class _HistoryRuns extends AiRunController {
+  _HistoryRuns(super.ref, super.scope, super.services);
+  bool sending = false;
+  @override
+  bool isConversationRunning(String conversationId) => sending;
+  @override
+  bool isSendingForContext({required bool useGlobalMode}) => sending;
+}

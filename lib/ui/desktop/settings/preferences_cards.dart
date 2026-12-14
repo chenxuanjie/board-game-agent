@@ -58,14 +58,14 @@ class _GeneralCard extends StatelessWidget {
         SettingsSwitchRow(
           key: const ValueKey<String>('desktop-settings-voice-reply'),
           title: copy.localized('语音朗读', 'Voice output'),
-          subtitle: controller.voiceReplyAvailable
+          subtitle: controller.voice.voiceReplyAvailable
               ? copy.localized(
                   '回答完成后自动朗读内容',
                   'Read assistant replies aloud automatically',
                 )
               : copy.localized('当前设备不可用', 'Unavailable on this device'),
-          value: controller.voiceReplyEnabled,
-          onChanged: !saving && controller.voiceReplyAvailable
+          value: controller.voice.voiceReplyEnabled,
+          onChanged: !saving && controller.voice.voiceReplyAvailable
               ? onVoiceReply
               : null,
         ),

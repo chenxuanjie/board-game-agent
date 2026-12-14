@@ -151,7 +151,7 @@ class _AssistantModelSelectorState extends State<AssistantModelSelector> {
       return AssistantModelMenu(
         selected: model,
         copy: copy.assistantCopy,
-        isRunning: controller.isSendingForContext(
+        isRunning: controller.runs.isSendingForContext(
           useGlobalMode: widget.useGlobalMode,
         ),
         onOpenChanged: (open) {

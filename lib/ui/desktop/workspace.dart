@@ -178,7 +178,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     _coverGeneration++;
     _coverFlight = null;
     _dismissSearch(clearQuery: true);
-    if (page == 'assistant') widget.controller.ensureAssistantSession();
+    if (page == 'assistant') widget.controller.history.ensureAssistantSession();
     setState(() {
       _page = page;
       _initialDetailGame = null;
@@ -298,7 +298,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
 
   void _askAi(GameInfo game) {
     _dismissSearch(clearQuery: true);
-    if (!widget.controller.openGameAssistant(game.id)) return;
+    if (!widget.controller.history.openGameAssistant(game.id)) return;
     setState(() => _page = 'assistant');
   }
 
@@ -431,7 +431,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   void _handleActivityTap(AppActivity activity, {VoidCallback? closePanel}) {
     closePanel?.call();
     unawaited(widget.controller.activityLog.markActivityRead(activity.id));
-    activity = widget.controller.resolveActivityTarget(activity);
+    activity = widget.controller.history.resolveActivityTarget(activity);
     if (activity.kind == AppActivityKind.appUpdate) {
       (widget.onCheckUpdates ?? widget.onOpenAbout)();
       return;
@@ -446,7 +446,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     }
     final conversationId = activity.conversationId;
     if (conversationId == null ||
-        !widget.controller.conversations.any(
+        !widget.controller.history.conversations.any(
           (AiConversation item) => item.id == conversationId,
         )) {
       if (activity.kind == AppActivityKind.aiCompleted ||

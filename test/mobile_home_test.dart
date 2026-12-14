@@ -1,3 +1,8 @@
+import 'package:board_game_agent/app/state/workspace_lifecycle.dart';
+import 'package:board_game_agent/features/assistant/state/voice_provider.dart';
+import 'package:board_game_agent/features/assistant/state/ai_run_provider.dart';
+import 'package:board_game_agent/features/assistant/state/conversations_provider.dart';
+import 'package:board_game_agent/features/assistant/state/assistant_domain.dart';
 import 'support/asset_fakes.dart';
 import 'support/voice_fakes.dart';
 import 'support/catalog_fixture.dart';
@@ -438,7 +443,9 @@ void main() {
       expect(find.text('查看更多'), findsNothing);
       expect(
         find.text('向 AI 提一个问题'),
-        controller.conversations.isEmpty ? findsOneWidget : findsNothing,
+        controller.history.conversations.isEmpty
+            ? findsOneWidget
+            : findsNothing,
       );
       if (size.width == 390) {
         expect(find.text('推荐桌游'), findsOneWidget);
@@ -609,10 +616,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AssistantChatScreen), findsOneWidget);
       expect(
-        controller.selectedConversation?.gameId,
+        controller.history.selectedConversation?.gameId,
         controller.games.first.id,
       );
-      final gameChatId = controller.selectedConversationId!;
+      final gameChatId = controller.history.selectedConversationId!;
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('返回'));
@@ -635,9 +642,9 @@ void main() {
       );
       expect(find.byIcon(Icons.delete_sweep_rounded), findsNothing);
       expect(find.text('语音已准备好'), findsNothing);
-      expect(controller.selectedConversationId, gameChatId);
+      expect(controller.history.selectedConversationId, gameChatId);
       expect(
-        controller.selectedConversation?.gameId,
+        controller.history.selectedConversation?.gameId,
         controller.games.first.id,
       );
       expect(find.text('打开现有 AI 助手'), findsNothing);
@@ -654,12 +661,12 @@ void main() {
         await controller.ai.saveAiApiConfig(
           controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
         );
-        controller.openGlobalAssistant();
-        await controller.sendPrompt('已有对话用于历史导航', useGlobalMode: true);
+        controller.history.openGlobalAssistant();
+        await controller.runs.sendPrompt('已有对话用于历史导航', useGlobalMode: true);
       });
       await tester.pumpAndSettle();
-      final conversationCount = controller.conversations.length;
-      final conversation = controller.conversations.first;
+      final conversationCount = controller.history.conversations.length;
+      final conversation = controller.history.conversations.first;
       await tester.tap(
         find.byKey(const ValueKey('mobile-mine-conversations-stat')),
       );
@@ -668,14 +675,14 @@ void main() {
         find.byKey(const ValueKey('assistant-conversation-drawer')),
         findsOneWidget,
       );
-      expect(controller.conversations.length, conversationCount);
+      expect(controller.history.conversations.length, conversationCount);
       await tester.tap(
         find.byKey(ValueKey('assistant-conversation-${conversation.id}')),
       );
       await tester.pumpAndSettle();
       expect(find.byType(AssistantChatScreen), findsOneWidget);
-      expect(controller.selectedConversationId, conversation.id);
-      expect(controller.conversations.length, conversationCount);
+      expect(controller.history.selectedConversationId, conversation.id);
+      expect(controller.history.conversations.length, conversationCount);
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('mobile-mine-profile')), findsOneWidget);
@@ -956,7 +963,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AssistantChatScreen), findsOneWidget);
     expect(find.text('当前使用新版 RAG，通过关键词检索规则资料。').hitTestable(), findsOneWidget);
-    expect(controller.messagesForContext(useGlobalMode: false), isEmpty);
+    expect(
+      controller.history.messagesForContext(useGlobalMode: false),
+      isEmpty,
+    );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

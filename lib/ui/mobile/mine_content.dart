@@ -699,7 +699,7 @@ class _MobileMineContentState extends State<MobileMineContent> {
                       ),
                       _statDivider(),
                       _stat(
-                        '${widget.controller.conversations.length}',
+                        '${widget.controller.history.conversations.length}',
                         copy.localized('AI 对话', 'AI chats'),
                         key: const ValueKey('mobile-mine-conversations-stat'),
                         onTap: widget.onConversations,

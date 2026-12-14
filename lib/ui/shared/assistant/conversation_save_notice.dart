@@ -18,7 +18,7 @@ class _ConversationSaveNoticeState extends State<ConversationSaveNotice> {
     if (_retrying) return;
     setState(() => _retrying = true);
     try {
-      await widget.controller.retryConversationSave();
+      await widget.controller.history.retryConversationSave();
     } catch (_) {
       // The controller retains the warning and unsaved messages for retry.
     } finally {
@@ -30,7 +30,7 @@ class _ConversationSaveNoticeState extends State<ConversationSaveNotice> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.controller,
     builder: (context, _) {
-      final error = widget.controller.conversationSaveError;
+      final error = widget.controller.history.conversationSaveError;
       final colors = Theme.of(context).colorScheme;
       final child = error == null
           ? const SizedBox.shrink()

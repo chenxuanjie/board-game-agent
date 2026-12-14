@@ -1,8 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:app_ai_assistant/app_ai_assistant.dart'
     show
         AssistantScrollFollowController,
@@ -10,19 +7,32 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
         AssistantCitationLink,
         AssistantSearchEntry,
         showAssistantMessageSearchDialog;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-import '../../../app/state/app_controller.dart';
-import '../../../app/state/assistant_session_controller.dart';
+import '../../../app/state/workspace_lifecycle.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../features/assistant/models/chat_message.dart';
 import '../../../features/assistant/models/rule_document_title.dart';
+import '../../../features/assistant/state/ai_config_provider.dart';
+import '../../../features/assistant/state/ai_run_provider.dart';
+import '../../../features/assistant/state/assistant_session_provider.dart';
+import '../../../features/assistant/state/conversations_provider.dart';
+import '../../../features/assistant/state/streaming_reply_provider.dart';
+import '../../../features/assistant/state/voice_provider.dart';
 import '../../../features/library/models/resolved_document.dart';
+import '../../../features/library/state/document_resolver_provider.dart';
+import '../../../features/library/state/library_resources_provider.dart';
 import '../app_modals.dart';
+import '../documents/document_highlight_target.dart';
+import '../workspace_consumer.dart';
+
 import 'assistant_presentation.dart';
-import 'assistant_theme.dart';
 import 'assistant_reference.dart';
-import '../documents/document_viewer_launcher.dart';
+import 'assistant_theme.dart';
 
 typedef AssistantDocumentReference = ({
   ResolvedDocument document,
@@ -34,15 +44,22 @@ typedef AssistantDocumentReference = ({
 /// that belong to a mounted widget live here. Never save state on disposal:
 /// the next layout can already be mounted by then.
 mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
-  AppController get controller;
+  ProviderContainer get assistantContainer;
+  Future<void> presentDocument(AssistantDocumentReference reference);
+  Conversations get _history =>
+      assistantContainer.read(conversationListProvider);
+  AiRunController get _runs => assistantContainer.read(aiRunControllerProvider);
+  AiConfig get _ai => assistantContainer.read(aiConfigProvider.notifier);
+  final _subscriptions = <ProviderSubscription<Object?>>[];
+
   bool get useGlobalMode =>
-      controller.selectedConversationId == null ||
-      controller.selectedConversationIsGlobal;
+      _history.selectedConversationId == null ||
+      _history.selectedConversationIsGlobal;
   String? get initialDraft => null;
   void onConversationChanged() {}
   void onSubmitting() {}
   final composerKey = GlobalKey<AssistantComposerState>();
-  AssistantSessionController get session => _app.assistantSession;
+  late AssistantSessionController session;
   String? get searchHighlight => session.highlight?.id;
   ({String id, int serial})? _shown;
   bool _changing = false;
@@ -51,20 +68,20 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   // Also handles restored destinations and the first frame after an account
   // switch. The workspace can be disposed or rebound before the callback.
   Widget assistantLoading() {
-    final owner = controller;
-    final switching = owner.isSwitchingIdentityScope;
+    final owner = assistantContainer;
+    final switching = owner.read(workspaceIdentityUnavailableProvider);
     if (!switching && !_ensureScheduled) {
       _ensureScheduled = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _ensureScheduled = false;
-        if (mounted) controller.ensureAssistantSession();
+        if (mounted) _history.ensureAssistantSession();
       });
     }
     return Center(
       child: CircularProgressIndicator(
         semanticsLabel: switching
-            ? owner.copy.localized('正在切换账号会话', 'Switching accounts')
-            : owner.copy.localized('正在打开助手', 'Opening assistant'),
+            ? _history.copy.localized('正在切换账号会话', 'Switching accounts')
+            : _history.copy.localized('正在打开助手', 'Opening assistant'),
       ),
     );
   }
@@ -74,7 +91,7 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   final messageKeys = <String, GlobalKey>{};
   final knownMessages = <String>{};
   late final AssistantScrollFollowController scrollFollow;
-  late AppController _app;
+  late ProviderContainer _app;
   late AssistantConversationView _view;
 
   @override
@@ -84,7 +101,7 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
       scrollController: scrollController,
       animationDuration: () => AppMotion.duration(context, AppMotion.content),
       messageKeys: messageKeys,
-      messageIds: () => controller
+      messageIds: () => _history
           .messagesForContext(useGlobalMode: useGlobalMode)
           .map((m) => m.id),
     );
@@ -96,7 +113,7 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   @override
   void didUpdateWidget(T oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_app != controller) {
+    if (_app != assistantContainer) {
       _unbind();
       _bind();
       onConversationChanged();
@@ -104,7 +121,8 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   }
 
   void _bind() {
-    _app = controller;
+    _app = assistantContainer;
+    session = _app.read(assistantSessionProvider);
     session.attach();
     _shown = null;
     _changing = session.changing;
@@ -117,18 +135,29 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
     _syncHighlight();
     session.addListener(_sessionChanged);
     session.draftChanges.addListener(_syncDraft);
-    _app.addListener(_appChanged);
-    _app.assistantContentChanges.addListener(_updateContent);
+    _subscriptions.add(
+      _app.listen(conversationListProvider, (_, _) => _appChanged()),
+    );
+    _subscriptions.add(
+      _app.listen(aiRunControllerProvider, (_, _) => _appChanged()),
+    );
+    _subscriptions.add(
+      _app.listen(voiceControllerProvider, (_, _) => _appChanged()),
+    );
+    _subscriptions.add(_app.listen(aiConfigProvider, (_, _) => _appChanged()));
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(controller.ai.ensureAiModelsLoaded());
+      if (mounted) unawaited(_ai.ensureAiModelsLoaded());
     });
   }
 
   void _unbind() {
     session.removeListener(_sessionChanged);
     session.draftChanges.removeListener(_syncDraft);
-    _app.removeListener(_appChanged);
-    _app.assistantContentChanges.removeListener(_updateContent);
+    for (final subscription in _subscriptions) {
+      subscription.close();
+    }
+    _subscriptions.clear();
+
     session.detach();
   }
 
@@ -171,7 +200,7 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
     knownMessages
       ..clear()
       ..addAll(
-        controller
+        _history
             .messagesForContext(useGlobalMode: useGlobalMode)
             .map((m) => m.id),
       );
@@ -180,22 +209,30 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   }
 
   void _appChanged() {
-    unawaited(controller.ai.ensureAiModelsLoaded());
+    unawaited(_ai.ensureAiModelsLoaded());
     _updateContent();
     setState(() {});
   }
 
+  // Keep unread tracking active when the lazy list unmounts the last row.
+  // Only the bubble watches text for rendering.
+  AiRunView watchTranscript(WidgetRef ref, String id) {
+    ref.listen(aiRunStateProvider(id), (_, _) => _updateContent());
+    ref.listen(streamingReplyProvider(id), (_, _) => _updateContent());
+    return ref.watch(aiRunStateProvider(id));
+  }
+
   void _updateContent() {
     final global = useGlobalMode;
-    final messages = controller.messagesForContext(useGlobalMode: global);
-    final events = controller.aiRunEventsForContext(useGlobalMode: global);
+    final messages = _history.messagesForContext(useGlobalMode: global);
+    final events = _runs.aiRunEventsForContext(useGlobalMode: global);
     final last = messages.lastOrNull;
     scrollFollow.updateContent(
       count: messages.length,
       lastId: last?.id,
       lastText: last?.text,
       activity: (events.length, events.lastOrNull),
-      isRunning: controller.isSendingForContext(useGlobalMode: global),
+      isRunning: _runs.isSendingForContext(useGlobalMode: global),
     );
   }
 
@@ -225,7 +262,7 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
       }
     } catch (_) {
       if (mounted && owner.isCurrent(version)) {
-        _notice(controller.copy.conversationSaveFailed);
+        _notice(_history.copy.conversationSaveFailed);
       }
     }
   }
@@ -236,8 +273,8 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   Future<void> _submit([ChatMessage? retry]) async {
     final owner = session;
     final version = owner.selectionVersion;
-    if (controller.ai.hasSelectedAiModel &&
-        !controller.isSendingForContext(useGlobalMode: useGlobalMode)) {
+    if (_ai.hasSelectedAiModel &&
+        !_runs.isSendingForContext(useGlobalMode: useGlobalMode)) {
       onSubmitting();
       scrollFollow.followLatest(animated: false);
     }
@@ -256,14 +293,14 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   Widget recordingBanner(BuildContext context, {required bool desktop}) =>
       ValueListenableBuilder<TextEditingValue>(
         valueListenable: draftController,
-        builder: (context, value, _) => ValueListenableBuilder<double>(
-          valueListenable: controller.speechLevelListenable,
-          builder: (context, level, _) => AssistantRecordingBanner(
+        builder: (context, value, _) => WorkspaceConsumer(
+          container: assistantContainer,
+          builder: (context, ref, _) => AssistantRecordingBanner(
             desktop: desktop,
-            level: level,
-            copy: controller.copy.assistantCopy,
+            level: ref.watch(speechLevelProvider),
+            copy: _history.copy.assistantCopy,
             appearance: AppPalette.of(context).assistantAppearance,
-            hint: controller.copy.assistantRecordingHint,
+            hint: _history.copy.assistantRecordingHint,
             transcript: value.text,
             onStop: toggleListening,
           ),
@@ -284,7 +321,7 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
     } catch (_) {
       if (mounted && owner == session && owner.isCurrent(version)) {
         _notice(
-          controller.copy.localized(
+          _history.copy.localized(
             '听写操作失败，请重试。',
             'Dictation failed. Try again.',
           ),
@@ -302,11 +339,9 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
   Future<void> findInConversation() async {
     final owner = session;
     final version = owner.selectionVersion;
-    final messages = controller.messagesForContext(
-      useGlobalMode: useGlobalMode,
-    );
+    final messages = _history.messagesForContext(useGlobalMode: useGlobalMode);
     if (messages.isEmpty) return;
-    final copy = controller.copy;
+    final copy = _history.copy;
     final target = await showAssistantMessageSearchDialog(
       context,
       copy: copy.assistantCopy,
@@ -360,7 +395,7 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            controller.copy.localized(
+            _history.copy.localized(
               '暂时无法定位消息',
               'Could not locate this message',
             ),
@@ -381,15 +416,15 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
         index >= message.citations.length + message.evidence.length) {
       return;
     }
-    final owner = controller;
-    final conversation = controller.selectedConversationId;
-    final identity = controller.identityUserId;
+    final owner = assistantContainer;
+    final conversation = _history.selectedConversationId;
+    final identity = _history.identityUserId;
     bool current() =>
         mounted &&
-        owner == controller &&
-        controller.selectedConversationId == conversation &&
-        controller.identityUserId == identity &&
-        !controller.isSwitchingIdentityScope;
+        owner == assistantContainer &&
+        _history.selectedConversationId == conversation &&
+        _history.identityUserId == identity &&
+        !_history.switching;
     final citation = index < message.citations.length
         ? message.citations[index]
         : null;
@@ -401,7 +436,9 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
       await session.stopDictation();
       if (!mounted || !current()) return;
       final resource = findAssistantReferenceResource(
-        controller.resources.libraryResources,
+        assistantContainer
+            .read(libraryResourcesProvider.notifier)
+            .libraryResources,
         path: citation?.path ?? evidence?.sourcePath,
         sourceId: citation?.sourceId,
       );
@@ -412,9 +449,9 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
         return;
       }
       if (resource == null) throw StateError('Source unavailable');
-      final document = await controller.documents.resolveLibraryResource(
-        resource,
-      );
+      final document = await assistantContainer
+          .read(documentResolverProvider)
+          .resolveLibraryResource(resource);
       if (!current()) return;
       if (document == null) throw StateError('Source unavailable');
       final reference = (
@@ -422,7 +459,7 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
         title: ruleDocumentTitle(
           resource.remotePath,
           title: resource.title,
-          language: controller.language,
+          language: _history.language,
         ),
         target: DocumentHighlightTarget(
           page: citation?.page,
@@ -434,19 +471,13 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
       );
       setState(() => openingReference = false);
       if (preview?.call(reference) == true || !mounted) return;
-      await DocumentViewerLauncher.open(
-        context,
-        controller: controller,
-        document: reference.document,
-        title: reference.title,
-        target: reference.target,
-      );
+      await presentDocument(reference);
     } catch (_) {
       if (mounted && current()) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              controller.copy.localized(
+              _history.copy.localized(
                 '无法打开规则资料，请重试。',
                 'Could not open the source. Try again.',
               ),
@@ -468,7 +499,7 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
       // A system browser handler may be unavailable.
     }
     if (!mounted || !current()) return;
-    final copy = controller.copy;
+    final copy = _history.copy;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(copy.localized('无法打开链接', 'Could not open link')),
@@ -485,9 +516,9 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
     final owner = session;
     if (owner.changing) return;
     final version = owner.selectionVersion;
-    final conversation = controller.selectedConversation;
+    final conversation = _history.selectedConversation;
     if (conversation == null) return;
-    final copy = controller.copy;
+    final copy = _history.copy;
     final confirmed = await showAppDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -537,4 +568,26 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
       }
     }
   }
+}
+
+/// Keep the subscription on the live row, including its initially empty
+/// placeholder. Historical rows never subscribe or replay their entrance.
+Widget assistantMessageRow({
+  required String conversationId,
+  required ChatMessage message,
+  required bool showRun,
+
+  required Widget Function(ChatMessage) builder,
+}) {
+  if (!message.isStreaming) return builder(message);
+  return Consumer(
+    builder: (context, ref, _) {
+      final provider = streamingReplyProvider(conversationId);
+
+      final current = ref.watch(provider);
+      final draft = current?.id == message.id ? current! : message;
+      if (draft.text.trim().isEmpty && showRun) return const SizedBox.shrink();
+      return builder(draft);
+    },
+  );
 }

@@ -166,9 +166,9 @@ class AssistantComposerState
 
   @override
   void submitDraft() {
-    if (!widget.controller.isListening &&
+    if (!widget.controller.voice.isListening &&
         widget.textController.text.trim().isNotEmpty &&
-        !widget.controller.isSendingForContext(
+        !widget.controller.runs.isSendingForContext(
           useGlobalMode: widget.useGlobalMode,
         )) {
       if (mounted) {
@@ -198,11 +198,11 @@ class AssistantComposerState
         final sky = equippedSkin == SkinShopCatalog.composerSkyId;
         final glass = amalfi || sky;
         final bool decorated = fireside || frostSnow || glass;
-        final sending = widget.controller.isSendingForContext(
+        final sending = widget.controller.runs.isSendingForContext(
           useGlobalMode: widget.useGlobalMode,
         );
         final listening =
-            widget.controller.isListening && widget.onMicTap != null;
+            widget.controller.voice.isListening && widget.onMicTap != null;
         final spec = shared.AssistantComposerActionSpec(
           desktop: widget.desktop,
           hasMic: widget.onMicTap != null,
@@ -384,9 +384,8 @@ class AssistantComposerState
             );
             Widget glassTool(Widget icon) =>
                 glass && !highContrast ? AmalfiGlassTool(child: icon) : icon;
-            final knowledgeOnly = !widget.controller.allowSmartSupplement(
-              useGlobalMode: widget.useGlobalMode,
-            );
+            final knowledgeOnly = !widget.controller.history
+                .allowSmartSupplement(useGlobalMode: widget.useGlobalMode);
             final showKnowledgeLabel =
                 knowledgeOnly && workbench && constraints.maxWidth >= 360;
             final knowledgeLabel = Builder(
@@ -441,9 +440,12 @@ class AssistantComposerState
                         size: glass ? 17 : 22,
                       ),
                     ),
-                    if (widget.controller.assistantKnowledgeAvailable &&
+                    if (widget.controller.history.assistantKnowledgeAvailable &&
                         (!widget.useGlobalMode ||
-                            widget.controller.globalUseCurrentGameKnowledge))
+                            widget
+                                .controller
+                                .history
+                                .globalUseCurrentGameKnowledge))
                       Positioned(
                         right: -2,
                         top: -2,

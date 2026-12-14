@@ -41,7 +41,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
     if (_lastConversation == conversation.id) return;
     _lastConversation = conversation.id;
     if (!conversation.isDraft ||
-        controller
+        controller.history
             .messagesForContext(useGlobalMode: conversation.isGlobal)
             .isNotEmpty) {
       return;
@@ -52,7 +52,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
       if (!mounted ||
           session != owner ||
           !owner.isCurrent(version) ||
-          controller.selectedConversationId != conversation.id ||
+          controller.history.selectedConversationId != conversation.id ||
           !conversation.isDraft ||
           controller.isSwitchingIdentityScope ||
           ModalRoute.of(context)?.isCurrent == false ||
@@ -74,8 +74,19 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
   final _historyCloseFocus = FocusNode();
   final _historySearch = AssistantHistorySearchController();
 
-  @override
   AppController get controller => widget.controller;
+  @override
+  ProviderContainer get assistantContainer => controller.providers;
+  @override
+  Future<void> presentDocument(AssistantDocumentReference reference) async {
+    await DocumentViewerLauncher.open(
+      context,
+      controller: controller,
+      document: reference.document,
+      title: reference.title,
+      target: reference.target,
+    );
+  }
 
   @override
   void dispose() {
@@ -91,7 +102,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
 
   @override
   Widget build(BuildContext context) {
-    final conversation = controller.selectedConversation;
+    final conversation = controller.history.selectedConversation;
     if (controller.isSwitchingIdentityScope || conversation == null) {
       return LayoutBuilder(
         builder: (context, constraints) {
@@ -118,11 +129,12 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
       );
     }
     _focusEmptyConversation(conversation);
-    final messages = controller.messagesForContext(
+    final messages = controller.history.messagesForContext(
       useGlobalMode: conversation.isGlobal,
     );
     final game = conversation.isGlobal
-        ? (controller.globalUseCurrentGameKnowledge && controller.hasGames
+        ? (controller.history.globalUseCurrentGameKnowledge &&
+                  controller.hasGames
               ? controller.selectedGame
               : null)
         : controller.games
@@ -381,7 +393,8 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
         (useGlobalMode
             ? copy.conversationGeneral
             : copy.localized('桌游', 'Game'));
-    final mode = controller.allowSmartSupplement(useGlobalMode: useGlobalMode)
+    final mode =
+        controller.history.allowSmartSupplement(useGlobalMode: useGlobalMode)
         ? copy.smartSupplementLabel
         : copy.knowledgeOnlyLabel;
     final badge = '$scope · $mode';
@@ -490,25 +503,24 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
             ),
           ),
         ),
-        if (controller.usesIndexedRulesForContext(useGlobalMode: useGlobalMode))
+        if (controller.history.usesIndexedRulesForContext(
+          useGlobalMode: useGlobalMode,
+        ))
           Padding(
             padding: EdgeInsets.fromLTRB(contentInset, 10, contentInset, 0),
             child: AssistantRuleSearchNotice(copy: controller.copy),
           ),
       ],
       transcript: [
-        AnimatedBuilder(
-          animation: controller.assistantContentChanges,
-          builder: (context, _) {
-            final messages = controller.messagesForContext(
-              useGlobalMode: useGlobalMode,
+        WorkspaceConsumer(
+          container: controller.providers,
+          builder: (context, ref, _) {
+            final messages = ref.watch(
+              conversationMessagesProvider(conversation.id),
             );
-            final runEvents = controller.aiRunEventsForContext(
-              useGlobalMode: useGlobalMode,
-            );
-            final showRun =
-                runEvents.isNotEmpty ||
-                controller.isSendingForContext(useGlobalMode: useGlobalMode);
+            final run = watchTranscript(ref, conversation.id);
+            final runEvents = run.events;
+            final showRun = runEvents.isNotEmpty || run.isSending;
             final lastAssistantIndex = messages.lastIndexWhere(
               (m) => m.role == ChatRole.assistant,
             );
@@ -558,17 +570,13 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                   if (index == messages.length) {
                     return AiRunActivity(
                       events: runEvents,
-                      isRunning: controller.isSendingForContext(
-                        useGlobalMode: useGlobalMode,
-                      ),
+                      isRunning: run.isSending,
                       palette: palette,
                       copy: controller.copy,
                       contextKey: conversation.id,
-                      initialExpanded: controller.aiRunExpandedForContext(
-                        useGlobalMode: useGlobalMode,
-                      ),
+                      initialExpanded: run.runExpanded,
                       onExpandedChanged: (bool expanded) =>
-                          controller.setAiRunExpandedForContext(
+                          controller.runs.setAiRunExpandedForContext(
                             useGlobalMode: useGlobalMode,
                             expanded: expanded,
                           ),
@@ -582,26 +590,22 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                       if (showRun && index == lastAssistantIndex)
                         AiRunActivity(
                           events: runEvents,
-                          isRunning: controller.isSendingForContext(
-                            useGlobalMode: useGlobalMode,
-                          ),
+                          isRunning: run.isSending,
                           palette: palette,
                           copy: controller.copy,
                           contextKey: conversation.id,
-                          initialExpanded: controller.aiRunExpandedForContext(
-                            useGlobalMode: useGlobalMode,
-                          ),
+                          initialExpanded: run.runExpanded,
                           onExpandedChanged: (bool expanded) =>
-                              controller.setAiRunExpandedForContext(
+                              controller.runs.setAiRunExpandedForContext(
                                 useGlobalMode: useGlobalMode,
                                 expanded: expanded,
                               ),
                         ),
-                      if (!(message.role == ChatRole.assistant &&
-                          message.isStreaming &&
-                          message.text.trim().isEmpty &&
-                          showRun))
-                        AssistantMessageEntrance(
+                      assistantMessageRow(
+                        conversationId: conversation.id,
+                        message: message,
+                        showRun: showRun,
+                        builder: (message) => AssistantMessageEntrance(
                           key: ValueKey('${conversation.id}:${message.id}'),
                           animate: knownMessages.add(message.id),
                           highlightColor: searchHighlight == message.id
@@ -631,12 +635,14 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                             desktopLayout: true,
                             onSpeak:
                                 message.role == ChatRole.assistant &&
-                                    controller.voiceReplyAvailable
-                                ? () => controller.toggleSpeech(message)
+                                    controller.voice.voiceReplyAvailable
+                                ? () => controller.voice.toggleSpeech(message)
                                 : null,
-                            speaking: controller.isSpeakingMessage(message.id),
+                            speaking: controller.voice.isSpeakingMessage(
+                              message.id,
+                            ),
                             speakTooltip:
-                                controller.isSpeakingMessage(message.id)
+                                controller.voice.isSpeakingMessage(message.id)
                                 ? controller.copy.localized(
                                     '停止朗读',
                                     'Stop speaking',
@@ -652,6 +658,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
                             onTap: _toggleMessageTimes,
                           ),
                         ),
+                      ),
                     ],
                   );
                 },
@@ -690,7 +697,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
       ],
       footer: [
         ConversationSaveNotice(controller: controller),
-        if (controller.isListening)
+        if (controller.voice.isListening)
           Padding(
             padding: EdgeInsets.symmetric(horizontal: contentInset),
             child: recordingBanner(context, desktop: true),
@@ -706,7 +713,7 @@ class _DesktopAssistantPaneState extends State<DesktopAssistantPane>
             textController: draftController,
             useGlobalMode: useGlobalMode,
             onSend: send,
-            onMicTap: workbench && controller.speechAvailable
+            onMicTap: workbench && controller.voice.speechAvailable
                 ? toggleListening
                 : null,
             onConfigureAi: widget.onConfigureAi,

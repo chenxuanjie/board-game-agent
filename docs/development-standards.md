@@ -64,7 +64,7 @@
 
 按功能归属放置代码，不按调用它的桌面/手机页面复制服务。不为对称性建立空 `models/` 或 `services/`。Dart `part` 仍共享同一 library 私有状态，按行数分文件不等于拆开架构。
 
-常用接线入口：工作区切换和回刷由 `app/state/workspace_lifecycle.dart` 协调，设置、皮肤、活动、AI 配置、服务连接和社区状态位于对应的 `features/<域>/state/`。目录和选中游戏在 `features/games/state/catalog_provider.dart`，公开资料源、索引、更新、文档解析与连通性在 `features/library/state/`。认证、工作区交接和个人同步在 `features/identity/state/`，个人库通过 `features/identity/services/board_personal_store.dart` 使用 PowerSync。收藏、浏览历史、推荐、图集与排行在 `features/games/state/`；资源缓存在 `features/library/services/remote_asset_service.dart`；配置保存/恢复在 `features/settings/services/settings_transfer_service.dart`；共用窗口在 `ui/desktop/desktop_window_frame.dart`。以上 `app/`、`features/`、`ui/` 路径均相对 `lib/`。
+常用接线入口：工作区切换和回刷由 `app/state/workspace_lifecycle.dart` 协调，设置、皮肤、活动、AI 配置、服务连接和社区状态位于对应的 `features/<域>/state/`。会话存储、生成、流式正文、语音与跨布局草稿在 `features/assistant/state/`。目录和选中游戏在 `features/games/state/catalog_provider.dart`，公开资料源、索引、更新、文档解析与连通性在 `features/library/state/`。认证、工作区交接和个人同步在 `features/identity/state/`，个人库通过 `features/identity/services/board_personal_store.dart` 使用 PowerSync。收藏、浏览历史、推荐、图集与排行在 `features/games/state/`；资源缓存在 `features/library/services/remote_asset_service.dart`；配置保存/恢复在 `features/settings/services/settings_transfer_service.dart`；共用窗口在 `ui/desktop/desktop_window_frame.dart`。以上 `app/`、`features/`、`ui/` 路径均相对 `lib/`。
 
 <a id="product"></a>
 ## 3. 产品、权限与长期演进
@@ -457,7 +457,7 @@ Web 运行镜像按引擎、同步/PDF 运行库、字体、图片与业务代�
 
 ### 13.1 新账号生命周期与阶段 2、3
 
-2026-12-14，`refactor/riverpod-architecture` 分支已将设置、皮肤、活动、AI 配置、服务连接、公共同步和评论接入 Riverpod。账号切换、PowerSync 回刷与安装交接共用工作区协调器。认证、昵称、个人同步、收藏、浏览历史、推荐、图集与排行已迁入对应 Provider。`AccountService` 保留应用接线，公开目录与资料库依服务地址复用，换源时重建传输并清除旧投影。AI 会话仍由旧控制器协调。接口和验证记录见 [Riverpod 改造交接方案](riverpod-refactor-plan.md#phase-3)。
+2026-12-14，`refactor/riverpod-architecture` 分支已将设置、皮肤、活动、AI 配置、服务连接、公共同步和评论接入 Riverpod。账号切换、PowerSync 回刷与安装交接共用工作区协调器。认证、昵称、个人同步、收藏、浏览历史、推荐、图集与排行已迁入对应 Provider。`AccountService` 保留应用接线，公开目录与资料库依服务地址复用，换源时重建传输并清除旧投影。AI 会话、生成和语音分别参与工作区切换与排空，流式正文按会话合批，音频电平独立订阅。旧控制器仍承担启动、关闭和部分页面接线。接口和验证记录见 [Riverpod 改造交接方案](riverpod-refactor-plan.md#phase-4)。
 
 首次登录超时修复已先行提交：桌游 `7f1a663`、后台 `38aa1bd`。阶段 2、3 在 `codex/board-service-business` 和后台 `feature/board-game-business` 继续开发，未构建或部署。
 

@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../app/state/app_controller.dart';
 import '../../features/assistant/services/ag_ui_conversation.dart';
 import '../../features/assistant/services/app_navigation_intent.dart';
 import '../../features/games/models/game_info.dart';
@@ -49,29 +48,19 @@ class RankingNavigation {
       _open(GameRankingScreen.routeName, abort);
 
   Future<RankingOpenResult> openPage(
-    AppController controller,
     AppNavigationIntent intent,
-    String? source,
     Future<void> abort, {
+    required GameInfo? game,
+    required bool Function() canPresent,
+    required VoidCallback? Function() prepareAssistant,
     bool focusSearch = false,
   }) {
-    final game = intent.gameId == null
-        ? null
-        : controller.games
-              .where((game) => game.id == intent.gameId)
-              .firstOrNull;
     return _open(
       AppPagePresentation.routeName,
       abort,
       presentation: AppPagePresentation(intent, game, focusSearch: focusSearch),
-      canPresent: () =>
-          controller.isCurrentAgentRun(source) &&
-          (!intent.needsGame ||
-              (game != null &&
-                  controller.games.any((current) => current.id == game.id))),
-      prepareAssistant: intent.page.isAssistant
-          ? () => controller.openAssistantFromAgent(source, gameId: game?.id)
-          : null,
+      canPresent: canPresent,
+      prepareAssistant: intent.page.isAssistant ? prepareAssistant : null,
     );
   }
 

@@ -136,7 +136,7 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
   Future<void> _toggleVoiceReply(bool value) async {
     final AppCopy copy = widget.controller.copy;
     try {
-      await widget.controller.setVoiceReplyEnabled(value);
+      await widget.controller.voice.setVoiceReplyEnabled(value);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -156,7 +156,7 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
   Future<void> _toggleRealtimeVoice(bool value) async {
     final AppCopy copy = widget.controller.copy;
     try {
-      await widget.controller.setAssistantMode(
+      await widget.controller.voice.setAssistantMode(
         value ? AssistantMode.realtimeVoice : AssistantMode.textAndDictation,
       );
     } catch (_) {
@@ -412,14 +412,14 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
                           'mobile-settings-voice-output',
                         ),
                         title: copy.voiceReplySwitchLabel,
-                        subtitle: controller.voiceReplyAvailable
+                        subtitle: controller.voice.voiceReplyAvailable
                             ? null
                             : copy.localized(
                                 '当前设备暂不支持',
                                 'Unavailable on this device',
                               ),
-                        value: controller.voiceReplyEnabled,
-                        onChanged: controller.voiceReplyAvailable
+                        value: controller.voice.voiceReplyEnabled,
+                        onChanged: controller.voice.voiceReplyAvailable
                             ? _toggleVoiceReply
                             : null,
                       ),
@@ -474,8 +474,9 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
     SettingsKitStyle style,
   ) {
     const rowKey = ValueKey<String>('mobile-settings-realtime-voice');
-    final selected = controller.assistantMode == AssistantMode.realtimeVoice;
-    if (controller.realtimeVoiceAvailable) {
+    final selected =
+        controller.voice.assistantMode == AssistantMode.realtimeVoice;
+    if (controller.voice.realtimeVoiceAvailable) {
       return SettingsCompactSwitchRow(
         key: rowKey,
         title: copy.assistantRealtimeModeLabel,

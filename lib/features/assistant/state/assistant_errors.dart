@@ -1,8 +1,8 @@
-part of '../app_controller.dart';
+part of 'ai_run_provider.dart';
 
-extension AssistantErrors on AppController {
+extension AssistantErrors on AiRunController {
   String _safeStatusError(Object error) {
-    return AiErrorPresentation.from(error, language: _language).message;
+    return AiErrorPresentation.from(error, language: language).message;
   }
 
   String _streamFailureReason(
@@ -11,7 +11,7 @@ extension AssistantErrors on AppController {
   }) {
     final String value = (event.errorMessage ?? fallback ?? '').trim();
     if (value.isEmpty) {
-      return _language == AppLanguage.zhHans
+      return language == AppLanguage.zhHans
           ? '服务暂时不可用'
           : 'The service is temporarily unavailable';
     }
@@ -23,7 +23,7 @@ extension AssistantErrors on AppController {
         value.startsWith('服务返回格式无法解析')) {
       return value;
     }
-    return AiErrorPresentation.from(value, language: _language).message;
+    return AiErrorPresentation.from(value, language: language).message;
   }
 
   int _runAttemptCount(_ChatGenerationState generation) {
@@ -42,23 +42,23 @@ extension AssistantErrors on AppController {
     List<String> progressLines = const <String>[],
     bool partialOutputRetained = false,
   }) {
-    final String attemptText = _language == AppLanguage.zhHans
+    final String attemptText = language == AppLanguage.zhHans
         ? '尝试 $attempts 次'
         : 'Attempted $attempts time${attempts == 1 ? '' : 's'}';
-    final String reasonText = _language == AppLanguage.zhHans
+    final String reasonText = language == AppLanguage.zhHans
         ? '失败原因：$reason'
         : 'Reason: $reason';
     final List<String> lines = <String>['$base\n$reasonText · $attemptText'];
     if (partialOutputRetained) {
       lines.add(
-        _language == AppLanguage.zhHans
+        language == AppLanguage.zhHans
             ? '已保留已生成的部分答案，可点击重试继续。'
             : 'The generated partial answer was kept. Retry to continue.',
       );
     }
     if (progressLines.isNotEmpty) {
       lines.add(
-        '${_language == AppLanguage.zhHans ? '已确认进度：' : 'Confirmed progress:'}\n'
+        '${language == AppLanguage.zhHans ? '已确认进度：' : 'Confirmed progress:'}\n'
         '${progressLines.join('\n')}',
       );
     }
@@ -109,28 +109,28 @@ extension AssistantErrors on AppController {
         case AiStageStatus.answered:
           addLine(
             citations > 0
-                ? _language == AppLanguage.zhHans
+                ? language == AppLanguage.zhHans
                       ? '$label：已确认 $citations 条依据'
                       : '$label: $citations verified references'
-                : _language == AppLanguage.zhHans
+                : language == AppLanguage.zhHans
                 ? '$label：已得到阶段结果'
                 : '$label: stage result confirmed',
           );
         case AiStageStatus.insufficient:
           addLine(
-            _language == AppLanguage.zhHans
+            language == AppLanguage.zhHans
                 ? '$label：已检查 $inspected 份资料，未找到可直接引用的内容'
                 : '$label: checked $inspected source(s), no directly citable result',
           );
         case AiStageStatus.unavailable:
           addLine(
-            _language == AppLanguage.zhHans
+            language == AppLanguage.zhHans
                 ? '$label：资料暂时不可用'
                 : '$label: sources were temporarily unavailable',
           );
         case AiStageStatus.skipped:
           addLine(
-            _language == AppLanguage.zhHans
+            language == AppLanguage.zhHans
                 ? '$label：按当前知识范围跳过'
                 : '$label: skipped by the active knowledge scope',
           );
@@ -140,10 +140,10 @@ extension AssistantErrors on AppController {
           if (inspected == 0 && citations == 0) continue;
           addLine(
             citations > 0
-                ? _language == AppLanguage.zhHans
+                ? language == AppLanguage.zhHans
                       ? '$label：阶段未完成，但已确认 $citations 条依据'
                       : '$label: incomplete, but $citations references were verified'
-                : _language == AppLanguage.zhHans
+                : language == AppLanguage.zhHans
                 ? '$label：阶段未完成，但已保留 $inspected 份已检查资料'
                 : '$label: incomplete, but $inspected inspected source(s) were kept',
           );
@@ -157,7 +157,7 @@ extension AssistantErrors on AppController {
           result.status != AiStageStatus.skipped;
       if (canDescribeInspectedSources && result.inspectedSources.isNotEmpty) {
         addLine(
-          _language == AppLanguage.zhHans
+          language == AppLanguage.zhHans
               ? '$label：已检查 ${result.inspectedSources.length} 份资料'
               : '$label: checked ${result.inspectedSources.length} source(s)',
         );
@@ -206,10 +206,10 @@ extension AssistantErrors on AppController {
         ? path.substring(path.lastIndexOf(RegExp(r'[\\/]')) + 1)
         : null;
     final String prefix = confirmed
-        ? _language == AppLanguage.zhHans
+        ? language == AppLanguage.zhHans
               ? '已确认依据${index == null ? '' : ' $index'}'
               : 'Verified basis${index == null ? '' : ' $index'}'
-        : _language == AppLanguage.zhHans
+        : language == AppLanguage.zhHans
         ? '已检查资料'
         : 'Inspected source';
     if (label != null && label.isNotEmpty) {
@@ -222,26 +222,24 @@ extension AssistantErrors on AppController {
     final String section = citation.section?.trim() ?? '';
     if (section.isNotEmpty) {
       lines.add(
-        _language == AppLanguage.zhHans ? '章节：$section' : 'Section: $section',
+        language == AppLanguage.zhHans ? '章节：$section' : 'Section: $section',
       );
     }
     if (citation.page != null) {
       lines.add(
-        _language == AppLanguage.zhHans
+        language == AppLanguage.zhHans
             ? '页码：第 ${citation.page} 页'
             : 'Page: ${citation.page}',
       );
     }
     final String quote = citation.quote?.trim() ?? '';
     if (quote.isNotEmpty) {
-      lines.add(
-        _language == AppLanguage.zhHans ? '引用：$quote' : 'Quote: $quote',
-      );
+      lines.add(language == AppLanguage.zhHans ? '引用：$quote' : 'Quote: $quote');
     }
     final Uri? uri = Uri.tryParse(citation.url?.trim() ?? '');
     if (uri != null && uri.host.isNotEmpty) {
       lines.add(
-        _language == AppLanguage.zhHans
+        language == AppLanguage.zhHans
             ? '来源：${uri.host}'
             : 'Domain: ${uri.host}',
       );
@@ -250,13 +248,13 @@ extension AssistantErrors on AppController {
   }
 
   String _progressStageLabel(String stageId) => switch (stageId) {
-    'official' => _language == AppLanguage.zhHans ? '官方资料' : 'Official sources',
+    'official' => language == AppLanguage.zhHans ? '官方资料' : 'Official sources',
     'community' =>
-      _language == AppLanguage.zhHans ? '社区资料' : 'Community sources',
-    'web' => _language == AppLanguage.zhHans ? '联网搜索' : 'Web search',
+      language == AppLanguage.zhHans ? '社区资料' : 'Community sources',
+    'web' => language == AppLanguage.zhHans ? '联网搜索' : 'Web search',
     'general' ||
     'fallback' ||
-    'answering' => _language == AppLanguage.zhHans ? '回答整理' : 'Answer drafting',
-    _ => _language == AppLanguage.zhHans ? '阶段 $stageId' : 'Stage $stageId',
+    'answering' => language == AppLanguage.zhHans ? '回答整理' : 'Answer drafting',
+    _ => language == AppLanguage.zhHans ? '阶段 $stageId' : 'Stage $stageId',
   };
 }
