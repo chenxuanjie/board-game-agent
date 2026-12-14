@@ -96,7 +96,7 @@ class _GameRankingScreenState extends State<GameRankingScreen> {
         statistics.loadError != null ||
         !controller.rankings.favoriteRankingSourceReady ||
         statistics.status == GameVoteSyncStatus.pending ||
-        controller.gameCatalogFailed;
+        controller.catalog.gameCatalogFailed;
     final blocked = !hasData && !syncing && (readError || controller.hasGames);
     String? notice;
     if (hasData && !syncing) {

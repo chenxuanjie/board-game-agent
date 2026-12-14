@@ -1,3 +1,4 @@
+import 'package:board_game_agent/features/library/state/library_resources_provider.dart';
 import 'package:board_game_agent/ui/shared/assistant/message_bubble.dart';
 import 'package:board_game_agent/features/assistant/models/ai_api_config.dart';
 import 'package:app_ai_assistant/model_access.dart';
@@ -694,7 +695,7 @@ Future<void> _mount(
   double scale = 1,
 }) async {
   addTearDown(controller.dispose);
-  await tester.runAsync(controller.reloadGames);
+  await tester.runAsync(controller.catalog.reloadGames);
   controller.openGlobalAssistant();
   await tester.binding.setSurfaceSize(
     size ?? (desktop ? const Size(1280, 800) : const Size(390, 844)),
@@ -762,12 +763,16 @@ class _Controller extends AppController {
         aiService: ai ?? _Ai(),
         gameManifestService: FixtureGameManifestService(),
         remoteAssetService: _Assets(),
+        providerOverrides: [
+          libraryResourcesProvider.overrideWith(_References.new),
+        ],
         speechService: speech,
         ttsService: NoopStopTts(),
         conversationStore: _Store(),
       );
   List<ChatMessage>? history;
-  List<DesktopLibraryResource>? references;
+  set references(List<DesktopLibraryResource> items) =>
+      (resources as _References).references = items;
   @override
   bool get speechAvailable => true;
   @override
@@ -776,6 +781,10 @@ class _Controller extends AppController {
   }) => history == null
       ? super.messagesForContext(useGlobalMode: useGlobalMode)
       : UnmodifiableListView(history!);
+}
+
+class _References extends LibraryResources {
+  List<DesktopLibraryResource>? references;
   @override
   List<DesktopLibraryResource> get libraryResources =>
       references ?? super.libraryResources;

@@ -23,11 +23,11 @@ void main() {
         c.dispose();
         await directory.delete(recursive: true);
       });
-      await c.reloadGames();
+      await c.catalog.reloadGames();
       fixture.requests.clear();
-      await c.refreshLibraryResources();
-      expect(c.libraryLoadState, LibraryLoadState.success);
-      expect(c.libraryResources.map((r) => r.id).toSet(), {
+      await c.resources.refreshLibraryResources();
+      expect(c.resources.libraryLoadState, LibraryLoadState.success);
+      expect(c.resources.libraryResources.map((r) => r.id).toSet(), {
         'cabo-rules',
         'cabo-pdf',
       });
@@ -43,8 +43,8 @@ void main() {
       );
       final firstFixture = CatalogHttpFixture();
       final first = createController(firstFixture, directory);
-      await first.reloadGames();
-      await first.refreshLibraryResources();
+      await first.catalog.reloadGames();
+      await first.resources.refreshLibraryResources();
       first.dispose();
       final offline = CatalogHttpFixture()..offline = true;
       final second = createController(offline, directory);
@@ -52,12 +52,12 @@ void main() {
         second.dispose();
         await directory.delete(recursive: true);
       });
-      await second.reloadGames();
-      await second.refreshLibraryResources(force: true);
-      expect(second.libraryLoadState, LibraryLoadState.failure);
-      expect(second.libraryResources, hasLength(2));
+      await second.catalog.reloadGames();
+      await second.resources.refreshLibraryResources(force: true);
+      expect(second.resources.libraryLoadState, LibraryLoadState.failure);
+      expect(second.resources.libraryResources, hasLength(2));
       expect(second.games.single.id, 'cabo');
-      expect(second.libraryLoadError, isNotNull);
+      expect(second.resources.libraryLoadError, isNotNull);
     },
   );
 }

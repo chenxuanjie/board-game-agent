@@ -9,7 +9,7 @@ import '../models/search_history_record.dart';
 import '../models/recent_game_record.dart';
 import '../models/daily_recommendation_record.dart';
 import '../services/daily_game_recommender.dart';
-import 'catalog_snapshot_provider.dart';
+import 'catalog_provider.dart';
 import 'favorites_provider.dart';
 
 final searchHistoryProvider =

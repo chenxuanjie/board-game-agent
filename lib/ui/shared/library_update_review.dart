@@ -1,3 +1,6 @@
+import 'workspace_consumer.dart';
+import '../../features/settings/state/app_settings_provider.dart';
+import '../../features/library/state/library_updates_provider.dart';
 import 'app_modals.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -9,7 +12,7 @@ Future<void> showLibraryUpdateReview(
   BuildContext context,
   AppController controller,
 ) async {
-  if (controller.appUpdateInProgress) return;
+  if (controller.updates.appUpdateInProgress) return;
   if (MediaQuery.sizeOf(context).width < 700) {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -47,18 +50,19 @@ class _LibraryUpdateReviewState extends State<LibraryUpdateReview> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       setState(() => _starting = false);
-      unawaited(widget.controller.checkForLibraryUpdates());
+      unawaited(widget.controller.updates.checkForLibraryUpdates());
     });
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.controller,
-    builder: (context, _) {
-      final c = widget.controller, copy = c.copy;
-      final busy = _starting || c.checkingLibraryUpdate;
-      final update = c.lastLibraryUpdate;
-      final error = c.libraryUpdateError;
+  Widget build(BuildContext context) => WorkspaceConsumer(
+    container: widget.controller.providers,
+    builder: (context, ref, _) {
+      final c = widget.controller, copy = ref.watch(appCopyProvider);
+      final updates = ref.watch(libraryUpdatesProvider);
+      final busy = _starting || updates.checking;
+      final update = updates.last;
+      final error = updates.error;
       final content = Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -111,7 +115,7 @@ class _LibraryUpdateReviewState extends State<LibraryUpdateReview> {
               OutlinedButton(
                 onPressed: busy
                     ? null
-                    : () => unawaited(c.checkForLibraryUpdates()),
+                    : () => unawaited(c.updates.checkForLibraryUpdates()),
                 child: Text(copy.localized('重新检查', 'Check again')),
               ),
               FilledButton(

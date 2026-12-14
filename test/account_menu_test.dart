@@ -1,3 +1,4 @@
+import 'package:board_game_agent/features/library/state/service_connectivity_provider.dart';
 import 'package:board_game_agent/features/games/state/favorites_provider.dart';
 import 'package:board_game_agent/features/games/state/browsing_history_provider.dart';
 import 'package:board_game_agent/features/games/state/rankings_provider.dart';
@@ -10,7 +11,6 @@ import 'package:app_identity/app_identity.dart';
 import 'package:board_game_agent/app/state/app_controller.dart';
 import 'package:board_game_agent/core/localization/app_copy.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
-import 'package:board_game_agent/core/models/connectivity_status.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/core/theme/palette_registry.dart';
 import 'package:board_game_agent/features/assistant/models/ai_conversation.dart';
@@ -23,7 +23,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:board_game_agent/features/library/models/asset_source_config.dart';
 import 'support/memory_login_storage.dart';
 
 part 'account/account_menu_test_cases.dart';
@@ -70,12 +69,8 @@ class _MineFixture extends ChangeNotifier implements AppController {
   Rankings get rankings => providers.read(rankingsProvider);
 
   @override
-  ConnectivityStatus get assetConnectivityStatus =>
-      ConnectivityStatus.unknown();
-  @override
-  Map<String, ConnectivityStatus> get assetSourceStatuses => {};
-  @override
-  List<AssetSourceConfig> get assetSourceConfigs => const [];
+  ServiceConnectivity get connectivity =>
+      providers.read(serviceConnectivityProvider.notifier);
   @override
   bool get personalDataIdle => false;
   @override

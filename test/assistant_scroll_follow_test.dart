@@ -34,7 +34,7 @@ void main() {
       'drag hides keyboard and a new conversation drops inertia desktop=$desktop',
       (tester) async {
         final controller = await _mount(tester, desktop: desktop);
-        await tester.runAsync(controller.reloadGames);
+        await tester.runAsync(controller.catalog.reloadGames);
         await tester.pump();
         final field = find.byKey(const ValueKey('assistant-draft'));
         await tester.tap(field);

@@ -428,6 +428,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
     'resource access shows the application service on demand',
     (tester) async {
       final controller = _SourcePreviewController();
+      await controller.connectivity.refreshAssetAccessStatus();
       addTearDown(controller.dispose);
       final webDav = WebDavSettingsController(
         store: _MemoryWebDavSettingsStore(
@@ -722,7 +723,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         ttsService: UnavailableTts(),
       );
       addTearDown(controller.dispose);
-      await tester.runAsync(controller.reloadGames);
+      await tester.runAsync(controller.catalog.reloadGames);
       controller.openGlobalAssistant();
       await _mount(tester, controller, const Size(1280, 800));
       await _navigate(tester, 'AI助手');
@@ -820,7 +821,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
         speechService: SpeechService(),
         ttsService: UnavailableTts(),
       );
-      await tester.runAsync(controller.reloadGames);
+      await tester.runAsync(controller.catalog.reloadGames);
       addTearDown(controller.dispose);
       final game = controller.games.first;
       await tester.pumpWidget(
@@ -1013,7 +1014,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       speechService: SpeechService(),
       ttsService: UnavailableTts(),
     );
-    await tester.runAsync(controller.reloadGames);
+    await tester.runAsync(controller.catalog.reloadGames);
     addTearDown(controller.dispose);
     await _mount(tester, controller, const Size(1280, 800));
     await _navigate(tester, 'AI助手');
@@ -1194,22 +1195,21 @@ class _SourcePreviewController extends AppController {
         gameManifestService: FixtureGameManifestService(),
         speechService: SpeechService(),
         ttsService: UnavailableTts(),
-        remoteAssetService: OfflineAssets(),
-      ) {
-    configureApplicationLibrary(Uri.parse('https://catalog.example'));
-  }
+        remoteAssetService: _PreviewAssets(),
+      );
+}
+
+class _PreviewAssets extends OfflineAssets {
   @override
-  ConnectivityStatus get assetConnectivityStatus => ConnectivityStatus(
+  Uri get serviceOrigin => Uri.parse('https://catalog.example');
+  @override
+  Future<ConnectivityStatus> checkAccess(
+    AssetSourceConfig source, {
+    Completer<void>? abort,
+    void Function(int)? onRevision,
+  }) async => ConnectivityStatus(
     state: ConnectivityState.success,
     message: '资源可用',
     checkedAt: DateTime.now(),
   );
-  @override
-  Map<String, ConnectivityStatus> get assetSourceStatuses => {
-    'application_service': ConnectivityStatus(
-      state: ConnectivityState.success,
-      message: 'test',
-      checkedAt: DateTime.now(),
-    ),
-  };
 }

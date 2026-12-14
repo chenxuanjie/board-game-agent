@@ -83,7 +83,9 @@ class _MarkdownDocumentBodyState extends State<MarkdownDocumentBody> {
   void _load() {
     _parsedText = null;
     _located = false;
-    _contentFuture = widget.controller.loadMarkdownDocument(widget.remotePath);
+    _contentFuture = widget.controller.documents.loadMarkdownDocument(
+      widget.remotePath,
+    );
   }
 
   void _scrollToHighlight() {

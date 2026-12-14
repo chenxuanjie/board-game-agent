@@ -10,7 +10,7 @@ void _registerMobileNationalDayTests() {
     addTearDown(value.dispose);
     addTearDown(() {});
     rootBundle.clear();
-    await tester.runAsync(value.reloadGames);
+    await tester.runAsync(value.catalog.reloadGames);
     return value;
   }
 
@@ -246,7 +246,7 @@ void _registerMobileNationalDayTests() {
       final reopened = _controller();
       addTearDown(reopened.dispose);
       addTearDown(() {});
-      await tester.runAsync(reopened.reloadGames);
+      await tester.runAsync(reopened.catalog.reloadGames);
       await reopened.rankings.nationalDayList.load();
       await reopened.rankings.gameVotes.load();
       expect(

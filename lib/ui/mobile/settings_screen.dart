@@ -255,7 +255,7 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
         final (String aiBadgeLabel, SettingsStatusTone aiBadgeTone) =
             _aiBadgeInfo(controller, copy);
         final ConnectivityState accessState =
-            controller.assetConnectivityStatus.state;
+            controller.connectivity.assetConnectivityStatus.state;
         final SettingsStatusTone accessTone = switch (accessState) {
           ConnectivityState.success => SettingsStatusTone.success,
           ConnectivityState.loading => SettingsStatusTone.info,
@@ -1329,14 +1329,16 @@ class _MobileDataConnectionsPageState
     if (_isTestingAssets) return;
     setState(() => _isTestingAssets = true);
     try {
-      await widget.controller.refreshAssetAccessStatus();
+      await widget.controller.connectivity.refreshAssetAccessStatus();
       if (!mounted) return;
       final bool available =
-          widget.controller.assetConnectivityStatus.state ==
+          widget.controller.connectivity.assetConnectivityStatus.state ==
           ConnectivityState.success;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(widget.controller.assetConnectivityStatus.message),
+          content: Text(
+            widget.controller.connectivity.assetConnectivityStatus.message,
+          ),
           backgroundColor: available
               ? AppPalette.of(context).success
               : AppPalette.of(context).error,
@@ -1374,7 +1376,7 @@ class _MobileDataConnectionsPageState
         final AppPalette palette = AppPalette.of(context);
         final SettingsKitStyle style = _mobileSettingsKitStyle(context);
         final ConnectivityState accessState =
-            controller.assetConnectivityStatus.state;
+            controller.connectivity.assetConnectivityStatus.state;
         final SettingsStatusTone accessTone = switch (accessState) {
           ConnectivityState.success => SettingsStatusTone.success,
           ConnectivityState.loading => SettingsStatusTone.info,
@@ -1444,8 +1446,15 @@ class _MobileDataConnectionsPageState
                     key: const ValueKey<String>('resource-access-summary'),
                     title: copy.assetStatusTitle,
                     subtitle:
-                        controller.assetConnectivityStatus.message.isNotEmpty
-                        ? controller.assetConnectivityStatus.message
+                        controller
+                            .connectivity
+                            .assetConnectivityStatus
+                            .message
+                            .isNotEmpty
+                        ? controller
+                              .connectivity
+                              .assetConnectivityStatus
+                              .message
                         : null,
                     trailingBadge: SettingsStatusBadge(
                       label: ResourceAccessSummary.statusLabel(

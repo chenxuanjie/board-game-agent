@@ -733,11 +733,17 @@ class _GameCard extends StatelessWidget {
                       fontSize: cardFont(10),
                     ),
                     SizedBox(width: metrics.px(8)),
-                    _GameCardFact(
-                      icon: Icons.schedule_rounded,
-                      text: game.duration,
-                      fullText: game.duration,
-                      fontSize: cardFont(10),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: _GameCardFact(
+                          icon: Icons.schedule_rounded,
+                          text: game.duration,
+                          fullText: game.duration,
+                          fontSize: cardFont(10),
+                        ),
+                      ),
                     ),
                   ],
                 ),

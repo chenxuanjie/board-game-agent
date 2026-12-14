@@ -1,3 +1,4 @@
+import 'package:board_game_agent/features/library/state/library_source_provider.dart';
 import 'support/asset_fakes.dart';
 import 'support/voice_fakes.dart';
 import 'support/catalog_fixture.dart';
@@ -142,6 +143,14 @@ class _Fixture {
     aiService: _NoAi(),
     gameManifestService: FixtureGameManifestService(),
     remoteAssetService: EmptyFileCache(),
+    providerOverrides: [
+      librarySourceProvider.overrideWith(
+        (ref) => LibrarySource(
+          ref.read(remoteAssetServiceProvider),
+          Uri.parse('https://service.example.test'),
+        ),
+      ),
+    ],
     speechService: SpeechService(),
     ttsService: UnavailableTts(),
     conversationStore: _Conversations(),
@@ -153,7 +162,6 @@ class _Fixture {
   );
   Future<void> setup() async {
     await dav.load();
-    app.configureApplicationLibrary(Uri.parse('https://service.example.test'));
     await app.ai.saveAiApiConfig(_oldAi);
   }
 
@@ -178,11 +186,16 @@ void main() {
     final f = _Fixture();
     addTearDown(f.dispose);
     await f.setup();
-    final previous = f.app.assetSourceConfigs.map((e) => e.toMap()).toList();
+    final previous = f.app.connectivity.assetSourceConfigs
+        .map((e) => e.toMap())
+        .toList();
     await f.service.apply(dav: _newDav, activateWebDav: true);
     expect(f.dav.saved.mode, ExternalStorageMode.webDav);
     expect(f.dav.saved.baseUrl, _newDav.baseUrl);
-    expect(f.app.assetSourceConfigs.map((e) => e.toMap()).toList(), previous);
+    expect(
+      f.app.connectivity.assetSourceConfigs.map((e) => e.toMap()).toList(),
+      previous,
+    );
     final reloaded = WebDavSettingsController(
       store: f.store,
       connectionTester: f.tester,
@@ -430,7 +443,7 @@ void main() {
         );
         expect(f.tester.calls, 0);
         expect(f.journal.value, isNull);
-        expect(f.app.assetSourceConfigs.map((item) => item.id), [
+        expect(f.app.connectivity.assetSourceConfigs.map((item) => item.id), [
           'application_service',
         ]);
       },
@@ -452,7 +465,7 @@ void main() {
       expect(f.preferences.ai.toMap(), _oldAi.toMap());
       expect(f.dav.saved.mode, _oldDav.mode);
       expect(f.store.value.baseUrl, _oldDav.baseUrl);
-      expect(f.app.assetSourceConfigs.map((item) => item.id), [
+      expect(f.app.connectivity.assetSourceConfigs.map((item) => item.id), [
         'application_service',
       ]);
       expect(f.journal.value, isNull);

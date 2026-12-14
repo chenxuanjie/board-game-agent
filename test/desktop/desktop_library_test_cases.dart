@@ -6,14 +6,12 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
   ) async {
     final first = context.controller.games[0];
     final second = context.controller.games[1];
-    await context.controller.refreshLibraryResources();
-    final firstResource = context.controller.libraryResources.firstWhere(
-      (r) => r.gameSlug == first.slug,
-    );
-    final secondResource = context.controller.libraryResources.firstWhere(
-      (r) => r.gameSlug == second.slug,
-    );
-    expect(context.controller.libraryResources, isNotEmpty);
+    await context.controller.resources.refreshLibraryResources();
+    final firstResource = context.controller.resources.libraryResources
+        .firstWhere((r) => r.gameSlug == first.slug);
+    final secondResource = context.controller.resources.libraryResources
+        .firstWhere((r) => r.gameSlug == second.slug);
+    expect(context.controller.resources.libraryResources, isNotEmpty);
     await _mount(tester, context.controller, const Size(1280, 800));
     final search = find.byKey(const ValueKey('desktop-home-search-field'));
     await tester.tap(search);
@@ -51,7 +49,9 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
       isNull,
     );
     expect(
-      context.controller.libraryResources.any((r) => r.id == secondResource.id),
+      context.controller.resources.libraryResources.any(
+        (r) => r.id == secondResource.id,
+      ),
       isTrue,
     );
     expect(tester.takeException(), isNull);
@@ -147,7 +147,7 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
     expect(tester.widget<DesktopGameDetailPane>(detail).game.id, game.id);
 
     controller.selectGame(conversationGame);
-    await tester.pump();
+    await tester.pump(Duration.zero);
     expect(tester.widget<DesktopGameDetailPane>(detail).game.id, game.id);
   });
 

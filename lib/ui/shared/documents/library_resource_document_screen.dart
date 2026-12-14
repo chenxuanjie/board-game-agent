@@ -38,21 +38,20 @@ class _LibraryResourceDocumentScreenState
   }
 
   Future<Object?> _loadContent() async {
-    if (!widget.controller.libraryAccessAllowed) return null;
+    if (!widget.controller.documents.libraryAccessAllowed) return null;
     if (widget.document.renderType == DocumentRenderType.image) {
       // Desktop caches remote images, while bundled fallback images can be
       // rendered directly from Flutter's asset bundle when no remote copy is
       // available.
-      return await widget.controller.resolveImagePath(
+      return await widget.controller.resources.resolveImagePath(
             widget.document.remotePath,
           ) ??
           (widget.document.remotePath.startsWith('assets/')
               ? widget.document.remotePath
               : null);
     }
-    final String? content = await widget.controller.loadLibraryResourceText(
-      widget.document.remotePath,
-    );
+    final String? content = await widget.controller.documents
+        .loadLibraryResourceText(widget.document.remotePath);
     if (content == null) return null;
     if (widget.document.renderType == DocumentRenderType.html) {
       return _htmlToText(content);

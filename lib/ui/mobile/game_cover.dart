@@ -1,3 +1,5 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../features/library/state/library_resources_provider.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -28,19 +30,23 @@ class _MobileGameCoverState extends State<MobileGameCover> {
   bool _resolving = false;
   bool _resolutionAttempted = false;
   int _resolutionGeneration = 0;
-  int _revision = 0;
+  late ProviderSubscription<int> _revision;
+  void _listenForRevisions() {
+    _revision = widget.controller.providers.listen(
+      libraryResourcesProvider.select((s) => s.revision),
+      (_, _) => _refreshContent(),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
-    _revision = widget.controller.libraryContentRevision;
-    widget.controller.addListener(_refreshContent);
+    _listenForRevisions();
     _resolveRemote();
   }
 
   void _refreshContent() {
-    if (_revision == widget.controller.libraryContentRevision) return;
-    _revision = widget.controller.libraryContentRevision;
+    setState(() => _resolvedPath = null);
     _resolutionAttempted = false;
     _resolving = false;
     _resolutionGeneration++;
@@ -49,7 +55,7 @@ class _MobileGameCoverState extends State<MobileGameCover> {
 
   @override
   void dispose() {
-    widget.controller.removeListener(_refreshContent);
+    _revision.close();
     super.dispose();
   }
 
@@ -59,8 +65,8 @@ class _MobileGameCoverState extends State<MobileGameCover> {
     if (oldWidget.game.coverAssetPath != widget.game.coverAssetPath ||
         oldWidget.controller != widget.controller) {
       if (oldWidget.controller != widget.controller) {
-        oldWidget.controller.removeListener(_refreshContent);
-        widget.controller.addListener(_refreshContent);
+        _revision.close();
+        _listenForRevisions();
       }
       _resolvedPath = null;
       _resolving = false;
@@ -76,7 +82,7 @@ class _MobileGameCoverState extends State<MobileGameCover> {
     final generation = _resolutionGeneration;
     String? path;
     try {
-      path = await widget.controller.resolveImagePath(
+      path = await widget.controller.resources.resolveImagePath(
         widget.game.coverAssetPath,
       );
     } catch (_) {

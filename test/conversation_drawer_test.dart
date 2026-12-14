@@ -2191,7 +2191,7 @@ Future<AppController> _controller(
   SilentTts? tts,
 }) async {
   final controller = _buildController(store, ai: ai, tts: tts);
-  await controller.reloadGames();
+  await controller.catalog.reloadGames();
   return controller;
 }
 

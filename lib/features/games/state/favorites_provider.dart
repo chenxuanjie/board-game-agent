@@ -6,7 +6,7 @@ import '../../../app/state/personal_projection.dart';
 import '../models/game_info.dart';
 import '../services/personal_game_recommender.dart';
 import '../models/favorite_game_record.dart';
-import 'catalog_snapshot_provider.dart';
+import 'catalog_provider.dart';
 
 final favoritesProvider = NotifierProvider<Favorites, Map<String, DateTime>>(
   Favorites.new,

@@ -32,233 +32,241 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        unawaited(widget.controller.refreshLibraryResources());
+        unawaited(widget.controller.resources.refreshLibraryResources());
       }
     });
   }
 
   @override
-  Widget build(BuildContext context) {
-    final AppCopy copy = widget.controller.copy;
-    if (!widget.controller.libraryAccessAllowed) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              copy.localized(
-                '公开资料暂不可用，请检查服务地址',
-                'Public library unavailable. Check the service URL.',
+  Widget build(BuildContext context) => WorkspaceConsumer(
+    container: widget.controller.providers,
+    builder: (context, ref, _) {
+      final resources = ref.watch(libraryResourcesProvider);
+      final games = ref.watch(catalogSnapshotProvider);
+      final AppCopy copy = widget.controller.copy;
+      if (!widget.controller.documents.libraryAccessAllowed) {
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                copy.localized(
+                  '公开资料暂不可用，请检查服务地址',
+                  'Public library unavailable. Check the service URL.',
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
-            if (AccountScope.maybeOf(context)?.supportsSignIn == true)
-              FilledButton(
-                onPressed: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(builder: (_) => const AccountScreen()),
-                ),
-                child: Text(copy.localized('连接设置', 'Connection settings')),
-              ),
-          ],
-        ),
-      );
-    }
-    if (!widget.controller.hasGames) {
-      return _DesktopNoGamesPane(
-        controller: widget.controller,
-        title: copy.desktopLibraryEmptyTitle,
-        message: copy.desktopLibraryEmptyMessage,
-      );
-    }
-    final AppPalette palette = AppPalette.of(context);
-    final List<DesktopLibraryResource> items =
-        widget.controller.libraryResources;
-    final List<DesktopLibraryResource> visible = items
-        .where(
-          (item) =>
-              (widget.gameSlug == null || item.gameSlug == widget.gameSlug) &&
-              (widget.filter == null || item.type == widget.filter),
-        )
-        .toList(growable: false);
-    final gameTitle = widget.controller.games
-        .where((game) => game.slug == widget.gameSlug)
-        .firstOrNull
-        ?.title;
-    return CustomScrollView(
-      slivers: <Widget>[
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(28, 26, 28, 0),
-          sliver: SliverToBoxAdapter(
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    gameTitle == null
-                        ? copy.desktopLibraryTitle
-                        : '$gameTitle · ${copy.desktopLibraryTitle}',
-                    style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                      color: palette.textPrimary,
-                      fontWeight: FontWeight.w700,
-                    ),
+              const SizedBox(height: 16),
+              if (AccountScope.maybeOf(context)?.supportsSignIn == true)
+                FilledButton(
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(builder: (_) => const AccountScreen()),
                   ),
+                  child: Text(copy.localized('连接设置', 'Connection settings')),
                 ),
-                if (widget.gameSlug != null)
-                  TextButton(
-                    onPressed: widget.onShowAllResources,
-                    child: Text(copy.localized('全部资料', 'All files')),
-                  ),
-                IconButton(
-                  key: const ValueKey<String>('desktop-library-refresh'),
-                  tooltip: copy.desktopRefreshLibrary,
-                  onPressed: widget.controller.isRefreshingLibrary
-                      ? null
-                      : () => unawaited(
-                          widget.controller.refreshLibraryResources(
-                            force: true,
-                          ),
-                        ),
-                  icon: widget.controller.isRefreshingLibrary
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh_rounded),
-                ),
-              ],
-            ),
+            ],
           ),
-        ),
-        if (widget.controller.libraryLoadState == LibraryLoadState.failure)
+        );
+      }
+      if (games.isEmpty) {
+        return _DesktopNoGamesPane(
+          controller: widget.controller,
+          title: copy.desktopLibraryEmptyTitle,
+          message: copy.desktopLibraryEmptyMessage,
+        );
+      }
+      final AppPalette palette = AppPalette.of(context);
+      final List<DesktopLibraryResource> items = resources.items;
+      final List<DesktopLibraryResource> visible = items
+          .where(
+            (item) =>
+                (widget.gameSlug == null || item.gameSlug == widget.gameSlug) &&
+                (widget.filter == null || item.type == widget.filter),
+          )
+          .toList(growable: false);
+      final gameTitle = games
+          .where((game) => game.slug == widget.gameSlug)
+          .firstOrNull
+          ?.title;
+      return CustomScrollView(
+        slivers: <Widget>[
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+            padding: const EdgeInsets.fromLTRB(28, 26, 28, 0),
             sliver: SliverToBoxAdapter(
-              child: _LibraryStatusBanner(
-                icon: Icons.cloud_off_rounded,
-                color: palette.warning,
-                message: copy.desktopLibraryUnavailable,
-                detail: widget.controller.libraryLoadError,
-                actionLabel: copy.desktopRetry,
-                onAction: () => unawaited(
-                  widget.controller.refreshLibraryResources(force: true),
-                ),
-              ),
-            ),
-          ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(28, 18, 28, 0),
-          sliver: SliverToBoxAdapter(
-            child: Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: palette.surface,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: palette.outline),
-              ),
-              child: Wrap(
-                spacing: 4,
+              child: Row(
                 children: <Widget>[
-                  _LibraryFilterChip(
-                    label: copy.desktopAll,
-                    selected: widget.filter == null,
-                    onTap: () => widget.onFilterChanged?.call(null),
-                  ),
-                  _LibraryFilterChip(
-                    label: copy.desktopRulebook,
-                    selected:
-                        widget.filter == DesktopLibraryResourceType.rulebook,
-                    onTap: () => widget.onFilterChanged?.call(
-                      DesktopLibraryResourceType.rulebook,
+                  Expanded(
+                    child: Text(
+                      gameTitle == null
+                          ? copy.desktopLibraryTitle
+                          : '$gameTitle · ${copy.desktopLibraryTitle}',
+                      style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                        color: palette.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                  _LibraryFilterChip(
-                    label: copy.desktopFaq,
-                    selected: widget.filter == DesktopLibraryResourceType.faq,
-                    onTap: () => widget.onFilterChanged?.call(
-                      DesktopLibraryResourceType.faq,
+                  if (widget.gameSlug != null)
+                    TextButton(
+                      onPressed: widget.onShowAllResources,
+                      child: Text(copy.localized('全部资料', 'All files')),
                     ),
-                  ),
-                  _LibraryFilterChip(
-                    label: copy.desktopLibraryPlayerAid,
-                    selected:
-                        widget.filter == DesktopLibraryResourceType.playerAid,
-                    onTap: () => widget.onFilterChanged?.call(
-                      DesktopLibraryResourceType.playerAid,
-                    ),
-                  ),
-                  _LibraryFilterChip(
-                    label: copy.desktopLibraryOther,
-                    selected: widget.filter == DesktopLibraryResourceType.other,
-                    onTap: () => widget.onFilterChanged?.call(
-                      DesktopLibraryResourceType.other,
-                    ),
+                  IconButton(
+                    key: const ValueKey<String>('desktop-library-refresh'),
+                    tooltip: copy.desktopRefreshLibrary,
+                    onPressed: resources.refreshing
+                        ? null
+                        : () => unawaited(
+                            widget.controller.resources.refreshLibraryResources(
+                              force: true,
+                            ),
+                          ),
+                    icon: resources.refreshing
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh_rounded),
                   ),
                 ],
               ),
             ),
           ),
-        ),
-        if (widget.controller.libraryLoadState == LibraryLoadState.loading &&
-            items.isEmpty)
-          const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 56),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-          )
-        else if (widget.controller.libraryLoadState == LibraryLoadState.empty)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 56),
-              child: Center(child: Text(copy.desktopLibraryNoResources)),
-            ),
-          )
-        else if (visible.isEmpty)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 56),
-              child: Center(child: Text(copy.desktopLibraryFilterNoResources)),
-            ),
-          )
-        else
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(28, 12, 28, 28),
-            sliver: SliverList.builder(
-              itemCount: visible.length,
-              itemBuilder: (BuildContext context, int index) {
-                final DesktopLibraryResource resource = visible[index];
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _LibraryItemTile(
-                    key: ValueKey<String>('library-item-${resource.id}'),
-                    resource: resource,
-                    copy: copy,
-                    isLoading:
-                        _openingItemId == resource.id ||
-                        _downloadingItemId == resource.id,
-                    isDownloading: _downloadingItemId == resource.id,
-                    result: _downloadResults[resource.id],
-                    failed: _downloadFailures.contains(resource.id),
-                    onOpen:
-                        _openingItemId != null ||
-                            _downloadingItemId != null ||
-                            _choosingDownloadDirectory
-                        ? null
-                        : () => _openItem(resource),
-                    onDownload:
-                        _openingItemId != null ||
-                            _downloadingItemId != null ||
-                            _choosingDownloadDirectory
-                        ? null
-                        : () => _downloadItem(resource),
+          if (resources.phase == LibraryLoadState.failure)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+              sliver: SliverToBoxAdapter(
+                child: _LibraryStatusBanner(
+                  icon: Icons.cloud_off_rounded,
+                  color: palette.warning,
+                  message: copy.desktopLibraryUnavailable,
+                  detail: resources.error,
+                  actionLabel: copy.desktopRetry,
+                  onAction: () => unawaited(
+                    widget.controller.resources.refreshLibraryResources(
+                      force: true,
+                    ),
                   ),
-                );
-              },
+                ),
+              ),
+            ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(28, 18, 28, 0),
+            sliver: SliverToBoxAdapter(
+              child: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: palette.outline),
+                ),
+                child: Wrap(
+                  spacing: 4,
+                  children: <Widget>[
+                    _LibraryFilterChip(
+                      label: copy.desktopAll,
+                      selected: widget.filter == null,
+                      onTap: () => widget.onFilterChanged?.call(null),
+                    ),
+                    _LibraryFilterChip(
+                      label: copy.desktopRulebook,
+                      selected:
+                          widget.filter == DesktopLibraryResourceType.rulebook,
+                      onTap: () => widget.onFilterChanged?.call(
+                        DesktopLibraryResourceType.rulebook,
+                      ),
+                    ),
+                    _LibraryFilterChip(
+                      label: copy.desktopFaq,
+                      selected: widget.filter == DesktopLibraryResourceType.faq,
+                      onTap: () => widget.onFilterChanged?.call(
+                        DesktopLibraryResourceType.faq,
+                      ),
+                    ),
+                    _LibraryFilterChip(
+                      label: copy.desktopLibraryPlayerAid,
+                      selected:
+                          widget.filter == DesktopLibraryResourceType.playerAid,
+                      onTap: () => widget.onFilterChanged?.call(
+                        DesktopLibraryResourceType.playerAid,
+                      ),
+                    ),
+                    _LibraryFilterChip(
+                      label: copy.desktopLibraryOther,
+                      selected:
+                          widget.filter == DesktopLibraryResourceType.other,
+                      onTap: () => widget.onFilterChanged?.call(
+                        DesktopLibraryResourceType.other,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
-      ],
-    );
-  }
+          if (resources.phase == LibraryLoadState.loading && items.isEmpty)
+            const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 56),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            )
+          else if (resources.phase == LibraryLoadState.empty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 56),
+                child: Center(child: Text(copy.desktopLibraryNoResources)),
+              ),
+            )
+          else if (visible.isEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 56),
+                child: Center(
+                  child: Text(copy.desktopLibraryFilterNoResources),
+                ),
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(28, 12, 28, 28),
+              sliver: SliverList.builder(
+                itemCount: visible.length,
+                itemBuilder: (BuildContext context, int index) {
+                  final DesktopLibraryResource resource = visible[index];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: _LibraryItemTile(
+                      key: ValueKey<String>('library-item-${resource.id}'),
+                      resource: resource,
+                      copy: copy,
+                      isLoading:
+                          _openingItemId == resource.id ||
+                          _downloadingItemId == resource.id,
+                      isDownloading: _downloadingItemId == resource.id,
+                      result: _downloadResults[resource.id],
+                      failed: _downloadFailures.contains(resource.id),
+                      onOpen:
+                          _openingItemId != null ||
+                              _downloadingItemId != null ||
+                              _choosingDownloadDirectory
+                          ? null
+                          : () => _openItem(resource),
+                      onDownload:
+                          _openingItemId != null ||
+                              _downloadingItemId != null ||
+                              _choosingDownloadDirectory
+                          ? null
+                          : () => _downloadItem(resource),
+                    ),
+                  );
+                },
+              ),
+            ),
+        ],
+      );
+    },
+  );
 
   Future<void> _openItem(DesktopLibraryResource resource) async {
     if (_openingItemId != null ||
@@ -278,7 +286,7 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
 
     setState(() => _openingItemId = resource.id);
     try {
-      final ResolvedDocument? document = await widget.controller
+      final ResolvedDocument? document = await widget.controller.documents
           .resolveLibraryResource(resource);
       if (!mounted) return;
       if (document == null) {
@@ -321,7 +329,7 @@ class DesktopLibraryPaneState extends State<DesktopLibraryPane> {
         _downloadResults.remove(resource.id);
         _downloadFailures.remove(resource.id);
       });
-      final String? destination = await widget.controller
+      final String? destination = await widget.controller.resources
           .downloadLibraryResource(
             resource: resource,
             directoryPath: directory,

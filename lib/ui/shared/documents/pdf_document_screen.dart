@@ -61,7 +61,7 @@ class _PdfDocumentScreenState extends State<PdfDocumentScreen> {
     _currentPage = _initialPage;
     _totalPages = 0;
     if (kIsWeb) {
-      _webUri = widget.controller.documentUri(widget.remotePath);
+      _webUri = widget.controller.documents.documentUri(widget.remotePath);
       if (_webUri != null) {
         _documentRef = PdfDocumentRefUri(
           _webUri!,
@@ -70,12 +70,14 @@ class _PdfDocumentScreenState extends State<PdfDocumentScreen> {
           timeout: const Duration(seconds: 20),
         );
       } else {
-        _webBytesFuture = widget.controller.loadDocumentBytes(
+        _webBytesFuture = widget.controller.documents.loadDocumentBytes(
           widget.remotePath,
         );
       }
     } else {
-      _localPathFuture = widget.controller.cacheDocument(widget.remotePath);
+      _localPathFuture = widget.controller.documents.cacheDocument(
+        widget.remotePath,
+      );
     }
   }
 

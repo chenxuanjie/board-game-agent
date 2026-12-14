@@ -198,8 +198,8 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   }
 
   void _checkGameUpdates() {
-    if (widget.controller.libraryAccessAllowed) {
-      unawaited(widget.controller.checkForLibraryUpdatesQuick());
+    if (widget.controller.documents.libraryAccessAllowed) {
+      unawaited(widget.controller.updates.checkForLibraryUpdatesQuick());
     }
   }
 

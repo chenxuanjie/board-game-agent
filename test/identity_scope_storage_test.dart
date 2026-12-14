@@ -103,7 +103,7 @@ void main() {
     expect(app.selectedGame.id, second.id);
     expect(app.selectedConversationId, conversationId);
 
-    await app.reloadGames();
+    await app.catalog.reloadGames();
     expect(app.selectedGame.id, second.id);
     await app.settings.setLanguage(AppLanguage.en);
     expect(app.selectedGame.id, second.id);
@@ -1264,7 +1264,7 @@ Future<AppController> _app({
     await app.disposeServices();
     app.dispose();
   });
-  await app.reloadGames();
+  await app.catalog.reloadGames();
   return app;
 }
 

@@ -1,3 +1,5 @@
+import '../../features/games/state/catalog_provider.dart';
+import '../../features/library/state/library_resources_provider.dart';
 import 'package:board_game_agent/ui/shared/workspace_consumer.dart';
 import 'package:board_game_agent/features/activities/state/activities_provider.dart';
 import 'dart:async';
@@ -86,7 +88,7 @@ class _DesktopNoGamesPaneState extends State<_DesktopNoGamesPane> {
       _error = null;
     });
     try {
-      await widget.controller.reloadGames();
+      await widget.controller.catalog.reloadGames();
       if (mounted && !widget.controller.hasGames) {
         setState(() => _error = copy.desktopNoGamesMissing);
       }

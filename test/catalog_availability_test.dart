@@ -60,7 +60,7 @@ void main() {
       final manifests = _Manifests()..failure = true;
       final c = _controller(manifests);
       addTearDown(c.dispose);
-      await c.retryGameCatalog();
+      await c.catalog.retryGameCatalog();
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -84,7 +84,7 @@ void main() {
       gate.complete();
       await tester.pumpAndSettle();
       expect(find.text('暂无推荐桌游'), findsOneWidget);
-      expect(c.gameCatalogLoadState, LibraryLoadState.empty);
+      expect(c.catalog.gameCatalogLoadState, LibraryLoadState.empty);
     },
   );
 
@@ -94,7 +94,7 @@ void main() {
       final manifests = _Manifests()..failure = true;
       final c = _controller(manifests);
       addTearDown(c.dispose);
-      await c.retryGameCatalog();
+      await c.catalog.retryGameCatalog();
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.buildTheme(c.palette),
@@ -122,9 +122,10 @@ void main() {
     final manifests = _Manifests()..games = [game];
     final c = _controller(manifests);
     addTearDown(c.dispose);
-    await c.retryGameCatalog();
+    await c.catalog.retryGameCatalog();
     manifests.failure = true;
-    await c.retryGameCatalog();
+    await c.catalog.retryGameCatalog();
+    await tester.pump(Duration.zero);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(body: LibraryCatalogStatus(controller: c)),
@@ -143,16 +144,16 @@ void main() {
       final c = _controller(manifests, preferences: preferences);
       addTearDown(c.dispose);
       await c.initialize();
-      expect(c.gameCatalogFailed, isTrue);
+      expect(c.catalog.gameCatalogFailed, isTrue);
       expect(c.hasGames, isFalse);
       c.openGlobalAssistant();
       expect(c.selectedConversation?.isGlobal, isTrue);
       manifests
         ..failure = false
         ..games = [game];
-      await c.retryGameCatalog();
+      await c.catalog.retryGameCatalog();
       expect(c.games.single.slug, 'cabo');
-      expect(c.gameCatalogFailed, isFalse);
+      expect(c.catalog.gameCatalogFailed, isFalse);
       expect(preferences.initializations, 1);
       expect(c.selectedConversation?.isGlobal, isTrue);
     },
@@ -177,12 +178,12 @@ void main() {
       await c.initialize().timeout(const Duration(seconds: 2));
       await Future<void>.delayed(Duration.zero);
       expect(requests, 1);
-      expect(c.gameCatalogLoadState, LibraryLoadState.loading);
+      expect(c.catalog.gameCatalogLoadState, LibraryLoadState.loading);
       c.openGlobalAssistant();
       expect(c.selectedConversation?.isGlobal, isTrue);
       gate.complete();
-      await c.retryGameCatalog();
-      expect(c.gameCatalogFailed, isTrue);
+      await c.catalog.retryGameCatalog();
+      expect(c.catalog.gameCatalogFailed, isTrue);
       expect(c.games, isEmpty);
     },
   );
@@ -193,29 +194,29 @@ void main() {
       final manifests = _Manifests()..games = [game];
       final c = _controller(manifests);
       addTearDown(c.dispose);
-      await c.reloadGames();
+      await c.catalog.reloadGames();
       c.browseSession.library.query = 'saved query';
       final gate = Completer<void>();
       manifests
         ..gate = gate
         ..failure = true;
-      final a = c.retryGameCatalog(), b = c.retryGameCatalog();
+      final a = c.catalog.retryGameCatalog(), b = c.catalog.retryGameCatalog();
       await Future<void>.delayed(Duration.zero);
       expect(manifests.calls, 2);
       gate.complete();
       await Future.wait([a, b]);
       expect(c.games.single.slug, 'cabo');
-      expect(c.gameCatalogFailureMessage, contains('刷新'));
-      c.dismissGameCatalogNotice();
-      await c.retryGameCatalog();
-      expect(c.gameCatalogFailed, isTrue);
-      expect(c.showGameCatalogNotice, isTrue);
+      expect(c.catalog.gameCatalogFailureMessage, contains('刷新'));
+      c.catalog.dismissGameCatalogNotice();
+      await c.catalog.retryGameCatalog();
+      expect(c.catalog.gameCatalogFailed, isTrue);
+      expect(c.catalog.showGameCatalogNotice, isTrue);
       manifests.failure = false;
-      await c.retryGameCatalog();
-      expect(c.gameCatalogFailed, isFalse);
+      await c.catalog.retryGameCatalog();
+      expect(c.catalog.gameCatalogFailed, isFalse);
       manifests.failure = true;
-      await c.retryGameCatalog();
-      expect(c.showGameCatalogNotice, isTrue);
+      await c.catalog.retryGameCatalog();
+      expect(c.catalog.showGameCatalogNotice, isTrue);
       expect(c.browseSession.library.query, 'saved query');
     },
   );
@@ -230,7 +231,7 @@ void main() {
       manifests
         ..gate = gate
         ..games = [game];
-      final old = c.retryGameCatalog();
+      final old = c.catalog.retryGameCatalog();
       await Future<void>.delayed(Duration.zero);
       manifests
         ..gate = null
@@ -239,8 +240,8 @@ void main() {
       gate.complete();
       await old;
       expect(c.games, isEmpty);
-      expect(c.gameCatalogLoadState, LibraryLoadState.empty);
-      expect(c.gameCatalogFailed, isFalse);
+      expect(c.catalog.gameCatalogLoadState, LibraryLoadState.empty);
+      expect(c.catalog.gameCatalogFailed, isFalse);
     },
   );
 
@@ -250,7 +251,7 @@ void main() {
       final c = _controller(_Manifests(), preferences: _BrokenPreferences());
       addTearDown(c.dispose);
       await expectLater(c.initialize(), throwsStateError);
-      expect(c.gameCatalogFailed, isFalse);
+      expect(c.catalog.gameCatalogFailed, isFalse);
     },
   );
 
@@ -277,7 +278,7 @@ void main() {
       await c.initialize();
       expect(c.selectedConversationId, conversation.id);
       expect(c.selectedConversation?.title, 'Saved chat');
-      await c.retryGameCatalog();
+      await c.catalog.retryGameCatalog();
       expect(c.selectedConversationId, conversation.id);
     },
   );
@@ -368,14 +369,14 @@ void main() {
       final manifests = _Manifests()..failure = true;
       final c = _controller(manifests, remote: remote);
       addTearDown(c.dispose);
-      await c.retryGameCatalog();
-      c.dismissGameCatalogNotice();
+      await c.catalog.retryGameCatalog();
+      c.catalog.dismissGameCatalogNotice();
       manifests
         ..failure = false
         ..games = [game];
-      await c.checkForLibraryUpdatesQuick();
+      await c.updates.checkForLibraryUpdatesQuick();
       expect(manifests.calls, 2);
-      expect(c.gameCatalogFailed, isFalse);
+      expect(c.catalog.gameCatalogFailed, isFalse);
       expect(c.games.single.slug, 'cabo');
     },
   );
@@ -388,11 +389,11 @@ void main() {
       ..gate = gate
       ..games = [game];
     final c = _controller(manifests, remote: _WebRemote());
-    unawaited(c.retryGameCatalog());
+    unawaited(c.catalog.retryGameCatalog());
     await tester.pump();
-    expect(c.gameCatalogLoadState, LibraryLoadState.loading);
+    expect(c.catalog.gameCatalogLoadState, LibraryLoadState.loading);
     await tester.pump(const Duration(seconds: 66));
-    expect(c.gameCatalogFailed, isTrue);
+    expect(c.catalog.gameCatalogFailed, isTrue);
     c.dispose();
     gate.complete();
     await tester.pump();
@@ -419,7 +420,7 @@ void main() {
       manifests
         ..failure = false
         ..games = [game];
-      await c.retryGameCatalog();
+      await c.catalog.retryGameCatalog();
       expect(c.chatAnswerMode(useGlobalMode: true), AiAnswerMode.knowledgeOnly);
       expect(c.globalUseCurrentGameKnowledge, isTrue);
     },
@@ -492,9 +493,9 @@ void main() {
         final manifests = _Manifests()..games = [game];
         final c = _controller(manifests);
         addTearDown(c.dispose);
-        await c.retryGameCatalog();
+        await c.catalog.retryGameCatalog();
         manifests.failure = true;
-        await c.retryGameCatalog();
+        await c.catalog.retryGameCatalog();
         Widget page(bool home) => MaterialApp(
           theme: AppTheme.buildTheme(c.palette),
           home: MediaQuery(
@@ -516,14 +517,14 @@ void main() {
         expect(find.byKey(const ValueKey('catalog-retry')), findsNothing);
         await tester.pumpWidget(page(false));
         expect(find.byKey(const ValueKey('catalog-retry')), findsNothing);
-        await c.retryGameCatalog();
+        await c.catalog.retryGameCatalog();
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('catalog-dismiss')), findsOneWidget);
         expect(find.byKey(const ValueKey('catalog-retry')), findsOneWidget);
         manifests.failure = false;
         await tester.tap(find.byKey(const ValueKey('catalog-retry')));
         await tester.pumpAndSettle();
-        expect(c.gameCatalogFailed, isFalse);
+        expect(c.catalog.gameCatalogFailed, isFalse);
         expect(find.byKey(const ValueKey('catalog-retry')), findsNothing);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());

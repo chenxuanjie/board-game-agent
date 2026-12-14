@@ -1,6 +1,5 @@
 import 'dart:collection';
 import 'dart:async';
-import 'dart:io';
 import 'assistant_session_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -13,15 +12,18 @@ import '../../features/assistant/state/ai_config_provider.dart';
 import 'browse_session.dart';
 import 'browse_session_provider.dart';
 import '../../features/games/state/browsing_history_provider.dart';
-import '../../features/games/state/catalog_snapshot_provider.dart';
+import '../../features/games/state/catalog_provider.dart';
+import '../../features/library/state/library_source_provider.dart';
+import '../../features/library/state/library_resources_provider.dart';
+import '../../features/library/state/library_updates_provider.dart';
+import '../../features/library/state/service_connectivity_provider.dart';
+import '../../features/library/state/document_resolver_provider.dart';
 import '../../features/games/state/gallery_selections_provider.dart';
 import '../../features/games/state/favorites_provider.dart';
 import '../../features/games/state/rankings_provider.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
-import 'package:flutter/painting.dart' show PaintingBinding;
-import 'package:app_core/canonical_json.dart' show canonicalJson;
 import '../../features/identity/state/account_workspace_bridge.dart';
 
 import '../../features/assistant/models/ai_api_config.dart';
@@ -29,20 +31,14 @@ import '../../features/assistant/models/ai_model_policy.dart';
 import '../../features/assistant/models/ai_answer_mode.dart';
 import '../../features/assistant/models/ai_run.dart';
 import '../../features/assistant/models/assistant_mode.dart';
-import '../../features/library/models/asset_source_config.dart';
 import '../../core/localization/app_language.dart';
 import '../../core/models/app_activity.dart';
 import '../../features/assistant/models/board_game_ai_answer.dart';
 import '../../features/assistant/models/chat_message.dart';
 import '../../features/assistant/models/ai_conversation.dart';
-import '../../features/library/models/cached_asset.dart';
 import '../../core/models/connectivity_status.dart';
 import '../../core/theme/color_scheme_option.dart';
-import '../../features/library/models/desktop_library_resource.dart';
 import '../../features/games/models/game_info.dart';
-import '../../features/library/models/game_resource.dart';
-import '../../features/library/models/remote_library_update.dart';
-import '../../features/library/models/resolved_document.dart';
 import '../../features/assistant/models/rule_citation.dart';
 import '../../features/assistant/services/ai_service.dart';
 import '../../features/assistant/services/rule_evidence_client.dart';
@@ -61,6 +57,8 @@ import '../../core/theme/app_palette.dart';
 
 import '../../core/localization/app_copy.dart';
 
+export '../../features/library/state/library_source_provider.dart'
+    show LibraryLoadState;
 export '../../features/assistant/state/ai_config_provider.dart'
     show AiServiceCheckStage;
 export '../../features/assistant/state/assistant_model_catalog.dart'
@@ -70,17 +68,9 @@ part 'app_controller/assistant.dart';
 part 'app_controller/assistant_run.dart';
 part 'app_controller/assistant_generation.dart';
 part 'app_controller/conversations.dart';
-part 'app_controller/service_status.dart';
-part 'app_controller/library.dart';
-part 'app_controller/catalog.dart';
-part 'app_controller/library_updates.dart';
-part 'app_controller/documents.dart';
+part 'app_controller/assistant_errors.dart';
 part 'app_controller/identity_scope.dart';
 
-enum LibraryLoadState { idle, loading, success, empty, failure }
-
-/// Result of reading the remote library manifests.
-///
 class AppController extends ChangeNotifier {
   late final ProviderContainer providers;
   WorkspaceLifecycleCoordinator get workspace =>
@@ -106,11 +96,19 @@ class AppController extends ChangeNotifier {
   List<GameInfo> get personalizedRecommendedGames =>
       providers.read(personalizedRecommendationsProvider);
 
+  Catalog get catalog => providers.read(catalogProvider.notifier);
+  LibraryResources get resources =>
+      providers.read(libraryResourcesProvider.notifier);
+  LibraryUpdates get updates => providers.read(libraryUpdatesProvider.notifier);
+  DocumentResolver get documents => providers.read(documentResolverProvider);
+  ServiceConnectivity get connectivity =>
+      providers.read(serviceConnectivityProvider.notifier);
+
   AppController({
     required PreferencesService preferencesService,
     required AiService aiService,
     required GameManifestService gameManifestService,
-    required RemoteAssetService remoteAssetService,
+    RemoteAssetService? remoteAssetService,
     required SpeechService speechService,
     required TtsService ttsService,
     RealtimeVoiceService? realtimeVoiceService,
@@ -124,14 +122,39 @@ class AppController extends ChangeNotifier {
        _basePreferencesService = preferencesService,
        _baseConversationStore = conversationStore ?? const ConversationStore(),
        _aiService = aiService,
-       _gameManifestService = gameManifestService,
-       _remoteAssetService = remoteAssetService,
        _speechService = speechService,
        _ttsService = ttsService,
        _realtimeVoiceService =
            realtimeVoiceService ?? const UnconfiguredRealtimeVoiceService() {
     providers = createAppProviderContainer(
       overrides: [
+        gameManifestServiceProvider.overrideWithValue(gameManifestService),
+        if (remoteAssetService != null)
+          remoteAssetServiceProvider.overrideWith((ref) {
+            ref.onDispose(remoteAssetService.dispose);
+            return remoteAssetService;
+          }),
+        catalogReloadedProvider.overrideWithValue(() {
+          final epoch = _identityScopeEpoch;
+          return () async {
+            if (epoch == _identityScopeEpoch) {
+              await _refreshCatalogConversations();
+            }
+          };
+        }),
+        libraryActivityProvider.overrideWithValue(() {
+          final epoch = _identityScopeEpoch;
+          return ({required kind, required title, required message}) {
+            if (!_controllerDisposed) {
+              _recordActivity(
+                identityEpoch: epoch,
+                kind: kind,
+                title: title,
+                message: message,
+              );
+            }
+          };
+        }),
         initialAccountScopeProvider.overrideWithValue(
           ActiveAccountScope(
             epoch: 0,
@@ -160,8 +183,6 @@ class AppController extends ChangeNotifier {
           guestVotes: gameVotes,
           remote: favoriteRemoteProvider,
           remoteScope: favoriteScopeProvider,
-          catalogFailed: () => gameCatalogFailed,
-          retryCatalog: retryGameCatalog,
           changed: _notifyListeners,
         )),
         workspacePortsProvider.overrideWithValue((
@@ -169,9 +190,6 @@ class AppController extends ChangeNotifier {
           conversations: _baseConversationStore,
           activate: _activateScope,
           changed: _notifyListeners,
-          selectOrigin: configureApplicationLibrary,
-          refreshLibrary: (revision) =>
-              refreshPublishedLibrary(knownRevision: revision),
           accountChanged: (target) {
             ai.configureAccountAi(target);
             if (!ai.aiApiConfig.accountService) {
@@ -192,6 +210,20 @@ class AppController extends ChangeNotifier {
       providers.read(activeAccountScopeProvider).conversationStore,
     );
     _bindGameProviders();
+    providers.listen(catalogProvider, (previous, next) {
+      if ((next.phase == LibraryLoadState.success ||
+              next.phase == LibraryLoadState.empty) &&
+          !identical(previous?.games, next.games) &&
+          !_controllerDisposed) {
+        unawaited(daily.generate());
+      }
+      _notifyListeners();
+    });
+    providers.listen(
+      libraryResourcesProvider.select((s) => s.items),
+      (_, _) => _notifyListeners(),
+    );
+    providers.listen(serviceConnectivityProvider, (_, _) => _notifyListeners());
     // Existing shells consume these projections until their Phase 5 conversion.
     void publishWhenReady() {
       if (!_personalMutationsBlocked) _notifyListeners();
@@ -259,36 +291,6 @@ class AppController extends ChangeNotifier {
   final PreferencesService _basePreferencesService;
   final ConversationStore _baseConversationStore;
   String? get identityUserId => _preferencesService.identityUserId;
-  void configureApplicationLibrary(Uri origin) {
-    if (_assetSourceConfigs.length == 1 &&
-        _assetSourceConfigs.single.id == 'application_service' &&
-        _assetSourceConfigs.single.address == origin.origin) {
-      return;
-    }
-    _assetSourceConfigs = [
-      AssetSourceConfig(
-        id: 'application_service',
-        name: '公开资料',
-        address: origin.origin,
-        testUrl: origin
-            .resolve('/v1/apps/board_game_agent/catalog/revision')
-            .toString(),
-      ),
-    ];
-    _cancelGameCatalogRequest();
-    _gameCatalogGeneration++;
-    _gameCatalogFuture = null;
-    _games = [];
-    _libraryResources = [];
-    _resolvedAssetPaths.clear();
-    _lastLibraryUpdate = null;
-    _libraryLoadState = LibraryLoadState.idle;
-    _gameCatalogLoadState = LibraryLoadState.idle;
-    _libraryRefreshGeneration++;
-    _libraryRefreshFuture = null;
-    _invalidateAssetAccessStatus();
-  }
-
   bool get _switchingIdentityScope =>
       !_controllerDisposed &&
       providers.read(workspaceIdentityUnavailableProvider);
@@ -319,19 +321,10 @@ class AppController extends ChangeNotifier {
   Future<void>? _initializationFuture;
   bool _startupDataRestored = false;
   bool _startupSpeechInitialized = false;
-  Future<bool>? _gameCatalogFuture;
-  Completer<void>? _gameCatalogAbort;
-  Timer? _gameCatalogDeadline;
-  String? _gameCatalogRequestKey;
-  int _gameCatalogGeneration = 0;
-  LibraryLoadState _gameCatalogLoadState = LibraryLoadState.idle;
-  bool _gameCatalogFailed = false, _gameCatalogNoticeDismissed = false;
   final List<Future<void>> _voiceOperations = [];
   final Set<Future<void>> _providerCleanups = {};
   final AiService _aiService;
   ConversationStore get _conversationStore => _historyStorage.store;
-  final GameManifestService _gameManifestService;
-  final RemoteAssetService _remoteAssetService;
   final SpeechService _speechService;
   final TtsService _ttsService;
   final RealtimeVoiceService _realtimeVoiceService;
@@ -342,51 +335,18 @@ class AppController extends ChangeNotifier {
   bool _playingVoice = false;
   bool _voiceReplyEnabled = true;
   AssistantMode _assistantMode = AssistantMode.textAndDictation;
-  int? _libraryRequestedRevision;
   bool _speechAvailable = false;
   bool _isListening = false;
   int _listeningSession = 0;
   bool _startingListening = false;
   Future<void>? _listeningStopFuture;
   final _speechLevelNotifier = ValueNotifier<double>(0);
-  String _selectedGameId = 'puerto-rico';
+  String get _selectedGameId => providers.read(selectedGameIdProvider);
+  set _selectedGameId(String id) =>
+      providers.read(selectedGameIdProvider.notifier).select(id);
   AiAnswerMode _gameAnswerMode = AiAnswerMode.knowledgeOnly;
   AiAnswerMode _globalAnswerMode = AiAnswerMode.knowledgeThenDirect;
   bool _globalUseCurrentGameKnowledge = false;
-  List<AssetSourceConfig> _assetSourceConfigs = [];
-  List<GameInfo> get _games =>
-      _resourcesDisposed ? const [] : providers.read(catalogSnapshotProvider);
-  set _games(List<GameInfo> value) =>
-      providers.read(catalogSnapshotProvider.notifier).replace(value);
-  List<DesktopLibraryResource> _libraryResources = <DesktopLibraryResource>[];
-  LibraryLoadState _libraryLoadState = LibraryLoadState.idle;
-  String? _libraryLoadError;
-  Future<void>? _libraryRefreshFuture;
-  int _libraryRefreshGeneration = 0;
-  ConnectivityStatus _assetConnectivityStatus = ConnectivityStatus.unknown(
-    '未检测',
-  );
-  final Map<String, ConnectivityStatus> _assetSourceStatuses =
-      <String, ConnectivityStatus>{};
-  final Map<String, String> _resolvedAssetPaths = <String, String>{};
-  Future<void>? _assetStatusRefreshFuture;
-  int _assetStatusGeneration = 0;
-  Completer<void>? _assetStatusAbort;
-  Future<void>? _serviceStatusRefreshFuture;
-  RemoteLibraryUpdate? _lastLibraryUpdate;
-  bool _checkingLibraryUpdate = false;
-  Future<void>? _libraryCheckFuture;
-  bool _libraryFullRequested = false;
-  bool _libraryUpdateCheckFull = false;
-  int? _libraryCheckEpoch;
-  String? _libraryCheckSignature;
-  bool _initialLibraryFullPending = false;
-  int _appUpdateInteractions = 0;
-  String? _libraryUpdateError;
-  int _libraryContentRevision = 0;
-  bool _homeAssetsLoading = false;
-  int _homeAssetsLoaded = 0;
-  int _homeAssetsTotal = 0;
   Future<void> _conversationSaveQueue = Future<void>.value();
   bool _conversationSaveScheduled = false;
   int _conversationWriteOperations = 0;
@@ -461,40 +421,13 @@ class AppController extends ChangeNotifier {
       (_globalUseCurrentGameKnowledge ||
           _globalAnswerMode == AiAnswerMode.knowledgeOnly) &&
       assistantKnowledgeAvailable;
-  List<AssetSourceConfig> get assetSourceConfigs =>
-      List<AssetSourceConfig>.unmodifiable(_assetSourceConfigs);
-  ConnectivityStatus get assetConnectivityStatus => _assetConnectivityStatus;
-  Map<String, ConnectivityStatus> get assetSourceStatuses =>
-      Map<String, ConnectivityStatus>.unmodifiable(_assetSourceStatuses);
-  List<DesktopLibraryResource> get libraryResources =>
-      List<DesktopLibraryResource>.unmodifiable(_libraryResources);
-  LibraryLoadState get libraryLoadState => _libraryLoadState;
-  String? get libraryLoadError => _libraryLoadError;
-  bool get isRefreshingLibrary => _libraryRefreshFuture != null;
-  bool get isRefreshingServiceStatuses => _serviceStatusRefreshFuture != null;
   List<AiConversation> get conversations => _visibleConversations;
-  RemoteLibraryUpdate? get lastLibraryUpdate => _lastLibraryUpdate;
-  String? get libraryUpdateError => _libraryUpdateError;
-  int get libraryContentRevision => _libraryContentRevision;
-  bool get checkingLibraryUpdate => _checkingLibraryUpdate;
-  bool get homeAssetsLoading => _homeAssetsLoading;
-  int get homeAssetsLoaded => _homeAssetsLoaded;
-  int get homeAssetsTotal => _homeAssetsTotal;
-  bool get hasGames => _games.isNotEmpty;
-  String? resolvedAssetPath(String remotePath) =>
-      _resolvedAssetPaths[remotePath];
   AppCopy get copy => settings.copy;
-  List<GameInfo> get games => List<GameInfo>.unmodifiable(_games);
+  List<GameInfo> get games =>
+      _resourcesDisposed ? const [] : providers.read(catalogSnapshotProvider);
+  bool get hasGames => games.isNotEmpty;
   GameInfo get featuredGame => selectedGame;
-  GameInfo get selectedGame {
-    if (_games.isEmpty) {
-      return GameInfo.empty();
-    }
-    return _games.firstWhere(
-      (game) => game.id == _selectedGameId,
-      orElse: () => _games.first,
-    );
-  }
+  GameInfo get selectedGame => providers.read(selectedGameProvider);
 
   UnmodifiableListView<ChatMessage> get messages =>
       UnmodifiableListView<ChatMessage>(_messagesForCurrentContext());
@@ -512,7 +445,8 @@ class AppController extends ChangeNotifier {
     return _conversations[_conversationKeyForGameId(gameId)]?.messageCount ?? 0;
   }
 
-  bool get assistantKnowledgeAvailable => hasGames && !_gameCatalogFailed;
+  bool get assistantKnowledgeAvailable =>
+      hasGames && !catalog.gameCatalogFailed;
 
   AiAnswerMode chatAnswerMode({required bool useGlobalMode}) =>
       useGlobalMode && !assistantKnowledgeAvailable
@@ -553,17 +487,6 @@ class AppController extends ChangeNotifier {
       createdAt: createdAt,
       conversationId: conversationId,
       messageId: messageId,
-    );
-  }
-
-  void _recordLibraryLoadFailure(String message, {int? identityEpoch}) {
-    final String normalized = message.trim();
-    if (normalized.isEmpty) return;
-    _recordActivity(
-      identityEpoch: identityEpoch,
-      kind: AppActivityKind.libraryLoadFailed,
-      title: copy.activityLibraryLoadFailedTitle,
-      message: copy.activityLibraryLoadFailedMessage(normalized),
     );
   }
 
@@ -628,10 +551,7 @@ class AppController extends ChangeNotifier {
     }
     // Start side effects only after all required startup stages have succeeded.
     _queueConversationSave();
-    unawaited(() async {
-      if (_remoteAssetService.usesPublishedLibrary) await retryGameCatalog();
-      if (!_controllerDisposed) await _initializeRemoteLibrary();
-    }());
+    unawaited(connectivity.initializeLibrary());
     if (!ai.aiApiConfig.accountService) unawaited(ai.ensureAiModelsLoaded());
     notifyListeners();
   }
@@ -657,22 +577,7 @@ class AppController extends ChangeNotifier {
         .loadSelectedConversationId();
     await activityLog.restore();
     await _restoreGameProviders();
-    if (_remoteAssetService.serviceOrigin case final origin?) {
-      configureApplicationLibrary(origin);
-    }
-    await _remoteAssetService.restoreCatalog();
-    // Restore an origin-scoped SQL snapshot before loading public metadata.
-    // Network refresh must not gate accounts, settings or chat.
-    if (!_remoteAssetService.usesPublishedLibrary ||
-        _remoteAssetService.catalog != null) {
-      try {
-        await _loadGameCatalog();
-      } catch (_) {
-        // The catalog lane retains the failure and owns its retry action.
-      }
-    }
-    await _ensureLibraryCacheLoaded();
-    _selectedGameId = _resolveSelectedGameId(_selectedGameId);
+    await catalog.restore();
     await _restoreConversations();
     _refreshConversationMetadata();
     activityLog.migrateTargets(resolveActivityTarget);
@@ -681,19 +586,12 @@ class AppController extends ChangeNotifier {
     );
     _syncAssistantSession();
     await _persistSelectedConversationId();
-    debugPrint(
-      '[updates] initialize loaded games: ${_games.map((g) => '${g.slug}:${g.title}').join(', ')}',
-    );
-    for (final source in _assetSourceConfigs) {
-      _assetSourceStatuses[source.id] = ConnectivityStatus.unknown('未检测');
-    }
   }
 
   Future<void> _applyLanguage(AppLanguage next) async {
     final epoch = _identityScopeEpoch;
-    await retryGameCatalog();
+    await catalog.retryGameCatalog();
     if (epoch != _identityScopeEpoch || _switchingIdentityScope) return;
-    _selectedGameId = _resolveSelectedGameId(_selectedGameId);
     _refreshConversationMetadata();
     _selectedConversationId = _resolveSelectedConversationId(
       _selectedConversationId,
@@ -705,10 +603,8 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> reloadGames() async {
-    final epoch = _identityScopeEpoch;
-    if (!await _loadGameCatalog()) return;
-    if (epoch != _identityScopeEpoch || _switchingIdentityScope) return;
+  Future<void> _refreshCatalogConversations() async {
+    if (_controllerDisposed || _personalMutationsBlocked) return;
     _refreshConversationMetadata();
     _selectedConversationId = _resolveSelectedConversationId(
       _selectedConversationId,
@@ -755,7 +651,8 @@ class AppController extends ChangeNotifier {
   Future<void> disposeServices() async {
     _controllerDisposed = true;
     ai.resetDiscovery();
-    _cancelGameCatalogRequest();
+    catalog.cancel();
+    connectivity.cancel();
     _stopAllGenerations();
     Object? saveFailure;
     StackTrace? saveStack;
@@ -815,10 +712,7 @@ class AppController extends ChangeNotifier {
     assistantSession.dispose();
     assistantContentChanges.dispose();
     _speechLevelNotifier.dispose();
-    _cancelGameCatalogRequest();
-    _invalidateAssetAccessStatus();
     providers.dispose();
     super.dispose();
-    _remoteAssetService.dispose();
   }
 }

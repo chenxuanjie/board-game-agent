@@ -1,3 +1,4 @@
+import 'features/identity/state/service_connection_provider.dart';
 import 'features/community/state/public_sync_provider.dart';
 import 'features/assistant/services/conversation_store.dart';
 import 'dart:async';
@@ -24,7 +25,7 @@ import 'features/games/services/game_manifest_service.dart';
 import 'features/games/services/game_vote_service.dart';
 import 'features/settings/services/preferences_service.dart';
 import 'features/settings/services/settings_transfer_service.dart';
-import 'features/library/services/remote_asset_service.dart';
+import 'features/library/state/library_source_provider.dart';
 
 import 'features/settings/services/board_game_app_update_service.dart';
 import 'features/settings/services/workspace_update_service.dart';
@@ -87,9 +88,6 @@ Future<void> main() async {
     byok: kIsWeb ? WebAiHttpClient() : createAppHttpClient(),
   );
   final modelHttpClient = aiTransport();
-  final remoteAssets = RemoteAssetService(
-    serviceOrigin: () => accountService.connection.configuration?.origin,
-  );
   final responsesClient = OpenAiDartResponsesAiClient(
     httpClient: modelHttpClient,
     streamClientFactory: aiTransport,
@@ -131,7 +129,9 @@ Future<void> main() async {
               prompt: prompt,
               language: language,
               history: history,
-              remoteAssets: remoteAssets,
+              remoteAssets: controller.providers.read(
+                remoteAssetServiceProvider,
+              ),
             ),
       ),
       responsesWorkflow: ResponsesRulesWorkflow(
@@ -141,7 +141,6 @@ Future<void> main() async {
       ),
     ),
     gameManifestService: GameManifestService(),
-    remoteAssetService: remoteAssets,
     speechService: SpeechService(),
     ttsService: TtsService(),
     realtimeVoiceService: const UnconfiguredRealtimeVoiceService(),
@@ -238,7 +237,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     error: widget.accountService?.error,
     login: _showAccountLoginAtRoot,
   );
-  String? _lastResourceConnection;
+  late final ProviderSubscription<Uri?> _libraryOrigin;
   String? _releaseNotificationContext;
   late bool _lastCheckUpdates = widget.controller.settings.checkForUpdates;
   late final _releaseMonitor = PublicReleaseMonitor(
@@ -254,7 +253,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
             null => null,
           },
     service: _createUpdateService,
-    onAvailable: (info) => widget.controller.recordAppUpdate(
+    onAvailable: (info) => widget.controller.activityLog.recordAppUpdate(
       version: info.latestVersion!,
       build: info.latestBuild!,
     ),
@@ -276,6 +275,23 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     _updates = _providerContainer.listen(
       checkForUpdatesProvider,
       (_, enabled) => _handleUpdatePreference(enabled),
+    );
+    _libraryOrigin = _providerContainer.listen(
+      serviceConnectionProvider.select((connection) => connection?.origin),
+      (_, origin) {
+        if (_initializationComplete) unawaited(_configurePublicReminders());
+        if (origin == null) return;
+        // Let the old source and all its projections invalidate first.
+        scheduleMicrotask(() {
+          if (!mounted ||
+              _providerContainer.read(serviceConnectionProvider)?.origin !=
+                  origin) {
+            return;
+          }
+          unawaited(widget.controller.connectivity.initializeLibrary());
+        });
+      },
+      fireImmediately: true,
     );
     widget.accountService?.addListener(_handleAccountChange);
     _providerContainer
@@ -426,6 +442,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     widget.writeConfirmation?.resolveNavigator = null;
     WidgetsBinding.instance.removeObserver(this);
     _updates.close();
+    _libraryOrigin.close();
     widget.accountService?.removeListener(_handleAccountChange);
     _providerContainer.read(publicReleaseMonitorProvider.notifier).attach(null);
     _releaseMonitor.dispose();
@@ -449,7 +466,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     if (_initializationComplete && state == AppLifecycleState.resumed) {
       unawaited(widget.controller.daily.generate());
       _scheduleDailyRefresh();
-      unawaited(widget.controller.checkForLibraryUpdatesQuick());
+      unawaited(widget.controller.updates.checkForLibraryUpdatesQuick());
     }
   }
 
@@ -694,7 +711,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
 
   Future<void> _checkStartupUpdate(BuildContext context) async {
     if (kIsWeb) return;
-    final release = widget.controller.suspendLibraryUpdatePrompts();
+    final release = widget.controller.updates.suspendLibraryUpdatePrompts();
     try {
       await checkForUpdateOnStartup(
         context: context,
@@ -709,7 +726,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   Future<void> _openAbout({bool checkOnOpen = false}) async {
     final navigator = _navigatorKey.currentState;
     if (navigator == null) return;
-    final release = widget.controller.suspendLibraryUpdatePrompts();
+    final release = widget.controller.updates.suspendLibraryUpdatePrompts();
     try {
       await navigator.push<void>(
         MaterialPageRoute<void>(
@@ -813,14 +830,6 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     if (_releaseNotificationContext != notificationContext) {
       _releaseNotificationContext = notificationContext;
       _releaseMonitor.resetNotificationContext();
-    }
-    final connection = account?.connection.serviceAddress;
-    if (connection != null && connection != _lastResourceConnection) {
-      _lastResourceConnection = connection;
-      if (_initializationComplete) unawaited(_configurePublicReminders());
-      unawaited(widget.controller.retryGameCatalog());
-      unawaited(widget.controller.refreshAssetAccessStatus());
-      unawaited(widget.controller.refreshLibraryResources(force: true));
     }
     final snapshot = _rootAccount;
     if (snapshot != _lastRootAccount) {

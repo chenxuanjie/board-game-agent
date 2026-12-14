@@ -21,7 +21,7 @@ void main() {
     final controller = _controller();
     addTearDown(controller.dispose);
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await controller.reloadGames();
+    await controller.catalog.reloadGames();
     for (final width in [320.0, 390.0]) {
       await tester.binding.setSurfaceSize(Size(width, 800));
       await tester.pumpWidget(

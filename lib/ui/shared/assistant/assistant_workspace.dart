@@ -401,7 +401,7 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
       await session.stopDictation();
       if (!mounted || !current()) return;
       final resource = findAssistantReferenceResource(
-        controller.libraryResources,
+        controller.resources.libraryResources,
         path: citation?.path ?? evidence?.sourcePath,
         sourceId: citation?.sourceId,
       );
@@ -412,7 +412,9 @@ mixin AssistantWorkspace<T extends StatefulWidget> on State<T> {
         return;
       }
       if (resource == null) throw StateError('Source unavailable');
-      final document = await controller.resolveLibraryResource(resource);
+      final document = await controller.documents.resolveLibraryResource(
+        resource,
+      );
       if (!current()) return;
       if (document == null) throw StateError('Source unavailable');
       final reference = (

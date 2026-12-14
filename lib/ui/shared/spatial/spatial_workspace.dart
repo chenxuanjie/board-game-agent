@@ -135,7 +135,7 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
       _page = menu == 'home' ? null : menu;
       if (menu == 'games') _restoreLibrarySearch();
     });
-    if (menu == 'games') unawaited(c.checkForLibraryUpdatesQuick());
+    if (menu == 'games') unawaited(c.updates.checkForLibraryUpdatesQuick());
     if (menu == 'assistant') c.ensureAssistantSession();
   }
 
@@ -781,9 +781,9 @@ class _SpatialWorkspaceState extends State<SpatialWorkspace> {
           );
           if (largeText ||
               box.maxHeight < 560 ||
-              c.showGameCatalogNotice ||
+              c.catalog.showGameCatalogNotice ||
               (!c.hasGames &&
-                  c.gameCatalogLoadState == LibraryLoadState.loading)) {
+                  c.catalog.gameCatalogLoadState == LibraryLoadState.loading)) {
             return SingleChildScrollView(
               padding: EdgeInsets.all(inset),
               child: Column(

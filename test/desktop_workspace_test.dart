@@ -471,7 +471,7 @@ Future<AppController> _createController({
     speechService: SpeechService(),
     ttsService: ttsService ?? TtsService(),
   );
-  await controller.reloadGames();
+  await controller.catalog.reloadGames();
   return controller;
 }
 

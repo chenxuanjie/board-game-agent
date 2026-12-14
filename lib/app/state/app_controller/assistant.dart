@@ -18,7 +18,7 @@ extension AppAssistantController on AppController {
       _invalidateGenerationForKey(id);
       if (_aiService is AiConversationContextReset) {
         final game =
-            _games.where((game) => game.id == deleted.gameId).firstOrNull ??
+            games.where((game) => game.id == deleted.gameId).firstOrNull ??
             selectedGame;
         await (_aiService as AiConversationContextReset)
             .resetConversationContext(
@@ -142,7 +142,7 @@ extension AppAssistantController on AppController {
   /// Opens the game-scoped assistant, using an unsent workspace when needed.
   bool openGameAssistant(String gameId) {
     if (_personalMutationsBlocked) return false;
-    final GameInfo? game = _games
+    final GameInfo? game = games
         .where((GameInfo item) => item.id == gameId)
         .cast<GameInfo?>()
         .firstWhere((GameInfo? item) => item != null, orElse: () => null);
@@ -231,7 +231,7 @@ extension AppAssistantController on AppController {
     final AiConversation conversation = _conversations[normalized]!;
     if (conversation.scope == AiConversationScope.game &&
         conversation.gameId != null &&
-        _games.any((GameInfo game) => game.id == conversation.gameId)) {
+        games.any((GameInfo game) => game.id == conversation.gameId)) {
       _selectedGameId = conversation.gameId!;
     }
     if (_selectedConversationId == normalized) {
@@ -769,8 +769,8 @@ extension AppAssistantController on AppController {
           answerMode: answerMode,
           useGlobalMode: useGlobalMode,
           config: requestConfig,
-          assetSourceConfigs: _assetSourceConfigs,
-          remoteAssetService: _remoteAssetService,
+          assetSourceConfigs: connectivity.assetSourceConfigs,
+          remoteAssetService: providers.read(remoteAssetServiceProvider),
           conversationId: _providerConversationId(conversationId),
           conversationHistory: List<ChatMessage>.unmodifiable(
             messages.where((ChatMessage item) => item.id != draftId),

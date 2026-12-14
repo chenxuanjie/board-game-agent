@@ -21,7 +21,7 @@ class _LibraryConnectionsCard extends StatelessWidget {
     final SettingsKitStyle style = SettingsKitScope.of(context);
     final String cardTitle = copy.localized('资料与连接', 'Library & Connections');
     final ConnectivityState accessState =
-        controller.assetConnectivityStatus.state;
+        controller.connectivity.assetConnectivityStatus.state;
     final SettingsStatusTone accessTone = switch (accessState) {
       ConnectivityState.success => SettingsStatusTone.success,
       ConnectivityState.loading => SettingsStatusTone.info,

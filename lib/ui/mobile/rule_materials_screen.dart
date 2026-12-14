@@ -144,7 +144,7 @@ class _MobileRuleMaterialsScreenState extends State<MobileRuleMaterialsScreen> {
                   ),
                 ),
               ),
-              if (widget.controller.gameCatalogFailed &&
+              if (widget.controller.catalog.gameCatalogFailed &&
                   widget.controller.hasGames)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),

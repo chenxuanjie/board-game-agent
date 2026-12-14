@@ -81,7 +81,9 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
         controller.identityUserId == identity &&
         !controller.isSwitchingIdentityScope;
     try {
-      final document = await controller.resolveLibraryResource(resource);
+      final document = await controller.documents.resolveLibraryResource(
+        resource,
+      );
       if (!mounted || !current()) return;
       if (document == null) throw StateError('Resource unavailable');
       await DocumentViewerLauncher.open(
@@ -115,7 +117,7 @@ class _DesktopRuleSourcesPanelState extends State<_DesktopRuleSourcesPanel> {
     final copy = widget.controller.copy;
     final palette = AppPalette.of(context);
     final game = widget.game;
-    final resources = widget.controller.libraryResources
+    final resources = widget.controller.resources.libraryResources
         .where((resource) => resource.enabled && resource.canOpen)
         .toList();
     final rules = game == null

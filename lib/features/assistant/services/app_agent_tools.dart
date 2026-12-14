@@ -50,7 +50,7 @@ AgentToolDispatcher bindAppAgentTools({
   final queries = AppQueryTools(
     catalog: () =>
         controller.hasGames ||
-            controller.gameCatalogLoadState == LibraryLoadState.empty
+            controller.catalog.gameCatalogLoadState == LibraryLoadState.empty
         ? controller.games
         : null,
     rankings: () => controller.rankings.favoriteRankingHasData
@@ -274,7 +274,7 @@ AgentToolDispatcher bindAppAgentTools({
           final chunks = await retriever.retrieveForQuery(
             game: game,
             query: args['query'] as String,
-            assetSourceConfigs: controller.assetSourceConfigs,
+            assetSourceConfigs: controller.connectivity.assetSourceConfigs,
             remoteAssetService: remoteAssets,
           );
           if (!current()) return const AgentToolResult.failure('cancelled');

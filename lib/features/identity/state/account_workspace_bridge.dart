@@ -23,8 +23,6 @@ typedef WorkspacePorts = ({
   ConversationStore conversations,
   Future<void> Function(ActiveAccountScope) activate,
   VoidCallback changed,
-  void Function(Uri) selectOrigin,
-  Future<void> Function(int?) refreshLibrary,
   void Function(String?) accountChanged,
 });
 final workspacePortsProvider = Provider<WorkspacePorts?>((ref) => null);

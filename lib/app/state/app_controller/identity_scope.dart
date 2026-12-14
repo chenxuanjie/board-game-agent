@@ -22,15 +22,6 @@ extension AppIdentityScopeController on AppController {
   Future<void> _abortLegacyWork() async {
     _identityScopeEpoch++;
     ai.invalidateAiModels();
-    _cancelGameCatalogRequest();
-    _gameCatalogGeneration++;
-    _gameCatalogFuture = null;
-    _gameCatalogRequestKey = null;
-    _gameCatalogLoadState = LibraryLoadState.idle;
-    _gameCatalogFailed = _gameCatalogNoticeDismissed = false;
-    _lastLibraryUpdate = null;
-    _libraryUpdateError = null;
-    _invalidateAssetAccessStatus();
     _invalidateActiveRuns();
     // Invalidate finally blocks as well as event/delta callbacks.
     for (final state in _generationStates.values) {
@@ -87,7 +78,7 @@ extension AppIdentityScopeController on AppController {
     _gameAnswerMode = AiAnswerMode.knowledgeOnly;
     _globalAnswerMode = AiAnswerMode.knowledgeThenDirect;
     _globalUseCurrentGameKnowledge = false;
-    _selectedGameId = _games.firstOrNull?.id ?? 'puerto-rico';
+    _selectedGameId = games.firstOrNull?.id ?? 'puerto-rico';
     _preferencesService = scope.preferences;
     _historyStorage = BoardHistoryStorage(scope.conversationStore);
     _bindGameProviders();

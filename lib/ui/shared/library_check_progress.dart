@@ -1,3 +1,8 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'workspace_consumer.dart';
+import '../../features/settings/state/app_settings_provider.dart';
+import '../../features/games/state/catalog_provider.dart';
+import '../../features/library/state/library_updates_provider.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../app/state/app_controller.dart';
@@ -9,16 +14,20 @@ class LibraryCheckProgress extends StatelessWidget {
   final AppController controller;
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: controller,
-    builder: (context, _) {
-      final checking = controller.checkingLibraryUpdate;
+  Widget build(BuildContext context) => WorkspaceConsumer(
+    container: controller.providers,
+    builder: (context, ref, _) {
+      final updates = ref.watch(libraryUpdatesProvider);
+      final checking = updates.checking;
       final failed =
           !checking &&
-          !controller.gameCatalogFailed &&
-          controller.libraryAccessAllowed &&
-          controller.libraryUpdateError != null;
-      final copy = controller.copy;
+          !ref.watch(catalogProvider.select((s) => s.failed)) &&
+          controller.documents.libraryAccessAllowed &&
+          updates.error != null;
+      final hasGames = ref.watch(
+        catalogProvider.select((s) => s.games.isNotEmpty),
+      );
+      final copy = ref.watch(appCopyProvider);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -38,8 +47,8 @@ class LibraryCheckProgress extends StatelessWidget {
                   Expanded(
                     child: Text(
                       copy.localized(
-                        controller.hasGames ? '检查未完成，已有资料仍可浏览' : '资料检查未完成',
-                        controller.hasGames
+                        hasGames ? '检查未完成，已有资料仍可浏览' : '资料检查未完成',
+                        hasGames
                             ? 'Check incomplete. Saved games are still available.'
                             : 'Library check incomplete.',
                       ),
@@ -48,8 +57,9 @@ class LibraryCheckProgress extends StatelessWidget {
                   ),
                   TextButton(
                     key: const ValueKey('library-check-progress-retry'),
-                    onPressed: () =>
-                        unawaited(controller.checkForLibraryUpdatesQuick()),
+                    onPressed: () => unawaited(
+                      controller.updates.checkForLibraryUpdatesQuick(),
+                    ),
                     child: Text(copy.localized('重试', 'Retry')),
                   ),
                 ],

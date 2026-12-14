@@ -11,15 +11,13 @@ import '../services/remote_game_vote_store.dart';
 import '../services/national_day_list_controller.dart';
 import '../services/game_favorite_ranker.dart';
 import '../../settings/state/app_settings_provider.dart';
-import 'catalog_snapshot_provider.dart';
+import 'catalog_provider.dart';
 import 'favorites_provider.dart';
 
 typedef RankingHooks = ({
   GameVoteService? guestVotes,
   RemoteGameVoteStore? Function()? remote,
   String? Function()? remoteScope,
-  bool Function() catalogFailed,
-  Future<void> Function() retryCatalog,
   VoidCallback changed,
 });
 final rankingHooksProvider = Provider<RankingHooks?>((ref) => null);
@@ -261,8 +259,8 @@ final class Rankings implements ScopedWorkParticipant {
   /// A page retry repairs missing catalog data, a failed aggregate read and
   /// the public subscription without making the user choose separate lanes.
   Future<void> refreshFavoriteRankingPage() async {
-    if (!hasGames || hooks?.catalogFailed() == true) {
-      await hooks?.retryCatalog();
+    if (!hasGames || ref.read(catalogProvider).failed) {
+      await ref.read(catalogProvider.notifier).retryGameCatalog();
     }
     if (_switchingIdentityScope) return;
     await refreshFavoriteRankings();

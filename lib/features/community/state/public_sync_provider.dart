@@ -4,6 +4,7 @@ import '../../identity/state/service_connection_provider.dart';
 import '../../settings/services/public_release_monitor.dart';
 import '../services/board_public_sync.dart';
 import 'game_comments_provider.dart';
+import '../../library/state/library_updates_provider.dart';
 
 final publicReleaseMonitorProvider =
     NotifierProvider<ReleaseMonitorBinding, PublicReleaseMonitor?>(
@@ -29,19 +30,16 @@ final class PublicSync extends Notifier<String?> {
   bool _foreground = true;
   PublicSyncFactory? _factory;
   AppJsonClient? _client;
-  Future<void> Function(int?)? _refreshLibrary;
   Future<void> Function()? _refreshStatistics;
   Future<void>? _starting;
   String? get error => state;
   Future<void> connect({
     required AppJsonClient client,
     required PublicSyncFactory factory,
-    required Future<void> Function(int?) refreshLibrary,
     required Future<void> Function() refreshStatistics,
   }) {
     _factory = factory;
     _client = client;
-    _refreshLibrary = refreshLibrary;
     _refreshStatistics = refreshStatistics;
     return retry();
   }
@@ -72,7 +70,9 @@ final class PublicSync extends Notifier<String?> {
           }
           await Future.wait<void>([
             if (publications.isEmpty || revision != null)
-              _refreshLibrary!(revision),
+              ref
+                  .read(libraryUpdatesProvider.notifier)
+                  .refreshPublishedLibrary(knownRevision: revision),
             if (ref.read(publicReleaseMonitorProvider) case final monitor?)
               monitor.refresh(client.origin, publications),
           ]);
@@ -144,7 +144,6 @@ final class PublicSync extends Notifier<String?> {
     _sync = null;
     _client = null;
     _starting = null;
-    _refreshLibrary = null;
     _refreshStatistics = null;
     if (ref.mounted) state = null;
     await sync?.close().catchError((Object _) {});

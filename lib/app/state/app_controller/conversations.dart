@@ -60,7 +60,7 @@ extension AppConversationController on AppController {
     ).firstMatch(activity.message);
     final String? gameTitle = titleMatch?.group(1)?.trim();
     if (gameTitle != null && gameTitle.isNotEmpty) {
-      for (final GameInfo game in _games) {
+      for (final GameInfo game in games) {
         if (game.title.trim() == gameTitle ||
             game.title.toLowerCase().contains(gameTitle.toLowerCase()) ||
             gameTitle.toLowerCase().contains(game.title.toLowerCase())) {
@@ -108,7 +108,7 @@ extension AppConversationController on AppController {
   }) {
     final GameInfo game = gameId == null
         ? selectedGame
-        : _games.firstWhere(
+        : games.firstWhere(
             (GameInfo item) => item.id == gameId,
             orElse: () => selectedGame,
           );
@@ -178,7 +178,7 @@ extension AppConversationController on AppController {
       if (gameId == null) {
         continue;
       }
-      final GameInfo? game = _games
+      final GameInfo? game = games
           .where((GameInfo item) => item.id == gameId)
           .cast<GameInfo?>()
           .firstWhere((GameInfo? item) => item != null, orElse: () => null);
@@ -268,8 +268,7 @@ extension AppConversationController on AppController {
   GameInfo get assistantGame {
     final id = _conversations[_selectedConversationId]?.gameId;
     if (id == null) return selectedGame;
-    return _games.where((game) => game.id == id).firstOrNull ??
-        GameInfo.empty();
+    return games.where((game) => game.id == id).firstOrNull ?? GameInfo.empty();
   }
 
   String _conversationIdForContext({required bool useGlobalMode}) {
@@ -297,7 +296,7 @@ extension AppConversationController on AppController {
   bool _isConversationAvailable(AiConversation conversation) {
     return conversation.isGlobal ||
         (conversation.gameId != null &&
-            _games.any((GameInfo game) => game.id == conversation.gameId));
+            games.any((GameInfo game) => game.id == conversation.gameId));
   }
 
   void _trimConversationMessages(List<ChatMessage> messages) {
@@ -620,7 +619,7 @@ extension AppConversationController on AppController {
     final bool global = id == _globalConversationKey;
     final GameInfo? game = global
         ? null
-        : _games
+        : games
               .where(
                 (GameInfo item) => _conversationKeyForGameId(item.id) == id,
               )
@@ -659,8 +658,9 @@ extension AppConversationController on AppController {
       final AiConversation conversation = _conversations[preferred]!;
       if (conversation.isGlobal ||
           (conversation.gameId != null &&
-              ((!hasGames && _gameCatalogLoadState != LibraryLoadState.empty) ||
-                  _games.any(
+              ((!hasGames &&
+                      catalog.gameCatalogLoadState != LibraryLoadState.empty) ||
+                  games.any(
                     (GameInfo game) => game.id == conversation.gameId,
                   )))) {
         if (syncSelectedGame &&

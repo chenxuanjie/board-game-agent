@@ -46,7 +46,7 @@ void main() {
       await tempDirectory.delete(recursive: true);
     });
 
-    await controller.reloadGames();
+    await controller.catalog.reloadGames();
     final DesktopLibraryResource resource = DesktopLibraryResource(
       id: 'seven-wonders-rulebook',
       gameSlug: 'seven_wonders_duel',
@@ -59,17 +59,19 @@ void main() {
       isRemote: true,
     );
 
-    final String? chinesePath = await controller.downloadLibraryResource(
-      resource: resource,
-      directoryPath: tempDirectory.path,
-    );
+    final String? chinesePath = await controller.resources
+        .downloadLibraryResource(
+          resource: resource,
+          directoryPath: tempDirectory.path,
+        );
     expect(chinesePath, endsWith('七大奇迹 对决 · 规则书.pdf'));
 
     await controller.settings.setLanguage(AppLanguage.en);
-    final String? englishPath = await controller.downloadLibraryResource(
-      resource: resource,
-      directoryPath: tempDirectory.path,
-    );
+    final String? englishPath = await controller.resources
+        .downloadLibraryResource(
+          resource: resource,
+          directoryPath: tempDirectory.path,
+        );
     expect(englishPath, endsWith('7 Wonders Duel · Rulebook.pdf'));
   });
 }

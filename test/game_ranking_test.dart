@@ -84,7 +84,7 @@ void main() {
       final prefs = _Preferences()
         ..favorites = [_record('a'), _record('b'), _record('a')];
       final app = _app(prefs);
-      await app.reloadGames();
+      await app.catalog.reloadGames();
       await app.rankings.refreshFavoriteRankings();
       expect(app.rankings.favoriteRankings.map((row) => row.favoriteCount), [
         1,
@@ -94,7 +94,7 @@ void main() {
       expect(prefs.favorites.first.createdAt, _record('a').createdAt);
       final cached = GameVoteCache.decode(prefs.cache!, namespace: _namespace);
       final restarted = _app(prefs);
-      await restarted.reloadGames();
+      await restarted.catalog.reloadGames();
       await restarted.rankings.refreshFavoriteRankings();
       expect(restarted.rankings.favoriteStatistics.count('a'), 1);
       expect(await restarted.favorites.toggleFavorite(_game('a')), isTrue);
@@ -373,7 +373,7 @@ void main() {
       final app = _app(
         _Preferences()..favorites = [_record('a'), _record('b')],
       );
-      await app.reloadGames();
+      await app.catalog.reloadGames();
       await app.rankings.refreshFavoriteRankings();
       GameInfo? opened;
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -418,7 +418,7 @@ void main() {
         cloud: cloud,
         manifests: FixtureGameManifestService(),
       );
-      await tester.runAsync(app.reloadGames);
+      await tester.runAsync(app.catalog.reloadGames);
       final games = app.games.take(7).toList();
       const counts = [128, 96, 74, 58, 46, 38, 32];
       for (var voter = 1; voter <= 128; voter++) {
@@ -497,7 +497,7 @@ void main() {
         addTearDown(() => tester.binding.setSurfaceSize(null));
         final prefs = _Preferences()..failRead = true;
         final app = _app(prefs);
-        await app.reloadGames();
+        await app.catalog.reloadGames();
         await tester.pumpWidget(
           MaterialApp(
             theme: AppTheme.buildTheme(app.palette),
@@ -540,7 +540,7 @@ void main() {
         addTearDown(() => tester.binding.setSurfaceSize(null));
         final manifests = _Manifests()..fail = true;
         final app = _app(_Preferences(), manifests: manifests);
-        await app.retryGameCatalog();
+        await app.catalog.retryGameCatalog();
         await tester.pumpWidget(
           MaterialApp(
             theme: AppTheme.buildTheme(app.palette),
@@ -570,7 +570,7 @@ void main() {
     (tester) async {
       final cloud = _Cloud()..ballots['one'] = _ballot(_otherId, ['a']);
       final app = _app(_Preferences(), cloud: cloud);
-      await app.reloadGames();
+      await app.catalog.reloadGames();
       await app.rankings.refreshFavoriteRankings();
       cloud.fail = true;
       await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -612,7 +612,7 @@ void main() {
           ++reconnects;
         },
       );
-      await app.reloadGames();
+      await app.catalog.reloadGames();
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
@@ -638,7 +638,7 @@ void main() {
     tester,
   ) async {
     final app = _app(_Preferences());
-    await app.reloadGames();
+    await app.catalog.reloadGames();
     await app.rankings.refreshFavoriteRankings();
     addTearDown(() => tester.binding.setSurfaceSize(null));
     for (final palette in [
@@ -675,7 +675,7 @@ void main() {
       ..ballots['one'] = _ballot(_otherId, ['a', 'b'])
       ..ballots['two'] = _ballot('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', ['a']);
     final app = _app(_Preferences(), cloud: cloud);
-    await app.reloadGames();
+    await app.catalog.reloadGames();
     await app.rankings.refreshFavoriteRankings();
     await tester.binding.setSurfaceSize(const Size(1280, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -711,7 +711,7 @@ void main() {
     'desktop ranking navigation works while sidebar keeps its existing entries',
     (tester) async {
       final app = _app(_Preferences()..favorites = [_record('a')]);
-      await app.reloadGames();
+      await app.catalog.reloadGames();
       await app.rankings.refreshFavoriteRankings();
       await tester.binding.setSurfaceSize(const Size(1280, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));

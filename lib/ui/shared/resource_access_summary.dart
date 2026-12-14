@@ -54,9 +54,8 @@ class ResourceAccessSummary extends StatelessWidget {
       builder: (context) => AnimatedBuilder(
         animation: controller,
         builder: (context, _) {
-          final checking = controller.assetSourceStatuses.values.any(
-            (s) => s.isLoading,
-          );
+          final checking = controller.connectivity.assetSourceStatuses.values
+              .any((s) => s.isLoading);
           return AlertDialog(
             title: Text(
               controller.copy.localized('应用服务', 'Application service'),
@@ -79,8 +78,8 @@ class ResourceAccessSummary extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
                     ResourceSourceList(
-                      sources: controller.assetSourceConfigs,
-                      statuses: controller.assetSourceStatuses,
+                      sources: controller.connectivity.assetSourceConfigs,
+                      statuses: controller.connectivity.assetSourceStatuses,
                       copy: controller.copy,
                       checking: checking,
                       showDetails: true,
@@ -113,7 +112,7 @@ class ResourceAccessSummary extends StatelessWidget {
     BuildContext context,
     AppController controller,
   ) {
-    final state = controller.assetConnectivityStatus.state;
+    final state = controller.connectivity.assetConnectivityStatus.state;
     final palette = AppPalette.of(context);
     final color = switch (state) {
       ConnectivityState.success => palette.success,
@@ -159,8 +158,8 @@ class ResourceAccessSummary extends StatelessWidget {
     builder: (context, _) {
       final checking =
           refreshing ||
-          controller.assetConnectivityStatus.isLoading ||
-          controller.assetSourceStatuses.values.any(
+          controller.connectivity.assetConnectivityStatus.isLoading ||
+          controller.connectivity.assetSourceStatuses.values.any(
             (status) => status.isLoading,
           );
       return ListTile(

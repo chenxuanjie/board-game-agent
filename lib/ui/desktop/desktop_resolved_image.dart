@@ -1,3 +1,5 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../features/library/state/library_resources_provider.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
@@ -8,7 +10,7 @@ import '../shared/image_reveal.dart';
 import '../../app/state/app_controller.dart';
 import '../../core/theme/app_palette.dart';
 
-/// Resolves a logical asset path through the controller's remote/cache layer.
+/// Resolves a logical asset path through the current library cache.
 ///
 /// Native workspaces use the verified file cache; Web uses public same-origin
 /// resource URLs. Both resolve through the current SQL publication.
@@ -36,22 +38,29 @@ class DesktopResolvedImage extends StatefulWidget {
 
 class _DesktopResolvedImageState extends State<DesktopResolvedImage> {
   late Future<String?> _pathFuture;
-  int _revision = 0;
+  late ProviderSubscription<int> _revision;
+  void _listenForRevisions() {
+    _revision = widget.controller.providers.listen(
+      libraryResourcesProvider.select((s) => s.revision),
+      (_, _) => _refreshContent(),
+    );
+  }
+
   void _refreshContent() {
-    final next = widget.controller.libraryContentRevision;
-    if (next == _revision) return;
-    _revision = next;
     setState(
-      () => _pathFuture = widget.controller.resolveImagePath(widget.assetPath),
+      () => _pathFuture = widget.controller.resources.resolveImagePath(
+        widget.assetPath,
+      ),
     );
   }
 
   @override
   void initState() {
     super.initState();
-    _revision = widget.controller.libraryContentRevision;
-    widget.controller.addListener(_refreshContent);
-    _pathFuture = widget.controller.resolveImagePath(widget.assetPath);
+    _listenForRevisions();
+    _pathFuture = widget.controller.resources.resolveImagePath(
+      widget.assetPath,
+    );
   }
 
   @override
@@ -60,17 +69,18 @@ class _DesktopResolvedImageState extends State<DesktopResolvedImage> {
     if (oldWidget.controller != widget.controller ||
         oldWidget.assetPath != widget.assetPath) {
       if (oldWidget.controller != widget.controller) {
-        oldWidget.controller.removeListener(_refreshContent);
-        widget.controller.addListener(_refreshContent);
+        _revision.close();
+        _listenForRevisions();
       }
-      _revision = widget.controller.libraryContentRevision;
-      _pathFuture = widget.controller.resolveImagePath(widget.assetPath);
+      _pathFuture = widget.controller.resources.resolveImagePath(
+        widget.assetPath,
+      );
     }
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_refreshContent);
+    _revision.close();
     super.dispose();
   }
 

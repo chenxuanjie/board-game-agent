@@ -1,3 +1,4 @@
+import '../../settings/state/app_settings_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/state/workspace_lifecycle.dart';
@@ -78,6 +79,25 @@ final class Activities extends Notifier<ActivitiesState>
   }
 
   static const int _maxActivities = 50;
+
+  void recordAppUpdate({required String version, required int build}) {
+    final copy = ref.read(appCopyProvider);
+    final message = copy.localized(
+      '版本 $version（$build）已发布，点击查看并更新。',
+      'Version $version ($build) is available. Open to review and update.',
+    );
+    if (activities.any(
+      (item) =>
+          item.kind == AppActivityKind.appUpdate && item.message == message,
+    )) {
+      return;
+    }
+    record(
+      kind: AppActivityKind.appUpdate,
+      title: copy.localized('发现新版本', 'Update available'),
+      message: message,
+    );
+  }
 
   void record({
     required AppActivityKind kind,

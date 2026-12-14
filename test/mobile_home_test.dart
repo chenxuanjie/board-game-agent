@@ -143,7 +143,7 @@ void main() {
       final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
       var opened = false;
-      controller.recordAppUpdate(version: '9.0.0', build: 900);
+      controller.activityLog.recordAppUpdate(version: '9.0.0', build: 900);
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.buildTheme(controller.palette),
@@ -211,7 +211,7 @@ void main() {
       final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      controller.recordAppUpdate(version: '9.0.0', build: 900);
+      controller.activityLog.recordAppUpdate(version: '9.0.0', build: 900);
       await tester.binding.setSurfaceSize(Size(width, 844));
       await tester.pumpWidget(
         MaterialApp(
@@ -243,7 +243,7 @@ void main() {
       final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
       addTearDown(rootBundle.clear);
-      await tester.runAsync(controller.reloadGames);
+      await tester.runAsync(controller.catalog.reloadGames);
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
@@ -346,7 +346,7 @@ void main() {
       assets: _CachedImageAssetService(),
     );
     addTearDown(controller.dispose);
-    await controller.reloadGames();
+    await controller.catalog.reloadGames();
     final squareGame = controller.games.firstWhere(
       (game) => game.id == 'exploding-kittens',
     );
@@ -889,7 +889,7 @@ void main() {
     final controller = _controller(ttsService: UnavailableTts());
     addTearDown(controller.dispose);
     rootBundle.clear();
-    await tester.runAsync(controller.reloadGames);
+    await tester.runAsync(controller.catalog.reloadGames);
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
@@ -937,7 +937,7 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final controller = _controller(ttsService: UnavailableTts());
     addTearDown(controller.dispose);
-    await tester.runAsync(controller.reloadGames);
+    await tester.runAsync(controller.catalog.reloadGames);
     final game = controller.games.firstWhere(
       (game) => game.id == 'exploding-kittens',
     );
@@ -967,7 +967,7 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final controller = _controller(ttsService: UnavailableTts());
     addTearDown(controller.dispose);
-    await tester.runAsync(controller.reloadGames);
+    await tester.runAsync(controller.catalog.reloadGames);
     final game = controller.games.firstWhere(
       (game) => {game.coverAssetPath, ...game.galleryAssetPaths}.length > 1,
     );
@@ -1007,7 +1007,7 @@ void main() {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
-      await tester.runAsync(controller.reloadGames);
+      await tester.runAsync(controller.catalog.reloadGames);
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
@@ -1061,7 +1061,7 @@ void main() {
       final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
       rootBundle.clear();
-      await tester.runAsync(controller.reloadGames);
+      await tester.runAsync(controller.catalog.reloadGames);
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
@@ -1110,7 +1110,7 @@ void main() {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
-      await tester.runAsync(controller.reloadGames);
+      await tester.runAsync(controller.catalog.reloadGames);
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -1201,7 +1201,7 @@ void main() {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final controller = _controller(ttsService: UnavailableTts());
       addTearDown(controller.dispose);
-      await tester.runAsync(controller.reloadGames);
+      await tester.runAsync(controller.catalog.reloadGames);
       await controller.settings.setColorScheme(ColorSchemeOption.warmwoodStudy);
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));

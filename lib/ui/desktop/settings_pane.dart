@@ -221,7 +221,7 @@ class _DesktopSettingsPaneState extends State<DesktopSettingsPane> {
       _failure = null;
     });
     try {
-      await widget.controller.refreshAssetAccessStatus();
+      await widget.controller.connectivity.refreshAssetAccessStatus();
     } catch (_) {
       if (mounted) {
         setState(

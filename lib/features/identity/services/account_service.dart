@@ -117,9 +117,6 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> initialize() async {
     if (_initializing || _disposed) return;
     if (auth.connected) {
-      if (connection.configuration case final config?) {
-        providers.read(workspacePortsProvider)?.selectOrigin(config.origin);
-      }
       await restore();
       return;
     }
@@ -144,7 +141,6 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _connect({bool restoreSession = true}) async {
     final config = connection.configuration!;
-    providers.read(workspacePortsProvider)?.selectOrigin(config.origin);
     final client = _bridge.client = AppJsonClient(
       config.origin,
       applicationId: ServiceConfiguration.applicationId,
@@ -169,9 +165,6 @@ final class AccountService extends ChangeNotifier with WidgetsBindingObserver {
       publicSync.connect(
         client: client,
         factory: _publicSyncFactory,
-        refreshLibrary: (revision) =>
-            providers.read(workspacePortsProvider)?.refreshLibrary(revision) ??
-            Future<void>.value(),
         refreshStatistics: _bridge.refreshStatistics,
       ),
     );

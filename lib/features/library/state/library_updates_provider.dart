@@ -1,0 +1,222 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:app_core/canonical_json.dart' show canonicalJson;
+import '../../../core/models/app_activity.dart';
+import '../../games/state/catalog_provider.dart';
+import '../../settings/state/app_settings_provider.dart';
+import '../models/remote_library_update.dart';
+import 'library_source_provider.dart';
+import 'library_resources_provider.dart';
+
+typedef LibraryUpdatesState = ({
+  RemoteLibraryUpdate? last,
+  String? error,
+  bool checking,
+  bool promptSuspended,
+});
+final libraryUpdatesProvider =
+    NotifierProvider<LibraryUpdates, LibraryUpdatesState>(LibraryUpdates.new);
+
+final class LibraryUpdates extends Notifier<LibraryUpdatesState> {
+  late LibrarySource _source;
+  Future<void>? _pending;
+  int? _requestedRevision;
+  bool _fullRequested = false;
+  bool _checkingFull = false;
+  int _appUpdateInteractions = 0;
+  bool initialFullPending = true;
+  @override
+  LibraryUpdatesState build() {
+    _source = ref.watch(librarySourceProvider);
+    _pending = null;
+    _requestedRevision = null;
+    _fullRequested = _checkingFull = false;
+    initialFullPending = true;
+    return (
+      last: null,
+      error: null,
+      checking: false,
+      promptSuspended: appUpdateInProgress,
+    );
+  }
+
+  void _publish({RemoteLibraryUpdate? update, String? error}) {
+    state = (
+      last: update ?? state.last,
+      error: error,
+      checking: _pending != null,
+      promptSuspended: appUpdateInProgress,
+    );
+  }
+
+  RemoteLibraryUpdate? get lastLibraryUpdate => state.last;
+  String? get libraryUpdateError => state.error;
+  bool get checkingLibraryUpdate => state.checking;
+  bool _current(LibrarySource source) =>
+      ref.mounted && identical(source, _source);
+  Future<void> checkForLibraryUpdates({int? knownRevision}) =>
+      _startLibraryCheck(complete: true, knownRevision: knownRevision);
+
+  Future<void> checkForLibraryUpdatesQuick({int? knownRevision}) =>
+      _startLibraryCheck(complete: false, knownRevision: knownRevision);
+
+  /// Acknowledge only a publication applied to the same public origin.
+  Future<void> refreshPublishedLibrary({int? knownRevision}) async {
+    final source = _source;
+    await checkForLibraryUpdatesQuick(knownRevision: knownRevision);
+    if (!_current(source) ||
+        state.error != null ||
+        (knownRevision != null &&
+            (ref.read(catalogProvider).publishedRevision ?? -1) <
+                knownRevision)) {
+      throw StateError('Published library refresh incomplete');
+    }
+  }
+
+  Future<void> _startLibraryCheck({
+    required bool complete,
+    int? knownRevision,
+  }) {
+    if (!_source.remote.accessAllowed) {
+      _publish(
+        error: ref
+            .read(appCopyProvider)
+            .localized('请先配置应用服务地址', 'Configure the application service first'),
+      );
+      return Future.value();
+    }
+    if (complete && !_checkingFull) _fullRequested = true;
+    if (knownRevision != null && knownRevision > (_requestedRevision ?? -1)) {
+      _requestedRevision = knownRevision;
+    }
+    if (_pending != null) return _pending!;
+    final source = _source;
+    final done = Completer<void>();
+    _pending = done.future;
+    _publish();
+    unawaited(() async {
+      try {
+        do {
+          final requested = _requestedRevision;
+          _requestedRevision = null;
+          _checkingFull = _fullRequested;
+          _fullRequested = false;
+          await _runLibraryCheck(
+            source,
+            complete: _checkingFull,
+            knownRevision: requested,
+          );
+        } while (_current(source) &&
+            (_fullRequested || _requestedRevision != null));
+      } finally {
+        if (_current(source) && identical(_pending, done.future)) {
+          _checkingFull = false;
+          _pending = null;
+          _publish(error: state.error);
+        }
+        done.complete();
+      }
+    }());
+    return done.future;
+  }
+
+  Future<void> _runLibraryCheck(
+    LibrarySource source, {
+    required bool complete,
+    int? knownRevision,
+  }) async {
+    final record = ref.read(libraryActivityProvider)();
+    final copy = ref.read(appCopyProvider);
+    _publish();
+    try {
+      final before = source.remote.catalog;
+      final changed = await source.remote.refreshCatalog(
+        knownRevision: knownRevision,
+      );
+      if (!_current(source)) return;
+      final catalog = ref.read(catalogProvider.notifier);
+      if (changed ||
+          ref.read(catalogProvider).publishedRevision !=
+              source.remote.catalog?.revision ||
+          catalog.gameCatalogFailed ||
+          catalog.gameCatalogLoadState == LibraryLoadState.idle) {
+        final resources = ref.read(libraryResourcesProvider.notifier);
+        if (changed) resources.invalidateContent();
+        await catalog.reloadGames();
+        if (!_current(source)) return;
+        final next = source.remote.catalog;
+        if (before != null &&
+            next != null &&
+            before.revision != next.revision) {
+          final ids = {...before.editions.keys, ...next.editions.keys}
+              .where(
+                (id) =>
+                    canonicalJson(before.editions[id]) !=
+                    canonicalJson(next.editions[id]),
+              )
+              .toList();
+          final titles = {
+            for (final game in before.games)
+              game.id: game.toGameInfo(ref.read(appLanguageProvider)).title,
+            for (final game in ref.read(catalogSnapshotProvider))
+              game.id: game.title,
+          };
+          _publish(
+            update: RemoteLibraryUpdate(
+              changedPaths: [for (final id in ids) 'editions/$id'],
+              changedGameTitles: [for (final id in ids) titles[id] ?? id],
+              changes: [
+                for (final id in ids)
+                  RemoteLibraryChange(
+                    path: 'editions/$id',
+                    title: titles[id] ?? id,
+                    kind: next.editions[id] == null
+                        ? RemoteLibraryChangeKind.disabled
+                        : before.editions[id] == null
+                        ? RemoteLibraryChangeKind.added
+                        : RemoteLibraryChangeKind.modified,
+                  ),
+              ],
+            ),
+          );
+
+          record(
+            kind: AppActivityKind.libraryUpdate,
+            title: copy.localized('资料已更新', 'Library updated'),
+            message: copy.localized(
+              '已同步 ${ids.length} 个桌游的资料，版本 ${next.revision}。',
+              'Updated ${ids.length} games to library revision ${next.revision}.',
+            ),
+          );
+        }
+      }
+      if (complete && _current(source)) initialFullPending = false;
+    } catch (_) {
+      if (_current(source)) {
+        _publish(
+          error: copy.localized(
+            '无法检查资料更新，请检查连接后重试。',
+            'Could not check for updates. Check your connection and retry.',
+          ),
+        );
+      }
+    }
+  }
+
+  bool get appUpdateInProgress => _appUpdateInteractions > 0;
+
+  /// Holds unsolicited library prompts while an app update is being reviewed,
+  /// downloaded or installed. Releasing does not consume the pending update.
+  VoidCallback suspendLibraryUpdatePrompts() {
+    _appUpdateInteractions++;
+    if (ref.mounted) _publish(error: state.error);
+    var released = false;
+    return () {
+      if (released) return;
+      released = true;
+      _appUpdateInteractions--;
+      if (ref.mounted) _publish(error: state.error);
+    };
+  }
+}

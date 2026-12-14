@@ -466,8 +466,6 @@ class _Controller extends AppController {
        );
   @override
   Future<void> initialize() => settings.setCheckForUpdates(false);
-  @override
-  Future<void> reloadGames() async {}
 }
 
 class _ProbeRemote extends RemoteAssetService {

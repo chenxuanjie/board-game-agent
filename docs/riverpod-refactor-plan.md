@@ -11,7 +11,7 @@
 1. [重构背景与不可违背红线](#constraints)
 2. [Phase 0 基线](#phase-0-done) 与 [Phase 0.5 工作区保护](#phase-05)
 3. [目标架构全景与 `codex/android-tv` 盘点](#target-architecture)
-4. [Phase 1、2 实施记录与 Phase 3 – 6 路线](#phases)
+4. [Phase 1 – 3 实施记录与 Phase 4 – 6 路线](#phases)
 5. [给接手 AI 的执行规范与高危坑位速查](#handoff-guide)
 
 ---
@@ -144,7 +144,7 @@ flowchart TD
 ---
 
 <a id="phases"></a>
-## 4. Phase 1、2 实施记录与 Phase 3 – 6 路线
+## 4. Phase 1 – 3 实施记录与 Phase 4 – 6 路线
 
 各阶段完成后执行 `dart format`、`flutter analyze`、专项回归和全量 `flutter test --no-pub`。检查通过后按用户授权独立提交，不把下个阶段的修改混入当前基线。
 
@@ -188,12 +188,12 @@ flutter test --no-pub test/workspace_lifecycle_coordinator_test.dart test/identi
 <a id="phase-2"></a>
 ### Phase 2  账号工作区、个人数据与排行（2A、2B 已完成）
 
-2026-12-14 从 `e53eb72` 继续。下一步为 [Phase 3](#phase-3)。表中“迁出源”指本轮改造前的位置。
+2026-12-14 从 `e53eb72` 继续，本阶段提交为 `17b4714`。后续迁移见 [Phase 3](#phase-3)。表中“迁出源”指本轮改造前的位置。
 
 - **工作区交接**　认证会话发布目标账号与数据集。`AccountWorkspaceBridge` 对请求排序，处理安装锁和过期请求。`workspaceTransitionProvider` 通过 `switchScope` 排空旧写入、打开个人库、绑定偏好和会话存储并恢复新域。同账号换数据集也需更换工作区。
 - **生命周期**　[PersonalProjection](../lib/app/state/personal_projection.dart) 按 `activeAccountScopeProvider` 绑定个人域，注册和注销工作区参与者。PowerSync 回刷先读取各域快照，协调器核对代际后统一发布。切号或切换失败期间，两类推荐均隐藏上个工作区的数据。
-- **过渡边界**　`AccountService` 使用共享容器，保留应用生命周期、连接装配与 `AccountScope` 通知，不再接收 `AppController`。`workspacePortsProvider` 注入存储和未迁出业务的回调。`identity_scope.dart` 仍负责旧目录请求的取消与 AI 会话交接。已删除旧 `collections.dart`、`gallery.dart` 和 `rankings.dart`。旧页面暂通过控制器获取当前 Provider 引用，`main.dart` 的 AI 工具与资源服务仍通过回调读取账号信息，分别随 Phase 4 和 Phase 3 迁移。Phase 5 清退壳层。
-- **目录衔接**　[catalogSnapshotProvider](../lib/features/games/state/catalog_snapshot_provider.dart) 发布已校验的只读目录，供推荐与排行使用。Phase 3 迁移目录恢复、重试、取消和选中项时一并收口，避免维护两份目录。
+- **过渡边界**　`AccountService` 使用共享容器，保留应用生命周期、连接装配与 `AccountScope` 通知，不再接收 `AppController`。`workspacePortsProvider` 注入存储和未迁出业务的回调。本阶段结束时，`identity_scope.dart` 还负责旧目录请求的取消与 AI 会话交接。已删除旧 `collections.dart`、`gallery.dart` 和 `rankings.dart`。旧页面暂通过控制器获取当前 Provider 引用，`main.dart` 的 AI 工具与资源服务仍通过回调读取账号信息，分别随 Phase 4 和 Phase 3 迁移。Phase 5 清退壳层。
+- **目录衔接**　[catalogSnapshotProvider](../lib/features/games/state/catalog_provider.dart) 供推荐与排行使用。Phase 3 已将它改为 `catalogProvider` 的只读投影。
 
 #### 2A. 认证、工作区与同步
 
@@ -225,29 +225,39 @@ flutter test --no-pub test/workspace_lifecycle_coordinator_test.dart test/identi
 ---
 
 <a id="phase-3"></a>
-### Phase 3：公开目录、资料库与资产服务域剥离
+### Phase 3  公开目录、资料库与资源服务（已完成）
 
-**目标**：彻底清空 `AppController` 中所有公开内容与资源检查状态（约 1,350 行），使公开目录与规则资料明确归属 `serviceConnectionProvider`（Scope 1），游客与登录用户天然共享同一公开管线。
+2026-12-14 从 `17b4714` 继续。下一步为 [Phase 4](#phase-4)。下列迁出源均指原 `lib/app/state/app_controller/` 下的文件。
 
-| 目标模块 | 迁出源 | 核心 Provider 与职责 |
+| 当前实现 | 迁出源 | 职责 |
 | --- | --- | --- |
-| `lib/features/games/state/catalog_provider.dart` | `app_controller/catalog.dart`（128L）+ `_games`、`_selectedGameId` | `catalogProvider`（目录恢复、代际取消、失败提示 dismiss 与重试）+ `selectedGameIdProvider` / `selectedGameProvider`（UI 选中游戏与目录数据分离）。 |
-| `lib/features/library/state/library_resources_provider.dart` | `app_controller/library.dart`（569L） | `remoteAssetServiceProvider`、`libraryResourcesProvider`（桌面/移动资源索引、多语言本地化排序、首页封面预热进度、资源下载与缓存路径映射）。 |
-| `lib/features/library/state/library_updates_provider.dart` | `app_controller/library_updates.dart`（234L） | `libraryUpdatesProvider`（快速/完整检查合并、公开发布水位刷新 `refreshPublishedLibrary`、更新弹窗抑制计数 `suspendLibraryUpdatePrompts`）。 |
-| `lib/features/library/state/document_resolver_provider.dart` | `app_controller/documents.dart`（306L） | 规则文档/PDF/Markdown 解析、按需下载缓存与高亮定位入口。 |
-| `lib/features/library/state/service_connectivity_provider.dart` | `app_controller/service_status.dart`（资产源检测与综合刷新部分） | 资源源连通性状态聚合与代际中止。 |
+| [library_source_provider.dart](../lib/features/library/state/library_source_provider.dart) | 应用入口与控制器中的服务地址和资源配置 | `remoteAssetServiceProvider` 按 `serviceConnectionProvider` 的 origin 创建匿名传输并负责释放。`librarySourceProvider` 提供对应资源入口。 |
+| [catalog_provider.dart](../lib/features/games/state/catalog_provider.dart) | `catalog.dart`、`documents.dart` 和控制器中的游戏列表与选中项 | `catalogProvider` 恢复快照、合并同语言同版本的请求、取消旧请求、保留失败前的可用目录。`selectedGameIdProvider` 与 `selectedGameProvider` 单独管理选中项。 |
+| [library_resources_provider.dart](../lib/features/library/state/library_resources_provider.dart) | `library.dart` 和 `documents.dart` | `libraryResourcesProvider` 从目录元数据生成本地化资料索引，管理封面预热、路径缓存和桌面下载。索引刷新不下载正文。 |
+| [library_updates_provider.dart](../lib/features/library/state/library_updates_provider.dart) | `library_updates.dart` | `libraryUpdatesProvider` 合并快速与完整检查，保留检查期间到达的更高版本，等待实际目录版本达到发布水位才确认。弹窗抑制可嵌套，释放可重复调用。 |
+| [document_resolver_provider.dart](../lib/features/library/state/document_resolver_provider.dart) | `documents.dart`、`library.dart` | `documentResolverProvider` 负责规则书和 FAQ 候选排序、按需缓存、字节与文本读取、格式解析。阅读器继续负责显示和定位。 |
+| [service_connectivity_provider.dart](../lib/features/library/state/service_connectivity_provider.dart) | `service_status.dart` | `serviceConnectivityProvider` 负责资源连通性、版本探测与综合刷新。旧请求忽略取消信号时，换源也能结束等待。AI 错误与引用文案留在 `assistant_errors.dart`，随 Phase 4 处理。 |
 
-#### Phase 3 必跑回归
+- **服务与账号边界**　同一服务内登录、退出和换库保留公开目录。换源时重建目录、索引与状态，丢弃旧地址或旧内容版本的迟到结果。应用入口按地址变化启动资源检查，`publicSyncProvider` 直接向资料更新模块传递发布水位。
+- **页面和过渡接线**　目录提示、资料检查、桌面资料列表与封面已改用 Riverpod 订阅。旧页面仍可通过 `AppController` 获取各域的 Provider 引用。它还负责衔接每日推荐、活动记录与会话元数据，异步任务开始时固定活动和会话回调的账号代际。Phase 4 迁移会话时接管 `catalogReloadedProvider` 回调，Phase 5 清退旧壳。
+- **回归修复**　桌面登录测试加载完整推荐后，窄卡片的时长字段出现溢出。时长现按剩余宽度缩放，保留完整文字。
+
+#### Phase 3 回归记录
+
 ```powershell
-flutter test --no-pub test/catalog_availability_test.dart test/public_library_service_test.dart test/library_update_flow_test.dart test/remote_library_update_test.dart test/desktop_library_download_test.dart test/desktop_library_index_test.dart test/public_release_monitor_test.dart test/pdf_first_open_test.dart test/document_failure_view_test.dart test/cancellable_asset_bytes_test.dart
+flutter test --no-pub test/catalog_availability_test.dart test/public_library_service_test.dart test/library_update_flow_test.dart test/remote_library_update_test.dart test/desktop_library_download_test.dart test/desktop_library_index_test.dart test/public_release_monitor_test.dart test/pdf_first_open_test.dart test/document_failure_view_test.dart test/cancellable_asset_bytes_test.dart test/desktop_account_navigation_test.dart test/daily_game_recommender_test.dart test/settings_transfer_test.dart
 ```
-再跑全量 `flutter test --no-pub` 与 `flutter analyze`。
+
+69 个变更的 Dart 文件格式检查通过，`flutter analyze --no-pub` 无问题。专项 105/105 通过，全量 `flutter test --no-pub` 943/943 通过。桌面退出测试仍有两条 `local save incomplete during service disposal` 日志，Phase 2 的全量日志也有同样记录，Phase 4 迁移会话时应复查。
+
+[资料更新回归](../test/library_update_flow_test.dart) 新增同源切号、旧源更新确认、迟到的文档和封面路径、取消受阻的目录与连通性探测、传输更换与弹窗嵌套释放五项测试。使用本地缓存和模拟服务，未连接真实 NAS 或构建平台产物。
 
 ---
 
+<a id="phase-4"></a>
 ### Phase 4：AI 助手域深度拆解（最复杂核心，最后攻坚）
 
-**目标**：拆解剩余最重的 **2,223 行** AI 与会话代码（`assistant.dart` 1010L、`conversations.dart` 676L、`assistant_run.dart` 245L、`assistant_generation.dart` 101L、`assistant_session_controller.dart` 191L），同时**严格保持流式性能、并发多会话生成、跨布局草稿/听写连续性和 Agent 工具写入确认机制零退化**。
+**目标**：拆解剩余 AI 与会话代码（`assistant.dart`、`conversations.dart`、`assistant_run.dart`、`assistant_generation.dart`、`assistant_errors.dart`、`assistant_session_controller.dart`），同时**严格保持流式性能、并发多会话生成、跨布局草稿/听写连续性和 Agent 工具写入确认机制零退化**。
 
 | 目标模块 | 迁出源 | 核心 Provider 与职责 | 关键不变量 |
 | --- | --- | --- | --- |
@@ -317,7 +327,7 @@ flutter test --no-pub test/conversation_drawer_test.dart test/assistant_scroll_f
 ### 5.1 接手后第一时间要做的 4 件事
 
 1. 先读 [development-standards.md](development-standards.md)（特别是 §1、§2、§6、§7、§11、§12）与本文件。
-2. 检查 `git status --short --branch` 和 `git log -1 --oneline`，核对 `refactor/riverpod-architecture` 上的 [Phase 2 实施记录](#phase-2)，保护后续未提交工作。
+2. 检查 `git status --short --branch` 和 `git log -1 --oneline`，核对 `refactor/riverpod-architecture` 上的 [Phase 3 实施记录](#phase-3)，保护后续未提交工作。
 3. 通读 [lib/app/state/workspace_lifecycle.dart](../lib/app/state/workspace_lifecycle.dart) 和 [test/workspace_lifecycle_coordinator_test.dart](../test/workspace_lifecycle_coordinator_test.dart)，确保新迁出的每个个人域都按 `ScopedWorkParticipant` 注册并清理（`ref.onDispose(coordinator.registerParticipant(...))`）。
 4. 涉及 Phase 6 电视/配对移植前，先用只读命令核对 `codex/android-tv` 的最新协议与测试：
    ```powershell

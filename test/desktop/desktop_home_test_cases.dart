@@ -5,7 +5,10 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
     testWidgets(
       'default desktop account menu opens notifications and account at $size',
       (tester) async {
-        context.controller.recordAppUpdate(version: '9.0.0', build: 900);
+        context.controller.activityLog.recordAppUpdate(
+          version: '9.0.0',
+          build: 900,
+        );
         await _mount(tester, context.controller, size);
         expect(find.byTooltip('通知'), findsNothing);
         expect(context.controller.activityLog.unreadActivityCount, 1);
@@ -798,8 +801,8 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
   testWidgets(
     'home library load failures are shown in notifications, not inline',
     (tester) async {
-      await context.controller.refreshLibraryResources(force: true);
-      expect(context.controller.libraryLoadError, isNotNull);
+      await context.controller.resources.refreshLibraryResources(force: true);
+      expect(context.controller.resources.libraryLoadError, isNotNull);
       expect(
         context.controller.activityLog.activities.any(
           (activity) => activity.kind == AppActivityKind.libraryLoadFailed,

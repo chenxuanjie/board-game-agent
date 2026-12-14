@@ -56,7 +56,7 @@ void _registerContentDesignTests() {
     addTearDown(controller.dispose);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     rootBundle.clear();
-    await tester.runAsync(controller.reloadGames);
+    await tester.runAsync(controller.catalog.reloadGames);
     await controller.recent.recordRecentlyViewed(controller.games.first);
     await controller.recent.recordRecentlyViewed(controller.games[1]);
     for (final width in [320.0, 390.0, 430.0, 720.0]) {
@@ -254,7 +254,7 @@ void _registerContentDesignTests() {
       final controller = _ContentDesignController();
       addTearDown(controller.dispose);
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.runAsync(controller.reloadGames);
+      await tester.runAsync(controller.catalog.reloadGames);
       final game = controller.games.first;
 
       double? heightAt1x;
@@ -303,7 +303,7 @@ void _registerContentDesignTests() {
       final controller = _ContentDesignController();
       addTearDown(controller.dispose);
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.runAsync(controller.reloadGames);
+      await tester.runAsync(controller.catalog.reloadGames);
 
       for (final scheme in ColorSchemeOption.values) {
         final palette = PaletteRegistry.of(scheme);

@@ -1,7 +1,7 @@
 import 'package:board_game_agent/app/state/workspace_lifecycle.dart';
 import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
 import 'package:board_game_agent/features/games/state/browsing_history_provider.dart';
-import 'package:board_game_agent/features/games/state/catalog_snapshot_provider.dart';
+import 'package:board_game_agent/features/games/state/catalog_provider.dart';
 import 'package:board_game_agent/features/games/state/favorites_provider.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
 import 'support/riverpod_test_harness.dart';
@@ -16,22 +16,27 @@ void main() {
     'reading either slate never writes and explicit generation runs once per local day',
     () async {
       final prefs = _SlateStore();
+      final initialScope = initialAccountScopeProvider.overrideWithValue(
+        ActiveAccountScope.guest(
+          preferences: prefs,
+          conversationStore: const ConversationStore(),
+        ),
+      );
       final container = createTestProviderContainer(
         overrides: [
-          initialAccountScopeProvider.overrideWithValue(
-            ActiveAccountScope.guest(
-              preferences: prefs,
-              conversationStore: const ConversationStore(),
-            ),
-          ),
+          catalogSnapshotProvider.overrideWithValue(const []),
+          initialScope,
         ],
       );
       final daily = container.read(dailyRecommendationsProvider.notifier);
-      final catalog = container.read(catalogSnapshotProvider.notifier);
+      void replace(List<GameInfo> games) => container.updateOverrides([
+        catalogSnapshotProvider.overrideWithValue(games),
+        initialScope,
+      ]);
       final today = DateTime(2026, 12, 14);
       await daily.generate(now: today);
       expect(prefs.writes, 0);
-      catalog.replace(List.generate(12, _game));
+      replace(List.generate(12, _game));
       expect(container.read(dailyRecommendedGamesProvider), isEmpty);
       expect(prefs.writes, 0);
       await daily.generate(now: today);
@@ -50,7 +55,7 @@ void main() {
         container.read(dailyRecommendedGamesProvider).where(slate.contains),
         isEmpty,
       );
-      catalog.replace([]);
+      replace([]);
       expect(container.read(dailyRecommendedGamesProvider), isEmpty);
       await daily.generate(now: DateTime(2026, 12, 16));
       expect(prefs.writes, 2);
@@ -61,6 +66,7 @@ void main() {
     () async {
       final container = createTestProviderContainer(
         overrides: [
+          catalogSnapshotProvider.overrideWithValue(List.generate(12, _game)),
           initialAccountScopeProvider.overrideWithValue(
             ActiveAccountScope.guest(
               preferences: _SlateStore(),
@@ -69,9 +75,7 @@ void main() {
           ),
         ],
       );
-      container
-          .read(catalogSnapshotProvider.notifier)
-          .replace(List.generate(12, _game));
+
       await container.read(dailyRecommendationsProvider.notifier).generate();
       expect(container.read(dailyRecommendedGamesProvider), isNotEmpty);
       expect(container.read(personalizedRecommendationsProvider), isNotEmpty);
@@ -97,6 +101,7 @@ void main() {
       final prefs = _SlateStore()..fail = true;
       final container = createTestProviderContainer(
         overrides: [
+          catalogSnapshotProvider.overrideWithValue(List.generate(8, _game)),
           initialAccountScopeProvider.overrideWithValue(
             ActiveAccountScope.guest(
               preferences: prefs,
@@ -105,9 +110,7 @@ void main() {
           ),
         ],
       );
-      container
-          .read(catalogSnapshotProvider.notifier)
-          .replace(List.generate(8, _game));
+
       await container.read(dailyRecommendationsProvider.notifier).generate();
       final workspace = container.read(workspaceLifecycleProvider.notifier);
       await expectLater(workspace.prepareForAppUpdate(), throwsStateError);

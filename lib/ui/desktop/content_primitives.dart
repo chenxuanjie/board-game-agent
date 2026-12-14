@@ -1,5 +1,8 @@
 // Body primitives adapted from the read-only Desktop reference layout.
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../shared/workspace_consumer.dart';
+import '../../features/library/state/library_resources_provider.dart';
 import '../../core/theme/app_motion.dart';
 
 import '../../features/games/models/game_info.dart';
@@ -154,16 +157,21 @@ class DesktopContentStatus extends StatelessWidget {
   const DesktopContentStatus({super.key, required this.controller});
   final AppController controller;
   @override
-  Widget build(BuildContext context) {
-    final loading = controller.homeAssetsLoading;
-    if (!loading) {
-      return const SizedBox.shrink();
-    }
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        children: [const LinearProgressIndicator(), const Text('正在加载游戏…')],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => WorkspaceConsumer(
+    container: controller.providers,
+    builder: (context, ref, _) {
+      final loading = ref.watch(
+        libraryResourcesProvider.select((s) => s.loaded < s.total),
+      );
+      if (!loading) {
+        return const SizedBox.shrink();
+      }
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [const LinearProgressIndicator(), const Text('正在加载游戏…')],
+        ),
+      );
+    },
+  );
 }

@@ -826,7 +826,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
 
   Future<void> _openDocument(GameInfo game) async {
     final controller = widget.controller;
-    if (!controller.libraryAccessAllowed) {
+    if (!controller.documents.libraryAccessAllowed) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -855,7 +855,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
     setState(() => _openingRulebook = true);
     var viewerOpened = false;
     try {
-      final ResolvedDocument? document = await controller
+      final ResolvedDocument? document = await controller.documents
           .resolveRulebookDocument(game);
       if (!mounted) return;
       if (document == null) {

@@ -1,223 +1,204 @@
-part of '../app_controller.dart';
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:io';
+import 'package:flutter/painting.dart' show PaintingBinding;
+import '../../../core/localization/app_language.dart';
+import '../../../core/models/app_activity.dart';
+import '../../assistant/services/ai_error_presenter.dart';
+import '../../games/models/game_info.dart';
+import '../../games/state/catalog_provider.dart';
+import '../../settings/state/app_settings_provider.dart';
+import '../models/cached_asset.dart';
+import '../models/desktop_library_resource.dart';
+import '../models/game_resource.dart';
+import 'library_source_provider.dart';
 
-extension AppLibraryController on AppController {
+typedef LibraryResourcesState = ({
+  List<DesktopLibraryResource> items,
+  LibraryLoadState phase,
+  String? error,
+  bool refreshing,
+  int revision,
+  int loaded,
+  int total,
+});
+
+final libraryResourcesProvider =
+    NotifierProvider<LibraryResources, LibraryResourcesState>(
+      LibraryResources.new,
+    );
+
+class LibraryResources extends Notifier<LibraryResourcesState> {
+  late LibrarySource _source;
+  final _resolvedAssetPaths = <String, String>{};
+  Future<void>? _refresh;
+  int _prefetch = 0;
+  int _contentRevision = 0;
+  AppLanguage get _language => ref.read(appLanguageProvider);
+  List<GameInfo> get _games => ref.read(catalogSnapshotProvider);
+  List<DesktopLibraryResource> get libraryResources => state.items;
+  LibraryLoadState get libraryLoadState => state.phase;
+  String? get libraryLoadError => state.error;
+  bool get isRefreshingLibrary => state.refreshing;
+  int get libraryContentRevision => state.revision;
+  bool get homeAssetsLoading => state.loaded < state.total;
+  int get homeAssetsLoaded => state.loaded;
+  int get homeAssetsTotal => state.total;
+  String? resolvedAssetPath(String path) => _resolvedAssetPaths[path];
+  bool current(int revision) => ref.mounted && revision == _contentRevision;
+  void rememberPath(String path, String localPath) =>
+      _resolvedAssetPaths[path] = localPath;
+
+  @override
+  LibraryResourcesState build() {
+    _source = ref.watch(librarySourceProvider);
+    ref.onDispose(() {
+      _refresh = null;
+      _prefetch++;
+      _contentRevision++;
+      _resolvedAssetPaths.clear();
+    });
+    ref.listen(
+      catalogProvider.select((state) => state.games),
+      (_, games) => _publishIndex(games),
+    );
+    final catalog = ref.read(catalogProvider);
+    final items = _catalogLibraryResources(catalog.games);
+    return (
+      items: items,
+      phase: items.isNotEmpty
+          ? LibraryLoadState.success
+          : catalog.phase == LibraryLoadState.empty
+          ? LibraryLoadState.empty
+          : LibraryLoadState.idle,
+      error: null,
+      refreshing: false,
+      revision: _contentRevision,
+      loaded: 0,
+      total: 0,
+    );
+  }
+
+  void _publishIndex(List<GameInfo> games) {
+    final items = _catalogLibraryResources(games);
+    state = (
+      items: items,
+      phase: items.isEmpty ? LibraryLoadState.empty : LibraryLoadState.success,
+      error: null,
+      refreshing: state.refreshing,
+      revision: _contentRevision,
+      loaded: state.loaded,
+      total: state.total,
+    );
+  }
+
+  void invalidateContent() {
+    _resolvedAssetPaths.clear();
+    _contentRevision++;
+    _prefetch++;
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+    _progress(0, 0);
+  }
+
+  void _progress(int loaded, int total) {
+    state = (
+      items: state.items,
+      phase: state.phase,
+      error: state.error,
+      refreshing: state.refreshing,
+      revision: _contentRevision,
+      loaded: loaded,
+      total: total,
+    );
+  }
+
   Future<void> prefetchHomeImages() async {
-    final imagePaths = <String>{
-      for (final game in games.take(6)) ...[
+    final generation = ++_prefetch;
+    final paths = <String>{
+      for (final game in _games.take(6)) ...[
         game.coverAssetPath,
         game.bannerAssetPath,
       ],
-    }.toList();
-
-    _homeAssetsLoading = imagePaths.isNotEmpty;
-    _homeAssetsLoaded = 0;
-    _homeAssetsTotal = imagePaths.length;
-    _notifyListeners();
-
-    for (final String path in imagePaths) {
-      await _cacheImage(path);
-      _homeAssetsLoaded += 1;
-      _notifyListeners();
+    }..remove('');
+    var loaded = 0;
+    _progress(loaded, paths.length);
+    for (final path in paths) {
+      await resolveImagePath(path);
+      if (!ref.mounted || generation != _prefetch) return;
+      _progress(++loaded, paths.length);
     }
-
-    _homeAssetsLoading = false;
-    _notifyListeners();
   }
 
-  /// Loads the persisted index first, then checks the published SQL
-  /// catalog in the background. A single in-flight request is shared by all
-  /// callers so opening the page and pressing refresh cannot race each other.
-  /// Existing cached rows stay visible while this network request runs.
+  /// Refreshes metadata only. Offline failures leave the last usable rows visible.
   Future<void> refreshLibraryResources({bool force = false}) {
-    if (!_remoteAssetService.accessAllowed) return Future<void>.value();
-    final Future<void>? active = _libraryRefreshFuture;
-    if (active != null) {
-      return active;
-    }
+    if (!_source.remote.accessAllowed) return Future.value();
+    if (_refresh != null) return _refresh!;
+    final source = _source;
+    final record = ref.read(libraryActivityProvider)();
+    bool currentSource() => ref.mounted && identical(source, _source);
+    final future = Future<void>.microtask(() async {
+      if (!currentSource()) return;
+      String? error;
+      try {
+        final catalog = ref.read(catalogProvider.notifier);
+        if (catalog.gameCatalogLoadState == LibraryLoadState.idle) {
+          await catalog.restore();
+          if (!currentSource()) return;
+        }
+        final changed = force && await source.remote.refreshCatalog();
+        if (!currentSource()) return;
+        if (changed) invalidateContent();
+        if (changed ||
+            catalog.gameCatalogLoadState == LibraryLoadState.idle ||
+            catalog.gameCatalogLoadState == LibraryLoadState.loading ||
+            (force && catalog.gameCatalogFailed)) {
+          await catalog.reloadGames();
+        }
+        if (!currentSource()) return;
+        if (catalog.gameCatalogFailed) throw StateError('资料目录暂不可用');
+      } catch (failure) {
+        if (!currentSource()) return;
+        error = AiErrorPresentation.from(failure, language: _language).message;
 
-    final int generation = ++_libraryRefreshGeneration;
-    // Only a cold start without any local index should occupy the content
-    // area with a spinner. Refresh-button callers can force a network check,
-    // but still keep already-rendered rows in place.
-    if (_libraryResources.isEmpty) {
-      _libraryLoadState = LibraryLoadState.loading;
-      _libraryLoadError = null;
-      _notifyListeners();
-    } else if (force) {
-      _libraryLoadError = null;
-      _notifyListeners();
-    }
-
-    final Future<void> future = _refreshLibraryResources(
-      generation,
-      force: force,
-    );
-    _libraryRefreshFuture = future;
-    future
-        .whenComplete(() {
-          if (identical(_libraryRefreshFuture, future)) {
-            _libraryRefreshFuture = null;
-          }
-        })
-        .catchError((Object _) {});
-    return future;
-  }
-
-  Future<void> _refreshLibraryResources(
-    int generation, {
-    bool force = false,
-  }) async {
-    final identityEpoch = _identityScopeEpoch;
-    await _ensureLibraryCacheLoaded();
-    if (generation != _libraryRefreshGeneration) {
-      return;
-    }
-
-    // Cache loading can provide the first visible rows when this method is
-    // called before AppController.initialize() has completed.
-    if (_libraryResources.isNotEmpty &&
-        _libraryLoadState == LibraryLoadState.loading) {
-      _libraryLoadState = LibraryLoadState.success;
-      _notifyListeners();
-    }
-
-    try {
-      if (force) {
-        final changed = await _remoteAssetService.refreshCatalog();
-        if (generation != _libraryRefreshGeneration) return;
-        if (changed) {
-          _resolvedAssetPaths.clear();
-          _libraryContentRevision++;
-          PaintingBinding.instance.imageCache.clear();
-          PaintingBinding.instance.imageCache.clearLiveImages();
-          await reloadGames();
+        final copy = ref.read(appCopyProvider);
+        record(
+          kind: AppActivityKind.libraryLoadFailed,
+          title: copy.activityLibraryLoadFailedTitle,
+          message: copy.activityLibraryLoadFailedMessage(error),
+        );
+        debugPrint('[assets] desktop library index unavailable: $failure');
+      } finally {
+        if (currentSource()) {
+          _refresh = null;
+          state = (
+            items: state.items,
+            phase: error != null
+                ? LibraryLoadState.failure
+                : state.items.isEmpty
+                ? LibraryLoadState.empty
+                : LibraryLoadState.success,
+            error: error,
+            refreshing: false,
+            revision: _contentRevision,
+            loaded: state.loaded,
+            total: state.total,
+          );
         }
       }
-      final index = await _loadRemoteLibraryIndex();
-      if (generation != _libraryRefreshGeneration) {
-        return;
-      }
-
-      final List<DesktopLibraryResource> remoteResources =
-          _localizeLibraryResources(index);
-      final nextResources = remoteResources;
-      final bool changed = !_sameLibraryIndex(_libraryResources, nextResources);
-      if (changed || _libraryResources.isEmpty) {
-        _libraryResources = nextResources;
-      }
-      _libraryLoadState = index.isEmpty
-          ? LibraryLoadState.empty
-          : LibraryLoadState.success;
-      _libraryLoadError = null;
-    } catch (error) {
-      if (generation != _libraryRefreshGeneration) {
-        return;
-      }
-      _libraryLoadState = LibraryLoadState.failure;
-      _libraryLoadError = _safeStatusError(error);
-      _recordLibraryLoadFailure(
-        _libraryLoadError!,
-        identityEpoch: identityEpoch,
-      );
-      debugPrint('[assets] desktop library index unavailable: $error');
-    }
-    _notifyListeners();
-  }
-
-  /// Restores only index metadata. The actual PDF/Markdown/HTML bytes remain
-  /// in [RemoteAssetService]'s document cache and are never read here.
-  Future<void> _ensureLibraryCacheLoaded() async {
-    await _remoteAssetService.restoreCatalog();
-    final snapshot = _remoteAssetService.catalog;
-    if (snapshot != null) {
-      _libraryResources = _catalogLibraryResources(
-        snapshot.games.map((game) => game.toGameInfo(_language)),
-      );
-      _libraryLoadState = _libraryResources.isEmpty
-          ? LibraryLoadState.empty
-          : LibraryLoadState.success;
-    }
-  }
-
-  List<DesktopLibraryResource> _localizeLibraryResources(
-    Iterable<DesktopLibraryResource> resources,
-  ) {
-    final Map<String, GameInfo> gamesBySlug = <String, GameInfo>{
-      for (final GameInfo game in _games) game.slug: game,
-    };
-    return resources
-        .map(
-          (DesktopLibraryResource resource) => resource.copyWith(
-            gameTitle:
-                gamesBySlug[resource.gameSlug]?.title ?? resource.gameTitle,
-            type: _normalizeLibraryResourceType(resource.type),
-          ),
-        )
-        .toList(growable: false);
-  }
-
-  DesktopLibraryResourceType _normalizeLibraryResourceType(
-    DesktopLibraryResourceType type,
-  ) {
-    switch (type) {
-      case DesktopLibraryResourceType.rulebook:
-        return DesktopLibraryResourceType.rulebook;
-      case DesktopLibraryResourceType.faq:
-        return DesktopLibraryResourceType.faq;
-      case DesktopLibraryResourceType.assetIndex:
-      case DesktopLibraryResourceType.reference:
-      case DesktopLibraryResourceType.playerAid:
-      case DesktopLibraryResourceType.supplement:
-      case DesktopLibraryResourceType.other:
-        return DesktopLibraryResourceType.other;
-    }
-  }
-
-  bool _sameLibraryIndex(
-    List<DesktopLibraryResource> left,
-    List<DesktopLibraryResource> right,
-  ) {
-    if (left.length != right.length) {
-      return false;
-    }
-    final Map<String, DesktopLibraryResource> leftByPath =
-        <String, DesktopLibraryResource>{
-          for (final DesktopLibraryResource resource in left)
-            resource.remotePath: resource,
-        };
-    final Map<String, DesktopLibraryResource> rightByPath =
-        <String, DesktopLibraryResource>{
-          for (final DesktopLibraryResource resource in right)
-            resource.remotePath: resource,
-        };
-    if (leftByPath.length != rightByPath.length) {
-      return false;
-    }
-    for (final String path in leftByPath.keys) {
-      final DesktopLibraryResource? a = leftByPath[path];
-      final DesktopLibraryResource? b = rightByPath[path];
-      if (a == null ||
-          b == null ||
-          a.id != b.id ||
-          a.gameSlug != b.gameSlug ||
-          a.title != b.title ||
-          a.language != b.language ||
-          a.typeCode != b.typeCode ||
-          a.formatCode != b.formatCode ||
-          a.isRemote != b.isRemote ||
-          a.status != b.status ||
-          a.enabled != b.enabled ||
-          a.sourceClass != b.sourceClass) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  Future<List<DesktopLibraryResource>> _loadRemoteLibraryIndex() async {
-    if (_gameCatalogLoadState == LibraryLoadState.idle) await reloadGames();
-    if (_gameCatalogFailed) throw StateError('资料目录暂不可用');
-    return _catalogLibraryResources(_games);
+    });
+    _refresh = future;
+    state = (
+      items: state.items,
+      phase: state.items.isEmpty ? LibraryLoadState.loading : state.phase,
+      error: null,
+      refreshing: true,
+      revision: _contentRevision,
+      loaded: state.loaded,
+      total: state.total,
+    );
+    return future;
   }
 
   List<DesktopLibraryResource> _catalogLibraryResources(
@@ -411,59 +392,41 @@ extension AppLibraryController on AppController {
     return left.remotePath.compareTo(right.remotePath);
   }
 
-  Future<ResolvedDocument?> resolveLibraryResource(
-    DesktopLibraryResource resource,
-  ) async {
-    if (!resource.canOpen) {
+  Future<String?> resolveImagePath(String remotePath) async {
+    if (remotePath.trim().isEmpty || isOtherStoragePath(remotePath)) {
       return null;
     }
-    if (!resource.isRemote) {
-      final GameInfo? game = _games
-          .where((GameInfo item) => item.slug == resource.gameSlug)
-          .cast<GameInfo?>()
-          .firstWhere((GameInfo? item) => item != null, orElse: () => null);
-      if (game != null &&
-          resource.type == DesktopLibraryResourceType.rulebook) {
-        return resolveRulebookDocument(game);
-      }
-      if (game != null && resource.type == DesktopLibraryResourceType.faq) {
-        return resolveFaqDocument(game);
-      }
-      return ResolvedDocument(
-        remotePath: resource.remotePath,
-        renderType: _documentRenderTypeForFormat(resource.format),
-        label: resource.title,
-      );
-    }
-
-    final String? localPath = await cacheDocument(resource.remotePath);
-    if (localPath == null) {
+    try {
+      return await _cacheImage(remotePath);
+    } catch (_) {
       return null;
     }
-    return ResolvedDocument(
-      remotePath: resource.remotePath,
-      renderType: _documentRenderTypeForFormat(resource.format),
-      label: resource.title,
-    );
   }
 
-  DocumentRenderType _documentRenderTypeForFormat(
-    DesktopLibraryResourceFormat format,
-  ) {
-    switch (format) {
-      case DesktopLibraryResourceFormat.pdf:
-        return DocumentRenderType.pdf;
-      case DesktopLibraryResourceFormat.html:
-        return DocumentRenderType.html;
-      case DesktopLibraryResourceFormat.text:
-        return DocumentRenderType.text;
-      case DesktopLibraryResourceFormat.image:
-        return DocumentRenderType.image;
-      case DesktopLibraryResourceFormat.markdown:
-        return DocumentRenderType.markdown;
-      case DesktopLibraryResourceFormat.other:
-        return DocumentRenderType.text;
+  Future<String?> _cacheImage(String remotePath) async {
+    final revision = _contentRevision;
+    if (kIsWeb && _source.remote.usesPublishedLibrary) {
+      return _source.remote.resourceUri(remotePath)?.toString();
     }
+    if (_resolvedAssetPaths.containsKey(remotePath)) {
+      return _resolvedAssetPaths[remotePath];
+    }
+    if (kIsWeb) {
+      final bytes = await _source.remote.cachedBytesFor(remotePath);
+      if (!current(revision) || bytes == null) return null;
+      final path = Uri.dataFromBytes(bytes).toString();
+      _resolvedAssetPaths[remotePath] = path;
+      return path;
+    }
+    final CachedAsset? cached = await _source.remote.ensureCached(
+      sources: _source.sources,
+      remotePath: remotePath,
+    );
+    if (!current(revision) || cached == null) {
+      return null;
+    }
+    _resolvedAssetPaths[remotePath] = cached.localPath;
+    return cached.localPath;
   }
 
   Future<String?> downloadLibraryResource({
@@ -473,22 +436,24 @@ extension AppLibraryController on AppController {
     if (kIsWeb || directoryPath.trim().isEmpty) {
       return null;
     }
-    final CachedAsset? cached = await _remoteAssetService.ensureCached(
-      sources: _assetSourceConfigs,
+    final revision = _contentRevision;
+    final CachedAsset? cached = await _source.remote.ensureCached(
+      sources: _source.sources,
       remotePath: resource.remotePath,
       forceRefresh: true,
       allowCachedFallback: false,
     );
-    if (cached == null || !cached.exists) {
+    if (!current(revision) || cached == null || !cached.exists) {
       return null;
     }
     final File source = File(cached.localPath);
-    if (!await source.exists()) {
+    if (!await source.exists() || !current(revision)) {
       return null;
     }
 
     final Directory directory = Directory(directoryPath.trim());
     await directory.create(recursive: true);
+    if (!current(revision)) return null;
     final String fileName = _downloadFileName(resource);
     if (fileName.isEmpty) {
       return null;

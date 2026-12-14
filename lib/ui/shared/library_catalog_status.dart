@@ -1,3 +1,6 @@
+import 'workspace_consumer.dart';
+import '../../features/settings/state/app_settings_provider.dart';
+import '../../features/games/state/catalog_provider.dart';
 import 'package:flutter/material.dart';
 import '../../app/state/app_controller.dart';
 import 'inline_status_notice.dart';
@@ -14,44 +17,44 @@ class LibraryCatalogStatus extends StatelessWidget {
   final bool home;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: controller,
-    builder: (context, _) {
-      final loading =
-          controller.gameCatalogLoadState == LibraryLoadState.loading;
-      final failure = controller.gameCatalogFailed;
-      if ((!home && !controller.hasGames) ||
-          (failure && !controller.showGameCatalogNotice) ||
+  Widget build(BuildContext context) => WorkspaceConsumer(
+    container: controller.providers,
+    builder: (context, ref, _) {
+      final catalog = ref.watch(catalogProvider);
+      final loading = catalog.phase == LibraryLoadState.loading;
+      final failure = catalog.failed;
+      if ((!home && catalog.games.isEmpty) ||
+          (failure && catalog.dismissed) ||
           (!failure && !loading)) {
         return const SizedBox.shrink();
       }
-      final copy = controller.copy;
+      final copy = ref.watch(appCopyProvider);
       final message = loading
-          ? controller.hasGames
+          ? catalog.games.isNotEmpty
                 ? copy.localized(
                     '正在更新桌游资料，当前显示已有资料。',
                     'Updating game data; showing available games.',
                   )
                 : copy.localized('正在加载桌游资料…', 'Loading game data…')
-          : controller.hasGames
+          : catalog.games.isNotEmpty
           ? copy.localized(
               '当前显示已有资料，更新未完成。',
               'Showing available games; update incomplete.',
             )
-          : controller.gameCatalogFailureMessage;
+          : controller.catalog.gameCatalogFailureMessage;
       return InlineStatusNotice(
         key: const ValueKey('library-catalog-status'),
         keyPrefix: 'catalog',
         message: message,
-        revision: controller.gameCatalogRequestRevision,
+        revision: catalog.revision,
         loading: loading,
-        onRetry: failure ? controller.retryGameCatalog : null,
+        onRetry: failure ? controller.catalog.retryGameCatalog : null,
         retryLabel: copy.localized(
           loading ? '重试中' : '重试',
           loading ? 'Retrying' : 'Retry',
         ),
         dismissLabel: copy.localized('关闭提示', 'Dismiss notice'),
-        onDismiss: controller.dismissGameCatalogNotice,
+        onDismiss: controller.catalog.dismissGameCatalogNotice,
       );
     },
   );

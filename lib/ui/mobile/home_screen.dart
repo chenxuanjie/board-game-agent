@@ -171,8 +171,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 'assistant',
                 'mine',
               ][index];
-              if (index == 1 && widget.controller.libraryAccessAllowed) {
-                unawaited(widget.controller.checkForLibraryUpdatesQuick());
+              if (index == 1 &&
+                  widget.controller.documents.libraryAccessAllowed) {
+                unawaited(
+                  widget.controller.updates.checkForLibraryUpdatesQuick(),
+                );
               }
             },
           ),
@@ -366,7 +369,8 @@ class _HomeScreenState extends State<HomeScreen> {
       if (conversations.isEmpty) {
         showAppFailureNotice(
           context,
-          widget.controller.gameCatalogFailed && !widget.controller.hasGames
+          widget.controller.catalog.gameCatalogFailed &&
+                  !widget.controller.hasGames
               ? copy.localized(
                   '暂时无法打开该会话，请先重试加载桌游资料。',
                   'The conversation is unavailable. Retry loading game data first.',
@@ -396,7 +400,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _showLibraryUpdateDialog({bool fromNotification = false}) async {
     if (!mounted ||
         _showingLibraryUpdateDialog ||
-        widget.controller.appUpdateInProgress ||
+        widget.controller.updates.appUpdateInProgress ||
         (!fromNotification &&
             WidgetsBinding.instance.lifecycleState != null &&
             WidgetsBinding.instance.lifecycleState !=
