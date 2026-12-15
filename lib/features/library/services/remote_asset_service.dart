@@ -162,28 +162,29 @@ class RemoteAssetService {
     }
   }
 
-  /// The public assistant lookup shares the catalog's anonymous app origin.
-  Future<http.Response> searchRuleEvidence(
-    Map<String, Object> query, {
-    Future<void>? abortTrigger,
-  }) async {
+  Future<List<int>> publishedBytes(
+    String resourceId,
+    int revision,
+    String digest,
+  ) async {
     final origin = serviceOrigin;
-    if (origin == null) throw StateError('Rule evidence origin unavailable');
-    final uri = origin.resolve(
-      '${browser ? '/api' : ''}/v1/apps/board_game_agent/rules/evidence/search',
-    );
-    final response = await _request(
-      uri,
-      method: 'POST',
-      jsonBody: jsonEncode(query),
-      abortTrigger: abortTrigger,
-      timeout: const Duration(seconds: 8),
-      maxBytes: 512 * 1024,
-    );
-    if (!_current(origin)) {
-      throw StateError('Rule evidence service unavailable');
+    if (origin == null ||
+        revision < 1 ||
+        !RegExp(r'^[0-9a-f]{64}$').hasMatch(digest) ||
+        !RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}$').hasMatch(resourceId)) {
+      throw const FormatException('invalid_reference');
     }
-    return response;
+    final uri = origin.resolve(
+      '${browser ? '/api' : ''}/v1/apps/board_game_agent/catalog/resources/${Uri.encodeComponent(resourceId)}/content?version=$digest&publication_revision=$revision',
+    );
+    final response = await _request(uri, maxBytes: 64 * 1024 * 1024);
+    if (!_current(origin) ||
+        response.statusCode != 200 ||
+        response.bodyBytes.isEmpty ||
+        sha256.convert(response.bodyBytes).toString() != digest) {
+      throw StateError('publication_unavailable');
+    }
+    return response.bodyBytes;
   }
 
   Future<Map<String, dynamic>> _json(Uri uri, Completer<void> abort) async {

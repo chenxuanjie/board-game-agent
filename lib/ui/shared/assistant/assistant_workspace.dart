@@ -429,25 +429,52 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
             .read(libraryResourcesProvider.notifier)
             .libraryResources,
         path: citation?.path ?? evidence?.sourcePath,
-        sourceId: citation?.sourceId,
+        sourceId: citation?.resourceId ?? citation?.sourceId,
       );
-      final uri = AssistantCitationLink.parse(citation?.url);
-      if (citation?.sourceType == 'web' || (resource == null && uri != null)) {
+      final uri = AssistantCitationLink.parse(
+        citation?.permalink ?? citation?.url,
+      );
+      if (citation?.permalink != null ||
+          citation?.sourceType == 'web_search' ||
+          citation?.sourceType == 'web' ||
+          (resource == null && uri != null && citation?.resourceId == null)) {
         if (uri == null) throw StateError('Invalid source URL');
         await _openReferenceLink(uri, current);
         return;
       }
-      if (resource == null) throw StateError('Source unavailable');
-      final document = await assistantContainer
-          .read(documentResolverProvider)
-          .resolveLibraryResource(resource);
+      final resolver = assistantContainer.read(documentResolverProvider);
+      final ResolvedDocument? document;
+      if (citation?.resourceId != null) {
+        final item = citation!;
+        final bytes = await resolver.source.remote.publishedBytes(
+          item.resourceId!,
+          item.publicationRevision!,
+          item.fileSha256!,
+        );
+        final pdf =
+            bytes.length >= 5 && String.fromCharCodes(bytes.take(5)) == '%PDF-';
+        document = ResolvedDocument(
+          remotePath:
+              'publication/${item.publicationRevision}/${item.fileSha256}.${pdf ? 'pdf' : 'md'}',
+          verifiedBytes: bytes,
+          renderType: pdf
+              ? DocumentRenderType.pdf
+              : DocumentRenderType.markdown,
+          label: item.title ?? item.sourceId,
+        );
+      } else {
+        if (resource == null || citation?.evidenceId != null) {
+          throw StateError('Source unavailable');
+        }
+        document = await resolver.resolveLibraryResource(resource);
+      }
       if (!current()) return;
       if (document == null) throw StateError('Source unavailable');
       final reference = (
         document: document,
         title: ruleDocumentTitle(
-          resource.remotePath,
-          title: resource.title,
+          document.remotePath,
+          title: document.label,
           language: _history.language,
         ),
         target: DocumentHighlightTarget(
@@ -466,10 +493,15 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              _history.copy.localized(
-                '无法打开规则资料，请重试。',
-                'Could not open the source. Try again.',
-              ),
+              citation?.resourceId == null
+                  ? _history.copy.localized(
+                      '无法打开规则资料，请重试。',
+                      'Could not open the source. Try again.',
+                    )
+                  : _history.copy.localized(
+                      '无法打开原文，资料可能已撤回或该版本暂不可用。',
+                      'Source withdrawn or referenced version unavailable.',
+                    ),
             ),
           ),
         );

@@ -1,3 +1,7 @@
+import 'package:board_game_agent/features/games/models/game_catalog_manifest.dart'
+    as published;
+import 'package:board_game_agent/ui/shared/game_expansion_details.dart';
+import 'package:board_game_agent/ui/desktop/desktop_resolved_image.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
@@ -102,6 +106,84 @@ Future<void> _openMobileProfile(WidgetTester tester) async {
 }
 
 void main() {
+  for (final width in [320.0, 1440.0]) {
+    testWidgets('Expansion assets stay isolated at $width', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final controller = _controller(ttsService: UnavailableTts());
+      addTearDown(controller.dispose);
+      await tester.binding.setSurfaceSize(Size(width, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final data = catalogEditionFixture(
+        {
+          'id': 'game',
+          'slug': 'game',
+          'coverAsset': 'cover.jpg',
+          'galleryAssets': ['gallery.jpg'],
+          'locales': {
+            'zhHans': {'title': '基础版'},
+          },
+        },
+        resourceManifest: {
+          'resources': [
+            for (final path in [
+              'cover.jpg',
+              'gallery.jpg',
+              'extra.pdf',
+              'extra.md',
+            ])
+              {
+                'id': path,
+                'path': path,
+                'status': 'available',
+                'enabled': true,
+                'aiEnabled': true,
+                'documentType': path.endsWith('jpg') ? 'cover' : 'rulebook',
+                'language': 'cn',
+              },
+          ],
+        },
+      );
+      for (final r in data['resources'] as List) {
+        r['expansion_id'] = 'a';
+      }
+      data['expansions'] = [
+        {
+          'expansion_id': 'a',
+          'titles': {'zhHans': '扩展 A', 'en': 'Expansion A'},
+        },
+      ];
+      final game = published.GameManifest.fromCatalog(
+        data,
+      ).toGameInfo(AppLanguage.zhHans);
+      expect(game.coverAssetPath, isEmpty);
+      expect(game.galleryAssetPaths, isEmpty);
+      expect(game.rulebookAssetPath, isEmpty);
+      expect(game.knowledgeAssetPaths, isEmpty);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(controller.palette),
+            home: Scaffold(
+              body: SingleChildScrollView(child: GameExpansionDetails(game)),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(ExpansionTile));
+      await tester.pumpAndSettle();
+      expect(find.text('extra.pdf'), findsOneWidget);
+      expect(find.text('extra.md'), findsOneWidget);
+      expect(
+        tester
+            .widgetList<DesktopResolvedImage>(find.byType(DesktopResolvedImage))
+            .map((w) => w.assetPath),
+        ['assets/games/game/cover.jpg', 'assets/games/game/gallery.jpg'],
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   TestWidgetsFlutterBinding.ensureInitialized();
   for (final width in [320.0, 390.0]) {
     testWidgets('scan placeholder appears only on mine at $width', (
@@ -965,7 +1047,7 @@ void main() {
     expect(controller.selectedGame.id, game.id);
     expect(tester.takeException(), isNull);
   });
-  testWidgets('Exploding Kittens detail opens assistant with keyword notice', (
+  testWidgets('Exploding Kittens detail opens assistant with source notice', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -992,7 +1074,10 @@ void main() {
     await tester.tap(button);
     await tester.pumpAndSettle();
     expect(find.byType(AssistantChatScreen), findsOneWidget);
-    expect(find.text('当前使用新版 RAG，通过关键词检索规则资料。').hitTestable(), findsOneWidget);
+    expect(
+      find.text('可在「+」中选择规则来源，点击回答下方的引用查看原文。').hitTestable(),
+      findsOneWidget,
+    );
     expect(
       controller.history.messagesForContext(useGlobalMode: false),
       isEmpty,

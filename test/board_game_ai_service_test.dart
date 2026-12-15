@@ -1,3 +1,8 @@
+import 'ag_ui_conversation_test.dart' as frames show sse;
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+import 'package:board_game_agent/features/assistant/services/game_expansions.dart';
+import 'package:crypto/crypto.dart';
 import 'package:board_game_agent/features/library/models/game_resource.dart';
 import 'dart:convert';
 
@@ -21,6 +26,280 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  for (final scenario in <String, List<String>>{
+    'same printing follow-up': ['base', 'base'],
+    'switch printing': ['base', 'reprint', 'base'],
+    'ask about A without enabling': ['compare', 'base'],
+    'enable A, hypothetical exclusion, return, disable': [
+      'compare',
+      'base',
+      'enable',
+      'exclude',
+      'active',
+      'disable',
+      'base',
+    ],
+    'isolate games': ['enable', 'other', 'active'],
+  }.entries) {
+    test('AG-UI multi-turn replay: ${scenario.key}', () async {
+      final previous = SharedPreferencesAsyncPlatform.instance;
+      addTearDown(() => SharedPreferencesAsyncPlatform.instance = previous);
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      final game = _gameInfo(
+        expansions: [
+          GameExpansion.fromMap({
+            'expansion_id': 'A',
+            'titles': {'en': 'A'},
+          }),
+        ],
+      );
+      var version = 0;
+      var active = false;
+      var index = 0;
+      final client = MockClient((req) async {
+        final body = jsonDecode(req.body) as Map;
+        final step = scenario.value[index];
+        final other = step == 'other';
+        final edition = other ? 'other' : game.id;
+        final change = step == 'enable' || step == 'disable';
+        if (body['resume'] == null) {
+          final options = body['options'] as Map;
+          expect(options['edition_id'], edition);
+          expect(
+            options['enabled_expansion_ids'] ?? [],
+            active && !other ? ['A'] : [],
+          );
+          expect(options['configuration_version'] ?? 0, other ? 0 : version);
+          if (change) {
+            const name = 'set_game_expansions';
+            final raw = {
+              'tool': name,
+              'arguments': {
+                'session_id': body['threadId'],
+                'edition_id': edition,
+                'enabled_expansion_ids': step == 'enable' ? ['A'] : [],
+                'configuration_version': version,
+              },
+            };
+            return frames.sse(
+              body,
+              [
+                {
+                  'type': 'TOOL_CALL_START',
+                  'toolCallId': 'save',
+                  'toolCallName': name,
+                },
+                {'type': 'TOOL_CALL_END', 'toolCallId': 'save'},
+              ],
+              outcome: {
+                'type': 'interrupt',
+                'interrupts': [
+                  {
+                    'id': 'pending',
+                    'toolCallId': 'save',
+                    'reason': 'client_tool',
+                    'metadata': {
+                      'langgraph': {'raw': raw},
+                    },
+                  },
+                ],
+              },
+            );
+          }
+        } else {
+          expect(change, isTrue);
+          final receipt = body['resume'][0]['payload'];
+          expect(receipt['status'], 'succeeded');
+          expect(receipt['data']['configuration_version'], ++version);
+          active = step == 'enable';
+        }
+        final ids = step == 'compare'
+            ? ['base', 'A']
+            : [
+                other
+                    ? 'other'
+                    : step == 'reprint'
+                    ? 'second'
+                    : active && step != 'exclude'
+                    ? 'A'
+                    : 'base',
+              ];
+        final refs = [
+          for (final id in ids)
+            {
+              'evidenceId': '$index-$id',
+              'sourceId': id,
+              'sourceType': 'rulebook',
+              'publicationRevision': 7,
+            },
+        ];
+        return frames.sse(body, [
+          for (final name in [
+            'search_game_rules',
+            'finalize_rule_evidence',
+          ]) ...[
+            {
+              'type': 'TOOL_CALL_START',
+              'toolCallId': name,
+              'toolCallName': name,
+            },
+            {
+              'type': 'TOOL_CALL_RESULT',
+              'toolCallId': name,
+              'content': jsonEncode({
+                'status': 'succeeded',
+                'code': name == 'search_game_rules'
+                    ? 'rule_evidence'
+                    : 'rule_evidence_finalized',
+                'data': {
+                  'citations': refs,
+                  'answerStatus': 'answered',
+                  'publicationRevision': 7,
+                  'usedEvidenceIds': refs.map((r) => r['evidenceId']).toList(),
+                },
+              }),
+            },
+          ],
+          {'type': 'TEXT_MESSAGE_CONTENT', 'delta': step},
+        ]);
+      });
+      final agent = AgUiConversation(
+        client,
+        openRankings: (_) async => RankingOpenResult.unavailable,
+      );
+      addTearDown(agent.close);
+      for (final step in scenario.value) {
+        final selected = step == 'other' ? _gameInfo(id: 'other') : game;
+        final result = await agent
+            .stream(
+              conversation: 'chat',
+              messageId: 'm$index',
+              prompt: step,
+              language: AppLanguage.en,
+              abortTrigger: null,
+              game: selected,
+              options: {
+                'edition_id': selected.id,
+                'answer_mode': 'official_only',
+              },
+            )
+            .last;
+        expect(result.answer?.text, step);
+        expect(result.answer!.citations.map((r) => r.sourceId), switch (step) {
+          'compare' => ['base', 'A'],
+          'enable' || 'active' => ['A'],
+          'other' => ['other'],
+          'reprint' => ['second'],
+          _ => ['base'],
+        });
+        index++;
+      }
+    });
+  }
+
+  test(
+    'Consultations, duplicates, delayed actions and game switches preserve the active selection',
+    () async {
+      final previous = SharedPreferencesAsyncPlatform.instance;
+      addTearDown(() => SharedPreferencesAsyncPlatform.instance = previous);
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      final game = _gameInfo(
+        expansions: [
+          GameExpansion.fromMap({
+            'expansion_id': 'A',
+            'titles': {'en': 'A'},
+          }),
+        ],
+      );
+      final config = GameExpansions(game, 'session');
+      final args = {
+        'session_id': config.session,
+        'edition_id': game.id,
+        'configuration_version': 0,
+        'enabled_expansion_ids': ['A'],
+      };
+      expect(config.resolve(['A']), ['A']);
+      expect((await config.load()).ids, isEmpty);
+      expect(
+        (await config.save(args, current: () => false))['status'],
+        'failed',
+      );
+      expect((await config.load()).ids, isEmpty);
+      expect((await config.save(args))['status'], 'succeeded');
+      expect((await config.save(args))['code'], 'stale_configuration');
+      expect(config.resolve([]), isEmpty);
+      expect((await config.load()).ids, ['A']);
+      expect((await GameExpansions(game, 'other').load()).ids, isEmpty);
+      expect(
+        (await GameExpansions(_gameInfo(id: 'other'), 'session').load()).ids,
+        isEmpty,
+      );
+      expect((await GameExpansions(game, 'session').load()).version, 1);
+      final working = SharedPreferencesAsyncPlatform.instance;
+      SharedPreferencesAsyncPlatform.instance = null;
+      expect(
+        (await config.save({
+          ...args,
+          'configuration_version': 1,
+          'enabled_expansion_ids': [],
+        }))['code'],
+        'save_failed',
+      );
+      SharedPreferencesAsyncPlatform.instance = working;
+      expect((await config.load()).ids, ['A']);
+    },
+  );
+
+  test(
+    'Expansion dependencies close transitively and mutually exclusive selections fail',
+    () {
+      final game = _gameInfo(
+        expansions: [
+          for (final id in ['A', 'B', 'C', 'D'])
+            GameExpansion.fromMap({
+              'expansion_id': id,
+              'titles': {'en': id},
+              if (id == 'B') 'requires': ['A'],
+              if (id == 'C') 'requires': ['B'],
+              if (id == 'D') 'incompatible_with': ['A'],
+            }),
+        ],
+      );
+      final scope = GameExpansions(game, 'thread');
+      expect(scope.resolve(['C']), ['A', 'B', 'C']);
+      expect(() => scope.resolve(['C', 'D']), throwsFormatException);
+      expect(() => scope.resolve(['unknown']), throwsFormatException);
+      expect(scope.session, isNot(GameExpansions(game, 'other').session));
+    },
+  );
+  test(
+    'Pinned reference requests original revision and rejects replacement bytes',
+    () async {
+      final bytes = utf8.encode('%PDF-1.5');
+      final digest = sha256.convert(bytes).toString();
+      var changed = false;
+      final service = RemoteAssetService(
+        serviceOrigin: () => Uri.parse('https://example.test'),
+        client: MockClient((request) async {
+          expect(request.url.queryParameters, {
+            'version': digest,
+            'publication_revision': '7',
+          });
+          expect(request.url.pathSegments, contains('cabo:source:en'));
+          return http.Response.bytes(changed ? [1, 2] : bytes, 200);
+        }),
+      );
+      expect(await service.publishedBytes('cabo:source:en', 7, digest), bytes);
+      changed = true;
+      await expectLater(
+        service.publishedBytes('cabo:source:en', 7, digest),
+        throwsStateError,
+      );
+    },
+  );
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
@@ -54,7 +333,7 @@ void main() {
         prompt: 'A prompt',
         language: AppLanguage.en,
         game: _gameInfo(),
-        answerMode: AiAnswerMode.knowledgeThenDirect,
+        answerMode: AiAnswerMode.smartSupplement,
         useGlobalMode: true,
         config: AiApiConfig.defaultLoomex.copyWith(
           model: 'gpt-6.1-terra',
@@ -71,7 +350,7 @@ void main() {
         'model': 'gpt-6.1-terra',
         'effort': 'medium',
         'tier': 'fast',
-        'knowledge_only': false,
+        'answer_mode': 'smart_supplement',
       });
     },
   );
@@ -125,422 +404,6 @@ void main() {
     },
   );
 
-  for (final (useResponses, global, mode) in [
-    (false, true, AiAnswerMode.knowledgeOnly),
-    (true, true, AiAnswerMode.knowledgeOnly),
-    (false, false, AiAnswerMode.knowledgeOnly),
-    (true, false, AiAnswerMode.knowledgeThenDirect),
-  ]) {
-    test(
-      'indexed evidence keeps provider transport ($useResponses, $global, $mode)',
-      () async {
-        const output =
-            '{"status":"answered","evidence":["chunk-test"],"answer":"合成答案"}';
-        final client = _FakeAiClient(
-          responses: [const AiResponse(text: output, model: 'test-model')],
-          streams: [
-            [const AiStreamEvent(delta: output)],
-          ],
-        );
-        final responses = _FakeResponsesClient(
-          responses: [
-            const ResponsesResponse(text: output, model: 'test-model'),
-            const ResponsesResponse(text: output, model: 'test-model'),
-          ],
-        );
-        final service = BoardGameAiService(
-          aiClient: client,
-          responsesWorkflow: useResponses
-              ? ResponsesRulesWorkflow(responsesClient: responses)
-              : null,
-        );
-        addTearDown(service.dispose);
-        var lookups = 0;
-        final remote = RemoteAssetService(
-          client: MockClient((request) async {
-            lookups++;
-            expect(request.method, 'POST');
-            expect(
-              request.url.path,
-              '/api/v1/apps/board_game_agent/rules/evidence/search',
-            );
-            expect(request.headers['Authorization'], isNull);
-            expect(jsonDecode(request.body), {
-              'game_id': 'exploding-kittens',
-              'query': '2025 英文版？',
-            });
-            return _indexedEvidenceResponse();
-          }),
-          serviceOrigin: () => Uri.parse('https://example.test'),
-          browser: true,
-        );
-        addTearDown(remote.dispose);
-        final config = AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6');
-        final game = _gameInfo(id: 'exploding-kittens');
-        final answer = await service.generateReply(
-          prompt: '2025 英文版？',
-          language: AppLanguage.zhHans,
-          game: game,
-          answerMode: mode,
-          useGlobalMode: global,
-          useCurrentGameKnowledge: global,
-          config: config,
-          assetSourceConfigs: const [],
-          remoteAssetService: remote,
-          conversationHistory: const [],
-        );
-        final events = await service
-            .streamReply(
-              prompt: '2025 英文版？',
-              language: AppLanguage.zhHans,
-              game: game,
-              answerMode: mode,
-              useGlobalMode: global,
-              useCurrentGameKnowledge: global,
-              config: config,
-              assetSourceConfigs: const [],
-              remoteAssetService: remote,
-              conversationHistory: const [],
-            )
-            .toList();
-        expect(lookups, 2);
-        expect(client.requestCount, useResponses ? 0 : 1);
-        expect(client.streamRequestCount, useResponses ? 0 : 1);
-        expect(responses.completeRequestCount, useResponses ? 1 : 0);
-        for (final result in [answer, events.last.answer!]) {
-          expect(result.source, AnswerSource.rulebook);
-          expect(result.text, '合成答案');
-          final citation = result.citations.single;
-          expect(citation.edition, '2025 English');
-          expect(citation.sourceId, 'original-test');
-          expect(citation.page, 2);
-          expect(citation.knowledgeReleaseId, '1' * 64);
-          expect(citation.url, 'https://example.test/test.pdf#page=2');
-        }
-      },
-    );
-  }
-
-  test(
-    'missing pilot index makes no model or legacy knowledge request',
-    () async {
-      final client = _FakeAiClient();
-      final service = BoardGameAiService(aiClient: client);
-      addTearDown(service.dispose);
-      var lookups = 0;
-      final remote = RemoteAssetService(
-        client: MockClient((request) async {
-          lookups++;
-          return http.Response('{"detail":"rule_evidence_unavailable"}', 503);
-        }),
-        serviceOrigin: () => Uri.parse('https://example.test'),
-      );
-      addTearDown(remote.dispose);
-      final answer = await service.generateReply(
-        prompt: '2025 英文版？',
-        language: AppLanguage.zhHans,
-        game: _gameInfo(id: 'exploding-kittens'),
-        answerMode: AiAnswerMode.knowledgeOnly,
-        useGlobalMode: true,
-        useCurrentGameKnowledge: true,
-        config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6'),
-        assetSourceConfigs: const [],
-        remoteAssetService: remote,
-        conversationHistory: const [],
-      );
-      expect(lookups, 1);
-      expect(client.requestCount, 0);
-      expect(answer.source, AnswerSource.insufficient);
-      expect(answer.text, contains('暂不可用'));
-    },
-  );
-
-  test(
-    'explicit missing edition is reported without a model fallback',
-    () async {
-      final client = _FakeAiClient();
-      final service = BoardGameAiService(aiClient: client);
-      final remote = RemoteAssetService(
-        client: MockClient(
-          (_) async => http.Response('{"detail":"ruleset_unavailable"}', 422),
-        ),
-        serviceOrigin: () => Uri.parse('https://example.test'),
-      );
-      addTearDown(service.dispose);
-      addTearDown(remote.dispose);
-      final events = await service
-          .streamReply(
-            prompt: '2022 英文版，5 人局放回几张额外拆除牌？',
-            language: AppLanguage.zhHans,
-            game: _gameInfo(id: 'exploding-kittens'),
-            answerMode: AiAnswerMode.knowledgeThenDirect,
-            useGlobalMode: false,
-            config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6'),
-            assetSourceConfigs: const [],
-            remoteAssetService: remote,
-            conversationHistory: const [],
-          )
-          .toList();
-      expect(events.last.answer!.text, '当前知识库未收录你指定的规则印次。');
-      expect(events.last.answer!.source, AnswerSource.insufficient);
-      expect(client.streamRequestCount, 0);
-    },
-  );
-
-  test('unbound global and other games keep legacy evidence', () async {
-    final client = _FakeAiClient(
-      responses: List.filled(
-        2,
-        const AiResponse(
-          text: '{"status":"unknown","answer":"原链路"}',
-          model: 'test-model',
-        ),
-      ),
-    );
-    final service = BoardGameAiService(aiClient: client);
-    final remote = _FakeRemoteAssetService();
-    addTearDown(service.dispose);
-    addTearDown(remote.dispose);
-    for (final global in [true, false]) {
-      final result = await service.generateReply(
-        prompt: '炸弹猫规则',
-        language: AppLanguage.zhHans,
-        game: _gameInfo(id: global ? 'exploding-kittens' : 'cabo'),
-        answerMode: AiAnswerMode.knowledgeOnly,
-        useGlobalMode: global,
-        useCurrentGameKnowledge: !global,
-        config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6'),
-        assetSourceConfigs: const [],
-        remoteAssetService: remote,
-        conversationHistory: const [],
-      );
-      expect(result.text, '原链路');
-    }
-    expect(remote.loadCount, 4);
-  });
-
-  test(
-    'dedicated smart supplement labels fallback after one evidence lookup',
-    () async {
-      final responses = _FakeResponsesClient(
-        responses: [
-          const ResponsesResponse(text: '智能补充内容', model: 'test-model'),
-          const ResponsesResponse(text: '流式智能补充内容', model: 'test-model'),
-        ],
-      );
-      final service = BoardGameAiService(
-        aiClient: _FakeAiClient(),
-        responsesWorkflow: ResponsesRulesWorkflow(responsesClient: responses),
-      );
-      var lookups = 0;
-      final remote = RemoteAssetService(
-        client: MockClient((request) async {
-          lookups++;
-          expect(
-            request.url.path,
-            '/v1/apps/board_game_agent/rules/evidence/search',
-          );
-          return http.Response('{"detail":"rule_evidence_unavailable"}', 503);
-        }),
-        serviceOrigin: () => Uri.parse('https://example.test'),
-      );
-      addTearDown(service.dispose);
-      addTearDown(remote.dispose);
-      final game = _gameInfo(id: 'exploding-kittens');
-      final config = AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6');
-      final reply = await service.generateReply(
-        prompt: '规则？',
-        language: AppLanguage.zhHans,
-        game: game,
-        answerMode: AiAnswerMode.knowledgeThenDirect,
-        useGlobalMode: false,
-        config: config,
-        assetSourceConfigs: const [],
-        remoteAssetService: remote,
-        conversationHistory: const [],
-      );
-      final events = await service
-          .streamReply(
-            prompt: '规则？',
-            language: AppLanguage.zhHans,
-            game: game,
-            answerMode: AiAnswerMode.knowledgeThenDirect,
-            useGlobalMode: false,
-            config: config,
-            assetSourceConfigs: const [],
-            remoteAssetService: remote,
-            conversationHistory: const [],
-          )
-          .toList();
-      expect(lookups, 2);
-      for (final result in [reply, events.last.answer!]) {
-        expect(result.source, AnswerSource.generalAdvice);
-        expect(result.text, startsWith('以下是智能补充，缺少已验证的规则依据。'));
-        expect(result.citations, isEmpty);
-      }
-      expect(
-        events.map((event) => event.delta).join(),
-        events.last.answer!.text,
-      );
-    },
-  );
-
-  test('indexed answer discards unrecognized model citations', () async {
-    const output =
-        '{"status":"answered","evidence":["invented"],"answer":"未经引用的答案"}';
-    final service = BoardGameAiService(
-      aiClient: _FakeAiClient(
-        streams: [
-          [const AiStreamEvent(delta: output)],
-        ],
-      ),
-    );
-    final remote = RemoteAssetService(
-      client: MockClient((_) async => _indexedEvidenceResponse()),
-      serviceOrigin: () => Uri.parse('https://example.test'),
-    );
-    addTearDown(service.dispose);
-    addTearDown(remote.dispose);
-    final events = await service
-        .streamReply(
-          prompt: '规则？',
-          language: AppLanguage.zhHans,
-          game: _gameInfo(id: 'exploding-kittens'),
-          answerMode: AiAnswerMode.knowledgeOnly,
-          useGlobalMode: true,
-          useCurrentGameKnowledge: true,
-          config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6'),
-          assetSourceConfigs: const [],
-          remoteAssetService: remote,
-          conversationHistory: const [],
-        )
-        .toList();
-    expect(events.map((event) => event.delta).join(), isNot(contains('未经引用')));
-    expect(events.last.answer?.source, AnswerSource.insufficient);
-    expect(events.last.answer?.citations, isEmpty);
-  });
-
-  test(
-    'truncated indexed answer retains verified text, citation and progress',
-    () async {
-      const output =
-          '{"status":"answered","evidence":["chunk-test"],"answer":"结束时计算总分';
-      final service = BoardGameAiService(
-        aiClient: _FakeAiClient(
-          streams: [
-            [const AiStreamEvent(delta: output)],
-          ],
-        ),
-      );
-      final remote = RemoteAssetService(
-        client: MockClient((_) async => _indexedEvidenceResponse()),
-        serviceOrigin: () => Uri.parse('https://example.test'),
-      );
-      addTearDown(service.dispose);
-      addTearDown(remote.dispose);
-      final events = await service
-          .streamReply(
-            prompt: '规则？',
-            language: AppLanguage.zhHans,
-            game: _gameInfo(id: 'exploding-kittens'),
-            answerMode: AiAnswerMode.knowledgeOnly,
-            useGlobalMode: true,
-            useCurrentGameKnowledge: true,
-            config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6'),
-            assetSourceConfigs: const [],
-            remoteAssetService: remote,
-            conversationHistory: const [],
-          )
-          .toList();
-      expect(events.last.answer?.text, '结束时计算总分');
-      expect(events.last.answer?.source, AnswerSource.rulebook);
-      expect(events.last.answer?.citations.single.page, 2);
-      expect(
-        events
-            .where((event) => event.status != null)
-            .map((event) => event.status),
-        ['searching_rules', 'evidence_found'],
-      );
-    },
-  );
-
-  test(
-    'oversized published PDF falls back to relevant Markdown excerpts',
-    () async {
-      final model = _FakeAiClient();
-      final remote = _OversizedRulebook();
-      late String requestBody;
-      final transport = MockClient((request) async {
-        requestBody = utf8.decode(request.bodyBytes);
-        final input = jsonDecode(requestBody) as Map<String, dynamic>;
-        final ids = {'threadId': input['threadId'], 'runId': input['runId']};
-        return http.Response(
-          [
-            {'type': 'RUN_STARTED', ...ids},
-            {
-              'type': 'TEXT_MESSAGE_CONTENT',
-              'delta':
-                  '{"status":"answered","evidence":["rule-1"],"answer":"按奖章计分。"}',
-            },
-            {'type': 'RUN_FINISHED', ...ids},
-          ].map((event) => 'data: ${jsonEncode(event)}\n\n').join(),
-          200,
-          headers: {'content-type': 'text/event-stream; charset=utf-8'},
-        );
-      });
-      final service = BoardGameAiService(
-        aiClient: model,
-        agentConversation: AgUiConversation(
-          transport,
-          openRankings: (_) async => RankingOpenResult.opened,
-        ),
-      );
-      addTearDown(service.dispose);
-      addTearDown(remote.dispose);
-      final events = await service
-          .streamReply(
-            prompt: '紫色奖章如何计分？',
-            language: AppLanguage.zhHans,
-            game: _gameInfo(
-              resources: const [
-                GameResource(
-                  id: 'pdf',
-                  path: 'docs/rulebook_cn.pdf',
-                  documentType: 'rulebook',
-                  sourceClass: 'official',
-                  origin: 'official',
-                  language: 'zh',
-                  edition: 'test',
-                  status: 'available',
-                  enabled: true,
-                  aiEnabled: true,
-                  priority: 1,
-                  derivedFrom: [],
-                  sourceUrl: null,
-                  reviewStatus: 'verified',
-                  notes: null,
-                ),
-              ],
-            ),
-            answerMode: AiAnswerMode.knowledgeOnly,
-            useGlobalMode: false,
-            config: AiApiConfig.defaultLoomex,
-            assetSourceConfigs: [],
-            remoteAssetService: remote,
-            conversationHistory: [],
-          )
-          .toList();
-      expect(remote.pdfReads, 1);
-      expect(requestBody, contains('紫色奖章'));
-      expect(events.last.answer?.text, '按奖章计分。');
-      expect(events.last.answer?.citations.single.section, '结束计分');
-      expect(
-        events.last.answer?.citations.single.path,
-        endsWith('rulebook_cn.md'),
-      );
-    },
-  );
-
   test('connection probe uses a bounded timeout without retries', () async {
     final _FakeAiClient client = _FakeAiClient();
     final BoardGameAiService service = BoardGameAiService(aiClient: client);
@@ -566,7 +429,7 @@ void main() {
         prompt: '你好',
         language: AppLanguage.zhHans,
         game: _gameInfo(),
-        answerMode: AiAnswerMode.knowledgeThenDirect,
+        answerMode: AiAnswerMode.smartSupplement,
         useGlobalMode: true,
         config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.5'),
         assetSourceConfigs: const <AssetSourceConfig>[],
@@ -595,7 +458,7 @@ void main() {
         prompt: '这款桌游支持几个人玩合作模式？',
         language: AppLanguage.zhHans,
         game: _gameInfo(),
-        answerMode: AiAnswerMode.knowledgeOnly,
+        answerMode: AiAnswerMode.libraryAll,
         useGlobalMode: false,
         config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6'),
         assetSourceConfigs: const <AssetSourceConfig>[],
@@ -627,7 +490,7 @@ void main() {
         prompt: '这款桌游支持几个人玩合作模式？',
         language: AppLanguage.zhHans,
         game: _gameInfo(),
-        answerMode: AiAnswerMode.knowledgeThenDirect,
+        answerMode: AiAnswerMode.smartSupplement,
         useGlobalMode: false,
         config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6'),
         assetSourceConfigs: const <AssetSourceConfig>[],
@@ -656,7 +519,7 @@ void main() {
         prompt: '你好，你能做什么？',
         language: AppLanguage.zhHans,
         game: _gameInfo(),
-        answerMode: AiAnswerMode.knowledgeThenDirect,
+        answerMode: AiAnswerMode.smartSupplement,
         useGlobalMode: true,
         config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6'),
         assetSourceConfigs: const <AssetSourceConfig>[],
@@ -688,7 +551,7 @@ void main() {
       prompt: '你最近怎么样？',
       language: AppLanguage.zhHans,
       game: _gameInfo(),
-      answerMode: AiAnswerMode.knowledgeThenDirect,
+      answerMode: AiAnswerMode.smartSupplement,
       useGlobalMode: true,
       config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6'),
       assetSourceConfigs: const <AssetSourceConfig>[],
@@ -718,7 +581,7 @@ void main() {
       prompt: 'Cabo 是合作游戏吗？',
       language: AppLanguage.zhHans,
       game: _gameInfo(),
-      answerMode: AiAnswerMode.knowledgeOnly,
+      answerMode: AiAnswerMode.libraryAll,
       useGlobalMode: false,
       config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6'),
       assetSourceConfigs: const <AssetSourceConfig>[],
@@ -750,7 +613,7 @@ void main() {
             prompt: 'Cabo 是合作游戏吗？',
             language: AppLanguage.zhHans,
             game: _gameInfo(),
-            answerMode: AiAnswerMode.knowledgeOnly,
+            answerMode: AiAnswerMode.libraryAll,
             useGlobalMode: false,
             config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6'),
             assetSourceConfigs: const <AssetSourceConfig>[],
@@ -785,7 +648,7 @@ void main() {
             prompt: '这款桌游支持几个人玩合作模式？',
             language: AppLanguage.zhHans,
             game: _gameInfo(),
-            answerMode: AiAnswerMode.knowledgeThenDirect,
+            answerMode: AiAnswerMode.smartSupplement,
             useGlobalMode: false,
             config: AiApiConfig.defaultOpenAi.copyWith(model: 'gpt-5.6'),
             assetSourceConfigs: const <AssetSourceConfig>[],
@@ -800,85 +663,61 @@ void main() {
     },
   );
 
-  test('custom provider uses the Responses API workflow', () async {
-    final _FakeResponsesClient responsesClient = _FakeResponsesClient(
-      responses: <ResponsesResponse>[
-        ResponsesResponse(
-          text:
-              '{"status":"answered","answer":"自定义 Responses 回答","sourceIds":["cabo-knowledge-0"]}',
-          model: 'test-model',
+  test(
+    'custom provider directs scoped rule questions to account mode without sending',
+    () async {
+      final _FakeResponsesClient responsesClient = _FakeResponsesClient(
+        responses: <ResponsesResponse>[
+          ResponsesResponse(
+            text:
+                '{"status":"answered","answer":"自定义 Responses 回答","sourceIds":["cabo-knowledge-0"]}',
+            model: 'test-model',
+          ),
+        ],
+      );
+      final _FakeAiClient chatClient = _FakeAiClient();
+      final BoardGameAiService service = BoardGameAiService(
+        aiClient: chatClient,
+        responsesWorkflow: ResponsesRulesWorkflow(
+          responsesClient: responsesClient,
         ),
-      ],
-    );
-    final _FakeAiClient chatClient = _FakeAiClient();
-    final BoardGameAiService service = BoardGameAiService(
-      aiClient: chatClient,
-      responsesWorkflow: ResponsesRulesWorkflow(
-        responsesClient: responsesClient,
-      ),
-    );
+      );
 
-    final BoardGameAiAnswer answer = await service.generateReply(
-      prompt: '这款游戏怎么开始？',
-      language: AppLanguage.zhHans,
-      game: _gameInfo(),
-      answerMode: AiAnswerMode.knowledgeOnly,
-      useGlobalMode: false,
-      config: const AiApiConfig(
-        name: '自定义服务商',
-        baseUrl: 'https://example.test/v1',
-        apiKey: 'test-key',
-        model: 'gpt-5.6',
-        apiKeyHeader: 'Authorization',
-      ),
-      assetSourceConfigs: const <AssetSourceConfig>[],
-      remoteAssetService: _FakeResponsesRemoteAssetService(),
-      conversationHistory: const <ChatMessage>[],
-    );
+      final BoardGameAiAnswer answer = await service.generateReply(
+        prompt: '这款游戏怎么开始？',
+        language: AppLanguage.zhHans,
+        game: _gameInfo(),
+        answerMode: AiAnswerMode.libraryAll,
+        useGlobalMode: false,
+        config: const AiApiConfig(
+          name: '自定义服务商',
+          baseUrl: 'https://example.test/v1',
+          apiKey: 'test-key',
+          model: 'gpt-5.6',
+          apiKeyHeader: 'Authorization',
+        ),
+        assetSourceConfigs: const <AssetSourceConfig>[],
+        remoteAssetService: _FakeResponsesRemoteAssetService(),
+        conversationHistory: const <ChatMessage>[],
+      );
 
-    expect(answer.text, '自定义 Responses 回答');
-    expect(answer.source, AnswerSource.official);
-    expect(responsesClient.completeRequestCount, 1);
-    expect(chatClient.requestCount, 0);
-  });
+      expect(answer.text, contains('账号服务'));
+      expect(answer.source, AnswerSource.insufficient);
+      expect(responsesClient.completeRequestCount, 0);
+      expect(chatClient.requestCount, 0);
+    },
+  );
 }
-
-http.Response _indexedEvidenceResponse() => http.Response(
-  jsonEncode({
-    'protocol': 1,
-    'game_id': 'exploding-kittens',
-    'release_id': '1' * 64,
-    'matches': [
-      {
-        'id': 'chunk-test',
-        'content': 'A synthetic excerpt.',
-        'edition_ids': ['test-edition'],
-        'revisions': [
-          {'id': 'test-revision', 'label': '2025 English'},
-        ],
-        'sources': [
-          {
-            'source_id': 'original-test',
-            'title': 'Synthetic PDF',
-            'url': 'https://example.test/test.pdf',
-            'language': 'en',
-            'page': 2,
-            'file_sha256': '2' * 64,
-          },
-        ],
-      },
-    ],
-  }),
-  200,
-);
 
 GameInfo _gameInfo({
   String id = 'cabo',
   List<GameResource> resources = const [],
+  List<GameExpansion> expansions = const [],
 }) {
   return GameInfo(
     id: id,
     resources: resources,
+    expansions: expansions,
     slug: 'cabo',
     title: 'Cabo',
     subtitle: 'Cabo',
@@ -1022,29 +861,4 @@ class _FakeResponsesRemoteAssetService extends RemoteAssetService {
     Duration? timeout,
     Future<void>? abortTrigger,
   }) async => utf8.encode('# Cabo 官方规则\n游戏开始时每位玩家获得四张牌。');
-}
-
-class _OversizedRulebook extends _FakeRemoteAssetService {
-  int pdfReads = 0;
-  @override
-  bool get accessAllowed => true;
-  @override
-  Future<List<int>?> loadBytes({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-    int maxBytes = 64 * 1024 * 1024,
-    Duration? timeout,
-    Future<void>? abortTrigger,
-  }) async {
-    pdfReads++;
-    throw StateError('request_too_large');
-  }
-
-  @override
-  Future<String?> loadTextFromAny({
-    required List<AssetSourceConfig> sources,
-    required List<String> remotePaths,
-  }) async => remotePaths.single.endsWith('rulebook_cn.md')
-      ? '# 结束计分\n紫色奖章每枚三分。'
-      : null;
 }

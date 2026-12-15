@@ -51,6 +51,84 @@ const interrupted = {
 };
 
 void main() {
+  for (final chosen in ['B', 'fake', 'empty', 'missing']) {
+    test('AG-UI keeps only confirmed evidence ($chosen)', () async {
+      Map<String, Object> citation(String id) => {
+        'evidenceId': id,
+        'sourceId': 'source-$id',
+        'sourceType': 'rulebook',
+        'publicationRevision': 5,
+        'page': 2,
+      };
+      final ids = chosen == 'empty' ? <String>[] : [chosen];
+      final confirmed = {
+        'answerStatus': 'answered',
+        'publicationRevision': 5,
+        'usedEvidenceIds': ids,
+        'citations': ids.map(citation).toList(),
+      };
+      List<Map<String, Object?>> tool(String name, String code, Map data) => [
+        {'type': 'TOOL_CALL_START', 'toolCallId': name, 'toolCallName': name},
+        {'type': 'TOOL_CALL_END', 'toolCallId': name},
+        {
+          'type': 'TOOL_CALL_RESULT',
+          'toolCallId': name,
+          'content': jsonEncode({
+            'status': 'succeeded',
+            'code': code,
+            'data': data,
+          }),
+        },
+      ];
+      final client = MockClient(
+        (request) async => sse(jsonDecode(request.body) as Map, [
+          ...tool('search_game_rules', 'rule_evidence', {
+            'citations': [citation('A'), citation('B')],
+          }),
+          if (chosen != 'missing')
+            ...tool(
+              'finalize_rule_evidence',
+              'rule_evidence_finalized',
+              confirmed,
+            ),
+          {'type': 'TEXT_MESSAGE_CONTENT', 'delta': 'ruling'},
+        ]),
+      );
+      final agent = AgUiConversation(
+        client,
+        openRankings: (_) async => RankingOpenResult.unavailable,
+      );
+      addTearDown(agent.close);
+      final events = await agent
+          .stream(
+            conversation: 'alice:chat',
+            messageId: 'user',
+            prompt: 'rules',
+            language: AppLanguage.en,
+            abortTrigger: null,
+          )
+          .toList();
+      final answer = events.last.answer!;
+      if (chosen == 'B') {
+        expect(answer.text, 'ruling');
+        expect(answer.citations.single.sourceId, 'source-B');
+        final restored = RuleConfirmation()
+          ..restore({
+            ...confirmed,
+            'state': 'completed',
+            'messageId': 'user',
+          }, 'user');
+        expect(
+          restored.citations.single.toMap(),
+          answer.citations.single.toMap(),
+        );
+      } else {
+        expect(answer.citations, isEmpty);
+        expect(events.map((e) => e.delta).join(), isNot(contains('ruling')));
+      }
+    });
+  }
+
   for (final scenario in ['foreign run', 'unknown call', 'replayed call']) {
     test('rejects $scenario before another navigation can run', () async {
       var actions = 0;

@@ -1,3 +1,4 @@
+import '../shared/game_expansion_details.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -937,6 +938,7 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
     final available = game.resources
         .where(
           (resource) =>
+              resource.expansionId == null &&
               resource.enabled &&
               resource.isAvailable &&
               resource.isRenderableDocument,
@@ -964,6 +966,7 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
           ],
         ),
         SizedBox(height: 12),
+        if (game.expansions.isNotEmpty) GameExpansionDetails(game),
         for (final label in labels.take(5))
           Padding(
             padding: EdgeInsets.only(bottom: 6),

@@ -327,6 +327,15 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                                             preview,
                                           )
                                         : _DesktopRuleSourcesPanel(
+                                            openReference: (i) {
+                                              if (inspected != null) {
+                                                _openReference(
+                                                  inspected,
+                                                  i,
+                                                  canPreview: true,
+                                                );
+                                              }
+                                            },
                                             closeFocus: _inspectorCloseFocus,
 
                                             game: game,
@@ -394,12 +403,12 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
         (useGlobalMode
             ? copy.conversationGeneral
             : copy.localized('桌游', 'Game'));
-    final mode =
-        ref
-            .read(conversationListProvider)
-            .allowSmartSupplement(useGlobalMode: useGlobalMode)
-        ? copy.smartSupplementLabel
-        : copy.knowledgeOnlyLabel;
+    final mode = copy.modeLabel(
+      ref
+          .read(conversationListProvider)
+          .chatAnswerMode(useGlobalMode: useGlobalMode)
+          .code,
+    );
     final badge = '$scope · $mode';
     return AssistantChatBody(
       header: [
@@ -507,7 +516,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
         ),
         if (ref
             .read(conversationListProvider)
-            .usesIndexedRulesForContext(useGlobalMode: useGlobalMode))
+            .hasRuleContext(useGlobalMode: useGlobalMode))
           Padding(
             padding: EdgeInsets.fromLTRB(contentInset, 10, contentInset, 0),
             child: AssistantRuleSearchNotice(
@@ -835,6 +844,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
           ),
           Expanded(
             child: MarkdownDocumentBody(
+              verifiedBytes: reference.document.verifiedBytes,
               remotePath: reference.document.remotePath,
               title: reference.title,
               target: reference.target,

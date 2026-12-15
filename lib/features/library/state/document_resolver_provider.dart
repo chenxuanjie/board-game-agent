@@ -228,6 +228,7 @@ final class DocumentResolver {
     final List<GameResource> resources = game.resources
         .where(
           (resource) =>
+              resource.expansionId == null &&
               documentTypes.contains(resource.documentType) &&
               resource.isAvailable &&
               resource.enabled &&

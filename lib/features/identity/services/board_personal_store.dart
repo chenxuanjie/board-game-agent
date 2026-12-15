@@ -357,8 +357,8 @@ class BoardPersonalStore extends ChangeNotifier {
     'nickname': '',
     'voice_reply_enabled': false,
     'assistant_mode': 'text_and_dictation',
-    'game_answer_mode': 'knowledge_only',
-    'global_answer_mode': 'knowledge_then_direct',
+    'game_answer_mode': 'smart_supplement',
+    'global_answer_mode': 'smart_supplement',
     'use_game_knowledge': false,
   };
   Future<Map<String, dynamic>> preferences() async => {

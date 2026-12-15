@@ -265,7 +265,10 @@ class _CitationItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool isWeb = citation.sourceType == 'web';
+    final bool isWeb =
+        citation.sourceType == 'web' ||
+        citation.sourceType == 'web_search' ||
+        citation.permalink != null;
     final path = citation.path ?? citation.sourceId;
     final rawName = path.replaceAll('\\', '/').split('/').last;
     final title = isWeb
@@ -276,8 +279,10 @@ class _CitationItem extends StatelessWidget {
             language: copy.language,
           );
     final quote = citation.quote?.trim().replaceAll(RegExp(r'\s+'), ' ');
-    final detail = isWeb
-        ? shared.AssistantCitationLink.parse(citation.url)?.host
+    final detail = isWeb && citation.evidenceId == null
+        ? shared.AssistantCitationLink.parse(
+            citation.permalink ?? citation.url,
+          )?.host
         : formatRuleSourceLocation(citation, copy) ??
               (quote == null
                   ? null

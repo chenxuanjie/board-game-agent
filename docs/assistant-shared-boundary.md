@@ -94,7 +94,7 @@
 | `lib/ui/shared/assistant/desktop_assistant_colors.dart` | 115 | 🔒 | — | 暖木书房桌面主题色，保留 |
 | 皮肤资产（`fireside_*` / `frost_snow_*` / `amalfi_*` / `sky_*` / `sunlit_pool.dart`） | ~4677 | 🔒 | — | 桌游专属皮肤插画/Shader/背景，保留 |
 | `assistant_workspace.dart` 内会话搜索 | — | ✅ | `showAssistantMessageSearchDialog` | 已删除本地弹窗，宿主保留消息映射、弹窗路由与会话校验 |
-| `lib/ui/shared/assistant/assistant_context_menu.dart` | 70 | ✅ | `showAssistantContextMenu` | 桌游提供知识库可用性、设置选项与保存回调。通用会话开启仅知识库时同步绑定当前桌游 |
+| `lib/ui/shared/assistant/assistant_context_menu.dart` | 70 | ✅ | `showAssistantContextMenu` | 桌游提供知识库可用性、设置选项与保存回调。通用会话选择仅官方规则或知识库综合时同步绑定当前桌游 |
 | `assistant_workspace.dart` 内录音条 | — | ✅ | `AssistantRecordingBanner` | 桌面和移动共用，桌游提供转写预览、音量和停止回调 |
 | `assistant_pane.dart` 与 `assistant_chat_screen.dart` 顶栏 | — | ✅ | `AssistantHeaderTitle` | 工作台与手机标题打开回答设置，桌面窄面板通过公共 `AssistantHistoryButton` 打开历史 |
 | `lib/ui/shared/assistant/model_selector.dart` | 402 | ✅ | `AssistantModelMenu` / `AssistantModelSetting` | 桌游保留模型白名单、服务预设校验、推理与速度映射和皮肤按钮。公共包负责模型触发器与列表骨架屏、减少动效、搜索、切换与重试，桌游负责自动拉取和目录状态 |

@@ -187,7 +187,7 @@ class ResponsesRulesWorkflow {
       useCurrentGameKnowledge: useCurrentGameKnowledge,
     );
 
-    if (answerMode == AiAnswerMode.knowledgeThenDirect) {
+    if (answerMode == AiAnswerMode.smartSupplement) {
       final BoardGameQuestionRoutingDecision routing =
           await _resolveQuestionRoute(
             context: context,
@@ -267,7 +267,7 @@ class ResponsesRulesWorkflow {
       useCurrentGameKnowledge: useCurrentGameKnowledge,
     );
 
-    if (answerMode == AiAnswerMode.knowledgeThenDirect) {
+    if (answerMode == AiAnswerMode.smartSupplement) {
       final BoardGameQuestionRoutingDecision localRouting = _questionRouter
           .decide(
             prompt: prompt,
@@ -439,7 +439,7 @@ class ResponsesRulesWorkflow {
     required bool useCurrentGameKnowledge,
   }) {
     if (useGlobalMode && !useCurrentGameKnowledge) {
-      if (answerMode == AiAnswerMode.knowledgeOnly) {
+      if (answerMode == AiAnswerMode.libraryAll) {
         return <AiStageDefinition>[_unavailableKnowledgeStage(gameId: game.id)];
       }
       return <AiStageDefinition>[
@@ -498,7 +498,7 @@ class ResponsesRulesWorkflow {
       ),
     ];
 
-    if (answerMode == AiAnswerMode.knowledgeOnly) return stages;
+    if (answerMode == AiAnswerMode.libraryAll) return stages;
 
     stages.addAll(<AiStageDefinition>[
       AiStageDefinition(
@@ -542,7 +542,7 @@ class ResponsesRulesWorkflow {
     required Future<void>? abortTrigger,
   }) {
     if (useGlobalMode && !useCurrentGameKnowledge) {
-      if (answerMode == AiAnswerMode.knowledgeOnly) {
+      if (answerMode == AiAnswerMode.libraryAll) {
         return <AiStageDefinition>[_unavailableKnowledgeStage(gameId: game.id)];
       }
       final AiKnowledgeScope fallbackScope = AiKnowledgeScope.fallback(
@@ -604,7 +604,7 @@ class ResponsesRulesWorkflow {
       ),
     ];
 
-    if (answerMode == AiAnswerMode.knowledgeOnly) return stages;
+    if (answerMode == AiAnswerMode.libraryAll) return stages;
 
     final AiKnowledgeScope webScope = AiKnowledgeScope.web(gameId: game.id);
     final AiKnowledgeScope fallbackScope = AiKnowledgeScope.fallback(

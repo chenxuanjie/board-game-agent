@@ -17,11 +17,13 @@ class PdfDocumentScreen extends ConsumerStatefulWidget {
     required this.remotePath,
     required this.title,
     this.initialPage = 1,
+    this.verifiedBytes,
   });
 
   final String remotePath;
   final String title;
   final int initialPage;
+  final List<int>? verifiedBytes;
 
   @override
   ConsumerState<PdfDocumentScreen> createState() => _PdfDocumentScreenState();
@@ -59,7 +61,9 @@ class _PdfDocumentScreenState extends ConsumerState<PdfDocumentScreen> {
     _webUri = null;
     _currentPage = _initialPage;
     _totalPages = 0;
-    if (kIsWeb) {
+    if (widget.verifiedBytes != null) {
+      _webBytesFuture = Future.value(widget.verifiedBytes);
+    } else if (kIsWeb) {
       _webUri = ref
           .read(documentResolverProvider)
           .documentUri(widget.remotePath);
@@ -101,7 +105,7 @@ class _PdfDocumentScreenState extends ConsumerState<PdfDocumentScreen> {
       backgroundColor: palette.pageBackground,
       body: _webUri != null
           ? _buildViewer(palette, copy)
-          : kIsWeb
+          : kIsWeb || widget.verifiedBytes != null
           ? FutureBuilder<List<int>?>(
               future: _webBytesFuture,
               builder: (context, snapshot) {

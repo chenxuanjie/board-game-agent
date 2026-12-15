@@ -1,3 +1,4 @@
+import 'package:crypto/crypto.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -523,6 +524,60 @@ void main() {
       'rules',
     );
   });
+  test(
+    'Expansion cover uses digest cache across position and byte changes',
+    () async {
+      const path = 'assets/games/cabo/images/cover.jpg';
+      void configure(int order, int color) {
+        final row = fixture.editions['cabo']!;
+        final image = (row['resources'] as List).firstWhere(
+          (r) => r['id'] == 'cabo-cover',
+        );
+        final bytes = [255, 216, 255, color];
+        final digest = sha256.convert(bytes).toString();
+        fixture.contents['cabo-cover'] = bytes;
+        image['file_sha256'] = digest;
+        image['content_url'] =
+            '/v1/apps/board_game_agent/catalog/resources/cabo-cover/content?version=$digest';
+        image['expansion_id'] = 'a';
+        row['expansions'] = [
+          {
+            'expansion_id': 'a',
+            'titles': {'en': 'A'},
+          },
+        ];
+        row['sort_order'] = order;
+      }
+
+      int downloads() => fixture.requests
+          .where((r) => r.url.path.endsWith('/cabo-cover/content'))
+          .length;
+      configure(1, 1);
+      await service.loadCatalog();
+      expect(
+        await service.loadBytes(sources: [], remotePath: path),
+        fixture.contents['cabo-cover'],
+      );
+      expect(downloads(), 1);
+      fixture.put('cabo', bump: true);
+      configure(2, 1);
+      await service.refreshCatalog();
+      expect(
+        await service.loadBytes(sources: [], remotePath: path),
+        fixture.contents['cabo-cover'],
+      );
+      expect(downloads(), 1);
+      fixture.put('cabo', bump: true);
+      configure(2, 2);
+      await service.refreshCatalog();
+      expect(await service.cachedBytesFor(path), isNull);
+      expect(
+        await service.loadBytes(sources: [], remotePath: path),
+        fixture.contents['cabo-cover'],
+      );
+      expect(downloads(), 2);
+    },
+  );
   test(
     'new digest gets a new cache entry, and never falls back to an old-version document',
     () async {

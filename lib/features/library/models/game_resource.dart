@@ -16,6 +16,7 @@ class GameResource {
     required this.sourceUrl,
     required this.reviewStatus,
     required this.notes,
+    this.expansionId,
     this.sha256,
     this.contentUrl,
   });
@@ -35,6 +36,7 @@ class GameResource {
   final String? sourceUrl;
   final String reviewStatus;
   final String? notes;
+  final String? expansionId;
   final String? sha256;
   final String? contentUrl;
 
@@ -105,6 +107,7 @@ class GameResource {
       sourceUrl: json['source_url'] as String?,
       reviewStatus: _stringValue(json['review_status'], fallback: 'unreviewed'),
       notes: json['notes'] as String?,
+      expansionId: json['expansion_id'] as String?,
       sha256: digest,
       contentUrl: url,
     );

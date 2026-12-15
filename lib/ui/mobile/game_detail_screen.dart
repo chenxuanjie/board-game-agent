@@ -1,3 +1,4 @@
+import '../shared/game_expansion_details.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -373,6 +374,8 @@ class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
                               ),
                             ),
                             const SizedBox(height: 14),
+                            if (game.expansions.isNotEmpty)
+                              GameExpansionDetails(game),
                             if (game.heroTagline.trim().isNotEmpty &&
                                 game.heroTagline.trim() != game.summary.trim())
                               Container(

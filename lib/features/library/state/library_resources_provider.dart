@@ -208,7 +208,8 @@ class LibraryResources extends Notifier<LibraryResourcesState> {
     for (final edition in editions) {
       final game = edition;
       for (final resource in edition.resources) {
-        if (!resource.path.startsWith('docs/') ||
+        if ((!resource.path.startsWith('docs/') &&
+                !resource.isRenderableDocument) ||
             resource.isInOthersDirectory ||
             !resource.enabled ||
             !resource.isAvailable) {

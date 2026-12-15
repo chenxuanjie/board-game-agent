@@ -347,7 +347,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       await pumpUntilLocalCommit(tester, () => ai.configs.isNotEmpty);
       await tester.pump();
       expect(ai.configs.single.model, 'gpt-6-astra');
-      expect(ai.modes.single, AiAnswerMode.knowledgeThenDirect);
+      expect(ai.modes.single, AiAnswerMode.smartSupplement);
       await tester.tap(find.byKey(const ValueKey('assistant-context-button')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
@@ -435,7 +435,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       expect(ai.configs.last.model, 'gpt-5.6-sol');
       expect(ai.configs.last.reasoningEffort, AiReasoningEffort.high);
       expect(ai.configs.last.responseSpeed, AiResponseSpeed.fast);
-      expect(ai.modes.last, AiAnswerMode.knowledgeOnly);
+      expect(ai.modes.last, AiAnswerMode.libraryAll);
       await controller.runs.stopGenerating(useGlobalMode: true);
       await tester.pump();
       await next;
@@ -760,23 +760,23 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       expect(preferences.calls, 1);
       preferences.completion.complete();
       await tester.pumpAndSettle();
-      expect(preferences.saved, AiAnswerMode.knowledgeOnly);
+      expect(preferences.saved, AiAnswerMode.libraryAll);
       expect(
-        find.text('${controller.selectedGame.title} · 仅知识库'),
+        find.text('${controller.selectedGame.title} · 知识库综合'),
         findsOneWidget,
       );
       expect(controller.history.globalUseCurrentGameKnowledge, isTrue);
       expect(preferences.savedUseContext, isTrue);
-      expect(controller.history.globalAnswerMode, AiAnswerMode.knowledgeOnly);
-      expect(controller.history.gameAnswerMode, AiAnswerMode.knowledgeOnly);
+      expect(controller.history.globalAnswerMode, AiAnswerMode.libraryAll);
+      expect(controller.history.gameAnswerMode, AiAnswerMode.smartSupplement);
       preferences.completion = Completer<void>();
       preferences.fail = true;
       await tester.tap(smart);
       await tester.pump(const Duration(milliseconds: 180));
       preferences.completion.complete();
       await tester.pumpAndSettle();
-      expect(controller.history.globalAnswerMode, AiAnswerMode.knowledgeOnly);
-      expect(preferences.saved, AiAnswerMode.knowledgeOnly);
+      expect(controller.history.globalAnswerMode, AiAnswerMode.libraryAll);
+      expect(preferences.saved, AiAnswerMode.libraryAll);
       expect(find.text('设置未保存，请重试'), findsOneWidget);
       expect(tester.widget<ListTile>(smart).enabled, isTrue);
       preferences.completion = Completer<void>();
@@ -785,12 +785,9 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       await tester.pump(const Duration(milliseconds: 180));
       preferences.completion.complete();
       await tester.pumpAndSettle();
-      expect(
-        controller.history.globalAnswerMode,
-        AiAnswerMode.knowledgeThenDirect,
-      );
-      expect(preferences.saved, AiAnswerMode.knowledgeThenDirect);
-      expect(controller.history.gameAnswerMode, AiAnswerMode.knowledgeOnly);
+      expect(controller.history.globalAnswerMode, AiAnswerMode.smartSupplement);
+      expect(preferences.saved, AiAnswerMode.smartSupplement);
+      expect(controller.history.gameAnswerMode, AiAnswerMode.smartSupplement);
       expect(preferences.calls, 3);
       expect(tester.takeException(), isNull);
     },

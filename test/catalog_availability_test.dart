@@ -410,10 +410,10 @@ void main() {
       final c = _controller(manifests, preferences: _KnowledgePreferences());
       addTearDown(c.dispose);
       await c.initialize();
-      expect(c.history.globalAnswerMode, AiAnswerMode.knowledgeOnly);
+      expect(c.history.globalAnswerMode, AiAnswerMode.libraryAll);
       expect(
         c.history.chatAnswerMode(useGlobalMode: true),
-        AiAnswerMode.knowledgeThenDirect,
+        AiAnswerMode.smartSupplement,
       );
       expect(c.history.globalUseCurrentGameKnowledge, isFalse);
       await expectLater(
@@ -426,7 +426,7 @@ void main() {
       await c.catalog.retryGameCatalog();
       expect(
         c.history.chatAnswerMode(useGlobalMode: true),
-        AiAnswerMode.knowledgeOnly,
+        AiAnswerMode.libraryAll,
       );
       expect(c.history.globalUseCurrentGameKnowledge, isTrue);
     },
@@ -484,7 +484,7 @@ void main() {
         await pumpUntilLocalCommit(tester, () => ai.requests == 1);
         await tester.pumpAndSettle();
         expect(ai.requests, 1);
-        expect(ai.answerMode, AiAnswerMode.knowledgeThenDirect);
+        expect(ai.answerMode, AiAnswerMode.smartSupplement);
         expect(ai.useKnowledge, isFalse);
         expect(find.text('模拟回复'), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -676,8 +676,7 @@ class _RetryTts extends SilentTts {
 
 class _KnowledgePreferences extends _Preferences {
   @override
-  Future<AiAnswerMode> loadGlobalAnswerMode() async =>
-      AiAnswerMode.knowledgeOnly;
+  Future<AiAnswerMode> loadGlobalAnswerMode() async => AiAnswerMode.libraryAll;
   @override
   Future<bool> loadGlobalUseCurrentGameKnowledge() async => true;
 }

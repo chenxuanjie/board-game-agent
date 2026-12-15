@@ -16,7 +16,6 @@ import '../models/chat_message.dart';
 import '../services/ai_service.dart';
 import '../services/board_history_storage.dart';
 import '../services/conversation_store.dart';
-import '../services/rule_evidence_client.dart';
 
 import 'ai_run_provider.dart';
 import 'assistant_domain.dart';
@@ -161,8 +160,8 @@ class Conversations extends AssistantDomain {
   }
 
   ConversationStore get conversationStore => _historyStorage.store;
-  AiAnswerMode _gameAnswerMode = AiAnswerMode.knowledgeOnly;
-  AiAnswerMode _globalAnswerMode = AiAnswerMode.knowledgeThenDirect;
+  AiAnswerMode _gameAnswerMode = AiAnswerMode.smartSupplement;
+  AiAnswerMode _globalAnswerMode = AiAnswerMode.smartSupplement;
   bool _globalUseCurrentGameKnowledge = false;
   Future<void> _conversationSaveQueue = Future<void>.value();
   bool _conversationSaveScheduled = false;
@@ -186,7 +185,7 @@ class Conversations extends AssistantDomain {
   AiAnswerMode get globalAnswerMode => _globalAnswerMode;
   bool get globalUseCurrentGameKnowledge =>
       (_globalUseCurrentGameKnowledge ||
-          _globalAnswerMode == AiAnswerMode.knowledgeOnly) &&
+          _globalAnswerMode != AiAnswerMode.smartSupplement) &&
       assistantKnowledgeAvailable;
   List<AiConversation> get conversations => _visibleConversations;
   UnmodifiableListView<ChatMessage> get messages =>
@@ -210,22 +209,18 @@ class Conversations extends AssistantDomain {
 
   AiAnswerMode chatAnswerMode({required bool useGlobalMode}) =>
       useGlobalMode && !assistantKnowledgeAvailable
-      ? AiAnswerMode.knowledgeThenDirect
+      ? AiAnswerMode.smartSupplement
       : useGlobalMode
       ? _globalAnswerMode
       : _gameAnswerMode;
 
   bool allowSmartSupplement({required bool useGlobalMode}) =>
       chatAnswerMode(useGlobalMode: useGlobalMode) ==
-      AiAnswerMode.knowledgeThenDirect;
+      AiAnswerMode.smartSupplement;
 
-  bool usesIndexedRulesForContext({required bool useGlobalMode}) =>
-      usesIndexedRuleEvidence(
-        gameId: (useGlobalMode ? selectedGame : assistantGame).id,
-        answerMode: chatAnswerMode(useGlobalMode: useGlobalMode),
-        useGlobalMode: useGlobalMode,
-        useCurrentGameKnowledge: globalUseCurrentGameKnowledge,
-      );
+  bool hasRuleContext({required bool useGlobalMode}) =>
+      assistantKnowledgeAvailable &&
+      (!useGlobalMode || globalUseCurrentGameKnowledge);
 
   /// Resolves legacy AI notifications that were persisted before activities
   /// carried a conversation target. New notifications already contain these
@@ -490,15 +485,21 @@ class Conversations extends AssistantDomain {
   Future<void> setAllowSmartSupplement(
     bool enabled, {
     required bool useGlobalMode,
+  }) => setAnswerMode(
+    enabled ? AiAnswerMode.smartSupplement : AiAnswerMode.libraryAll,
+    useGlobalMode: useGlobalMode,
+  );
+
+  Future<void> setAnswerMode(
+    AiAnswerMode next, {
+    required bool useGlobalMode,
   }) async {
     if (mutationsBlocked) return;
+    final enabled = next == AiAnswerMode.smartSupplement;
     if (!enabled && !assistantKnowledgeAvailable) {
       throw StateError('Knowledge sources unavailable');
     }
     final epoch = identityEpoch;
-    final AiAnswerMode next = enabled
-        ? AiAnswerMode.knowledgeThenDirect
-        : AiAnswerMode.knowledgeOnly;
     final previous = useGlobalMode ? _globalAnswerMode : _gameAnswerMode;
     final bindContext =
         useGlobalMode && !enabled && !_globalUseCurrentGameKnowledge;
@@ -527,12 +528,12 @@ class Conversations extends AssistantDomain {
     if (mutationsBlocked) return;
     if (enabled && !assistantKnowledgeAvailable) return;
     final loosenMode =
-        !enabled && _globalAnswerMode == AiAnswerMode.knowledgeOnly;
+        !enabled && _globalAnswerMode != AiAnswerMode.smartSupplement;
     if (_globalUseCurrentGameKnowledge == enabled && !loosenMode) return;
     final epoch = identityEpoch;
     if (loosenMode) {
       await scopePreferences.saveGlobalAnswerSettings(
-        AiAnswerMode.knowledgeThenDirect,
+        AiAnswerMode.smartSupplement,
         false,
       );
     } else {
@@ -540,7 +541,7 @@ class Conversations extends AssistantDomain {
     }
     if (epoch != identityEpoch) return;
     _globalUseCurrentGameKnowledge = enabled;
-    if (loosenMode) _globalAnswerMode = AiAnswerMode.knowledgeThenDirect;
+    if (loosenMode) _globalAnswerMode = AiAnswerMode.smartSupplement;
     publish();
   }
 

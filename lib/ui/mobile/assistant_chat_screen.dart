@@ -109,7 +109,7 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
     final double headerInset = topSafeInset + 78;
     final showRuleSearchNotice = ref
         .read(conversationListProvider)
-        .usesIndexedRulesForContext(useGlobalMode: useGlobalMode);
+        .hasRuleContext(useGlobalMode: useGlobalMode);
     final String? scopedGameTitle =
         !useGlobalMode && ref.read(catalogSnapshotProvider).isNotEmpty
         ? ref
@@ -132,11 +132,12 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
                   ref.read(catalogSnapshotProvider).isNotEmpty
               ? ref.read(selectedGameProvider).title
               : copy.conversationGeneral)
-        : ref
-              .read(conversationListProvider)
-              .allowSmartSupplement(useGlobalMode: false)
-        ? copy.smartSupplementLabel
-        : copy.knowledgeOnlyLabel;
+        : copy.modeLabel(
+            ref
+                .read(conversationListProvider)
+                .chatAnswerMode(useGlobalMode: useGlobalMode)
+                .code,
+          );
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final Widget conversationsTrigger = AssistantHeaderPressFeedback(
       child: IconButton(

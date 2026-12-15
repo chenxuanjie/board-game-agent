@@ -730,7 +730,11 @@ class _AiRunActivityState extends State<AiRunActivity> {
       'get_conversation_history' ||
       'get_comments' ||
       'get_vote_results' ||
-      'get_rule_evidence' => _StageMeta(
+      'get_rule_toc' ||
+      'search_game_rules' ||
+      'read_rule_sections' ||
+      'web_search_rules' ||
+      'finalize_rule_evidence' => _StageMeta(
         runningTitle: _text('正在查询应用资料', 'Looking up app data'),
         completedTitle: _text('已查询应用资料', 'App data checked'),
         failedTitle: _text('未能查询应用资料', 'App data lookup incomplete'),

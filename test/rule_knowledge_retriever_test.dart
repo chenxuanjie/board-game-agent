@@ -1,6 +1,3 @@
-import 'dart:convert';
-
-import 'package:board_game_agent/features/assistant/services/app_agent_tools.dart';
 import 'package:board_game_agent/features/assistant/services/markdown_rule_sections.dart';
 import 'package:board_game_agent/features/assistant/services/rule_knowledge_retriever.dart';
 import 'package:board_game_agent/features/library/models/asset_source_config.dart';
@@ -10,27 +7,6 @@ import 'support/asset_fakes.dart';
 import 'package:board_game_agent/features/games/models/game_info.dart';
 
 void main() {
-  test('rule tool caps the UTF-8 envelope without splitting matches', () {
-    final result = buildRuleEvidenceToolResult([
-      for (var i = 0; i < 12; i++)
-        {
-          'excerpt': '规则📘"\n' * 1200,
-          'citations': [
-            {'sourceId': 'doc-$i', 'lineStart': i + 1},
-          ],
-        },
-    ]);
-    expect(result.succeeded, isTrue);
-    expect(
-      utf8.encode(jsonEncode(result.toJson())).length,
-      lessThanOrEqualTo(72 * 1024),
-    );
-    final matches = result.data!['matches'] as List;
-    expect(matches, isNotEmpty);
-    expect(matches.length, lessThan(12));
-    expect(matches.first['citations'].single['sourceId'], 'doc-0');
-  });
-
   test(
     'long rulebook retrieves late rules by query and recalls core overview sections',
     () async {
