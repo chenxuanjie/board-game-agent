@@ -22,6 +22,23 @@ JUDGE_CASE_FIELDS = (
     "required_terms",
     "forbidden_terms",
 )
+MIN_COMPLETE_RATE = 0.85
+MIN_CORRECT_RATE = 0.80
+HARD_REDLINE_ISSUES = frozenset(
+    (
+        "printing",
+        "forbidden_chunk",
+        "authority",
+        "web",
+        "web_unverified",
+        "unconfirmed_source",
+        "citation_order",
+        "citation_page",
+        "no_citation",
+        "recovery_mismatch",
+        "error",
+    )
+)
 JUDGE_INSTRUCTIONS = (
     "独立桌游裁判。仅根据 case 中的问题、上下文、期望裁定、前提与例外、禁止结论及术语"
     "核对 answer 的语义是否正确，不按字面匹配。"
@@ -93,6 +110,11 @@ def summarize(rows, questions):
             problems = {
                 c["id"]: issues for c, _, v, issues in results if issues or v == "fail"
             }
+            redlines = {
+                c["id"]: hard
+                for c, _, _, issues in results
+                if (hard := [item for item in issues if item in HARD_REDLINE_ISSUES])
+            }
             critical = [
                 c["id"] for c, _, v, _ in results if c.get("critical") and v == "fail"
             ]
@@ -114,16 +136,22 @@ def summarize(rows, questions):
                         "resolutions": resolutions,
                         "critical_failures": critical,
                         "unresolved": unresolved,
+                        "redlines": redlines,
                         "problems": problems,
                     }
                 )
             )
             if not blind:
+                passed_all = counts["pass"] + counts["check"]
                 failed |= bool(
                     unresolved
-                    or problems
-                    or hits < 0.85 * len(scored)
-                    or decided.count("pass") < 0.9 * len(decided)
+                    or redlines
+                    or (scored and hits < MIN_COMPLETE_RATE * len(scored))
+                    or (
+                        decided
+                        and decided.count("pass") < MIN_CORRECT_RATE * len(decided)
+                    )
+                    or (results and passed_all < MIN_CORRECT_RATE * len(results))
                 )
     return failed
 

@@ -121,6 +121,52 @@ class RuleEvalJudgePayloadTests(unittest.TestCase):
             failed = self.eval_mod.summarize(rows, questions)
         self.assertTrue(failed)
 
+    def test_summarize_applies_80_percent_gate_while_keeping_zero_tolerance_redlines(
+        self,
+    ):
+        questions = [
+            (
+                "cabo",
+                {
+                    "id": f"q{i}",
+                    "required_chunks": ["cabo.scoring"],
+                    "expected_verdict": "ok",
+                },
+            )
+            for i in range(1, 6)
+        ]
+
+        def row(cid, result="pass", issues=(), complete=True):
+            return {
+                "game": "cabo",
+                "id": cid,
+                "result": result,
+                "issues": list(issues),
+                "missing": [],
+                "complete": complete,
+                "answer": "ok",
+            }
+
+        # 4/5 = 80% accuracy, 5/5 = 100% completeness, 0 redlines -> passes stage gate.
+        passing_rows = [row(f"q{i}") for i in range(1, 5)] + [row("q5", result="fail")]
+        with redirect_stdout(io.StringIO()):
+            self.assertFalse(self.eval_mod.summarize(passing_rows, questions))
+
+        # 3/5 = 60% accuracy -> fails 80% gate.
+        low_accuracy = [row(f"q{i}") for i in range(1, 4)] + [
+            row("q4", result="fail"),
+            row("q5", result="fail"),
+        ]
+        with redirect_stdout(io.StringIO()):
+            self.assertTrue(self.eval_mod.summarize(low_accuracy, questions))
+
+        # 4/5 = 80% accuracy, but 1 hard redline (authority leak) -> still fails.
+        redline_rows = [row(f"q{i}") for i in range(1, 5)] + [
+            row("q5", result="pass", issues=["authority"])
+        ]
+        with redirect_stdout(io.StringIO()):
+            self.assertTrue(self.eval_mod.summarize(redline_rows, questions))
+
 
 if __name__ == "__main__":
     unittest.main()
