@@ -47,6 +47,12 @@ class StreamTextBatcher {
     _onFlush(delta);
   }
 
+  void discard() {
+    _timer?.cancel();
+    _timer = null;
+    _buffer.clear();
+  }
+
   void dispose() {
     flush();
   }

@@ -70,20 +70,32 @@ class MessageBubble extends StatelessWidget {
         : sanitizeAssistantCitationText(message.text);
     final appearance = palette.assistantAppearance;
     final bool hasAssistantAction = _hasAssistantAction;
+    final bool hideProvenance =
+        message.isStreaming || message.isCancelled || message.isIncomplete;
+    final AnswerSource? visibleSource = hideProvenance
+        ? null
+        : (message.isFailed && message.source == AnswerSource.rulebook)
+        ? null
+        : message.source;
+    final List<RuleCitation> visibleCitations =
+        message.isComplete ? message.citations : const <RuleCitation>[];
+    final List<EvidenceChunk> visibleEvidence =
+        hideProvenance ? const <EvidenceChunk>[] : message.evidence;
     final referenceCount = assistantReferenceEntries(
-      message.citations,
-      message.evidence,
+      visibleCitations,
+      visibleEvidence,
     ).length;
+    final String? interruptedStatusLabel = _interruptedStatusLabel(displayText);
     final bool inlineSourceInActions =
         !message.isStreaming &&
-        (message.source != null ||
+        (visibleSource != null ||
             (onSourceTap != null && referenceCount > 0)) &&
         (hasAssistantAction || onSourceTap != null);
     final bool hasAssistantReferences =
         message.role == ChatRole.assistant &&
-        ((!inlineSourceInActions && message.source != null) ||
-            message.evidence.isNotEmpty ||
-            message.citations.isNotEmpty);
+        ((!inlineSourceInActions && visibleSource != null) ||
+            visibleEvidence.isNotEmpty ||
+            visibleCitations.isNotEmpty);
     return shared.AssistantMessageBubble(
       message: shared.AssistantMessage(
         id: message.id,
@@ -121,21 +133,27 @@ class MessageBubble extends StatelessWidget {
       alwaysShowActions: isLatest || AppMotion.reduced(context),
       actionTrailing: inlineSourceInActions
           ? _SourceLabel(
-              source: message.source,
+              source: visibleSource,
               referenceCount: onSourceTap == null ? 0 : referenceCount,
               onTap: onSourceTap,
               messageId: message.id,
               palette: palette,
               copy: copy,
             )
+          : interruptedStatusLabel != null
+          ? _InterruptedStateBadge(
+              label: interruptedStatusLabel,
+              isCancelled: message.isCancelled,
+              palette: palette,
+            )
           : null,
       details: shared.AssistantResponseReveal(
         key: ValueKey('assistant-references-${message.id}'),
         visible: hasAssistantReferences && !message.isStreaming,
         child: _AssistantReferenceSection(
-          source: inlineSourceInActions ? null : message.source,
-          evidence: message.evidence,
-          citations: message.citations,
+          source: inlineSourceInActions ? null : visibleSource,
+          evidence: visibleEvidence,
+          citations: visibleCitations,
           onReferenceTap: onReferenceTap,
           palette: palette,
           copy: copy,
@@ -144,12 +162,36 @@ class MessageBubble extends StatelessWidget {
     );
   }
 
+  String? _interruptedStatusLabel(String displayText) {
+    if (message.role != ChatRole.assistant) return null;
+    if (message.isCancelled) {
+      final String trimmed = displayText.trim();
+      if (trimmed == '已停止生成' || trimmed == 'Generation stopped') {
+        return null;
+      }
+      return copy.localized('已停止生成', 'Generation stopped');
+    }
+    if (message.isIncomplete) {
+      return copy.localized('回答已中断', 'Answer interrupted');
+    }
+    return null;
+  }
+
+  bool get _isStopPlaceholder {
+    if (!message.isCancelled) return false;
+    final String trimmed = sanitizeAssistantCitationText(message.text).trim();
+    return trimmed.isEmpty ||
+        trimmed == '已停止生成' ||
+        trimmed == 'Generation stopped';
+  }
+
   bool get _hasAssistantAction => _canCopy || _canSpeak || _canRetry;
 
   bool get _canCopy =>
       message.role == ChatRole.assistant &&
       !message.isStreaming &&
       !message.isFailed &&
+      !_isStopPlaceholder &&
       message.text.trim().isNotEmpty &&
       sanitizeAssistantCitationText(message.text).trim().isNotEmpty &&
       onCopy != null;
@@ -157,8 +199,7 @@ class MessageBubble extends StatelessWidget {
   bool get _canSpeak =>
       onSpeak != null &&
       message.role == ChatRole.assistant &&
-      !message.isStreaming &&
-      !message.isFailed &&
+      message.isComplete &&
       sanitizeAssistantCitationText(message.text).trim().isNotEmpty;
 
   bool get _canRetry =>
@@ -167,6 +208,46 @@ class MessageBubble extends StatelessWidget {
       message.canRetry &&
       message.retryPrompt?.trim().isNotEmpty == true &&
       onRetry != null;
+}
+
+class _InterruptedStateBadge extends StatelessWidget {
+  const _InterruptedStateBadge({
+    required this.label,
+    required this.isCancelled,
+    required this.palette,
+  });
+
+  final String label;
+  final bool isCancelled;
+  final AppPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color foreground = isCancelled ? palette.warning : palette.error;
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(
+            isCancelled
+                ? Icons.stop_circle_outlined
+                : Icons.error_outline_rounded,
+            size: 13,
+            color: foreground,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: foreground,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _AssistantReferenceSection extends StatelessWidget {

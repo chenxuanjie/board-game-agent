@@ -16,7 +16,7 @@ import '../models/evidence_chunk.dart';
 import '../../games/models/game_info.dart';
 import 'ai_service.dart';
 import 'ag_ui_conversation.dart';
-import 'citation_text_sanitizer.dart';
+import 'assistant_history_filter.dart';
 import 'board_game_prompt_builder.dart';
 import 'board_game_question_classifier.dart';
 import 'board_game_question_router.dart';
@@ -854,27 +854,19 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
     List<ChatMessage> history,
     String prompt,
   ) {
-    final List<AiMessage> messages = history
-        .where((ChatMessage message) => message.text.trim().isNotEmpty)
-        .map((ChatMessage message) {
-          return message.role == ChatRole.user
-              ? AiMessage.user(message.text.trim())
-              : AiMessage.assistant(
-                  sanitizeAssistantCitationText(message.text).trim(),
-                );
-        })
-        .toList();
-
-    if (messages.isEmpty ||
-        messages.last.role != AiMessageRole.user ||
-        messages.last.content != prompt) {
-      messages.add(AiMessage.user(prompt));
-    }
-
-    final int firstIndex = messages.length > _maxConversationMessages
-        ? messages.length - _maxConversationMessages
-        : 0;
-    return List<AiMessage>.unmodifiable(messages.sublist(firstIndex));
+    final List<ModelHistoryMessage> filtered = filterModelConversationHistory(
+      history,
+      currentPrompt: prompt,
+      appendCurrentPrompt: true,
+      maxMessages: _maxConversationMessages,
+    );
+    return List<AiMessage>.unmodifiable(
+      filtered.map(
+        (ModelHistoryMessage item) => item.role == ChatRole.user
+            ? AiMessage.user(item.text)
+            : AiMessage.assistant(item.text),
+      ),
+    );
   }
 
   BoardGameAiAnswer _unknownAnswer(AppLanguage language) {

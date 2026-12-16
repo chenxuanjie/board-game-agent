@@ -1,10 +1,11 @@
+import 'ai_run.dart';
 import 'answer_source.dart';
 import 'evidence_chunk.dart';
 import 'rule_citation.dart';
 
 enum ChatRole { user, assistant }
 
-enum ChatMessageState { complete, streaming, failed }
+enum ChatMessageState { complete, streaming, cancelled, incomplete, failed }
 
 class ChatMessage {
   ChatMessage({
@@ -18,6 +19,7 @@ class ChatMessage {
     this.state = ChatMessageState.complete,
     this.canRetry = false,
     this.retryPrompt,
+    this.runSummary,
   }) : evidence = List<EvidenceChunk>.unmodifiable(evidence),
        citations = List<RuleCitation>.unmodifiable(citations);
 
@@ -31,18 +33,27 @@ class ChatMessage {
   final ChatMessageState state;
   final bool canRetry;
   final String? retryPrompt;
+  final AiRunSummary? runSummary;
 
+  bool get isComplete => state == ChatMessageState.complete;
   bool get isStreaming => state == ChatMessageState.streaming;
+  bool get isCancelled => state == ChatMessageState.cancelled;
+  bool get isIncomplete => state == ChatMessageState.incomplete;
   bool get isFailed => state == ChatMessageState.failed;
+  bool get isInterrupted => isCancelled || isIncomplete;
 
   ChatMessage copyWith({
     String? text,
     AnswerSource? source,
+    bool clearSource = false,
     List<EvidenceChunk>? evidence,
     List<RuleCitation>? citations,
     ChatMessageState? state,
     bool? canRetry,
     String? retryPrompt,
+    bool clearRetryPrompt = false,
+    AiRunSummary? runSummary,
+    bool clearRunSummary = false,
     DateTime? timestamp,
   }) {
     return ChatMessage(
@@ -50,12 +61,13 @@ class ChatMessage {
       role: role,
       text: text ?? this.text,
       timestamp: timestamp ?? this.timestamp,
-      source: source ?? this.source,
+      source: clearSource ? null : (source ?? this.source),
       evidence: evidence ?? this.evidence,
       citations: citations ?? this.citations,
       state: state ?? this.state,
       canRetry: canRetry ?? this.canRetry,
-      retryPrompt: retryPrompt ?? this.retryPrompt,
+      retryPrompt: clearRetryPrompt ? null : (retryPrompt ?? this.retryPrompt),
+      runSummary: clearRunSummary ? null : (runSummary ?? this.runSummary),
     );
   }
 
@@ -72,11 +84,12 @@ class ChatMessage {
         'citations': citations
             .map((RuleCitation item) => item.toMap())
             .toList(),
-      'state': state.name == ChatMessageState.streaming.name
-          ? ChatMessageState.complete.name
-          : state.name,
+      // Persist the true lifecycle state; never promote an unfinished draft
+      // into a completed answer during serialization.
+      'state': state.name,
       if (canRetry) 'canRetry': true,
       if (retryPrompt != null) 'retryPrompt': retryPrompt,
+      if (runSummary != null) 'runSummary': runSummary!.toMap(),
     };
   }
 
@@ -86,6 +99,20 @@ class ChatMessage {
     );
     if (timestamp == null) {
       throw const FormatException('Invalid message timestamp');
+    }
+    AiRunSummary? runSummary;
+    final Object? rawSummary = map['runSummary'];
+    if (rawSummary is Map) {
+      try {
+        final AiRunSummary parsed = AiRunSummary.fromMap(
+          Map<String, dynamic>.from(rawSummary),
+        );
+        if (parsed.assistantMessageId.isNotEmpty || parsed.steps.isNotEmpty) {
+          runSummary = parsed;
+        }
+      } catch (_) {
+        runSummary = null;
+      }
     }
     return ChatMessage(
       id: map['id'] as String? ?? '',
@@ -107,6 +134,7 @@ class ChatMessage {
       state: _parseState(map['state'] as String?),
       canRetry: map['canRetry'] as bool? ?? false,
       retryPrompt: map['retryPrompt'] as String?,
+      runSummary: runSummary,
     );
   }
 
@@ -118,11 +146,18 @@ class ChatMessage {
   }
 
   static ChatMessageState _parseState(String? value) {
+    // Legacy records written before the state field existed omitted it.
+    if (value == null || value.trim().isEmpty) {
+      return ChatMessageState.complete;
+    }
+    final String normalized = value.trim();
     for (final ChatMessageState state in ChatMessageState.values) {
-      if (state.name == value && state != ChatMessageState.streaming) {
+      if (state.name == normalized) {
         return state;
       }
     }
-    return ChatMessageState.complete;
+    // Any unrecognized future/corrupted state must fail closed to incomplete
+    // rather than promoting an unverified turn to complete.
+    return ChatMessageState.incomplete;
   }
 }

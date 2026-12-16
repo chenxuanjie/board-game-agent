@@ -514,11 +514,14 @@ class _MessageList extends ConsumerWidget {
     ref.watch(voiceControllerProvider);
 
     final copy = ref.read(appSettingsProvider.notifier).copy;
+    final runController = ref.read(aiRunControllerProvider);
+    final clock = ref.read(assistantClockProvider);
     final runEvents = run.events;
     final bool showRun =
         run.isSending || runEvents.isNotEmpty || run.runStatus != null;
-    final int lastAssistantIndex = messages.lastIndexWhere(
-      (ChatMessage message) => message.role == ChatRole.assistant,
+    final bool showTrailingRun = shouldShowTrailingRunActivity(
+      messages: messages,
+      run: run,
     );
     return AssistantConversationTransition(
       positioning: scrollFollow.isPositioning,
@@ -554,8 +557,7 @@ class _MessageList extends ConsumerWidget {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         controller: scrollController,
         padding: EdgeInsets.fromLTRB(18, headerInset + 4, 18, 16),
-        itemCount:
-            messages.length + (showRun && lastAssistantIndex < 0 ? 1 : 0),
+        itemCount: messages.length + (showTrailingRun ? 1 : 0),
         itemBuilder: (context, index) {
           if (index == messages.length) {
             return AiRunActivity(
@@ -569,7 +571,7 @@ class _MessageList extends ConsumerWidget {
               startedMonotonic: run.startedMonotonic,
               frozenElapsed: run.frozenElapsed,
               hasVisibleBody: false,
-              clock: ref.read(assistantClockProvider),
+              clock: clock,
               palette: AppPalette.of(context),
               copy: copy,
               contextKey: runContextKey,
@@ -578,37 +580,33 @@ class _MessageList extends ConsumerWidget {
             );
           }
           final message = messages[index];
-          final bool targetHasBody =
-              message.role == ChatRole.assistant &&
-              sanitizeAssistantCitationText(message.text).trim().isNotEmpty;
+          final Widget? activity = buildMessageRunActivity(
+            messages: messages,
+            index: index,
+            conversationId: runContextKey,
+            run: run,
+            palette: AppPalette.of(context),
+            copy: copy,
+            clock: clock,
+            expandedForMessage: (String messageId) => runController
+                .aiRunExpandedForMessage(runContextKey, messageId),
+            onExpandedForMessage: (String messageId, bool expanded) =>
+                runController.setAiRunExpandedForMessage(
+                  conversationId: runContextKey,
+                  messageId: messageId,
+                  expanded: expanded,
+                ),
+            onRetry: message.canRetry ? () => onRetry(message) : null,
+          );
           return Column(
             key: ValueKey('$runContextKey:${message.id}'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (showRun && index == lastAssistantIndex)
-                AiRunActivity(
-                  events: runEvents,
-                  isRunning: run.isSending,
-                  isStopping: run.isStopping,
-                  runStatus: run.runStatus,
-                  localTurnId: run.localTurnId,
-                  startedAt: run.startedAt,
-                  completedAt: run.completedAt,
-                  startedMonotonic: run.startedMonotonic,
-                  frozenElapsed: run.frozenElapsed,
-                  hasVisibleBody: targetHasBody,
-                  onRetry: message.canRetry ? () => onRetry(message) : null,
-                  clock: ref.read(assistantClockProvider),
-                  palette: AppPalette.of(context),
-                  copy: copy,
-                  contextKey: runContextKey,
-                  initialExpanded: run.runExpanded,
-                  onExpandedChanged: onRunExpandedChanged,
-                ),
+              ?activity,
               assistantMessageRow(
                 conversationId: runContextKey,
                 message: message,
-                showRun: showRun,
+                showRun: activity != null || showRun,
                 builder: (message) => AssistantMessageEntrance(
                   key: ValueKey('$runContextKey:${message.id}'),
                   animate: animateMessage(message.id),

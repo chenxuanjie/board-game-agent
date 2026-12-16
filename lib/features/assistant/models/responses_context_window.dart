@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:app_ai_assistant/model_access.dart';
 import 'package:crypto/crypto.dart';
 
+import '../services/assistant_history_filter.dart';
 import 'chat_message.dart';
 
 /// A stateless Responses window, anchored to the accepted visible chat turn.
@@ -70,12 +71,17 @@ class ResponsesContextWindow {
     List<ChatMessage> history,
     String prompt,
   ) {
-    final messages = history
-        .where((message) => message.text.trim().isNotEmpty)
-        .toList();
+    final List<ModelHistoryMessage> messages = filterModelConversationHistory(
+      history,
+      currentPrompt: prompt,
+      appendCurrentPrompt: true,
+    );
     if (messages.isEmpty) {
       // Embedders may intentionally keep history solely in this window. The
       // application supplies IDs; an empty authoritative history invalidates it.
+      return messageId == null ? [...items, ResponsesTextInput(prompt)] : null;
+    }
+    if (history.where((ChatMessage m) => m.text.trim().isNotEmpty).isEmpty) {
       return messageId == null ? [...items, ResponsesTextInput(prompt)] : null;
     }
     final matches = <int>[];
@@ -94,7 +100,7 @@ class ResponsesContextWindow {
         .skip(matches.single + 2)
         .map(
           (message) => ResponsesTextInput(
-            message.text.trim(),
+            message.text,
             role: message.role == ChatRole.user
                 ? ResponsesInputRole.user
                 : ResponsesInputRole.assistant,
@@ -104,7 +110,7 @@ class ResponsesContextWindow {
     if (tail.isEmpty ||
         tail.last.role != ResponsesInputRole.user ||
         tail.last.text != prompt.trim()) {
-      tail.add(ResponsesTextInput(prompt));
+      tail.add(ResponsesTextInput(prompt.trim()));
     }
     return [...items, ...tail];
   }

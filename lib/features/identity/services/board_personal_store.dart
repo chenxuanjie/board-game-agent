@@ -344,7 +344,11 @@ class BoardPersonalStore extends ChangeNotifier {
     'role': message['role'],
     'content': message['text'],
     'created_at': _utc(message['timestamp']),
-    'state': message['state'] == 'failed' ? 'failed' : 'complete',
+    // Cloud sync schema accepts only complete/failed; never promote unfinished
+    // or interrupted drafts (streaming/cancelled/incomplete) to complete.
+    'state': (message['state'] == null || message['state'] == 'complete')
+        ? 'complete'
+        : 'failed',
     'source': message['source'],
     'citations': message['citations'] ?? [],
     'evidence': message['evidence'] ?? [],
@@ -500,6 +504,31 @@ class BoardPersonalStore extends ChangeNotifier {
             DateTime.parse(c['modified_at'] as String).isAtSameMomentAs(
               DateTime.parse(checkpoint['modified_at'] as String),
             );
+        Object? decodedCheckpoint;
+        if (checkpoint != null) {
+          try {
+            decodedCheckpoint = jsonDecode(checkpoint['payload'] as String);
+          } catch (_) {
+            decodedCheckpoint = null;
+          }
+        }
+        Map<String, dynamic>? localLastRun;
+        Map<String, dynamic> localMessageMeta = const <String, dynamic>{};
+        if (decodedCheckpoint is Map<String, dynamic> &&
+            decodedCheckpoint['_localMetaV2'] == true) {
+          if (localRun && decodedCheckpoint['lastRun'] is Map) {
+            localLastRun = Map<String, dynamic>.from(
+              decodedCheckpoint['lastRun'] as Map,
+            );
+          }
+          if (decodedCheckpoint['messages'] is Map) {
+            localMessageMeta = Map<String, dynamic>.from(
+              decodedCheckpoint['messages'] as Map,
+            );
+          }
+        } else if (localRun && decodedCheckpoint is Map) {
+          localLastRun = Map<String, dynamic>.from(decodedCheckpoint);
+        }
         updated[id] = {
           'id': id,
           'title': c['title'],
@@ -508,23 +537,40 @@ class BoardPersonalStore extends ChangeNotifier {
           'createdAt': c['created_at'],
           'updatedAt': c['modified_at'],
           'opened': c['opened'],
-          if (localRun) 'lastRun': jsonDecode(checkpoint['payload'] as String),
+          'lastRun': ?localLastRun,
           'messages': [
             for (final message in orderedMessages)
               (() {
                 final m = _record('messages', message.row);
                 mRows[m['id'] as String] = m;
+                final String shortId = (m['id'] as String).substring(
+                  '$id|'.length,
+                );
+                final Object? rawMeta = localMessageMeta[shortId];
+                final Map<String, dynamic>? meta = rawMeta is Map
+                    ? Map<String, dynamic>.from(rawMeta)
+                    : null;
+                final String? localState = meta?['state'] as String?;
+                final String effectiveState =
+                    (m['state'] != 'complete' &&
+                        (localState == 'streaming' ||
+                            localState == 'cancelled' ||
+                            localState == 'incomplete'))
+                    ? localState!
+                    : (m['state'] as String? ?? 'complete');
                 return {
-                  'id': (m['id'] as String).substring('$id|'.length),
+                  'id': shortId,
                   'role': m['role'],
                   'text': m['content'],
                   'timestamp': m['created_at'],
                   'source': m['source'],
-                  'state': m['state'],
+                  'state': effectiveState,
                   'citations': m['citations'],
                   'evidence': m['evidence'],
                   'canRetry': m['can_retry'],
                   'retryPrompt': m['retry_prompt'],
+                  if (meta?['runSummary'] is Map)
+                    'runSummary': meta!['runSummary'],
                 };
               })(),
           ],
@@ -648,10 +694,36 @@ class BoardPersonalStore extends ChangeNotifier {
         await tx.execute('DELETE FROM run_checkpoints WHERE id=?', [id]);
       }
       for (final s in sessions) {
-        if (s['lastRun'] != null) {
+        final Map<String, Map<String, dynamic>> localMeta =
+            <String, Map<String, dynamic>>{};
+        for (final Map<String, dynamic> message
+            in (s['messages'] as List).cast<Map<String, dynamic>>()) {
+          final String? msgId = message['id'] as String?;
+          if (msgId == null || msgId.isEmpty) continue;
+          final String? state = message['state'] as String?;
+          final bool keepLocalState =
+              state == 'streaming' ||
+              state == 'cancelled' ||
+              state == 'incomplete';
+          final Object? summary = message['runSummary'];
+          if (keepLocalState || summary is Map) {
+            localMeta[msgId] = <String, dynamic>{
+              if (keepLocalState) 'state': state,
+              if (summary is Map) 'runSummary': summary,
+            };
+          }
+        }
+        if (s['lastRun'] != null || localMeta.isNotEmpty) {
+          final Object payload = localMeta.isEmpty
+              ? s['lastRun']!
+              : <String, dynamic>{
+                  '_localMetaV2': true,
+                  if (s['lastRun'] != null) 'lastRun': s['lastRun'],
+                  'messages': localMeta,
+                };
           await tx.execute(
             'INSERT OR REPLACE INTO run_checkpoints(id,payload,modified_at) VALUES(?,?,?)',
-            [s['id'], jsonEncode(s['lastRun']), s['updatedAt']],
+            [s['id'], jsonEncode(payload), s['updatedAt']],
           );
         } else {
           await tx.execute('DELETE FROM run_checkpoints WHERE id=?', [s['id']]);

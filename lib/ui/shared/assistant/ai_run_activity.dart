@@ -6,7 +6,10 @@ import '../../../core/localization/app_copy.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../features/assistant/models/ai_run.dart';
+import '../../../features/assistant/models/chat_message.dart';
 import '../../../features/assistant/models/rule_citation.dart';
+import '../../../features/assistant/services/citation_text_sanitizer.dart';
+import '../../../features/assistant/state/ai_run_provider.dart';
 import '../../../features/assistant/state/assistant_turn_diagnostics.dart';
 
 /// Formats elapsed turn duration with tabular-friendly whole seconds.
@@ -42,6 +45,168 @@ String formatAssistantElapsed(
     return '$prefix${minutes}m ${pad2(seconds)}s';
   }
   return '$prefix${seconds}s';
+}
+
+/// Returns whether a legacy conversation-level [run] (without an explicit
+/// `assistantMessageId`) can unambiguously be attached to [index].
+bool _canAttachLegacyRunToIndex({
+  required List<ChatMessage> messages,
+  required int index,
+  required int lastAssistantIndex,
+  required AiRunView run,
+}) {
+  if (index != lastAssistantIndex || index < 0) return false;
+  if (run.assistantMessageId != null && run.assistantMessageId!.isNotEmpty) {
+    return false;
+  }
+  if (!run.isSending && run.events.isEmpty && run.runStatus == null) {
+    return false;
+  }
+  if (messages[index].runSummary != null) return false;
+  // If any message in the conversation already carries a per-message summary,
+  // legacy conversation-wide `lastRun` ownership is ambiguous.
+  if (messages.any((ChatMessage m) => m.runSummary != null)) return false;
+  // Attach only if this is the final message or the run is still active.
+  return run.isSending || index == messages.length - 1;
+}
+
+/// Returns whether the trailing (pre-draft) [AiRunActivity] row should be
+/// appended after [messages].
+bool shouldShowTrailingRunActivity({
+  required List<ChatMessage> messages,
+  required AiRunView run,
+}) {
+  final bool hasRun =
+      run.isSending || run.events.isNotEmpty || run.runStatus != null;
+  if (!hasRun) return false;
+  final String? boundId = run.assistantMessageId;
+  if (boundId != null && boundId.isNotEmpty) {
+    return !messages.any((ChatMessage m) => m.id == boundId);
+  }
+  final int lastAssistantIndex = messages.lastIndexWhere(
+    (ChatMessage m) => m.role == ChatRole.assistant,
+  );
+  if (lastAssistantIndex < 0) return true;
+  return !_canAttachLegacyRunToIndex(
+    messages: messages,
+    index: lastAssistantIndex,
+    lastAssistantIndex: lastAssistantIndex,
+    run: run,
+  ) && run.isSending;
+}
+
+/// Builds the [AiRunActivity] attached to a single assistant [message], or null
+/// if the message has neither an active run nor a persisted summary.
+///
+/// Enforces Bug 14 isolation:
+/// - Active/bound run attaches strictly to `run.assistantMessageId == message.id`.
+/// - Historical messages render their own persisted [ChatMessage.runSummary].
+/// - Expand/collapse state is isolated per message ID.
+Widget? buildMessageRunActivity({
+  required List<ChatMessage> messages,
+  required int index,
+  required String conversationId,
+  required AiRunView run,
+  required AppPalette palette,
+  required AppCopy copy,
+  required AssistantClock clock,
+  required bool? Function(String messageId) expandedForMessage,
+  required void Function(String messageId, bool expanded) onExpandedForMessage,
+  VoidCallback? onRetry,
+}) {
+  final ChatMessage message = messages[index];
+  if (message.role != ChatRole.assistant) return null;
+  final bool targetHasBody =
+      sanitizeAssistantCitationText(message.text).trim().isNotEmpty;
+  final bool hasRun =
+      run.isSending || run.events.isNotEmpty || run.runStatus != null;
+  final bool isBoundLiveRun =
+      hasRun &&
+      run.assistantMessageId != null &&
+      run.assistantMessageId == message.id;
+
+  if (isBoundLiveRun) {
+    return AiRunActivity(
+      key: ValueKey<String>('assistant-run-activity-${message.id}'),
+      events: run.events,
+      isRunning: run.isSending,
+      isStopping: run.isStopping,
+      runStatus: run.runStatus,
+      localTurnId:
+          run.localTurnId ?? '${message.id}#${run.attemptNumber}',
+      startedAt: run.startedAt,
+      completedAt: run.completedAt,
+      startedMonotonic: run.startedMonotonic,
+      frozenElapsed: run.frozenElapsed,
+      hasVisibleBody: targetHasBody,
+      onRetry: onRetry,
+      clock: clock,
+      palette: palette,
+      copy: copy,
+      contextKey: '$conversationId:${message.id}',
+      initialExpanded: expandedForMessage(message.id) ?? run.runExpanded,
+      onExpandedChanged: (bool expanded) =>
+          onExpandedForMessage(message.id, expanded),
+    );
+  }
+
+  final AiRunSummary? summary = message.runSummary;
+  if (summary != null) {
+    return AiRunActivity(
+      key: ValueKey<String>('assistant-run-activity-${message.id}'),
+      events: summary.toDisplayEvents(),
+      isRunning: false,
+      isStopping: false,
+      runStatus: summary.status,
+      localTurnId: '${message.id}#${summary.attemptNumber}',
+      startedAt: summary.startedAt,
+      completedAt: summary.completedAt,
+      frozenElapsed: summary.duration,
+      hasVisibleBody: targetHasBody,
+      onRetry: onRetry,
+      clock: clock,
+      palette: palette,
+      copy: copy,
+      contextKey: '$conversationId:${message.id}',
+      initialExpanded: expandedForMessage(message.id) ?? false,
+      onExpandedChanged: (bool expanded) =>
+          onExpandedForMessage(message.id, expanded),
+    );
+  }
+
+  final int lastAssistantIndex = messages.lastIndexWhere(
+    (ChatMessage m) => m.role == ChatRole.assistant,
+  );
+  if (_canAttachLegacyRunToIndex(
+    messages: messages,
+    index: index,
+    lastAssistantIndex: lastAssistantIndex,
+    run: run,
+  )) {
+    return AiRunActivity(
+      key: ValueKey<String>('assistant-run-activity-${message.id}'),
+      events: run.events,
+      isRunning: run.isSending,
+      isStopping: run.isStopping,
+      runStatus: run.runStatus,
+      localTurnId: run.localTurnId ?? message.id,
+      startedAt: run.startedAt,
+      completedAt: run.completedAt,
+      startedMonotonic: run.startedMonotonic,
+      frozenElapsed: run.frozenElapsed,
+      hasVisibleBody: targetHasBody,
+      onRetry: onRetry,
+      clock: clock,
+      palette: palette,
+      copy: copy,
+      contextKey: '$conversationId:${message.id}',
+      initialExpanded: expandedForMessage(message.id) ?? run.runExpanded,
+      onExpandedChanged: (bool expanded) =>
+          onExpandedForMessage(message.id, expanded),
+    );
+  }
+
+  return null;
 }
 
 /// Presents the safe, user-facing activity and Codex-style live elapsed timer

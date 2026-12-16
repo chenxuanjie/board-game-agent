@@ -12,9 +12,11 @@ import '../../library/state/library_source_provider.dart';
 import '../../settings/services/preferences_service.dart';
 import '../models/ai_answer_mode.dart';
 import '../models/ai_conversation.dart';
+import '../models/ai_run.dart';
 import '../models/chat_message.dart';
 import '../services/ai_service.dart';
 import '../services/board_history_storage.dart';
+import '../services/citation_text_sanitizer.dart';
 import '../services/conversation_store.dart';
 
 import 'ai_run_provider.dart';
@@ -990,14 +992,18 @@ class Conversations extends AssistantDomain {
         _conversations.remove(id);
         runs.remove(id);
       }
+      bool normalizedInterrupted = false;
       for (final entry in changes.updated.entries) {
         final restored = _conversationFromStoredEntry(entry.key, entry.value);
         if (restored != null && !restored.isUnstarted) {
+          if (_normalizeInterruptedDrafts(restored)) {
+            normalizedInterrupted = true;
+          }
           _conversations[entry.key] = restored;
           runs.markStale(entry.key);
         }
       }
-      return false;
+      return normalizedInterrupted;
     }
     final conversations = changes.updated;
     // Unsent conversations exist only in memory. A refresh of this account
@@ -1005,16 +1011,19 @@ class Conversations extends AssistantDomain {
     _conversations.removeWhere(
       (_, conversation) => !reloading || !conversation.isDraft,
     );
-    bool removedLegacyGreetings = false;
+    bool needsResave = false;
     for (final MapEntry<String, dynamic> entry in conversations.entries) {
       final AiConversation? restored = _conversationFromStoredEntry(
         entry.key,
         entry.value,
       );
       if (restored?.discardLegacyBootstrapGreeting() == true) {
-        removedLegacyGreetings = true;
+        needsResave = true;
       }
       if (restored != null && !restored.isUnstarted) {
+        if (_normalizeInterruptedDrafts(restored)) {
+          needsResave = true;
+        }
         _conversations[entry.key] = restored;
       } else if (restored != null) {
         debugPrint(
@@ -1027,7 +1036,54 @@ class Conversations extends AssistantDomain {
       '[chat] restored conversations: ${_conversations.keys.join(', ')}',
     );
     runs.markStale();
-    return removedLegacyGreetings;
+    return needsResave;
+  }
+
+  /// Persisted `streaming` drafts restored after an app crash/restart must
+  /// never masquerade as completed answers. Convert inactive drafts to
+  /// `incomplete` with retry enabled while preserving partial fragments.
+  bool _normalizeInterruptedDrafts(AiConversation conversation) {
+    if (runs.isConversationRunning(conversation.id)) return false;
+    bool changed = false;
+    for (int i = 0; i < conversation.messages.length; i++) {
+      final ChatMessage message = conversation.messages[i];
+      if (message.role != ChatRole.assistant || !message.isStreaming) {
+        continue;
+      }
+      String? retryPrompt = message.retryPrompt?.trim();
+      if (retryPrompt == null || retryPrompt.isEmpty) {
+        for (int j = i - 1; j >= 0; j--) {
+          if (conversation.messages[j].role == ChatRole.user &&
+              conversation.messages[j].text.trim().isNotEmpty) {
+            retryPrompt = conversation.messages[j].text.trim();
+            break;
+          }
+        }
+      }
+      final String sanitizedPartial = sanitizeAssistantCitationText(
+        message.text,
+      ).trim();
+      final AiRunSummary? summary = message.runSummary;
+      final AiRunSummary? nextSummary = summary != null &&
+              summary.status == AiRunStatus.completed
+          ? summary.copyWith(status: AiRunStatus.incomplete)
+          : summary;
+      conversation.messages[i] = message.copyWith(
+        text: sanitizedPartial.isNotEmpty
+            ? sanitizedPartial
+            : copy.aiReplyIncomplete,
+        state: ChatMessageState.incomplete,
+        clearSource: true,
+        evidence: const [],
+        citations: const [],
+        canRetry: retryPrompt != null && retryPrompt.isNotEmpty,
+        retryPrompt: retryPrompt,
+        clearRetryPrompt: retryPrompt == null || retryPrompt.isEmpty,
+        runSummary: nextSummary,
+      );
+      changed = true;
+    }
+    return changed;
   }
 
   Future<void> _persistConversations({

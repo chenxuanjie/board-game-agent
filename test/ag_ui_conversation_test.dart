@@ -178,8 +178,12 @@ void main() {
       final threads = <String>[];
       var navigations = 0;
       var posts = 0;
+      var crashedOffline = false;
       final client = MockClient((request) async {
         if (request.method == 'GET') {
+          if (crashedOffline) {
+            throw http.ClientException('offline until restart');
+          }
           threads.add(request.url.pathSegments.last);
           return posts == 0
               ? http.Response('{}', 404)
@@ -196,6 +200,7 @@ void main() {
         posts++;
         if (posts == 1) return sse(input, navigation, outcome: interrupted);
         if (posts == 2) {
+          crashedOffline = true;
           throw http.ClientException('connection lost');
         }
         expect(input['resume'], [
@@ -230,6 +235,7 @@ void main() {
               .answer
               ?.text;
       expect(await chat(create()), isNull);
+      crashedOffline = false;
       expect(await chat(create()), 'Opened');
       expect(threads.toSet(), hasLength(1));
       expect(navigations, 1);

@@ -478,16 +478,33 @@ AgentToolDispatcher bindAppAgentTools({
                   )
                   .toString();
               if (entry == null) {
-                await comments!.publish(
+                final String operationId = 'c${key.substring(0, 32)}';
+                final bool alreadyQueuedOrVisible =
+                    comments!.pendingIds.contains(operationId) ||
+                    comments.projection
+                        .forGame(game.slug, comments.pendingIds)
+                        .any((item) => item.id == operationId && !item.deleted);
+                if (alreadyQueuedOrVisible) {
+                  return (true, 'already_in_requested_state');
+                }
+                await comments.publish(
                   game: game.slug,
                   text: body!,
-                  operationId: 'c${key.substring(0, 32)}',
+                  operationId: operationId,
                   stillAllowed: canSave,
                 );
               } else {
                 final operationId =
                     '${key.substring(0, 8)}-${key.substring(8, 12)}-4${key.substring(13, 16)}-8${key.substring(17, 20)}-${key.substring(20, 32)}';
-                await comments!.delete(
+                final bool alreadyDeletedOrPending =
+                    comments!.pendingIds.contains(operationId) ||
+                    comments.projection
+                        .forGame(game.slug, comments.pendingIds)
+                        .any((item) => item.id == entry.id && item.deleted);
+                if (alreadyDeletedOrPending) {
+                  return (true, 'already_in_requested_state');
+                }
+                await comments.delete(
                   entry,
                   operationId: operationId,
                   stillAllowed: canSave,

@@ -534,9 +534,16 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
             final runEvents = run.events;
             final showRun =
                 run.isSending || runEvents.isNotEmpty || run.runStatus != null;
+            final showTrailingRun = shouldShowTrailingRunActivity(
+              messages: messages,
+              run: run,
+            );
             final lastAssistantIndex = messages.lastIndexWhere(
               (m) => m.role == ChatRole.assistant,
             );
+            final runController = ref.read(aiRunControllerProvider);
+            final clock = ref.read(assistantClockProvider);
+            final copy = ref.read(appSettingsProvider.notifier).copy;
             return AssistantConversationTransition(
               positioning: scrollFollow.isPositioning,
               identity: conversation.id,
@@ -556,7 +563,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                         28,
                       ),
                       child: AssistantWelcome(
-                        copy: ref.read(appSettingsProvider.notifier).copy,
+                        copy: copy,
                         compact: box.maxHeight < 320,
                         gameTitle: game?.title,
                         onPrompt: usePrompt,
@@ -576,9 +583,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                   contentInset,
                   16,
                 ),
-                itemCount:
-                    messages.length +
-                    (showRun && lastAssistantIndex < 0 ? 1 : 0),
+                itemCount: messages.length + (showTrailingRun ? 1 : 0),
                 itemBuilder: (context, index) {
                   if (index == messages.length) {
                     return AiRunActivity(
@@ -592,60 +597,49 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                       startedMonotonic: run.startedMonotonic,
                       frozenElapsed: run.frozenElapsed,
                       hasVisibleBody: false,
-                      clock: ref.read(assistantClockProvider),
+                      clock: clock,
                       palette: palette,
-                      copy: ref.read(appSettingsProvider.notifier).copy,
+                      copy: copy,
                       contextKey: conversation.id,
                       initialExpanded: run.runExpanded,
-                      onExpandedChanged: (bool expanded) => ref
-                          .read(aiRunControllerProvider)
-                          .setAiRunExpandedForContext(
+                      onExpandedChanged: (bool expanded) =>
+                          runController.setAiRunExpandedForContext(
                             useGlobalMode: useGlobalMode,
                             expanded: expanded,
                           ),
                     );
                   }
                   final message = messages[index];
-                  final bool targetHasBody =
-                      message.role == ChatRole.assistant &&
-                      sanitizeAssistantCitationText(
-                        message.text,
-                      ).trim().isNotEmpty;
+                  final Widget? activity = buildMessageRunActivity(
+                    messages: messages,
+                    index: index,
+                    conversationId: conversation.id,
+                    run: run,
+                    palette: palette,
+                    copy: copy,
+                    clock: clock,
+                    expandedForMessage: (String messageId) =>
+                        runController.aiRunExpandedForMessage(
+                          conversation.id,
+                          messageId,
+                        ),
+                    onExpandedForMessage: (String messageId, bool expanded) =>
+                        runController.setAiRunExpandedForMessage(
+                          conversationId: conversation.id,
+                          messageId: messageId,
+                          expanded: expanded,
+                        ),
+                    onRetry: message.canRetry ? () => retry(message) : null,
+                  );
                   return Column(
                     key: ValueKey('${conversation.id}:${message.id}'),
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (showRun && index == lastAssistantIndex)
-                        AiRunActivity(
-                          events: runEvents,
-                          isRunning: run.isSending,
-                          isStopping: run.isStopping,
-                          runStatus: run.runStatus,
-                          localTurnId: run.localTurnId,
-                          startedAt: run.startedAt,
-                          completedAt: run.completedAt,
-                          startedMonotonic: run.startedMonotonic,
-                          frozenElapsed: run.frozenElapsed,
-                          hasVisibleBody: targetHasBody,
-                          onRetry: message.canRetry
-                              ? () => retry(message)
-                              : null,
-                          clock: ref.read(assistantClockProvider),
-                          palette: palette,
-                          copy: ref.read(appSettingsProvider.notifier).copy,
-                          contextKey: conversation.id,
-                          initialExpanded: run.runExpanded,
-                          onExpandedChanged: (bool expanded) => ref
-                              .read(aiRunControllerProvider)
-                              .setAiRunExpandedForContext(
-                                useGlobalMode: useGlobalMode,
-                                expanded: expanded,
-                              ),
-                        ),
+                      ?activity,
                       assistantMessageRow(
                         conversationId: conversation.id,
                         message: message,
-                        showRun: showRun,
+                        showRun: activity != null || showRun,
                         builder: (message) => AssistantMessageEntrance(
                           key: ValueKey('${conversation.id}:${message.id}'),
                           animate: knownMessages.add(message.id),

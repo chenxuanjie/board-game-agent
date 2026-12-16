@@ -22,6 +22,7 @@ import 'board_game_question_router.dart';
 import '../../library/services/remote_asset_service.dart';
 import '../../library/services/cancellable_asset_bytes.dart';
 import 'ai_service.dart';
+import 'assistant_history_filter.dart';
 import 'responses_compaction_store.dart';
 import 'responses_request_budget.dart';
 import '../models/responses_context_window.dart';
@@ -2807,30 +2808,22 @@ class ResponsesRulesWorkflow {
     List<ChatMessage> history,
     String prompt,
   ) {
-    final List<ChatMessage> nonEmptyHistory = history
-        .where((message) => message.text.trim().isNotEmpty)
-        .toList(growable: false);
-    final int start = nonEmptyHistory.length > _maxConversationMessages
-        ? nonEmptyHistory.length - _maxConversationMessages
-        : 0;
-    final List<ResponsesInputItem> result = nonEmptyHistory
-        .sublist(start)
+    final List<ModelHistoryMessage> filtered = filterModelConversationHistory(
+      history,
+      currentPrompt: prompt,
+      appendCurrentPrompt: true,
+      maxHistoryMessages: _maxConversationMessages,
+    );
+    return filtered
         .map(
-          (message) => ResponsesTextInput(
-            message.text.trim(),
+          (ModelHistoryMessage message) => ResponsesTextInput(
+            message.text,
             role: message.role == ChatRole.user
                 ? ResponsesInputRole.user
                 : ResponsesInputRole.assistant,
           ),
         )
         .toList();
-    if (result.isEmpty ||
-        result.last is! ResponsesTextInput ||
-        (result.last as ResponsesTextInput).role != ResponsesInputRole.user ||
-        (result.last as ResponsesTextInput).text != prompt) {
-      result.add(ResponsesTextInput(prompt));
-    }
-    return result;
   }
 
   AiEndpointConfig _endpoint(AiApiConfig config) => AiEndpointConfig(

@@ -17,6 +17,7 @@ import '../models/chat_message.dart';
 import '../models/rule_citation.dart';
 import '../models/ai_api_config.dart';
 import 'ai_service.dart';
+import 'assistant_history_filter.dart';
 import 'citation_text_sanitizer.dart';
 import 'game_expansions.dart';
 import '../../games/models/game_info.dart';
@@ -148,6 +149,8 @@ final class AgUiConversation {
       String? status,
       String? detail,
       String? errorCode,
+      int? attempt,
+      int? maxAttempts,
     }) => BoardGameAiStreamEvent(
       runEvent: AiRunEvent(
         runId: clientRun,
@@ -160,6 +163,8 @@ final class AgUiConversation {
         status: status,
         detail: detail,
         errorCode: errorCode,
+        attempt: attempt,
+        maxAttempts: maxAttempts,
       ),
     );
 
@@ -200,6 +205,12 @@ final class AgUiConversation {
       );
     }
 
+    final String threadId = _thread(conversation);
+    bool aborted = false;
+    if (abortTrigger != null) {
+      unawaited(abortTrigger.then((_) => aborted = true));
+    }
+    bool terminalEmitted = false;
     try {
       yield activity(AiRunEventType.runStarted);
       if (config != null) {
@@ -210,26 +221,29 @@ final class AgUiConversation {
           'enabled_expansion_ids': snapshot.ids,
         };
       }
+      final List<AssistantMessage> filteredHistory =
+          filterModelConversationHistory(
+            history,
+            excludeFromMessageId: messageId,
+            currentPrompt: prompt,
+          )
+              .map(
+                (ModelHistoryMessage m) => AssistantMessage(
+                  id: m.id,
+                  text: m.text,
+                  role: m.role == ChatRole.user
+                      ? AssistantRole.user
+                      : AssistantRole.assistant,
+                ),
+              )
+              .toList(growable: false);
       var answering = false;
       await for (final step in _runner.run(
-        thread: _thread(conversation),
+        thread: threadId,
         messageId: messageId,
         prompt: prompt,
         options: options,
-        history: history
-            .takeWhile((m) => m.id != messageId)
-            .where((m) => m.state == ChatMessageState.complete)
-            .map(
-              (m) => AssistantMessage(
-                id: m.id,
-                text: m.role == ChatRole.assistant
-                    ? sanitizeAssistantCitationText(m.text)
-                    : m.text,
-                role: m.role == ChatRole.user
-                    ? AssistantRole.user
-                    : AssistantRole.assistant,
-              ),
-            ),
+        history: filteredHistory,
         tools: names,
         serverTools: {
           _ranking,
@@ -243,16 +257,33 @@ final class AgUiConversation {
         execute: execute,
         abortTrigger: abortTrigger,
       )) {
+        if (aborted || terminalEmitted) return;
         switch (step) {
           case AgUiRecovered(:final state):
+            final Object? stateThread = state['threadId'];
+            if (stateThread is String &&
+                stateThread.isNotEmpty &&
+                stateThread != threadId) {
+              throw const FormatException('invalid_recovered_thread');
+            }
             evidence.restore(state, messageId);
             final recovered = answer(state['text'] as String);
+            terminalEmitted = true;
+            // Full recovered text replaces any partial draft rather than
+            // appending as a delta so duplicate concatenation can never occur.
             yield BoardGameAiStreamEvent(
-              delta: recovered.text,
               answer: recovered,
               isDone: true,
+              replaceDraft: true,
             );
             return;
+          case AgUiReconnecting(:final attempt, :final maxAttempts):
+            yield activity(
+              AiRunEventType.resumeStarted,
+              attempt: attempt,
+              maxAttempts: maxAttempts,
+              detail: localized ? '正在恢复连接' : 'Restoring connection',
+            );
           case AgUiResuming():
             yield activity(
               AiRunEventType.status,
@@ -310,12 +341,14 @@ final class AgUiConversation {
             if (output.isEmpty) {
               yield BoardGameAiStreamEvent(delta: completed.text);
             }
+            terminalEmitted = true;
             yield activity(AiRunEventType.stageCompleted);
             yield BoardGameAiStreamEvent(answer: completed, isDone: true);
             return;
         }
       }
     } catch (error) {
+      if (aborted || terminalEmitted) return;
       final failure = AssistantFailure.fromError(error);
       final code = switch (failure) {
         AssistantFailure(statusCode: 404) => 'unavailable',
@@ -323,6 +356,8 @@ final class AgUiConversation {
         AssistantFailure(kind: AssistantFailureKind.unauthorized) => 'account',
         AssistantFailure(kind: AssistantFailureKind.busy) => 'busy',
         AssistantFailure(kind: AssistantFailureKind.timeout) => 'timeout',
+        AssistantFailure(kind: AssistantFailureKind.interrupted) =>
+          'interrupted',
         _ => 'failed',
       };
       final message = switch (code) {
@@ -343,7 +378,23 @@ final class AgUiConversation {
               ? '助手请求中断，请重试'
               : 'The agent request was interrupted. Try again.',
       };
-      yield BoardGameAiStreamEvent(isFailure: true, errorMessage: message);
+      final AiRunEventType eventType =
+          (code == 'interrupted' || code == 'expired')
+          ? AiRunEventType.incomplete
+          : AiRunEventType.failed;
+      yield BoardGameAiStreamEvent(
+        isFailure: true,
+        errorMessage: message,
+        runEvent: AiRunEvent(
+          runId: clientRun,
+          sequence: sequence++,
+          type: eventType,
+          timestamp: DateTime.now(),
+          stageId: 'answering',
+          errorCode: code,
+          errorMessage: message,
+        ),
+      );
     }
   }
 }
