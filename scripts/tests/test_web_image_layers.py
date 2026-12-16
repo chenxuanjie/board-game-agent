@@ -50,6 +50,38 @@ class WebImageLayersTests(unittest.TestCase):
             self.assertEqual([group for group in layers.GROUPS if before[group] != after[group]], ["app"])
             self.assertNotEqual((root / "before/web-etags.map").read_bytes(), (root / "after/web-etags.map").read_bytes())
 
+    def test_tree_shaken_icon_fonts_stay_in_app_layer_without_invalidating_fonts(self):
+        files = {
+            "index.html": b"html",
+            "main.dart.js": b"code",
+            "assets/assets/fonts/NotoSansSC-Variable.ttf": b"cjk-font",
+            "assets/packages/app_ai_assistant/assets/AssistantSansSC-Variable.ttf": b"assistant-font",
+            "assets/fonts/MaterialIcons-Regular.otf": b"icons-v1",
+            "assets/packages/cupertino_icons/assets/CupertinoIcons.ttf": b"cupertino-v1",
+            "assets/assets/mobile/home/banner.png": b"image",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "web"
+            for name, content in files.items():
+                path = source / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content)
+            before = layers.prepare(source, root / "before")
+            self.assertIn("assets/fonts/MaterialIcons-Regular.otf", before["app"]["files"])
+            self.assertIn("assets/packages/cupertino_icons/assets/CupertinoIcons.ttf", before["app"]["files"])
+            self.assertNotIn("assets/fonts/MaterialIcons-Regular.otf", before["fonts"]["files"])
+            self.assertNotIn("assets/fonts/MaterialIcons-Regular.otf", before["media"]["files"])
+            self.assertIn("assets/assets/fonts/NotoSansSC-Variable.ttf", before["fonts"]["files"])
+            self.assertIn("assets/packages/app_ai_assistant/assets/AssistantSansSC-Variable.ttf", before["fonts"]["files"])
+
+            (source / "assets/fonts/MaterialIcons-Regular.otf").write_bytes(b"icons-v2-changed")
+            (source / "assets/packages/cupertino_icons/assets/CupertinoIcons.ttf").write_bytes(b"cupertino-v2")
+            after = layers.prepare(source, root / "after")
+            self.assertEqual([group for group in layers.GROUPS if before[group] != after[group]], ["app"])
+            self.assertEqual(before["fonts"], after["fonts"])
+            self.assertEqual(before["media"], after["media"])
+
     def test_does_not_overwrite_outputs_or_accept_incomplete_build(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
