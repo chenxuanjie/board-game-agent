@@ -1,14 +1,170 @@
 import '../../../core/localization/app_copy.dart';
 import '../../../features/assistant/models/rule_citation.dart';
 
-String? formatRuleSourceLocation(RuleCitation citation, AppCopy copy) {
-  final page = citation.page;
-  final first = citation.lineStart;
-  final last = citation.lineEnd;
-  final section = citation.section?.trim();
-  final end = citation.pageEnd;
-  final pages = end != null && end != page ? '$page–$end' : '$page';
-  final parts = [
+final RegExp _sectionSeparator = RegExp(r'\s*(?:/|>|›|»|·)\s*');
+final RegExp _parentheticalPrintCode = RegExp(
+  r'\s*[（(][^）()]*[A-Za-z0-9]{2,}[_-][A-Za-z0-9_-]+[^）()]*[）)]\s*$',
+);
+final RegExp _trailingPrintCode = RegExp(
+  r'\s*[（(]\s*[A-Za-z0-9][A-Za-z0-9._-]{2,}\s*[）)]\s*$',
+);
+final RegExp _normalizePunct = RegExp(r'[\s·/|>›»（）()【】\[\]《》]+');
+
+/// Identifies citation indices whose shortened printing label collides with
+/// another citation from a different printing/edition in the same answer, so
+/// cards automatically display full distinguishing edition details.
+Set<int> disambiguatedCitationIndices(List<RuleCitation> citations) {
+  final Map<String, Set<String>> shortToFull = <String, Set<String>>{};
+  final List<(int, String, String)> entries = <(int, String, String)>[];
+  for (int i = 0; i < citations.length; i++) {
+    final RuleCitation citation = citations[i];
+    final String? rawEdition = (citation.rulesetLabel ?? citation.edition)
+        ?.trim();
+    if (rawEdition == null || rawEdition.isEmpty) continue;
+    final String shortEdition = shortenRuleEditionLabel(rawEdition);
+    final String identity =
+        '${citation.rulesetId?.trim() ?? ''}|$rawEdition';
+    shortToFull.putIfAbsent(shortEdition.toLowerCase(), () => <String>{}).add(
+      identity.toLowerCase(),
+    );
+    entries.add((i, shortEdition.toLowerCase(), identity.toLowerCase()));
+  }
+  final Set<int> result = <int>{};
+  for (final (int index, String shortKey, _) in entries) {
+    if ((shortToFull[shortKey]?.length ?? 0) > 1) {
+      result.add(index);
+    }
+  }
+  return result;
+}
+
+/// Shortens a verbose printing label such as `2019 英文原版（EK-2023-24-r4）` to
+/// `2019 英文原版` for compact citation cards while keeping full details for
+/// inspection or disambiguation.
+String shortenRuleEditionLabel(String raw) {
+  final String trimmed = raw.trim();
+  if (trimmed.isEmpty) return trimmed;
+  String shortened = trimmed
+      .replaceFirst(_parentheticalPrintCode, '')
+      .replaceFirst(_trailingPrintCode, '')
+      .trim();
+  return shortened.isEmpty ? trimmed : shortened;
+}
+
+String _normalizeCompare(String value) =>
+    value.trim().replaceAll(_normalizePunct, '').toLowerCase();
+
+String? _cleanSectionPath(
+  RuleCitation citation, {
+  String? title,
+  String? displayEdition,
+  required bool compact,
+}) {
+  final String? raw = citation.section?.trim();
+  if (raw == null || raw.isEmpty) return null;
+
+  final Set<String> redundantKeys = <String>{
+    for (final String? candidate in <String?>[
+      title,
+      citation.title,
+      citation.rulesetLabel,
+      citation.edition,
+      citation.rulesetId,
+      displayEdition,
+      if (citation.rulesetLabel != null)
+        shortenRuleEditionLabel(citation.rulesetLabel!),
+      if (citation.edition != null) shortenRuleEditionLabel(citation.edition!),
+    ])
+      if (candidate != null && candidate.trim().isNotEmpty)
+        _normalizeCompare(candidate),
+  };
+
+  final List<String> rawSegments = raw
+      .split(_sectionSeparator)
+      .map((String part) => part.trim())
+      .where((String part) => part.isNotEmpty)
+      .toList();
+
+  if (rawSegments.isEmpty) return null;
+
+  bool isRedundantSegment(String segment) {
+    final String key = _normalizeCompare(segment);
+    if (key.isEmpty) return true;
+    if (redundantKeys.contains(key)) return true;
+    final String shortSeg = _normalizeCompare(shortenRuleEditionLabel(segment));
+    if (shortSeg.isNotEmpty && redundantKeys.contains(shortSeg)) return true;
+    return false;
+  }
+
+  // Strip redundant leading edition/title prefixes while preserving distinct
+  // chapter/clause segments so same-page sections remain distinguishable.
+  int start = 0;
+  while (start < rawSegments.length && isRedundantSegment(rawSegments[start])) {
+    start++;
+  }
+  List<String> kept = <String>[];
+  for (int i = start; i < rawSegments.length; i++) {
+    final String segment = rawSegments[i];
+    if (isRedundantSegment(segment)) continue;
+    if (kept.isNotEmpty &&
+        _normalizeCompare(kept.last) == _normalizeCompare(segment)) {
+      continue;
+    }
+    kept.add(segment);
+  }
+  if (kept.isEmpty) return null;
+  if (compact && kept.length > 2) {
+    kept = kept.sublist(kept.length - 2);
+  }
+  return kept.join(' / ');
+}
+
+/// Formats citation metadata for either compact chat cards (`compact: true`) or
+/// full reference detail inspection (`compact: false`).
+///
+/// - Never repeats [title] or edition prefixes inside the section path.
+/// - Always preserves `未标印次` / `Printing unspecified` when
+///   `editionScope == 'unknown'`.
+/// - Shows full printing codes in detail view or when [disambiguateEdition] is
+///   true because multiple printings collide.
+String? formatRuleSourceLocation(
+  RuleCitation citation,
+  AppCopy copy, {
+  String? title,
+  bool compact = false,
+  bool disambiguateEdition = false,
+}) {
+  final int? page = citation.page;
+  final int? first = citation.lineStart;
+  final int? last = citation.lineEnd;
+  final int? end = citation.pageEnd;
+  final String pages = end != null && end != page ? '$page–$end' : '$page';
+
+  final String? rawEdition = (citation.rulesetLabel ?? citation.edition)?.trim();
+  String? editionPart;
+  if (rawEdition != null && rawEdition.isNotEmpty) {
+    final String candidate = compact && !disambiguateEdition
+        ? shortenRuleEditionLabel(rawEdition)
+        : rawEdition;
+    final String normalizedTitle = title == null ? '' : _normalizeCompare(title);
+    final String normalizedCandidate = _normalizeCompare(candidate);
+    final bool titleAlreadyContainsEdition =
+        normalizedTitle.isNotEmpty &&
+        normalizedCandidate.isNotEmpty &&
+        normalizedTitle.contains(normalizedCandidate);
+    if (!titleAlreadyContainsEdition || disambiguateEdition || !compact) {
+      editionPart = candidate;
+    }
+  }
+
+  final String? cleanedSection = _cleanSectionPath(
+    citation,
+    title: title,
+    displayEdition: editionPart,
+    compact: compact,
+  );
+
+  final List<String> parts = <String>[
     if (citation.sourceType == 'web_search')
       copy.localized('联网补充', 'Web supplement')
     else if (citation.sourceAuthority == 'official')
@@ -32,16 +188,16 @@ String? formatRuleSourceLocation(RuleCitation citation, AppCopy copy) {
         '扩展规则 · ${citation.expansionLabel ?? citation.expansionId}',
         'Expansion · ${citation.expansionLabel ?? citation.expansionId}',
       ),
-    ?(citation.rulesetLabel ?? citation.edition),
+    ?editionPart,
     ?citation.author,
-    if (citation.postedAt ?? citation.retrievedAt case final date?)
+    if (citation.postedAt ?? citation.retrievedAt case final String date?)
       date.split('T').first,
     if (page != null) copy.localized('第 $pages 页', 'Page $pages'),
     if (first != null)
       last == null || last == first
           ? copy.localized('第 $first 行', 'Line $first')
           : copy.localized('第 $first–$last 行', 'Lines $first–$last'),
-    if (section != null && section.isNotEmpty) section,
+    if (cleanedSection != null && cleanedSection.isNotEmpty) cleanedSection,
   ];
   return parts.isEmpty ? null : parts.join(' · ');
 }

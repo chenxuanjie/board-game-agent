@@ -6,6 +6,8 @@ import 'package:app_ai_assistant/logic.dart'
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/features/assistant/services/ag_ui_conversation.dart';
 import 'package:board_game_agent/features/assistant/services/app_query_tools.dart';
+import 'package:board_game_agent/features/assistant/models/ai_run.dart';
+import 'package:board_game_agent/features/assistant/models/answer_source.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
 import 'package:board_game_agent/features/assistant/services/app_write_tools.dart';
 import 'package:board_game_agent/ui/shared/assistant/agent_write_confirmation.dart';
@@ -529,4 +531,186 @@ void main() {
     expect(find.text('Rankings'), findsOneWidget);
     expect(await navigation.open(abort.future), RankingOpenResult.alreadyOpen);
   });
+
+  test(
+    'AG-UI strips split-chunk citation markers, sanitizes outgoing history, and preserves confirmed citations',
+    () async {
+      Map<String, Object> citation(String id, int page, String section) => {
+        'evidenceId': id,
+        'sourceId': 'source-$id',
+        'sourceType': 'rulebook',
+        'publicationRevision': 2,
+        'page': page,
+        'section': section,
+      };
+      final c1 = citation('E9a1b2c3d4e01', 2, '攻击牌');
+      final c2 = citation('E9a1b2c3d4e02', 2, '跳过牌');
+      final c3 = citation('E9a1b2c3d4e03', 3, '叠加规则');
+      final confirmed = {
+        'answerStatus': 'answered',
+        'publicationRevision': 2,
+        'usedEvidenceIds': ['E9a1b2c3d4e01', 'E9a1b2c3d4e02', 'E9a1b2c3d4e03'],
+        'citations': [c1, c2, c3],
+      };
+      final sentPayloads = <Map<String, dynamic>>[];
+      final client = MockClient((request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        sentPayloads.add(body);
+        return sse(body, [
+          {
+            'type': 'TOOL_CALL_START',
+            'toolCallId': 'call-search',
+            'toolCallName': 'search_game_rules',
+          },
+          {
+            'type': 'TOOL_CALL_RESULT',
+            'toolCallId': 'call-search',
+            'content': jsonEncode({
+              'status': 'succeeded',
+              'code': 'rule_evidence',
+              'data': {
+                'official_matches': [{'id': 1}, {'id': 2}, {'id': 3}],
+                'citations': [c1, c2, c3],
+              },
+            }),
+          },
+          {
+            'type': 'TOOL_CALL_START',
+            'toolCallId': 'call-fin',
+            'toolCallName': 'finalize_rule_evidence',
+          },
+          {
+            'type': 'TOOL_CALL_RESULT',
+            'toolCallId': 'call-fin',
+            'content': jsonEncode({
+              'status': 'succeeded',
+              'code': 'rule_evidence_finalized',
+              'data': confirmed,
+            }),
+          },
+          // Split PUA and bracket markers across multiple deltas.
+          {'type': 'TEXT_MESSAGE_CONTENT', 'delta': '攻击牌效果\uE200ci'},
+          {'type': 'TEXT_MESSAGE_CONTENT', 'delta': 'te\uE202E9a1b2c3d4e01\uE201'},
+          {'type': 'TEXT_MESSAGE_CONTENT', 'delta': '：立刻结束回合 [[E9a1b2'},
+          {'type': 'TEXT_MESSAGE_CONTENT', 'delta': 'c3d4e02]]，并叠加 [E01]。'},
+        ]);
+      });
+      final agent = AgUiConversation(
+        client,
+        openRankings: (_) async => RankingOpenResult.unavailable,
+      );
+      addTearDown(agent.close);
+
+      final events = await agent
+          .stream(
+            conversation: 'alice:ek',
+            messageId: 'msg-2',
+            prompt: '攻击牌是什么效果？',
+            language: AppLanguage.zhHans,
+            abortTrigger: null,
+            history: [
+              ChatMessage(
+                id: 'msg-0',
+                role: ChatRole.user,
+                text: '用户提到的 [E01] 保留',
+                timestamp: DateTime.utc(2026, 12, 16, 10),
+              ),
+              ChatMessage(
+                id: 'msg-1',
+                role: ChatRole.assistant,
+                text: '旧回答含标记 \uE200cite\uE202E9a1b2c3d4e01\uE201 与 [[E01]]。',
+                timestamp: DateTime.utc(2026, 12, 16, 10, 1),
+              ),
+            ],
+          )
+          .toList();
+
+      // Outgoing wire history keeps user brackets verbatim and strips assistant markers.
+      final wireHistory = sentPayloads.single['history'] as List;
+      expect(wireHistory[0]['content'], '用户提到的 [E01] 保留');
+      expect(wireHistory[1]['content'], '旧回答含标记 与。');
+
+      // Every live delta is clean.
+      for (final event in events) {
+        expect(event.delta, isNot(contains('\uE200')));
+        expect(event.delta, isNot(contains('E9a1b2c3d4e01')));
+      }
+      final answer = events.last.answer!;
+      expect(answer.text, '攻击牌效果：立刻结束回合，并叠加。');
+      expect(answer.source, AnswerSource.rulebook);
+      expect(answer.citations, hasLength(3));
+
+      // Tool events carry callId and verified counts.
+      final toolCompleted = events
+          .map((e) => e.runEvent)
+          .whereType<AiRunEvent>()
+          .where((e) => e.type == AiRunEventType.toolCompleted)
+          .toList();
+      expect(toolCompleted.map((e) => e.toolCallId), ['call-search', 'call-fin']);
+      expect(toolCompleted[0].status, 'succeeded');
+      expect(toolCompleted[0].detail, '找到 3 条相关规则');
+      expect(toolCompleted[1].status, 'succeeded');
+      expect(toolCompleted[1].detail, '确认采用 3 条依据');
+    },
+  );
+
+  test(
+    'parseAgUiToolOutcome classifies error codes, empty hits, insufficient, and corrupted JSON safely',
+    () {
+      expect(
+        parseAgUiToolOutcome(
+          'web_search_rules',
+          '{"status":"failed","code":"web_search_unverified","data":{}}',
+          localized: true,
+        ).status,
+        'unavailable',
+      );
+      expect(
+        parseAgUiToolOutcome(
+          'search_game_rules',
+          '{"status":"failed","code":"ruleset_unavailable","data":{}}',
+          localized: true,
+        ).status,
+        'unavailable',
+      );
+      expect(
+        parseAgUiToolOutcome(
+          'finalize_rule_evidence',
+          '{"status":"failed","code":"invalid_rule_evidence","data":{}}',
+          localized: true,
+        ).status,
+        'failed',
+      );
+      expect(
+        parseAgUiToolOutcome(
+          'search_game_rules',
+          '{"status":"succeeded","code":"rule_evidence","data":{"official_matches":[],"community_matches":[],"web_matches":[],"citations":[]}}',
+          localized: true,
+        ).status,
+        'empty',
+      );
+      final insufficient = parseAgUiToolOutcome(
+        'finalize_rule_evidence',
+        '{"status":"succeeded","code":"rule_evidence_finalized","data":{"answerStatus":"insufficient","usedEvidenceIds":[],"citations":[]}}',
+        localized: true,
+      );
+      expect(insufficient.status, 'insufficient');
+      expect(insufficient.detail, '当前资料依据不足');
+
+      final broken = parseAgUiToolOutcome(
+        'search_game_rules',
+        '{corrupted json',
+        localized: true,
+      );
+      expect(broken.status, 'failed');
+      expect(broken.code, 'malformed_tool_result');
+      expect(broken.detail, isNot(contains('{')));
+
+      expect(
+        parseAgUiToolOutcome('get_favorite_rankings', null, localized: true)
+            .status,
+        'unknown',
+      );
+    },
+  );
 }

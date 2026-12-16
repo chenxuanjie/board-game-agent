@@ -1,18 +1,55 @@
-import 'package:flutter/material.dart';
-import '../../../core/theme/app_motion.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+
+import '../../../core/localization/app_copy.dart';
+import '../../../core/theme/app_motion.dart';
+import '../../../core/theme/app_palette.dart';
 import '../../../features/assistant/models/ai_run.dart';
 import '../../../features/assistant/models/rule_citation.dart';
-import '../../../core/theme/app_palette.dart';
-import '../../../core/localization/app_copy.dart';
+import '../../../features/assistant/state/assistant_turn_diagnostics.dart';
 
-/// Presents the safe, user-facing activity of one AI answer.
+/// Formats elapsed turn duration with tabular-friendly whole seconds.
 ///
-/// This is deliberately a response activity area rather than a second chat
-/// bubble or a diagnostic console. It only renders actions that can be
-/// explained to a user: routing, source lookup, web search, retries, and the
-/// final response state. Provider event names, raw output items, and hidden
-/// reasoning are never shown here.
+/// - `0–59s`: `已用 9 秒` / `用时 9 秒` (EN: `9s` / `Duration 9s`)
+/// - `60s–59m59s`: `已用 1 分 00 秒` / `用时 1 分 08 秒` (EN: `1m 00s` / `Duration 1m 08s`)
+/// - `>= 1h`: `已用 1 小时 02 分 05 秒` / `用时 1 小时 02 分 05 秒`
+String formatAssistantElapsed(
+  Duration duration, {
+  required bool isChinese,
+  required bool active,
+}) {
+  final int totalSeconds = duration.isNegative ? 0 : duration.inSeconds;
+  final int hours = totalSeconds ~/ 3600;
+  final int minutes = (totalSeconds % 3600) ~/ 60;
+  final int seconds = totalSeconds % 60;
+  String pad2(int value) => value.toString().padLeft(2, '0');
+  if (isChinese) {
+    final String prefix = active ? '已用 ' : '用时 ';
+    if (hours > 0) {
+      return '$prefix$hours 小时 ${pad2(minutes)} 分 ${pad2(seconds)} 秒';
+    }
+    if (minutes > 0) {
+      return '$prefix$minutes 分 ${pad2(seconds)} 秒';
+    }
+    return '$prefix$seconds 秒';
+  }
+  final String prefix = active ? '' : 'Duration ';
+  if (hours > 0) {
+    return '$prefix${hours}h ${pad2(minutes)}m ${pad2(seconds)}s';
+  }
+  if (minutes > 0) {
+    return '$prefix${minutes}m ${pad2(seconds)}s';
+  }
+  return '$prefix${seconds}s';
+}
+
+/// Presents the safe, user-facing activity and Codex-style live elapsed timer
+/// of one AI answer.
+///
+/// This is deliberately a compact response activity area rather than a second
+/// chat bubble or a diagnostic console. Provider event names, raw output items,
+/// raw JSON payloads, and hidden reasoning are never shown here.
 class AiRunActivity extends StatefulWidget {
   const AiRunActivity({
     super.key,
@@ -23,6 +60,17 @@ class AiRunActivity extends StatefulWidget {
     this.contextKey,
     this.initialExpanded,
     this.onExpandedChanged,
+    this.runStatus,
+    this.localTurnId,
+    this.startedAt,
+    this.completedAt,
+    this.startedMonotonic,
+    this.frozenElapsed,
+    this.isStopping = false,
+    this.hasVisibleBody = true,
+    this.isSyncingBody = false,
+    this.onRetry,
+    this.clock,
   });
 
   final List<AiRunEvent> events;
@@ -32,28 +80,43 @@ class AiRunActivity extends StatefulWidget {
   final String? contextKey;
   final bool? initialExpanded;
   final ValueChanged<bool>? onExpandedChanged;
+  final AiRunStatus? runStatus;
+  final String? localTurnId;
+  final DateTime? startedAt;
+  final DateTime? completedAt;
+  final Duration? startedMonotonic;
+  final Duration? frozenElapsed;
+  final bool isStopping;
+  final bool hasVisibleBody;
+  final bool isSyncingBody;
+  final VoidCallback? onRetry;
+  final AssistantClock? clock;
 
   @override
   State<AiRunActivity> createState() => _AiRunActivityState();
 }
 
 class _AiRunActivityState extends State<AiRunActivity> {
+  static final AssistantClock _defaultClock = AssistantClock.system();
+
   List<AiRunEvent> get events => widget.events;
   bool get isRunning => widget.isRunning;
   AppPalette get palette => widget.palette;
   AppCopy get copy => widget.copy;
   bool? get initialExpanded => widget.initialExpanded;
   ValueChanged<bool>? get onExpandedChanged => widget.onExpandedChanged;
+  AssistantClock get _clock => widget.clock ?? _defaultClock;
+
   List<AiRunEvent>? _projectedEvents;
   bool? _projectedChinese;
   int _projectedLength = -1;
   AiRunEvent? _projectedLast;
-  List<_ActivityStep> _projectedSteps = [];
-  Duration _projectedDuration = Duration.zero;
+  _ProjectedRunActivity _projection = const _ProjectedRunActivity();
+  Duration? _projectedEventDuration;
 
   @override
   Widget build(BuildContext context) {
-    if (!isRunning && events.isEmpty) {
+    if (!isRunning && events.isEmpty && widget.runStatus == null) {
       return const SizedBox.shrink();
     }
 
@@ -65,63 +128,131 @@ class _AiRunActivityState extends State<AiRunActivity> {
       _projectedLength = events.length;
       _projectedLast = events.lastOrNull;
       _projectedChinese = copy.isChinese;
-      _projectedSteps = _steps;
-      _projectedDuration = _runDuration;
-    }
-    final List<_ActivityStep> steps = _projectedSteps;
-    final bool hasTimeline = steps.isNotEmpty;
-    final bool isRunCompleted =
-        !isRunning &&
-        events.any(
-          (AiRunEvent event) => event.type == AiRunEventType.completed,
-        );
-    Widget buildTimeline(bool expandDetails) {
-      return steps.isEmpty
-          ? _EmptyActivityStep(palette: palette, copy: copy)
-          : DecoratedBox(
-              decoration: BoxDecoration(
-                border: hasTimeline
-                    ? Border(
-                        left: BorderSide(
-                          color: palette.outline.withValues(
-                            alpha: isRunning ? 0.38 : 0.18,
-                          ),
-                          width: 1,
-                        ),
-                      )
-                    : null,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.only(left: 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    for (int index = 0; index < steps.length; index++)
-                      Padding(
-                        padding: EdgeInsets.only(
-                          bottom: index == steps.length - 1 ? 0 : 7,
-                        ),
-                        child: _ActivityStepTile(
-                          key: ValueKey<String>(steps[index].key),
-                          step: steps[index],
-                          palette: palette,
-                          isChinese: copy.isChinese,
-                          isRunning: isRunning,
-                          isRunCompleted: isRunCompleted,
-                          forceExpanded: expandDetails,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            );
+      _projection = _projectActivity();
+      _projectedEventDuration = _eventSpanDuration();
     }
 
+    final _ProjectedRunActivity projected = _projection;
+    final List<_ActivityStep> steps = projected.steps;
+
+    // Resolve terminal status; a completed answer with frozenElapsed stops
+    // ticking immediately so subsequent TTS playback is never counted.
+    final AiRunStatus? effectiveStatus =
+        widget.runStatus ?? projected.terminalStatus;
+    final bool bodyCommittedAndFrozen =
+        effectiveStatus == AiRunStatus.completed &&
+        widget.hasVisibleBody &&
+        widget.frozenElapsed != null;
+    final bool isActive = isRunning && !bodyCommittedAndFrozen;
+    final bool isHealthyCompleted =
+        !isActive &&
+        effectiveStatus == AiRunStatus.completed &&
+        widget.hasVisibleBody;
+    final bool isMissingBodyTerminal =
+        !isActive &&
+        effectiveStatus == AiRunStatus.completed &&
+        !widget.hasVisibleBody;
+
+    final Duration? trustworthyCompletedDuration = _resolveCompletedDuration(
+      isActive: isActive,
+      hasReliableCheckpointSpan:
+          widget.startedAt != null &&
+          widget.completedAt != null &&
+          !widget.completedAt!.isBefore(widget.startedAt!),
+    );
+
+    final _SummaryState summary = _resolveSummaryState(
+      isActive: isActive,
+      isHealthyCompleted: isHealthyCompleted,
+      isMissingBodyTerminal: isMissingBodyTerminal,
+      effectiveStatus: effectiveStatus,
+      projected: projected,
+    );
+
+    Widget buildTimeline(bool expandDetails) {
+      final List<_ActivityStep> visibleSteps = _timelineStepsForDisplay(
+        steps: steps,
+        isActive: isActive,
+        summaryLabel: summary.label,
+      );
+      if (visibleSteps.isEmpty) {
+        final List<String> activeDetailLines = _activeDetailLinesOnly(
+          projected: projected,
+          isActive: isActive,
+          summaryLabel: summary.label,
+        );
+        if (activeDetailLines.isNotEmpty) {
+          return Padding(
+            padding: const EdgeInsets.only(left: 12, bottom: 4),
+            child: _ActivityDetailBox(
+              lines: activeDetailLines,
+              palette: palette,
+            ),
+          );
+        }
+        return const SizedBox.shrink();
+      }
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(
+              color: palette.outline.withValues(alpha: isActive ? 0.38 : 0.18),
+              width: 1,
+            ),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              for (int index = 0; index < visibleSteps.length; index++)
+                Padding(
+                  padding: EdgeInsets.only(
+                    bottom: index == visibleSteps.length - 1 ? 0 : 7,
+                  ),
+                  child: _ActivityStepTile(
+                    key: ValueKey<String>(visibleSteps[index].key),
+                    step: visibleSteps[index],
+                    palette: palette,
+                    isChinese: copy.isChinese,
+                    isRunning: isActive,
+                    isRunCompleted: isHealthyCompleted,
+                    forceExpanded: expandDetails,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final bool hasExpandableContent =
+        steps.isNotEmpty &&
+        (_timelineStepsForDisplay(
+              steps: steps,
+              isActive: isActive,
+              summaryLabel: summary.label,
+            ).isNotEmpty ||
+            _activeDetailLinesOnly(
+              projected: projected,
+              isActive: isActive,
+              summaryLabel: summary.label,
+            ).isNotEmpty);
+
     return _AiRunActivityView(
-      runId: events.isEmpty ? null : events.first.runId,
-      isRunning: isRunning,
-      isCompleted: isRunCompleted,
-      duration: _projectedDuration,
+      turnIdentity:
+          widget.localTurnId ?? (events.isEmpty ? null : events.first.runId),
+      isActive: isActive,
+      isHealthyCompleted: isHealthyCompleted,
+      summary: summary,
+      clock: _clock,
+      startedAt: widget.startedAt ?? projected.firstTimestamp,
+      startedMonotonic: widget.startedMonotonic,
+      completedDuration: trustworthyCompletedDuration,
+      fallbackActiveDuration: _projectedEventDuration,
+      hasExpandableContent: hasExpandableContent,
+      onRetry: isMissingBodyTerminal ? widget.onRetry : null,
       palette: palette,
       copy: copy,
       initialExpanded: initialExpanded,
@@ -130,8 +261,31 @@ class _AiRunActivityState extends State<AiRunActivity> {
     );
   }
 
-  Duration get _runDuration {
-    if (events.isEmpty) return Duration.zero;
+  Duration? _resolveCompletedDuration({
+    required bool isActive,
+    required bool hasReliableCheckpointSpan,
+  }) {
+    if (isActive) return null;
+    if (widget.frozenElapsed != null) {
+      return widget.frozenElapsed!.isNegative
+          ? Duration.zero
+          : widget.frozenElapsed!;
+    }
+    if (hasReliableCheckpointSpan) {
+      return widget.completedAt!.difference(widget.startedAt!);
+    }
+    // Fall back to event span only when there is no explicit inconsistent
+    // checkpoint range and the events carry distinct timestamps.
+    if (widget.startedAt == null &&
+        widget.completedAt == null &&
+        _projectedEventDuration != null) {
+      return _projectedEventDuration;
+    }
+    return null;
+  }
+
+  Duration? _eventSpanDuration() {
+    if (events.length < 2) return null;
     final List<AiRunEvent> ordered = events.toList(growable: false)
       ..sort((AiRunEvent a, AiRunEvent b) {
         final int sequence = a.sequence.compareTo(b.sequence);
@@ -140,26 +294,170 @@ class _AiRunActivityState extends State<AiRunActivity> {
     final Duration duration = ordered.last.timestamp.difference(
       ordered.first.timestamp,
     );
-    return duration.isNegative ? Duration.zero : duration;
+    return duration.isNegative ? null : duration;
   }
 
-  List<_ActivityStep> get _steps {
+  _SummaryState _resolveSummaryState({
+    required bool isActive,
+    required bool isHealthyCompleted,
+    required bool isMissingBodyTerminal,
+    required AiRunStatus? effectiveStatus,
+    required _ProjectedRunActivity projected,
+  }) {
+    if (isActive) {
+      if (widget.isStopping) {
+        return _SummaryState(
+          kind: _SummaryKind.active,
+          label: _text('正在停止', 'Stopping'),
+        );
+      }
+      if (projected.isReconnecting) {
+        return _SummaryState(
+          kind: _SummaryKind.active,
+          label: _text('正在恢复回答', 'Restoring answer'),
+        );
+      }
+      if (projected.isResumingTool) {
+        return _SummaryState(
+          kind: _SummaryKind.active,
+          label: _text('正在续接工具结果', 'Resuming tool results'),
+        );
+      }
+      final _ActivityStep? activeStep = projected.activeStep;
+      if (activeStep != null) {
+        return _SummaryState(
+          kind: _SummaryKind.active,
+          label: activeStep.runningTitle,
+        );
+      }
+      if (widget.hasVisibleBody && projected.hasTextStageOrBody) {
+        return _SummaryState(
+          kind: _SummaryKind.active,
+          label: _text('正在生成回答', 'Generating answer'),
+        );
+      }
+      if (projected.steps.isNotEmpty) {
+        return _SummaryState(
+          kind: _SummaryKind.active,
+          label: _text('正在整理回答', 'Organizing answer'),
+        );
+      }
+      return _SummaryState(
+        kind: _SummaryKind.active,
+        label: _text('正在准备回答', 'Preparing answer'),
+      );
+    }
+
+    if (isHealthyCompleted) {
+      return _SummaryState(
+        kind: _SummaryKind.completed,
+        label: _text('已完成', 'Completed'),
+      );
+    }
+
+    if (isMissingBodyTerminal) {
+      return widget.isSyncingBody
+          ? _SummaryState(
+              kind: _SummaryKind.active,
+              label: _text('正在同步回答', 'Syncing answer'),
+            )
+          : _SummaryState(
+              kind: _SummaryKind.incomplete,
+              label: _text('未收到完整回答', 'Incomplete answer'),
+            );
+    }
+
+    return switch (effectiveStatus) {
+      AiRunStatus.cancelled => _SummaryState(
+        kind: _SummaryKind.cancelled,
+        label: _text('已停止', 'Stopped'),
+      ),
+      AiRunStatus.failed => _SummaryState(
+        kind: _SummaryKind.failed,
+        label: projected.isTimeoutFailure
+            ? _text('请求超时', 'Timed out')
+            : _text('回答失败', 'Answer failed'),
+      ),
+      AiRunStatus.incomplete || null => _SummaryState(
+        kind: _SummaryKind.incomplete,
+        label: _text('未收到完整回答', 'Incomplete answer'),
+      ),
+      AiRunStatus.completed => _SummaryState(
+        kind: _SummaryKind.completed,
+        label: _text('已完成', 'Completed'),
+      ),
+    };
+  }
+
+  List<_ActivityStep> _timelineStepsForDisplay({
+    required List<_ActivityStep> steps,
+    required bool isActive,
+    required String summaryLabel,
+  }) {
+    if (!isActive) return steps;
+    return steps
+        .where(
+          (_ActivityStep step) =>
+              !(step.status == _ActivityStepStatus.running &&
+                  step.runningTitle == summaryLabel),
+        )
+        .toList(growable: false);
+  }
+
+  List<String> _activeDetailLinesOnly({
+    required _ProjectedRunActivity projected,
+    required bool isActive,
+    required String summaryLabel,
+  }) {
+    if (!isActive) return const <String>[];
+    final _ActivityStep? step = projected.activeStep;
+    if (step == null || step.runningTitle != summaryLabel) {
+      return const <String>[];
+    }
+    final List<String> lines = <String>[
+      ...step.detailLines,
+      if (step.detail.trim().isNotEmpty &&
+          step.detail.trim() != step.runningTitle.trim())
+        step.detail.trim(),
+      if (step.expandedDetail?.trim().isNotEmpty ?? false)
+        ...step.expandedDetail!
+            .split('\n')
+            .map((String line) => line.trim())
+            .where((String line) => line.isNotEmpty),
+    ];
+    return lines.toSet().toList(growable: false);
+  }
+
+  _ProjectedRunActivity _projectActivity() {
     final Map<String, _ActivityStep> byKey = <String, _ActivityStep>{};
+    final Map<String, _ActivityStep> byToolCallId = <String, _ActivityStep>{};
+    final Map<String, List<_ActivityStep>> openToolsByName =
+        <String, List<_ActivityStep>>{};
     final List<_ActivityStep> ordered = <_ActivityStep>[];
     final List<String> pendingStageIds = <String>[];
     String? lastStageKey;
     _ActivityStep? active;
     _ActivityStep? connectionStep;
     final List<String> connectionDetails = <String>[];
+    int toolOccurrenceCounter = 0;
+    bool isReconnecting = false;
+    bool isResumingTool = false;
+    bool isTimeoutFailure = false;
+    bool hasTextStageOrBody = false;
 
-    _ActivityStep createStage(String id) {
+    _ActivityStep createStage(String id, {String? customKey}) {
       final _StageMeta meta = _stageMeta(id);
-      final String key = 'stage:$id';
+      final String key = customKey ?? 'stage:$id';
       final _ActivityStep step = _ActivityStep(
         key: key,
+        stageId: id,
         runningTitle: meta.runningTitle,
         completedTitle: meta.completedTitle,
         failedTitle: meta.failedTitle,
+        emptyTitle: meta.emptyTitle,
+        unavailableTitle: meta.unavailableTitle,
+        unknownTitle: meta.unknownTitle,
+        cancelledTitle: meta.cancelledTitle,
         detail: meta.runningDetail,
         defaultDetail: meta.runningDetail,
         icon: meta.icon,
@@ -179,6 +477,7 @@ class _AiRunActivityState extends State<AiRunActivity> {
       return connectionStep ??= (() {
         final _ActivityStep step = _ActivityStep(
           key: 'connection',
+          stageId: 'connection',
           runningTitle: 'resume',
           completedTitle: 'resume',
           failedTitle: _text('resume 失败', 'resume failed'),
@@ -207,17 +506,8 @@ class _AiRunActivityState extends State<AiRunActivity> {
     }
 
     void updateConnection(AiRunEvent event, _ActivityStepStatus status) {
-      // A reconnect belongs to the stage whose response stream was active.
-      // Keep it in that stage's detail area instead of presenting a second
-      // top-level `resume` row that looks like another answer.
       _ActivityStep? activeStage = active;
       if (activeStage == null) {
-        // Some transports batch lifecycle events and can clear the logical
-        // pointer before the reconnect event is observed. Recover the latest
-        // visibly running stage first, then fall back to the latest stage that
-        // was rendered for this run. A run that already has stage context must
-        // never grow a second top-level `resume` row just because one event
-        // arrived without a stage pointer.
         for (final _ActivityStep candidate in ordered.reversed) {
           if (candidate.status == _ActivityStepStatus.running) {
             activeStage = candidate;
@@ -277,6 +567,7 @@ class _AiRunActivityState extends State<AiRunActivity> {
       step.detail = detail ?? meta.runningDetail;
       active = step;
       lastStageKey = key;
+      if (id == 'answering') hasTextStageOrBody = true;
     }
 
     void startStage(String id, {String? detail}) {
@@ -286,10 +577,6 @@ class _AiRunActivityState extends State<AiRunActivity> {
       if (active != null &&
           active!.status == _ActivityStepStatus.running &&
           active!.key != key) {
-        // A provider may batch or reorder lifecycle notifications. Preserve
-        // the later stage, but do not expose it until the active stage emits
-        // its completion event. This is the key invariant behind the
-        // Codex/OpenHands-style activity timeline.
         if (!pendingStageIds.contains(id)) pendingStageIds.add(id);
         return;
       }
@@ -336,11 +623,106 @@ class _AiRunActivityState extends State<AiRunActivity> {
       }
     }
 
-    // The controller normally appends events in provider order, but keeping
-    // the renderer defensive matters when a rebuild races a terminal event or
-    // a platform transport delivers two notifications in one frame. Never
-    // infer a future step from the declared workflow; only render events that
-    // have actually arrived for the current run.
+    void startTool(String tool, String? callId) {
+      if (_stageMetaOrNull(tool) == null) return;
+      isResumingTool = false;
+      final String? normalizedCallId = callId?.trim().isNotEmpty == true
+          ? callId!.trim()
+          : null;
+      if (normalizedCallId != null) {
+        final _ActivityStep? existing = byToolCallId[normalizedCallId];
+        if (existing != null) {
+          // Out-of-order late TOOL_CALL_START for an already-completed callId
+          // must not revert its terminal result back to running.
+          return;
+        }
+        final _ActivityStep step = createStage(
+          tool,
+          customKey: 'tool:$tool:$normalizedCallId',
+        );
+        step.status = _ActivityStepStatus.running;
+        byToolCallId[normalizedCallId] = step;
+        active = step;
+        lastStageKey = step.key;
+        return;
+      }
+      final String uniqueKey = 'tool:$tool#${++toolOccurrenceCounter}';
+      final _ActivityStep step = createStage(tool, customKey: uniqueKey);
+      step.status = _ActivityStepStatus.running;
+      openToolsByName
+          .putIfAbsent(tool, () => <_ActivityStep>[])
+          .add(step);
+      active = step;
+      lastStageKey = step.key;
+    }
+
+    void completeTool(AiRunEvent event) {
+      final String tool = event.toolName?.trim() ?? '';
+      if (_stageMetaOrNull(tool) == null) return;
+      isResumingTool = false;
+      final String? normalizedCallId =
+          event.toolCallId?.trim().isNotEmpty == true
+          ? event.toolCallId!.trim()
+          : null;
+      _ActivityStep? step;
+      if (normalizedCallId != null) {
+        final _ActivityStep? existing = byToolCallId[normalizedCallId];
+        if (existing != null) {
+          if (existing.status != _ActivityStepStatus.running) {
+            // Duplicate completion for the same callId: keep original outcome.
+            return;
+          }
+          step = existing;
+        } else {
+          step = createStage(
+            tool,
+            customKey: 'tool:$tool:$normalizedCallId',
+          );
+          byToolCallId[normalizedCallId] = step;
+        }
+      } else {
+        final List<_ActivityStep>? queue = openToolsByName[tool];
+        if (queue != null && queue.isNotEmpty) {
+          step = queue.removeAt(0);
+        } else {
+          step = createStage(
+            tool,
+            customKey: 'tool:$tool#${++toolOccurrenceCounter}',
+          );
+        }
+      }
+
+      final String rawStatus = event.status?.trim() ?? '';
+      step.status = switch (rawStatus) {
+        'succeeded' => _ActivityStepStatus.completed,
+        'empty' => _ActivityStepStatus.empty,
+        'unavailable' ||
+        'insufficient' ||
+        'clarify' ||
+        'conflict' => _ActivityStepStatus.warning,
+        'cancelled' => _ActivityStepStatus.cancelled,
+        'failed' => _ActivityStepStatus.failed,
+        _ => _ActivityStepStatus.unknown,
+      };
+      step.isUnavailableOutcome = rawStatus == 'unavailable';
+      final String safeDetail = _sanitizeStepDetail(
+        event.detail,
+        step.title,
+      );
+      step.detail = safeDetail;
+      step.detailLines = const <String>[];
+      lastStageKey = step.key;
+      if (active?.key == step.key) {
+        active = null;
+        for (final _ActivityStep candidate in ordered.reversed) {
+          if (candidate.status == _ActivityStepStatus.running) {
+            active = candidate;
+            break;
+          }
+        }
+      }
+    }
+
     final String? currentRunId = events.isEmpty ? null : events.first.runId;
     final List<AiRunEvent> orderedEvents =
         events
@@ -356,18 +738,19 @@ class _AiRunActivityState extends State<AiRunActivity> {
                 : a.timestamp.compareTo(b.timestamp);
           });
 
-    // A provider or transport may deliver a stale terminal error while the
-    // same run has already committed response.completed. The completed event
-    // is authoritative; suppress only the duplicate run-level failure while
-    // retaining genuine failed stage results rendered above.
     final bool hasCompletedEvent = orderedEvents.any(
       (AiRunEvent event) => event.type == AiRunEventType.completed,
     );
+    AiRunStatus? terminalStatus;
+    if (hasCompletedEvent) {
+      terminalStatus = AiRunStatus.completed;
+    }
 
     for (final AiRunEvent event in orderedEvents) {
       final String stageId = event.stageId?.trim() ?? '';
       switch (event.type) {
         case AiRunEventType.stageStarted:
+          isResumingTool = false;
           startStage(stageId);
           break;
         case AiRunEventType.stageCompleted:
@@ -375,7 +758,9 @@ class _AiRunActivityState extends State<AiRunActivity> {
           break;
         case AiRunEventType.status:
           final String status = event.status?.trim() ?? '';
-          if (status == 'routing') {
+          if (status == 'resuming_tool') {
+            isResumingTool = true;
+          } else if (status == 'routing') {
             if (active == null || active!.key == 'stage:routing') {
               startStage(
                 'routing',
@@ -387,7 +772,7 @@ class _AiRunActivityState extends State<AiRunActivity> {
             }
           } else if (status == 'searching_rules') {
             if (active?.key == 'stage:routing') completeStage('routing', null);
-            final title = event.detail?.trim() ?? '';
+            final String title = event.detail?.trim() ?? '';
             startStage(
               'official',
               detail: title.isEmpty
@@ -401,7 +786,7 @@ class _AiRunActivityState extends State<AiRunActivity> {
             if (active?.key == 'stage:official') {
               completeStage('official', null);
             }
-            final count = int.tryParse(event.detail ?? '');
+            final int? count = int.tryParse(event.detail ?? '');
             startStage(
               'answering',
               detail: count == null
@@ -433,6 +818,7 @@ class _AiRunActivityState extends State<AiRunActivity> {
               updateActive(_citationSummary(active!.citationCount, 'web'));
             }
           } else if (status == 'reconnecting') {
+            isReconnecting = true;
             updateActive(
               _text('连接暂时中断，正在重试', 'The connection paused; retrying'),
             );
@@ -441,7 +827,7 @@ class _AiRunActivityState extends State<AiRunActivity> {
         case AiRunEventType.toolStarted:
           final String tool = event.toolName?.trim() ?? '';
           if (_stageMetaOrNull(tool) != null) {
-            startStage(tool);
+            startTool(tool, event.toolCallId);
           }
           if (tool == 'web_search') {
             if (active == null || active!.key == 'stage:web') {
@@ -455,16 +841,7 @@ class _AiRunActivityState extends State<AiRunActivity> {
         case AiRunEventType.toolCompleted:
           final String tool = event.toolName?.trim() ?? '';
           if (_stageMetaOrNull(tool) != null) {
-            completeStage(
-              tool,
-              AiStageResult(
-                stageId: tool,
-                scope: const AiKnowledgeScope.general(),
-                status: event.status == 'unavailable'
-                    ? AiStageStatus.unavailable
-                    : AiStageStatus.answered,
-              ),
-            );
+            completeTool(event);
           }
           if (tool == 'web_search' && active?.key == 'stage:web') {
             updateActive(_citationSummary(active!.citationCount, 'web'));
@@ -482,28 +859,44 @@ class _AiRunActivityState extends State<AiRunActivity> {
           }
           break;
         case AiRunEventType.retry:
+          isReconnecting = true;
           updateConnection(event, _ActivityStepStatus.running);
           break;
         case AiRunEventType.responseStreamStarted:
-          // Healthy streams stay invisible. A connection row is created only
-          // after the first interruption event.
           break;
         case AiRunEventType.responseStreamFailed:
+          isReconnecting = true;
           updateConnection(event, _ActivityStepStatus.running);
           break;
         case AiRunEventType.resumeStarted:
+          isReconnecting = true;
           updateConnection(event, _ActivityStepStatus.running);
           break;
         case AiRunEventType.resumeCompleted:
+          isReconnecting = false;
           updateConnection(event, _ActivityStepStatus.completed);
           break;
         case AiRunEventType.failed:
         case AiRunEventType.incomplete:
         case AiRunEventType.cancelled:
           if (hasCompletedEvent) break;
+          isReconnecting = false;
+          isResumingTool = false;
+          terminalStatus = switch (event.type) {
+            AiRunEventType.cancelled => AiRunStatus.cancelled,
+            AiRunEventType.incomplete => AiRunStatus.incomplete,
+            _ => AiRunStatus.failed,
+          };
+          final String normalizedErr =
+              '${event.errorCode ?? ''} ${event.errorMessage ?? ''}'
+                  .toLowerCase();
+          if (normalizedErr.contains('timeout') ||
+              normalizedErr.contains('timed out')) {
+            isTimeoutFailure = true;
+          }
           if (active != null) {
             active!.status = event.type == AiRunEventType.cancelled
-                ? _ActivityStepStatus.warning
+                ? _ActivityStepStatus.cancelled
                 : _ActivityStepStatus.failed;
             final String detail = _readableError(
               event.errorCode,
@@ -523,7 +916,7 @@ class _AiRunActivityState extends State<AiRunActivity> {
               updateConnection(
                 event,
                 event.type == AiRunEventType.cancelled
-                    ? _ActivityStepStatus.warning
+                    ? _ActivityStepStatus.cancelled
                     : _ActivityStepStatus.failed,
               );
               break;
@@ -531,12 +924,11 @@ class _AiRunActivityState extends State<AiRunActivity> {
             final _ActivityStep? lastStep = lastStageKey == null
                 ? null
                 : byKey[lastStageKey];
-            if (lastStep != null) {
-              // A terminal event closes the current stage. Do not append a
-              // second "answer incomplete" card for the same failure.
+            if (lastStep != null &&
+                !lastStep.key.startsWith('tool:')) {
               if (lastStep.status != _ActivityStepStatus.warning) {
                 lastStep.status = event.type == AiRunEventType.cancelled
-                    ? _ActivityStepStatus.warning
+                    ? _ActivityStepStatus.cancelled
                     : _ActivityStepStatus.failed;
               }
               final String detail = _readableError(
@@ -553,7 +945,7 @@ class _AiRunActivityState extends State<AiRunActivity> {
             }
             if (connectionStep != null) {
               connectionStep!.status = event.type == AiRunEventType.cancelled
-                  ? _ActivityStepStatus.warning
+                  ? _ActivityStepStatus.cancelled
                   : _ActivityStepStatus.failed;
               final String detail = _readableError(
                 event.errorCode,
@@ -562,26 +954,29 @@ class _AiRunActivityState extends State<AiRunActivity> {
               if (detail.isNotEmpty) connectionStep!.detail = detail;
               break;
             }
-            final _ActivityStep step = byKey.putIfAbsent('terminal', () {
-              final _ActivityStep value = _ActivityStep(
-                key: 'terminal',
-                runningTitle: _text('回答未完成', 'Answer incomplete'),
-                completedTitle: _text('回答未完成', 'Answer incomplete'),
-                failedTitle: _text('回答未完成', 'Answer incomplete'),
-                detail: '',
-                icon: Icons.error_outline_rounded,
-              );
-              ordered.add(value);
-              return value;
-            });
-            step.status = event.type == AiRunEventType.cancelled
-                ? _ActivityStepStatus.warning
-                : _ActivityStepStatus.failed;
-            step.detail = _readableError(event.errorCode, event.errorMessage);
-            if (step.detail.isNotEmpty) {
-              step.detailLines = <String>[
-                _text('原因：${step.detail}', 'Reason: ${step.detail}'),
-              ];
+            if (lastStep == null) {
+              final _ActivityStep step = byKey.putIfAbsent('terminal', () {
+                final _ActivityStep value = _ActivityStep(
+                  key: 'terminal',
+                  stageId: 'terminal',
+                  runningTitle: _text('回答未完成', 'Answer incomplete'),
+                  completedTitle: _text('回答未完成', 'Answer incomplete'),
+                  failedTitle: _text('回答未完成', 'Answer incomplete'),
+                  detail: '',
+                  icon: Icons.error_outline_rounded,
+                );
+                ordered.add(value);
+                return value;
+              });
+              step.status = event.type == AiRunEventType.cancelled
+                  ? _ActivityStepStatus.cancelled
+                  : _ActivityStepStatus.failed;
+              step.detail = _readableError(event.errorCode, event.errorMessage);
+              if (step.detail.isNotEmpty) {
+                step.detailLines = <String>[
+                  _text('原因：${step.detail}', 'Reason: ${step.detail}'),
+                ];
+              }
             }
           }
           break;
@@ -589,15 +984,10 @@ class _AiRunActivityState extends State<AiRunActivity> {
         case AiRunEventType.textDelta:
         case AiRunEventType.outputItem:
         case AiRunEventType.completed:
-          // Text deltas and provider output-item names are implementation
-          // details. The visible answer remains committed by the controller
-          // only after the terminal response event.
           break;
       }
     }
-    // A provider may deliver an annotation just after the stage terminal
-    // event. Rebuild completed-stage details once more so late citations are
-    // still reflected in the same card instead of creating a second one.
+
     for (final _ActivityStep step in ordered) {
       final AiStageResult? result = step.stageResult;
       if (result == null) continue;
@@ -615,11 +1005,7 @@ class _AiRunActivityState extends State<AiRunActivity> {
         result,
       );
     }
-    // A reconnect must stay inside the same Run timeline. A transport can
-    // emit its first interruption without a stageId and create a temporary
-    // connection row before the stage event arrives. Once any stage context
-    // exists, fold that temporary row into the latest stage and remove it so
-    // the UI cannot show both an answer row and a second `resume` row.
+
     if (connectionStep != null) {
       final _ActivityStep pendingConnection = connectionStep!;
       _ActivityStep? connectionStage;
@@ -662,7 +1048,32 @@ class _AiRunActivityState extends State<AiRunActivity> {
         ordered.remove(pendingConnection);
       }
     }
-    return ordered;
+
+    return _ProjectedRunActivity(
+      steps: ordered,
+      activeStep: active,
+      terminalStatus: terminalStatus,
+      firstTimestamp: orderedEvents.isEmpty
+          ? null
+          : orderedEvents.first.timestamp,
+      isReconnecting: isReconnecting,
+      isResumingTool: isResumingTool,
+      isTimeoutFailure: isTimeoutFailure,
+      hasTextStageOrBody: hasTextStageOrBody,
+    );
+  }
+
+  String _sanitizeStepDetail(String? raw, String title) {
+    final String value = raw?.trim() ?? '';
+    if (value.isEmpty || value == title.trim()) return '';
+    // Never surface raw JSON objects/arrays or exception class names in step UI.
+    if (value.startsWith('{') ||
+        value.startsWith('[') ||
+        value.contains('Exception:') ||
+        value.contains('Error:')) {
+      return '';
+    }
+    return value;
   }
 
   _StageMeta? _stageMetaOrNull(String id) {
@@ -715,9 +1126,66 @@ class _AiRunActivityState extends State<AiRunActivity> {
         runningDetail: _text('整合已确认的信息', 'Combining confirmed information'),
         icon: Icons.edit_note_rounded,
       ),
+      // Dedicated rule RAG tools (Bug 05/06/07 Section 3 table).
+      'get_rule_toc' => _StageMeta(
+        runningTitle: _text('正在查看规则目录', 'Checking rulebook contents'),
+        completedTitle: _text('已查看规则目录', 'Checked rulebook contents'),
+        emptyTitle: _text('未找到规则目录', 'No rulebook contents found'),
+        unavailableTitle: _text('规则目录暂不可用', 'Rulebook contents unavailable'),
+        failedTitle: _text('未能查看规则目录', 'Could not check rulebook contents'),
+        unknownTitle: _text('规则目录状态未知', 'Rulebook contents status unknown'),
+        cancelledTitle: _text('已停止查看规则目录', 'Stopped checking rulebook contents'),
+        runningDetail: '',
+        icon: Icons.toc_rounded,
+      ),
+      'search_game_rules' => _StageMeta(
+        runningTitle: _text('正在检索规则库', 'Searching rule library'),
+        completedTitle: _text('已找到相关规则', 'Found relevant rules'),
+        emptyTitle: _text('未找到适用规则', 'No applicable rules found'),
+        unavailableTitle: _text('规则库暂不可用', 'Rule library unavailable'),
+        failedTitle: _text('未能检索规则库', 'Rule library search failed'),
+        unknownTitle: _text('规则检索状态未知', 'Rule search status unknown'),
+        cancelledTitle: _text('已停止检索规则库', 'Stopped rule library search'),
+        runningDetail: '',
+        icon: Icons.menu_book_rounded,
+      ),
+      'read_rule_sections' => _StageMeta(
+        runningTitle: _text('正在精读章节', 'Reading rule sections'),
+        completedTitle: _text('已阅读相关章节', 'Read relevant sections'),
+        emptyTitle: _text('未找到对应章节', 'No matching sections found'),
+        unavailableTitle: _text('规则章节暂不可用', 'Rule sections unavailable'),
+        failedTitle: _text('未能读取规则章节', 'Could not read rule sections'),
+        unknownTitle: _text('章节读取状态未知', 'Section read status unknown'),
+        cancelledTitle: _text('已停止读取章节', 'Stopped reading rule sections'),
+        runningDetail: '',
+        icon: Icons.article_outlined,
+      ),
+      'web_search_rules' => _StageMeta(
+        runningTitle: _text('正在联网核实', 'Verifying online'),
+        completedTitle: _text('已核实外部资料', 'Verified external sources'),
+        emptyTitle: _text('未能核实外部资料', 'Could not verify external sources'),
+        unavailableTitle: _text('未能核实外部资料', 'Could not verify external sources'),
+        failedTitle: _text('未能核实外部资料', 'Could not verify external sources'),
+        unknownTitle: _text('外部核实状态未知', 'Online verification status unknown'),
+        cancelledTitle: _text('已停止联网核实', 'Stopped online verification'),
+        runningDetail: '',
+        icon: Icons.public_rounded,
+      ),
+      'finalize_rule_evidence' => _StageMeta(
+        runningTitle: _text('正在核对引用依据', 'Verifying citations'),
+        completedTitle: _text('已核对引用依据', 'Citations verified'),
+        emptyTitle: _text('未确认引用依据', 'No citations confirmed'),
+        unavailableTitle: _text('引用核对暂不可用', 'Citation check unavailable'),
+        failedTitle: _text('引用校验失败', 'Citation verification failed'),
+        unknownTitle: _text('引用核对状态未知', 'Citation verification status unknown'),
+        cancelledTitle: _text('已停止核对引用依据', 'Stopped verifying citations'),
+        runningDetail: '',
+        icon: Icons.fact_check_outlined,
+      ),
       'navigate_to_page' => _StageMeta(
         runningTitle: _text('正在打开页面', 'Opening page'),
         completedTitle: _text('已切换页面', 'Page changed'),
+        unavailableTitle: _text('未能切换页面', 'Could not switch page'),
         failedTitle: _text('页面切换未完成', 'Page change incomplete'),
         runningDetail: '',
         icon: Icons.open_in_new_rounded,
@@ -729,15 +1197,12 @@ class _AiRunActivityState extends State<AiRunActivity> {
       'get_recent_games' ||
       'get_conversation_history' ||
       'get_comments' ||
-      'get_vote_results' ||
-      'get_rule_toc' ||
-      'search_game_rules' ||
-      'read_rule_sections' ||
-      'web_search_rules' ||
-      'finalize_rule_evidence' => _StageMeta(
+      'get_vote_results' => _StageMeta(
         runningTitle: _text('正在查询应用资料', 'Looking up app data'),
         completedTitle: _text('已查询应用资料', 'App data checked'),
+        unavailableTitle: _text('应用资料暂不可用', 'App data unavailable'),
         failedTitle: _text('未能查询应用资料', 'App data lookup incomplete'),
+        unknownTitle: _text('应用资料查询状态未知', 'App data lookup status unknown'),
         runningDetail: '',
         icon: Icons.search_rounded,
       ),
@@ -746,16 +1211,20 @@ class _AiRunActivityState extends State<AiRunActivity> {
       'cast_game_vote' ||
       'withdraw_game_vote' ||
       'post_game_comment' ||
-      'delete_game_comment' => _StageMeta(
+      'delete_game_comment' ||
+      'set_game_expansions' => _StageMeta(
         runningTitle: _text('正在处理应用操作', 'Processing app action'),
         completedTitle: _text('操作已处理', 'Action processed'),
+        unavailableTitle: _text('操作暂不可用', 'Action unavailable'),
         failedTitle: _text('操作未完成', 'Action incomplete'),
+        cancelledTitle: _text('操作已取消', 'Action cancelled'),
         runningDetail: '',
         icon: Icons.edit_note_rounded,
       ),
       'open_rankings' => _StageMeta(
         runningTitle: _text('正在打开排行榜', 'Opening rankings'),
         completedTitle: _text('已打开排行榜', 'Rankings opened'),
+        unavailableTitle: _text('未能打开排行榜', 'Could not open rankings'),
         failedTitle: _text('未能打开排行榜', 'Could not open rankings'),
         runningDetail: '',
         icon: Icons.leaderboard_outlined,
@@ -763,6 +1232,7 @@ class _AiRunActivityState extends State<AiRunActivity> {
       'get_favorite_rankings' || 'get_filtered_rankings' => _StageMeta(
         runningTitle: _text('正在查询收藏排行榜', 'Looking up favorite rankings'),
         completedTitle: _text('已查询收藏排行榜', 'Favorite rankings checked'),
+        unavailableTitle: _text('排行榜暂不可用', 'Rankings unavailable'),
         failedTitle: _text('排行榜查询未完成', 'Rankings lookup incomplete'),
         runningDetail: '',
         icon: Icons.leaderboard_outlined,
@@ -818,7 +1288,8 @@ class _AiRunActivityState extends State<AiRunActivity> {
         '普通回答已生成',
         'General answer generated',
       ),
-      _ => meta.completedTitle,
+      // Never repeat meta.completedTitle as the subtitle.
+      _ => '',
     };
   }
 
@@ -1003,12 +1474,50 @@ class _AiRunActivityState extends State<AiRunActivity> {
   String _text(String zh, String en) => copy.isChinese ? zh : en;
 }
 
+class _ProjectedRunActivity {
+  const _ProjectedRunActivity({
+    this.steps = const <_ActivityStep>[],
+    this.activeStep,
+    this.terminalStatus,
+    this.firstTimestamp,
+    this.isReconnecting = false,
+    this.isResumingTool = false,
+    this.isTimeoutFailure = false,
+    this.hasTextStageOrBody = false,
+  });
+
+  final List<_ActivityStep> steps;
+  final _ActivityStep? activeStep;
+  final AiRunStatus? terminalStatus;
+  final DateTime? firstTimestamp;
+  final bool isReconnecting;
+  final bool isResumingTool;
+  final bool isTimeoutFailure;
+  final bool hasTextStageOrBody;
+}
+
+enum _SummaryKind { active, completed, cancelled, incomplete, failed }
+
+class _SummaryState {
+  const _SummaryState({required this.kind, required this.label});
+
+  final _SummaryKind kind;
+  final String label;
+}
+
 class _AiRunActivityView extends StatefulWidget {
   const _AiRunActivityView({
-    required this.runId,
-    required this.isRunning,
-    required this.isCompleted,
-    required this.duration,
+    required this.turnIdentity,
+    required this.isActive,
+    required this.isHealthyCompleted,
+    required this.summary,
+    required this.clock,
+    required this.startedAt,
+    required this.startedMonotonic,
+    required this.completedDuration,
+    required this.fallbackActiveDuration,
+    required this.hasExpandableContent,
+    required this.onRetry,
     required this.palette,
     required this.copy,
     this.initialExpanded,
@@ -1016,10 +1525,17 @@ class _AiRunActivityView extends StatefulWidget {
     required this.timelineBuilder,
   });
 
-  final String? runId;
-  final bool isRunning;
-  final bool isCompleted;
-  final Duration duration;
+  final String? turnIdentity;
+  final bool isActive;
+  final bool isHealthyCompleted;
+  final _SummaryState summary;
+  final AssistantClock clock;
+  final DateTime? startedAt;
+  final Duration? startedMonotonic;
+  final Duration? completedDuration;
+  final Duration? fallbackActiveDuration;
+  final bool hasExpandableContent;
+  final VoidCallback? onRetry;
   final AppPalette palette;
   final AppCopy copy;
   final bool? initialExpanded;
@@ -1031,50 +1547,66 @@ class _AiRunActivityView extends StatefulWidget {
 }
 
 class _AiRunActivityViewState extends State<_AiRunActivityView> {
-  bool _expanded = true;
+  late bool _expanded;
 
   @override
   void initState() {
     super.initState();
-    _expanded = widget.initialExpanded ?? !widget.isCompleted;
+    _expanded = widget.initialExpanded ?? !widget.isHealthyCompleted;
   }
 
   @override
   void didUpdateWidget(covariant _AiRunActivityView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final bool runChanged =
-        widget.runId != null && widget.runId != oldWidget.runId;
-    final bool completedNow = !oldWidget.isCompleted && widget.isCompleted;
+    final bool turnChanged =
+        widget.turnIdentity != null &&
+        oldWidget.turnIdentity != null &&
+        widget.turnIdentity != oldWidget.turnIdentity;
+    final bool completedNow =
+        !oldWidget.isHealthyCompleted && widget.isHealthyCompleted;
     if (completedNow) {
       _expanded = false;
       widget.onExpandedChanged?.call(false);
-    } else if (runChanged) {
-      _expanded = widget.initialExpanded ?? !widget.isCompleted;
+    } else if (turnChanged) {
+      _expanded = widget.initialExpanded ?? !widget.isHealthyCompleted;
+    } else if (widget.initialExpanded != null &&
+        widget.initialExpanded != oldWidget.initialExpanded) {
+      _expanded = widget.initialExpanded!;
     }
+  }
+
+  void _toggleExpanded() {
+    if (!widget.hasExpandableContent) return;
+    final bool next = !_expanded;
+    setState(() => _expanded = next);
+    widget.onExpandedChanged?.call(next);
   }
 
   @override
   Widget build(BuildContext context) {
-    final bool showDuration = widget.isCompleted;
-    final Widget content = showDuration
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              _DurationToggle(
-                duration: widget.duration,
-                palette: widget.palette,
-                copy: widget.copy,
-                expanded: _expanded,
-                onTap: () {
-                  final bool next = !_expanded;
-                  setState(() => _expanded = next);
-                  widget.onExpandedChanged?.call(next);
-                },
-              ),
-              if (_expanded) widget.timelineBuilder(true),
-            ],
-          )
-        : widget.timelineBuilder(false);
+    final Widget content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _RunSummaryHeader(
+          summary: widget.summary,
+          isActive: widget.isActive,
+          isHealthyCompleted: widget.isHealthyCompleted,
+          clock: widget.clock,
+          startedAt: widget.startedAt,
+          startedMonotonic: widget.startedMonotonic,
+          completedDuration: widget.completedDuration,
+          fallbackActiveDuration: widget.fallbackActiveDuration,
+          expanded: _expanded,
+          canToggle: widget.hasExpandableContent,
+          onToggle: _toggleExpanded,
+          onRetry: widget.onRetry,
+          palette: widget.palette,
+          copy: widget.copy,
+        ),
+        if (_expanded && widget.hasExpandableContent)
+          widget.timelineBuilder(widget.isHealthyCompleted),
+      ],
+    );
     if (AppMotion.reduced(context)) return content;
     return AnimatedSize(
       duration: AppMotion.duration(context, AppMotion.content),
@@ -1085,78 +1617,313 @@ class _AiRunActivityViewState extends State<_AiRunActivityView> {
   }
 }
 
-class _DurationToggle extends StatelessWidget {
-  const _DurationToggle({
-    required this.duration,
+class _RunSummaryHeader extends StatelessWidget {
+  const _RunSummaryHeader({
+    required this.summary,
+    required this.isActive,
+    required this.isHealthyCompleted,
+    required this.clock,
+    required this.startedAt,
+    required this.startedMonotonic,
+    required this.completedDuration,
+    required this.fallbackActiveDuration,
+    required this.expanded,
+    required this.canToggle,
+    required this.onToggle,
+    required this.onRetry,
     required this.palette,
     required this.copy,
-    required this.expanded,
-    required this.onTap,
   });
 
-  final Duration duration;
+  final _SummaryState summary;
+  final bool isActive;
+  final bool isHealthyCompleted;
+  final AssistantClock clock;
+  final DateTime? startedAt;
+  final Duration? startedMonotonic;
+  final Duration? completedDuration;
+  final Duration? fallbackActiveDuration;
+  final bool expanded;
+  final bool canToggle;
+  final VoidCallback onToggle;
+  final VoidCallback? onRetry;
   final AppPalette palette;
   final AppCopy copy;
-  final bool expanded;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final int hours = duration.inHours;
-    final int minutes = duration.inMinutes.remainder(60);
-    final int seconds = duration.inSeconds.remainder(60);
-    final String label = copy.isChinese
-        ? hours > 0
-              ? '用时 $hours 小时 $minutes 分钟 $seconds 秒'
-              : minutes > 0
-              ? '用时 $minutes 分钟 $seconds 秒'
-              : '用时 $seconds 秒'
-        : hours > 0
-        ? 'Duration ${hours}h ${minutes}m ${seconds}s'
-        : minutes > 0
-        ? 'Duration ${minutes}m ${seconds}s'
-        : 'Duration ${seconds}s';
-    return Semantics(
-      button: true,
-      expanded: expanded,
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.fromLTRB(0, 6, 8, 4),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  label,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: palette.textSecondary,
-                  ),
+    final bool reducedMotion = AppMotion.reduced(context);
+    final TextStyle labelStyle =
+        (theme.textTheme.bodySmall ?? const TextStyle()).copyWith(
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+          color: switch (summary.kind) {
+            _SummaryKind.failed || _SummaryKind.incomplete => palette.error,
+            _SummaryKind.cancelled => palette.warning,
+            _SummaryKind.active => palette.textPrimary,
+            _SummaryKind.completed => palette.textSecondary,
+          },
+        );
+    final TextStyle timerStyle =
+        (theme.textTheme.bodySmall ?? const TextStyle()).copyWith(
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+          color: palette.textSecondary,
+          fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+        );
+
+    final Widget? leadingIcon = switch (summary.kind) {
+      _SummaryKind.active =>
+        reducedMotion
+            ? Icon(Icons.timelapse_rounded, size: 15, color: palette.primary)
+            : SizedBox.square(
+                dimension: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.8,
+                  color: palette.primary,
                 ),
-                const SizedBox(width: 2),
-                Icon(
-                  expanded
-                      ? Icons.keyboard_arrow_down_rounded
-                      : Icons.chevron_right_rounded,
-                  size: 17,
-                  color: palette.textSecondary,
-                ),
-              ],
+              ),
+      _SummaryKind.failed || _SummaryKind.incomplete => Icon(
+        Icons.error_outline_rounded,
+        size: 16,
+        color: palette.error,
+      ),
+      _SummaryKind.cancelled => Icon(
+        Icons.info_outline_rounded,
+        size: 16,
+        color: palette.warning,
+      ),
+      _SummaryKind.completed => null,
+    };
+
+    final bool showCompletedDurationOnly =
+        isHealthyCompleted && completedDuration != null;
+
+    final Widget rowContent = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (leadingIcon != null) ...<Widget>[
+          leadingIcon,
+          const SizedBox(width: 7),
+        ],
+        if (!showCompletedDurationOnly)
+          Flexible(
+            child: Semantics(
+              liveRegion: isActive,
+              child: Text(
+                summary.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: labelStyle,
+              ),
             ),
           ),
+        if (isActive || completedDuration != null)
+          _LiveElapsedText(
+            key: const ValueKey<String>('assistant-run-elapsed'),
+            isActive: isActive,
+            isChinese: copy.isChinese,
+            clock: clock,
+            startedAt: startedAt,
+            startedMonotonic: startedMonotonic,
+            completedDuration: completedDuration,
+            fallbackActiveDuration: fallbackActiveDuration,
+            prefix: showCompletedDurationOnly ? '' : ' · ',
+            style: timerStyle,
+          ),
+        if (canToggle) ...<Widget>[
+          const SizedBox(width: 2),
+          Icon(
+            expanded
+                ? Icons.keyboard_arrow_down_rounded
+                : Icons.chevron_right_rounded,
+            size: 17,
+            color: palette.textSecondary,
+          ),
+        ],
+      ],
+    );
+
+    final Widget headerButton = Semantics(
+      button: canToggle,
+      expanded: canToggle ? expanded : null,
+      child: InkWell(
+        key: const ValueKey<String>('assistant-run-summary-toggle'),
+        onTap: canToggle ? onToggle : null,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          padding: const EdgeInsets.fromLTRB(0, 6, 8, 4),
+          child: rowContent,
         ),
       ),
+    );
+
+    if (onRetry == null) {
+      return Align(alignment: Alignment.centerLeft, child: headerButton);
+    }
+
+    return Row(
+      children: <Widget>[
+        Flexible(child: headerButton),
+        const SizedBox(width: 6),
+        TextButton(
+          key: const ValueKey<String>('assistant-run-summary-retry'),
+          onPressed: onRetry,
+          style: TextButton.styleFrom(
+            minimumSize: const Size(0, 36),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          child: Text(copy.retry),
+        ),
+      ],
     );
   }
 }
 
-enum _ActivityStepStatus { running, completed, warning, failed }
+/// Isolated 1Hz elapsed ticker widget. Only ticks while active, visible via
+/// [TickerMode], and foregrounded via [WidgetsBindingObserver]. Never mutates
+/// run events, persists state, triggers scroll, or rebuilds the message list.
+class _LiveElapsedText extends StatefulWidget {
+  const _LiveElapsedText({
+    super.key,
+    required this.isActive,
+    required this.isChinese,
+    required this.clock,
+    required this.startedAt,
+    required this.startedMonotonic,
+    required this.completedDuration,
+    required this.fallbackActiveDuration,
+    required this.prefix,
+    required this.style,
+  });
+
+  final bool isActive;
+  final bool isChinese;
+  final AssistantClock clock;
+  final DateTime? startedAt;
+  final Duration? startedMonotonic;
+  final Duration? completedDuration;
+  final Duration? fallbackActiveDuration;
+  final String prefix;
+  final TextStyle style;
+
+  @override
+  State<_LiveElapsedText> createState() => _LiveElapsedTextState();
+}
+
+class _LiveElapsedTextState extends State<_LiveElapsedText>
+    with WidgetsBindingObserver {
+  Timer? _timer;
+  bool _tickerVisible = true;
+  bool _appResumed = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final bool visible = TickerMode.valuesOf(context).enabled;
+    final bool becameVisible = !_tickerVisible && visible;
+    _tickerVisible = visible;
+    _syncTimer();
+    if (becameVisible && mounted) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _LiveElapsedText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActive != widget.isActive ||
+        oldWidget.startedMonotonic != widget.startedMonotonic ||
+        oldWidget.startedAt != widget.startedAt ||
+        oldWidget.clock != widget.clock) {
+      _syncTimer();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final bool resumed = state == AppLifecycleState.resumed;
+    if (_appResumed == resumed) return;
+    _appResumed = resumed;
+    _syncTimer();
+    if (resumed && mounted) {
+      setState(() {});
+    }
+  }
+
+  void _syncTimer() {
+    final bool shouldTick = widget.isActive && _tickerVisible && _appResumed;
+    if (!shouldTick) {
+      _timer?.cancel();
+      _timer = null;
+      return;
+    }
+    _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Duration? _currentDuration() {
+    if (!widget.isActive) {
+      return widget.completedDuration;
+    }
+    if (widget.startedMonotonic != null) {
+      final Duration delta =
+          widget.clock.monotonicElapsed() - widget.startedMonotonic!;
+      return delta.isNegative ? Duration.zero : delta;
+    }
+    if (widget.startedAt != null) {
+      final Duration delta = widget.clock.utcNow().difference(
+        widget.startedAt!,
+      );
+      return delta.isNegative ? Duration.zero : delta;
+    }
+    return widget.fallbackActiveDuration ?? Duration.zero;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Duration? duration = _currentDuration();
+    if (duration == null) return const SizedBox.shrink();
+    final String formatted = formatAssistantElapsed(
+      duration,
+      isChinese: widget.isChinese,
+      active: widget.isActive,
+    );
+    return Text(
+      '${widget.prefix}$formatted',
+      maxLines: 1,
+      softWrap: false,
+      style: widget.style,
+    );
+  }
+}
+
+enum _ActivityStepStatus {
+  running,
+  completed,
+  empty,
+  warning,
+  failed,
+  unknown,
+  cancelled,
+}
 
 class _StageMeta {
   const _StageMeta({
@@ -1165,11 +1932,19 @@ class _StageMeta {
     required this.failedTitle,
     required this.runningDetail,
     required this.icon,
+    this.emptyTitle,
+    this.unavailableTitle,
+    this.unknownTitle,
+    this.cancelledTitle,
   });
 
   final String runningTitle;
   final String completedTitle;
   final String failedTitle;
+  final String? emptyTitle;
+  final String? unavailableTitle;
+  final String? unknownTitle;
+  final String? cancelledTitle;
   final String runningDetail;
   final IconData icon;
 }
@@ -1177,24 +1952,35 @@ class _StageMeta {
 class _ActivityStep {
   _ActivityStep({
     required this.key,
+    required this.stageId,
     required this.runningTitle,
     required this.completedTitle,
     required this.failedTitle,
     required this.detail,
     required this.icon,
+    this.emptyTitle,
+    this.unavailableTitle,
+    this.unknownTitle,
+    this.cancelledTitle,
     this.defaultDetail,
   });
 
   final String key;
+  final String stageId;
   final String runningTitle;
   final String completedTitle;
   final String failedTitle;
+  final String? emptyTitle;
+  final String? unavailableTitle;
+  final String? unknownTitle;
+  final String? cancelledTitle;
   final IconData icon;
   String detail;
   final String? defaultDetail;
   String? expandedDetail;
   bool connectionActivity = false;
   _ActivityStepStatus? connectionStatus;
+  bool isUnavailableOutcome = false;
   List<String> detailLines = <String>[];
   AiStageResult? stageResult;
   final List<RuleCitation> inspectedSources = <RuleCitation>[];
@@ -1205,42 +1991,15 @@ class _ActivityStep {
   String get title => switch (status) {
     _ActivityStepStatus.running => runningTitle,
     _ActivityStepStatus.failed => failedTitle,
-    _ => completedTitle,
+    _ActivityStepStatus.empty => emptyTitle ?? completedTitle,
+    _ActivityStepStatus.warning =>
+      isUnavailableOutcome
+          ? (unavailableTitle ?? failedTitle)
+          : completedTitle,
+    _ActivityStepStatus.cancelled => cancelledTitle ?? failedTitle,
+    _ActivityStepStatus.unknown => unknownTitle ?? completedTitle,
+    _ActivityStepStatus.completed => completedTitle,
   };
-}
-
-class _EmptyActivityStep extends StatelessWidget {
-  const _EmptyActivityStep({required this.palette, required this.copy});
-
-  final AppPalette palette;
-  final AppCopy copy;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          SizedBox(
-            width: 15,
-            height: 15,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: palette.primary,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            copy.isChinese ? '正在处理' : 'Working',
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: palette.textSecondary),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _ActivityStepTile extends StatefulWidget {
@@ -1303,8 +2062,8 @@ class _ActivityStepTileState extends State<_ActivityStepTile> {
       _controller.expand();
     } else if (widget.isRunning &&
         statusChanged &&
-        (status == _ActivityStepStatus.completed ||
-            status == _ActivityStepStatus.warning)) {
+        status != _ActivityStepStatus.running &&
+        status != _ActivityStepStatus.failed) {
       _controller.collapse();
     }
   }
@@ -1322,7 +2081,17 @@ class _ActivityStepTileState extends State<_ActivityStepTile> {
     final bool running =
         widget.isRunning && step.status == _ActivityStepStatus.running;
     final bool failed = step.status == _ActivityStepStatus.failed;
-    final bool genericDetail = !failed && step.detail == step.defaultDetail;
+    final bool warningLike =
+        step.status == _ActivityStepStatus.warning ||
+        step.status == _ActivityStepStatus.empty ||
+        step.status == _ActivityStepStatus.cancelled;
+    final bool unknown = step.status == _ActivityStepStatus.unknown;
+    final bool genericDetail =
+        !failed &&
+        step.detail.isNotEmpty &&
+        step.detail == step.defaultDetail;
+    final bool duplicateTitleSubtitle =
+        step.detail.trim() == step.title.trim();
     final bool hasDetails =
         genericDetail ||
         step.detailLines.isNotEmpty ||
@@ -1330,11 +2099,25 @@ class _ActivityStepTileState extends State<_ActivityStepTile> {
     final ThemeData theme = Theme.of(context);
     final Color accent = failed
         ? palette.error
-        : step.status == _ActivityStepStatus.warning
+        : warningLike
         ? palette.warning
+        : unknown
+        ? palette.textSecondary
         : running
         ? palette.primary
         : palette.success;
+    final IconData leadingIcon = failed
+        ? Icons.error_outline_rounded
+        : warningLike
+        ? Icons.info_outline_rounded
+        : unknown
+        ? Icons.radio_button_unchecked_rounded
+        : running
+        ? step.icon
+        : Icons.check_circle_outline_rounded;
+    final bool hideSubtitle =
+        step.detail.trim().isEmpty || genericDetail || duplicateTitleSubtitle;
+
     return Theme(
       data: theme.copyWith(dividerColor: Colors.transparent),
       child: ExpansionTile(
@@ -1352,28 +2135,7 @@ class _ActivityStepTileState extends State<_ActivityStepTile> {
         childrenPadding: const EdgeInsets.fromLTRB(43, 0, 12, 10),
         leading: SizedBox(
           width: 22,
-          child: running
-              ? Center(
-                  child: SizedBox.square(
-                    dimension: 18,
-                    child: Padding(
-                      padding: const EdgeInsets.all(1),
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: accent,
-                      ),
-                    ),
-                  ),
-                )
-              : Icon(
-                  failed
-                      ? Icons.error_outline_rounded
-                      : step.status == _ActivityStepStatus.warning
-                      ? Icons.info_outline_rounded
-                      : Icons.check_circle_outline_rounded,
-                  size: 17,
-                  color: accent,
-                ),
+          child: Icon(leadingIcon, size: 17, color: accent),
         ),
         title: Text(
           step.title,
@@ -1384,7 +2146,7 @@ class _ActivityStepTileState extends State<_ActivityStepTile> {
             fontWeight: FontWeight.w700,
           ),
         ),
-        subtitle: step.detail.trim().isEmpty || genericDetail
+        subtitle: hideSubtitle
             ? null
             : Text(
                 step.detail,

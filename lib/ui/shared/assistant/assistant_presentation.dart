@@ -208,6 +208,9 @@ class AssistantComposerState
           final sending = providers
               .read(aiRunControllerProvider)
               .isSendingForContext(useGlobalMode: widget.useGlobalMode);
+          final stopping = providers
+              .read(aiRunControllerProvider)
+              .isStoppingForContext(useGlobalMode: widget.useGlobalMode);
           final listening =
               providers.read(voiceControllerProvider).isListening &&
               widget.onMicTap != null;
@@ -222,13 +225,15 @@ class AssistantComposerState
           final voiceAction = spec.voiceAction;
           final actionIcon = spec.actionIcon;
           final actionLabel = sending
-              ? copy.stopGenerating
+              ? (stopping
+                    ? copy.localized('正在停止', 'Stopping')
+                    : copy.stopGenerating)
               : spec.stopRecording
               ? copy.tapToStop
               : voiceAction
               ? copy.speechReady
               : copy.send;
-          final enabled = spec.actionEnabled;
+          final enabled = spec.actionEnabled && !(sending && stopping);
           // Scaffold removes viewInsets from its body's MediaQuery. The view
           // still exposes the IME animation, including its closing frames.
           final keyboardInset = keyboardHeight(context);

@@ -409,6 +409,7 @@ class AiRunEvent {
     this.partialOutputRetained = false,
     this.citation,
     this.toolName,
+    this.toolCallId,
     this.errorCode,
     this.errorMessage,
     this.stageResult,
@@ -444,6 +445,7 @@ class AiRunEvent {
   final bool partialOutputRetained;
   final RuleCitation? citation;
   final String? toolName;
+  final String? toolCallId;
   final String? errorCode;
   final String? errorMessage;
   final AiStageResult? stageResult;
@@ -479,6 +481,7 @@ class AiRunEvent {
     if (partialOutputRetained) 'partialOutputRetained': true,
     if (includeDelta && delta.isNotEmpty) 'delta': delta,
     if (toolName != null) 'toolName': toolName,
+    if (toolCallId != null) 'toolCallId': toolCallId,
     if (errorCode != null) 'errorCode': errorCode,
     if (errorMessage != null) 'errorMessage': errorMessage,
     if (citation != null) 'citation': citation!.toMap(includeQuote: false),
@@ -542,6 +545,7 @@ class AiRunEvent {
       partialOutputRetained: map['partialOutputRetained'] as bool? ?? false,
       citation: citation,
       toolName: map['toolName'] as String?,
+      toolCallId: map['toolCallId'] as String?,
       errorCode: map['errorCode'] as String?,
       errorMessage: map['errorMessage'] as String?,
       stageResult: stageResult,

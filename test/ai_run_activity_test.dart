@@ -1,6 +1,7 @@
 import 'package:board_game_agent/features/assistant/models/ai_run.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/features/assistant/models/rule_citation.dart';
+import 'package:board_game_agent/features/assistant/state/assistant_turn_diagnostics.dart';
 import 'package:board_game_agent/core/localization/app_copy.dart';
 import 'package:board_game_agent/ui/shared/assistant/ai_run_activity.dart';
 import 'package:board_game_agent/core/theme/palette_registry.dart';
@@ -737,11 +738,12 @@ void main() {
     await tester.pumpWidget(
       buildActivity(events: <AiRunEvent>[started, completed], isRunning: true),
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('正在整理回答'), findsOneWidget);
     expect(find.text('资料：波多黎各规则书'), findsNothing);
 
     await tester.tap(find.byType(ExpansionTile).first);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('资料：波多黎各规则书'), findsNothing);
   });
 
@@ -959,4 +961,584 @@ void main() {
     expect(find.textContaining('引用：'), findsNothing);
     expect(find.textContaining('detail:'), findsNothing);
   });
+
+  test('formatAssistantElapsed covers 0, 1, 12, 41, 59, 60, 68, and 3665 seconds', () {
+    expect(
+      formatAssistantElapsed(Duration.zero, isChinese: true, active: true),
+      '已用 0 秒',
+    );
+    expect(
+      formatAssistantElapsed(
+        const Duration(seconds: 1),
+        isChinese: true,
+        active: true,
+      ),
+      '已用 1 秒',
+    );
+    expect(
+      formatAssistantElapsed(
+        const Duration(seconds: 12),
+        isChinese: true,
+        active: false,
+      ),
+      '用时 12 秒',
+    );
+    expect(
+      formatAssistantElapsed(
+        const Duration(seconds: 41),
+        isChinese: true,
+        active: false,
+      ),
+      '用时 41 秒',
+    );
+    expect(
+      formatAssistantElapsed(
+        const Duration(seconds: 59),
+        isChinese: true,
+        active: true,
+      ),
+      '已用 59 秒',
+    );
+    expect(
+      formatAssistantElapsed(
+        const Duration(seconds: 60),
+        isChinese: true,
+        active: true,
+      ),
+      '已用 1 分 00 秒',
+    );
+    expect(
+      formatAssistantElapsed(
+        const Duration(seconds: 68),
+        isChinese: true,
+        active: true,
+      ),
+      '已用 1 分 08 秒',
+    );
+    expect(
+      formatAssistantElapsed(
+        const Duration(seconds: 3665),
+        isChinese: true,
+        active: true,
+      ),
+      '已用 1 小时 01 分 05 秒',
+    );
+    expect(
+      formatAssistantElapsed(
+        const Duration(seconds: 68),
+        isChinese: false,
+        active: false,
+      ),
+      'Duration 1m 08s',
+    );
+  });
+
+  testWidgets(
+    'live Codex timer ticks across 0/6/18/40s, freezes at 41s, and stays frozen after +30s',
+    (WidgetTester tester) async {
+      DateTime now = DateTime.utc(2026, 12, 16, 12, 0, 0);
+      Duration mono = Duration.zero;
+      final AssistantClock clock = AssistantClock(
+        utcNow: () => now,
+        monotonicElapsed: () => mono,
+      );
+      void advanceToSeconds(int seconds) {
+        now = DateTime.utc(2026, 12, 16, 12, 0, 0).add(Duration(seconds: seconds));
+        mono = Duration(seconds: seconds);
+      }
+
+      Widget harness({
+        required List<AiRunEvent> events,
+        required bool isRunning,
+        AiRunStatus? runStatus,
+        Duration? frozenElapsed,
+        bool hasVisibleBody = true,
+        bool? initialExpanded,
+      }) {
+        return MaterialApp(
+          theme: ThemeData.dark(),
+          home: Scaffold(
+            body: AiRunActivity(
+              events: events,
+              isRunning: isRunning,
+              runStatus: runStatus,
+              localTurnId: 'turn-41',
+              startedAt: DateTime.utc(2026, 12, 16, 12, 0, 0),
+              startedMonotonic: Duration.zero,
+              frozenElapsed: frozenElapsed,
+              hasVisibleBody: hasVisibleBody,
+              initialExpanded: initialExpanded,
+              clock: clock,
+              palette: PaletteRegistry.spatialCinema,
+              copy: copy,
+            ),
+          ),
+        );
+      }
+
+      // 0s: accepted prompt, before any server tool arrives.
+      await tester.pumpWidget(
+        harness(events: const <AiRunEvent>[], isRunning: true),
+      );
+      expect(find.text('正在准备回答'), findsOneWidget);
+      expect(find.text(' · 已用 0 秒'), findsOneWidget);
+
+      // 6s: search_game_rules running.
+      advanceToSeconds(6);
+      final List<AiRunEvent> searchRunning = <AiRunEvent>[
+        AiRunEvent(
+          runId: 'server-run',
+          sequence: 0,
+          type: AiRunEventType.runStarted,
+          timestamp: now,
+        ),
+        AiRunEvent(
+          runId: 'server-run',
+          sequence: 1,
+          type: AiRunEventType.toolStarted,
+          timestamp: now,
+          stageId: 'search_game_rules',
+          toolName: 'search_game_rules',
+          toolCallId: 'c1',
+        ),
+      ];
+      await tester.pumpWidget(harness(events: searchRunning, isRunning: true));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('正在检索规则库'), findsOneWidget);
+      expect(find.text(' · 已用 6 秒'), findsOneWidget);
+
+      // 18s: search done, finalize running.
+      advanceToSeconds(18);
+      final List<AiRunEvent> finalizeRunning = <AiRunEvent>[
+        ...searchRunning,
+        AiRunEvent(
+          runId: 'server-run',
+          sequence: 2,
+          type: AiRunEventType.toolCompleted,
+          timestamp: now,
+          stageId: 'search_game_rules',
+          toolName: 'search_game_rules',
+          toolCallId: 'c1',
+          status: 'succeeded',
+          detail: '找到 4 条相关规则',
+        ),
+        AiRunEvent(
+          runId: 'server-run',
+          sequence: 3,
+          type: AiRunEventType.toolStarted,
+          timestamp: now,
+          stageId: 'finalize_rule_evidence',
+          toolName: 'finalize_rule_evidence',
+          toolCallId: 'c2',
+        ),
+      ];
+      await tester.pumpWidget(
+        harness(events: finalizeRunning, isRunning: true),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('正在核对引用依据'), findsOneWidget);
+      expect(find.text(' · 已用 18 秒'), findsOneWidget);
+
+      // 40s: all tools completed, model still generating -> waiting indicator stays alive!
+      advanceToSeconds(40);
+      final List<AiRunEvent> allToolsDone = <AiRunEvent>[
+        ...finalizeRunning,
+        AiRunEvent(
+          runId: 'server-run',
+          sequence: 4,
+          type: AiRunEventType.toolCompleted,
+          timestamp: now,
+          stageId: 'finalize_rule_evidence',
+          toolName: 'finalize_rule_evidence',
+          toolCallId: 'c2',
+          status: 'succeeded',
+          detail: '确认采用 3 条依据',
+        ),
+      ];
+      await tester.pumpWidget(harness(events: allToolsDone, isRunning: true));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('正在整理回答'), findsOneWidget);
+      expect(find.text(' · 已用 40 秒'), findsOneWidget);
+      // Active run is expanded by default and shows completed steps.
+      expect(find.text('已找到相关规则'), findsOneWidget);
+      expect(find.text('找到 4 条相关规则'), findsOneWidget);
+      expect(find.text('已核对引用依据'), findsOneWidget);
+      expect(find.text('确认采用 3 条依据'), findsOneWidget);
+      // Collapsing and re-expanding during generation keeps timer intact.
+      await tester.tap(
+        find.byKey(const ValueKey<String>('assistant-run-summary-toggle')),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text(' · 已用 40 秒'), findsOneWidget);
+      expect(find.text('已找到相关规则'), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('assistant-run-summary-toggle')),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text(' · 已用 40 秒'), findsOneWidget);
+      expect(find.text('已找到相关规则'), findsOneWidget);
+      expect(find.text('找到 4 条相关规则'), findsOneWidget);
+      expect(find.text('已核对引用依据'), findsOneWidget);
+      expect(find.text('确认采用 3 条依据'), findsOneWidget);
+
+      // 41s: completed with visible body -> collapses and freezes at 用时 41 秒.
+      advanceToSeconds(41);
+      final List<AiRunEvent> completedEvents = <AiRunEvent>[
+        ...allToolsDone,
+        AiRunEvent(
+          runId: 'server-run',
+          sequence: 5,
+          type: AiRunEventType.completed,
+          timestamp: now,
+        ),
+      ];
+      await tester.pumpWidget(
+        harness(
+          events: completedEvents,
+          isRunning: false,
+          runStatus: AiRunStatus.completed,
+          frozenElapsed: const Duration(seconds: 41),
+          hasVisibleBody: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('用时 41 秒'), findsOneWidget);
+      expect(find.text('已找到相关规则'), findsNothing);
+
+      // Advance clock by 30s after completion: displayed duration stays frozen.
+      advanceToSeconds(71);
+      await tester.pump(const Duration(seconds: 30));
+      expect(find.text('用时 41 秒'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'missing body at 41s completion never renders green success summary and exposes retry',
+    (WidgetTester tester) async {
+      bool retried = false;
+      final DateTime started = DateTime.utc(2026, 12, 16, 12, 0, 0);
+      final List<AiRunEvent> completedEvents = <AiRunEvent>[
+        AiRunEvent(
+          runId: 'run-empty',
+          sequence: 0,
+          type: AiRunEventType.runStarted,
+          timestamp: started,
+        ),
+        AiRunEvent(
+          runId: 'run-empty',
+          sequence: 1,
+          type: AiRunEventType.completed,
+          timestamp: started.add(const Duration(seconds: 41)),
+        ),
+      ];
+
+      // Syncing state when terminal arrived before body.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AiRunActivity(
+              events: completedEvents,
+              isRunning: false,
+              runStatus: AiRunStatus.completed,
+              frozenElapsed: const Duration(seconds: 41),
+              hasVisibleBody: false,
+              isSyncingBody: true,
+              palette: PaletteRegistry.spatialCinema,
+              copy: copy,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('正在同步回答'), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle_outline_rounded), findsNothing);
+
+      // Confirmed missing body -> explicit incomplete failure + retry.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AiRunActivity(
+              events: completedEvents,
+              isRunning: false,
+              runStatus: AiRunStatus.completed,
+              frozenElapsed: const Duration(seconds: 41),
+              hasVisibleBody: false,
+              isSyncingBody: false,
+              onRetry: () => retried = true,
+              palette: PaletteRegistry.spatialCinema,
+              copy: copy,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('未收到完整回答'), findsOneWidget);
+      expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle_outline_rounded), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('assistant-run-summary-retry')),
+      );
+      expect(retried, isTrue);
+    },
+  );
+
+  testWidgets(
+    'stopping, reduced motion, narrow width, and legacy timestamp-less history behave safely',
+    (WidgetTester tester) async {
+      final AssistantClock clock = AssistantClock(
+        utcNow: () => DateTime.utc(2026, 12, 16, 12, 0, 12),
+        monotonicElapsed: () => const Duration(seconds: 12),
+      );
+
+      // Reduced motion + stopping + narrow width (220px).
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(220, 600),
+              disableAnimations: true,
+            ),
+            child: Scaffold(
+              body: SizedBox(
+                width: 220,
+                child: AiRunActivity(
+                  events: const <AiRunEvent>[],
+                  isRunning: true,
+                  isStopping: true,
+                  startedMonotonic: Duration.zero,
+                  clock: clock,
+                  palette: PaletteRegistry.spatialCinema,
+                  copy: copy,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('正在停止'), findsOneWidget);
+      expect(find.text(' · 已用 12 秒'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byIcon(Icons.timelapse_rounded), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Cancelled terminal displays 已停止 · 用时 12 秒.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AiRunActivity(
+              events: const <AiRunEvent>[],
+              isRunning: false,
+              runStatus: AiRunStatus.cancelled,
+              frozenElapsed: const Duration(seconds: 12),
+              clock: clock,
+              palette: PaletteRegistry.spatialCinema,
+              copy: copy,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('已停止'), findsOneWidget);
+      expect(find.text(' · 用时 12 秒'), findsOneWidget);
+
+      // Legacy history without trustworthy timestamps omits elapsed duration.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AiRunActivity(
+              events: <AiRunEvent>[
+                AiRunEvent(
+                  runId: 'legacy-1',
+                  sequence: 0,
+                  type: AiRunEventType.completed,
+                  timestamp: DateTime.utc(2025, 1, 1),
+                ),
+              ],
+              isRunning: false,
+              runStatus: AiRunStatus.completed,
+              startedAt: DateTime.utc(2025, 1, 1, 12, 5),
+              completedAt: DateTime.utc(2025, 1, 1, 12, 0),
+              clock: clock,
+              palette: PaletteRegistry.spatialCinema,
+              copy: copy,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('已完成'), findsOneWidget);
+      expect(find.textContaining('用时'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'tool outcomes distinguish failure/empty/unavailable/retry without green checks or duplicate subtitles',
+    (WidgetTester tester) async {
+      final DateTime base = DateTime.utc(2026, 12, 16, 12, 0);
+      final List<AiRunEvent> toolEvents = <AiRunEvent>[
+        AiRunEvent(
+          runId: 'run-tools',
+          sequence: 0,
+          type: AiRunEventType.runStarted,
+          timestamp: base,
+        ),
+        // 1. Out-of-order completion before start + duplicate completion for same callId.
+        AiRunEvent(
+          runId: 'run-tools',
+          sequence: 1,
+          type: AiRunEventType.toolCompleted,
+          timestamp: base.add(const Duration(seconds: 1)),
+          stageId: 'search_game_rules',
+          toolName: 'search_game_rules',
+          toolCallId: 'call-1',
+          status: 'empty',
+        ),
+        AiRunEvent(
+          runId: 'run-tools',
+          sequence: 2,
+          type: AiRunEventType.toolStarted,
+          timestamp: base.add(const Duration(seconds: 1)),
+          stageId: 'search_game_rules',
+          toolName: 'search_game_rules',
+          toolCallId: 'call-1',
+        ),
+        AiRunEvent(
+          runId: 'run-tools',
+          sequence: 3,
+          type: AiRunEventType.toolCompleted,
+          timestamp: base.add(const Duration(seconds: 2)),
+          stageId: 'search_game_rules',
+          toolName: 'search_game_rules',
+          toolCallId: 'call-1',
+          status: 'succeeded',
+          detail: 'duplicate should be ignored',
+        ),
+        // 2. Retry of same tool name succeeds -> prior empty/failed step stays preserved!
+        AiRunEvent(
+          runId: 'run-tools',
+          sequence: 4,
+          type: AiRunEventType.toolStarted,
+          timestamp: base.add(const Duration(seconds: 3)),
+          stageId: 'search_game_rules',
+          toolName: 'search_game_rules',
+          toolCallId: 'call-2',
+        ),
+        AiRunEvent(
+          runId: 'run-tools',
+          sequence: 5,
+          type: AiRunEventType.toolCompleted,
+          timestamp: base.add(const Duration(seconds: 4)),
+          stageId: 'search_game_rules',
+          toolName: 'search_game_rules',
+          toolCallId: 'call-2',
+          status: 'succeeded',
+          detail: '找到 3 条相关规则',
+        ),
+        // 3. Web search unverified -> NOT green check!
+        AiRunEvent(
+          runId: 'run-tools',
+          sequence: 6,
+          type: AiRunEventType.toolStarted,
+          timestamp: base.add(const Duration(seconds: 5)),
+          stageId: 'web_search_rules',
+          toolName: 'web_search_rules',
+          toolCallId: 'call-web',
+        ),
+        AiRunEvent(
+          runId: 'run-tools',
+          sequence: 7,
+          type: AiRunEventType.toolCompleted,
+          timestamp: base.add(const Duration(seconds: 6)),
+          stageId: 'web_search_rules',
+          toolName: 'web_search_rules',
+          toolCallId: 'call-web',
+          status: 'unavailable',
+          errorCode: 'web_search_unverified',
+        ),
+        // 4. Finalize fails with invalid_rule_evidence -> error icon, no raw JSON!
+        AiRunEvent(
+          runId: 'run-tools',
+          sequence: 8,
+          type: AiRunEventType.toolStarted,
+          timestamp: base.add(const Duration(seconds: 7)),
+          stageId: 'finalize_rule_evidence',
+          toolName: 'finalize_rule_evidence',
+          toolCallId: 'call-fin-1',
+        ),
+        AiRunEvent(
+          runId: 'run-tools',
+          sequence: 9,
+          type: AiRunEventType.toolCompleted,
+          timestamp: base.add(const Duration(seconds: 8)),
+          stageId: 'finalize_rule_evidence',
+          toolName: 'finalize_rule_evidence',
+          toolCallId: 'call-fin-1',
+          status: 'failed',
+          errorCode: 'invalid_rule_evidence',
+          detail: '{"status":"failed","code":"invalid_rule_evidence"}',
+        ),
+        // 5. Finalize retry returns insufficient -> warning icon (NOT green check!).
+        AiRunEvent(
+          runId: 'run-tools',
+          sequence: 10,
+          type: AiRunEventType.toolStarted,
+          timestamp: base.add(const Duration(seconds: 9)),
+          stageId: 'finalize_rule_evidence',
+          toolName: 'finalize_rule_evidence',
+          toolCallId: 'call-fin-2',
+        ),
+        AiRunEvent(
+          runId: 'run-tools',
+          sequence: 11,
+          type: AiRunEventType.toolCompleted,
+          timestamp: base.add(const Duration(seconds: 10)),
+          stageId: 'finalize_rule_evidence',
+          toolName: 'finalize_rule_evidence',
+          toolCallId: 'call-fin-2',
+          status: 'insufficient',
+          detail: '当前资料依据不足',
+        ),
+        AiRunEvent(
+          runId: 'run-tools',
+          sequence: 12,
+          type: AiRunEventType.completed,
+          timestamp: base.add(const Duration(seconds: 11)),
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: AiRunActivity(
+                events: toolEvents,
+                isRunning: false,
+                runStatus: AiRunStatus.completed,
+                frozenElapsed: const Duration(seconds: 11),
+                initialExpanded: true,
+                palette: PaletteRegistry.spatialCinema,
+                copy: copy,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Prior empty call preserved alongside later successful retry.
+      expect(find.text('未找到适用规则'), findsOneWidget);
+      expect(find.text('已找到相关规则'), findsOneWidget);
+      expect(find.text('找到 3 条相关规则'), findsOneWidget);
+      expect(find.text('duplicate should be ignored'), findsNothing);
+      // Web search unverified and finalize failed / insufficient rendered accurately.
+      expect(find.text('未能核实外部资料'), findsOneWidget);
+      expect(find.text('引用校验失败'), findsOneWidget);
+      expect(find.text('当前资料依据不足'), findsOneWidget);
+      // Raw JSON never leaks.
+      expect(find.textContaining('invalid_rule_evidence'), findsNothing);
+      // Only the single explicitly succeeded step gets a green checkmark!
+      expect(find.byIcon(Icons.check_circle_outline_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.info_outline_rounded), findsNWidgets(3));
+      // No duplicated generic title/subtitle.
+      expect(find.text('已查询应用资料'), findsNothing);
+    },
+  );
 }

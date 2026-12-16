@@ -16,6 +16,7 @@ import '../models/evidence_chunk.dart';
 import '../../games/models/game_info.dart';
 import 'ai_service.dart';
 import 'ag_ui_conversation.dart';
+import 'citation_text_sanitizer.dart';
 import 'board_game_prompt_builder.dart';
 import 'board_game_question_classifier.dart';
 import 'board_game_question_router.dart';
@@ -858,7 +859,9 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
         .map((ChatMessage message) {
           return message.role == ChatRole.user
               ? AiMessage.user(message.text.trim())
-              : AiMessage.assistant(message.text.trim());
+              : AiMessage.assistant(
+                  sanitizeAssistantCitationText(message.text).trim(),
+                );
         })
         .toList();
 

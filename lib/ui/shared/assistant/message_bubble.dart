@@ -7,6 +7,7 @@ import '../../../features/assistant/models/answer_source.dart';
 import '../../../features/assistant/models/chat_message.dart';
 import '../../../features/assistant/models/evidence_chunk.dart';
 import '../../../features/assistant/models/rule_citation.dart';
+import '../../../features/assistant/services/citation_text_sanitizer.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../core/localization/app_copy.dart';
 import '../../../core/theme/app_motion.dart';
@@ -64,6 +65,9 @@ class MessageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isUser = message.role == ChatRole.user;
+    final String displayText = isUser
+        ? message.text
+        : sanitizeAssistantCitationText(message.text);
     final appearance = palette.assistantAppearance;
     final bool hasAssistantAction = _hasAssistantAction;
     final referenceCount = assistantReferenceEntries(
@@ -86,7 +90,7 @@ class MessageBubble extends StatelessWidget {
         role: isUser
             ? shared.AssistantRole.user
             : shared.AssistantRole.assistant,
-        text: message.text,
+        text: displayText,
         timestamp: message.timestamp,
         streaming: message.isStreaming,
       ),
@@ -147,6 +151,7 @@ class MessageBubble extends StatelessWidget {
       !message.isStreaming &&
       !message.isFailed &&
       message.text.trim().isNotEmpty &&
+      sanitizeAssistantCitationText(message.text).trim().isNotEmpty &&
       onCopy != null;
 
   bool get _canSpeak =>
@@ -154,7 +159,7 @@ class MessageBubble extends StatelessWidget {
       message.role == ChatRole.assistant &&
       !message.isStreaming &&
       !message.isFailed &&
-      message.text.trim().isNotEmpty;
+      sanitizeAssistantCitationText(message.text).trim().isNotEmpty;
 
   bool get _canRetry =>
       message.role == ChatRole.assistant &&
@@ -221,6 +226,9 @@ class _CitationList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final Set<int> disambiguate = disambiguatedCitationIndices(
+      citations.map((entry) => entry.citation).toList(growable: false),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -233,16 +241,17 @@ class _CitationList extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        for (final entry in citations)
+        for (int i = 0; i < citations.length; i++)
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
             child: _CitationItem(
-              citation: entry.citation,
+              citation: citations[i].citation,
               palette: palette,
               copy: copy,
+              disambiguateEdition: disambiguate.contains(i),
               onTap: onCitationTap == null
                   ? null
-                  : () => onCitationTap!(entry.index),
+                  : () => onCitationTap!(citations[i].index),
             ),
           ),
       ],
@@ -255,6 +264,7 @@ class _CitationItem extends StatelessWidget {
     required this.citation,
     required this.palette,
     required this.copy,
+    this.disambiguateEdition = false,
     this.onTap,
   });
 
@@ -262,6 +272,7 @@ class _CitationItem extends StatelessWidget {
   final VoidCallback? onTap;
   final AppPalette palette;
   final AppCopy copy;
+  final bool disambiguateEdition;
 
   @override
   Widget build(BuildContext context) {
@@ -279,11 +290,25 @@ class _CitationItem extends StatelessWidget {
             language: copy.language,
           );
     final quote = citation.quote?.trim().replaceAll(RegExp(r'\s+'), ' ');
-    final detail = isWeb && citation.evidenceId == null
+    final bool hasStructuredRuleMetadata =
+        citation.evidenceId != null ||
+        citation.sourceAuthority != null ||
+        citation.editionScope != null ||
+        citation.edition != null ||
+        citation.rulesetLabel != null ||
+        citation.author != null ||
+        (citation.section?.trim().isNotEmpty ?? false);
+    final detail = isWeb && !hasStructuredRuleMetadata
         ? shared.AssistantCitationLink.parse(
             citation.permalink ?? citation.url,
           )?.host
-        : formatRuleSourceLocation(citation, copy) ??
+        : formatRuleSourceLocation(
+                citation,
+                copy,
+                title: title,
+                compact: true,
+                disambiguateEdition: disambiguateEdition,
+              ) ??
               (quote == null
                   ? null
                   : String.fromCharCodes(quote.runes.take(60)));

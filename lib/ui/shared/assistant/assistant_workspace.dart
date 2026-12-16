@@ -20,6 +20,7 @@ import '../../../features/assistant/models/rule_document_title.dart';
 import '../../../features/assistant/state/ai_config_provider.dart';
 import '../../../features/assistant/state/ai_run_provider.dart';
 import '../../../features/assistant/state/assistant_session_provider.dart';
+import '../../../features/assistant/state/assistant_turn_diagnostics.dart';
 import '../../../features/assistant/state/conversations_provider.dart';
 import '../../../features/assistant/state/streaming_reply_provider.dart';
 import '../../../features/assistant/state/voice_provider.dart';
@@ -224,6 +225,41 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       activity: (events.length, events.lastOrNull),
       isRunning: _runs.isSendingForContext(useGlobalMode: global),
     );
+    _scheduleTargetMessageVisibilityProbe(global);
+  }
+
+  void _scheduleTargetMessageVisibilityProbe(bool global) {
+    final String conversationId = _history.conversationKeyForContext(
+      useGlobalMode: global,
+    );
+    final String? targetId = _runs.snapshot(conversationId).assistantMessageId;
+    if (targetId == null || targetId.isEmpty) return;
+    final diagnostics = assistantContainer.read(
+      assistantTurnDiagnosticsProvider,
+    );
+    final existing = diagnostics.traceForMessage(targetId);
+    if (existing == null || existing.firstVisibleInViewportMs != null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final BuildContext? targetContext = messageKeys[targetId]?.currentContext;
+      if (targetContext == null || !targetContext.mounted) return;
+      final RenderObject? box = targetContext.findRenderObject();
+      if (box is! RenderBox || !box.hasSize || box.size.height <= 0) return;
+      final RenderObject? rootBox = context.findRenderObject();
+      bool visibleInViewport = true;
+      if (rootBox is RenderBox && rootBox.hasSize) {
+        final Offset topLeft = box.localToGlobal(Offset.zero);
+        final Rect targetRect = topLeft & box.size;
+        final Offset rootTopLeft = rootBox.localToGlobal(Offset.zero);
+        final Rect viewportRect = rootTopLeft & rootBox.size;
+        visibleInViewport = targetRect.overlaps(viewportRect);
+      }
+      diagnostics.recordMessageLaidOut(
+        targetId,
+        visibleInViewport: visibleInViewport,
+        scrollFollowing: scrollFollow.isFollowing,
+      );
+    });
   }
 
   void _followChanged() => setState(() {});

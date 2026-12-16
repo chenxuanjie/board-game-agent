@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/state/workspace_lifecycle.dart';
 import '../models/assistant_mode.dart';
 import '../models/chat_message.dart';
+import '../services/citation_text_sanitizer.dart';
 import '../services/realtime_voice_service.dart';
 
 import 'ai_run_provider.dart';
@@ -229,6 +230,8 @@ class VoiceController extends AssistantDomain {
     String? autoConversationId,
   }) async {
     if (!voiceReplyAvailable) return;
+    final String cleanText = sanitizeAssistantCitationText(text).trim();
+    if (cleanText.isEmpty) return;
     final epoch = identityEpoch;
     final token = ++_playbackToken;
     _playingVoice = true;
@@ -251,7 +254,7 @@ class VoiceController extends AssistantDomain {
                   .isConversationRunning(autoConversationId))) {
         return;
       }
-      await services.tts.speak(text);
+      await services.tts.speak(cleanText);
     } finally {
       if (token == _playbackToken) {
         _playingVoice = false;

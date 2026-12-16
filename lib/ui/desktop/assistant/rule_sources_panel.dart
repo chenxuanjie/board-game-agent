@@ -313,7 +313,12 @@ class _DesktopRuleSourcesPanelState
       context,
       index: index,
       title: title,
-      details: formatRuleSourceLocation(citation, copy),
+      details: formatRuleSourceLocation(
+        citation,
+        copy,
+        title: title,
+        compact: false,
+      ),
       quote: citation.quote,
       url: citation.permalink ?? citation.url,
       link: citation.resourceId != null

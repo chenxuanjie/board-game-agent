@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/state/workspace_lifecycle.dart';
+import '../../features/assistant/services/citation_text_sanitizer.dart';
 import '../../features/assistant/state/ai_run_provider.dart';
+import '../../features/assistant/state/assistant_turn_diagnostics.dart';
 import '../../features/assistant/state/conversations_provider.dart';
 import '../../features/assistant/state/voice_provider.dart';
 import '../../features/games/state/catalog_provider.dart';
@@ -404,7 +406,7 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
           : 'game:${ref.read(conversationListProvider).assistantGame.id}');
 
   Future<void> _copyAssistantAnswer(String text) async {
-    final String value = text.trim();
+    final String value = sanitizeAssistantCitationText(text).trim();
     if (value.isEmpty) {
       return;
     }
@@ -513,7 +515,8 @@ class _MessageList extends ConsumerWidget {
 
     final copy = ref.read(appSettingsProvider.notifier).copy;
     final runEvents = run.events;
-    final bool showRun = runEvents.isNotEmpty || run.isSending;
+    final bool showRun =
+        run.isSending || runEvents.isNotEmpty || run.runStatus != null;
     final int lastAssistantIndex = messages.lastIndexWhere(
       (ChatMessage message) => message.role == ChatRole.assistant,
     );
@@ -558,6 +561,15 @@ class _MessageList extends ConsumerWidget {
             return AiRunActivity(
               events: runEvents,
               isRunning: run.isSending,
+              isStopping: run.isStopping,
+              runStatus: run.runStatus,
+              localTurnId: run.localTurnId,
+              startedAt: run.startedAt,
+              completedAt: run.completedAt,
+              startedMonotonic: run.startedMonotonic,
+              frozenElapsed: run.frozenElapsed,
+              hasVisibleBody: false,
+              clock: ref.read(assistantClockProvider),
               palette: AppPalette.of(context),
               copy: copy,
               contextKey: runContextKey,
@@ -566,6 +578,9 @@ class _MessageList extends ConsumerWidget {
             );
           }
           final message = messages[index];
+          final bool targetHasBody =
+              message.role == ChatRole.assistant &&
+              sanitizeAssistantCitationText(message.text).trim().isNotEmpty;
           return Column(
             key: ValueKey('$runContextKey:${message.id}'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -574,6 +589,16 @@ class _MessageList extends ConsumerWidget {
                 AiRunActivity(
                   events: runEvents,
                   isRunning: run.isSending,
+                  isStopping: run.isStopping,
+                  runStatus: run.runStatus,
+                  localTurnId: run.localTurnId,
+                  startedAt: run.startedAt,
+                  completedAt: run.completedAt,
+                  startedMonotonic: run.startedMonotonic,
+                  frozenElapsed: run.frozenElapsed,
+                  hasVisibleBody: targetHasBody,
+                  onRetry: message.canRetry ? () => onRetry(message) : null,
+                  clock: ref.read(assistantClockProvider),
                   palette: AppPalette.of(context),
                   copy: copy,
                   contextKey: runContextKey,

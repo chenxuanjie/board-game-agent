@@ -4,12 +4,16 @@ enum _StopReason { user, lifecycle }
 
 class _ChatGenerationState {
   String? userMessageId;
+  String? assistantMessageId;
+  String? localTurnId;
+  int attemptNumber = 0;
   Completer<void>? finished;
   AiApiConfig? requestConfig;
   Completer<void>? _abort;
   bool get isSending => _abort != null;
   _StopReason? _stopReason;
   bool get wasStopped => _stopReason != null;
+  bool get isStopping => isSending && _stopReason == _StopReason.user;
 
   bool syntheticRun = false;
   bool checkpointRestored = false;
@@ -19,6 +23,9 @@ class _ChatGenerationState {
   String? contextKey;
   DateTime? runStartedAt;
   DateTime? runCompletedAt;
+  DateTime? turnStartedAtUtc;
+  Duration? turnStartedMonotonic;
+  Duration? frozenElapsed;
   AiRunStatus? runStatus;
   int operationToken = 0;
   int contextEpoch = 0;
@@ -31,6 +38,7 @@ class _ChatGenerationState {
 
   Future<void> beginRequest() {
     _stopReason = null;
+    frozenElapsed = null;
     final signal = Completer<void>();
     _abort = signal;
     return signal.future;

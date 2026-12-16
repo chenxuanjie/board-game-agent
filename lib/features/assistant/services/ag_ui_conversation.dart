@@ -17,6 +17,7 @@ import '../models/chat_message.dart';
 import '../models/rule_citation.dart';
 import '../models/ai_api_config.dart';
 import 'ai_service.dart';
+import 'citation_text_sanitizer.dart';
 import 'game_expansions.dart';
 import '../../games/models/game_info.dart';
 
@@ -104,9 +105,11 @@ final class AgUiConversation {
     final clientRun = _uuid.v4();
     var sequence = 0;
     final output = StringBuffer();
+    final sanitizer = CitationTextSanitizerBuffer();
     final localized = language == AppLanguage.zhHans;
     BoardGameAiAnswer answer(String text) {
       final error = evidence.error;
+      final sanitized = sanitizeAssistantCitationText(text).trim();
       final body = switch (error) {
         'ruleset_unavailable' => _unavailableEdition(language),
         'rules_unavailable' =>
@@ -117,7 +120,7 @@ final class AgUiConversation {
           localized
               ? '规则依据校验失败，暂时无法给出裁定。'
               : 'The evidence could not be verified.',
-        _ => text.trim(),
+        _ => sanitized,
       };
       if (body.isEmpty) throw const FormatException('agent_protocol');
       final status = evidence.status;
@@ -141,7 +144,10 @@ final class AgUiConversation {
     BoardGameAiStreamEvent activity(
       AiRunEventType type, {
       String? tool,
+      String? toolCallId,
       String? status,
+      String? detail,
+      String? errorCode,
     }) => BoardGameAiStreamEvent(
       runEvent: AiRunEvent(
         runId: clientRun,
@@ -150,7 +156,10 @@ final class AgUiConversation {
         timestamp: DateTime.now(),
         stageId: tool ?? 'answering',
         toolName: tool,
+        toolCallId: toolCallId,
         status: status,
+        detail: detail,
+        errorCode: errorCode,
       ),
     );
 
@@ -213,7 +222,9 @@ final class AgUiConversation {
             .map(
               (m) => AssistantMessage(
                 id: m.id,
-                text: m.text,
+                text: m.role == ChatRole.assistant
+                    ? sanitizeAssistantCitationText(m.text)
+                    : m.text,
                 role: m.role == ChatRole.user
                     ? AssistantRole.user
                     : AssistantRole.assistant,
@@ -243,31 +254,58 @@ final class AgUiConversation {
             );
             return;
           case AgUiResuming():
-            break;
+            yield activity(
+              AiRunEventType.status,
+              status: 'resuming_tool',
+            );
           case AgUiDelta(:final text):
             if (evidence.error != null) continue;
+            final cleanDelta = sanitizer.add(text);
+            if (cleanDelta.isEmpty) continue;
             if (!answering) {
               answering = true;
               yield activity(AiRunEventType.stageStarted);
             }
-            output.write(text);
-            yield BoardGameAiStreamEvent(delta: text);
-          case AgUiToolStarted(:final name):
+            output.write(cleanDelta);
+            yield BoardGameAiStreamEvent(delta: cleanDelta);
+          case AgUiToolStarted(:final name, :final callId):
             evidence.start(name);
-            yield activity(AiRunEventType.toolStarted, tool: name);
-          case AgUiToolCompleted(:final name, :final content, :final status):
+            yield activity(
+              AiRunEventType.toolStarted,
+              tool: name,
+              toolCallId: callId,
+            );
+          case AgUiToolCompleted(
+            :final name,
+            :final content,
+            :final callId,
+            :final status,
+          ):
             evidence.complete(name, content, messageId: messageId);
+            final parsed = parseAgUiToolOutcome(
+              name,
+              content,
+              fallbackStatus: status,
+              localized: localized,
+            );
             yield activity(
               AiRunEventType.toolCompleted,
               tool: name,
-              status:
-                  status ??
-                  (content is String &&
-                          content.contains('"rankings_unavailable"')
-                      ? 'unavailable'
-                      : null),
+              toolCallId: callId,
+              status: parsed.status,
+              detail: parsed.detail,
+              errorCode: parsed.code,
             );
           case AgUiFinished():
+            final flushed = sanitizer.finish();
+            if (flushed.isNotEmpty && evidence.error == null) {
+              if (!answering) {
+                answering = true;
+                yield activity(AiRunEventType.stageStarted);
+              }
+              output.write(flushed);
+              yield BoardGameAiStreamEvent(delta: flushed);
+            }
             final completed = answer(output.toString());
             if (output.isEmpty) {
               yield BoardGameAiStreamEvent(delta: completed.text);
@@ -363,7 +401,13 @@ final class RuleConfirmation {
         name != 'get_rule_toc') {
       return;
     }
-    if (payload is String) payload = jsonDecode(payload);
+    if (payload is String) {
+      try {
+        payload = jsonDecode(payload);
+      } on FormatException {
+        return;
+      }
+    }
     if (payload is! Map) return;
     final code = payload['code'];
     if (code == 'ruleset_unavailable' || code == 'rules_unavailable') {
@@ -437,5 +481,271 @@ final class RuleConfirmation {
     }
     status = value as String;
     citations = List.unmodifiable(checked);
+  }
+}
+
+typedef AgUiToolOutcome = ({String status, String? code, String? detail});
+
+const Set<String> _unavailableToolCodes = <String>{
+  'rankings_unavailable',
+  'ruleset_unavailable',
+  'rules_unavailable',
+  'web_search_unavailable',
+  'web_search_scope_unavailable',
+  'web_search_unverified',
+  'tool_unavailable',
+  'rule_confirmation_unavailable',
+  'expansion_unavailable',
+  'expansion_ruleset_unavailable',
+  'unavailable',
+};
+
+const Set<String> _explicitClientSuccessStatuses = <String>{
+  'succeeded',
+  'ok',
+  'opened',
+  'already_open',
+  'data_read',
+  'saved',
+  'updated',
+  'added',
+  'removed',
+  'posted',
+  'deleted',
+  'voted',
+  'withdrawn',
+};
+
+/// Parses a raw AG-UI tool result into a safe, user-facing outcome without
+/// leaking raw JSON or assuming completion implies success.
+AgUiToolOutcome parseAgUiToolOutcome(
+  String toolName,
+  Object? content, {
+  String? fallbackStatus,
+  required bool localized,
+}) {
+  String text(String zh, String en) => localized ? zh : en;
+
+  Map<Object?, Object?>? payload;
+  if (content is Map) {
+    payload = content;
+  } else if (content is String) {
+    final String trimmed = content.trim();
+    if (trimmed.isNotEmpty) {
+      try {
+        final Object? decoded = jsonDecode(trimmed);
+        if (decoded is Map) {
+          payload = decoded;
+        } else {
+          return (
+            status: 'failed',
+            code: 'malformed_tool_result',
+            detail: text('返回格式无法识别', 'Unreadable tool response'),
+          );
+        }
+      } on FormatException {
+        return (
+          status: 'failed',
+          code: 'malformed_tool_result',
+          detail: text('返回格式无法识别', 'Unreadable tool response'),
+        );
+      }
+    }
+  }
+
+  final String? payloadStatus = payload?['status'] is String
+      ? (payload!['status'] as String).trim()
+      : null;
+  final String? code = payload?['code'] is String
+      ? (payload!['code'] as String).trim()
+      : null;
+  final String? normalizedFallback = fallbackStatus?.trim();
+
+  if (code == 'cancelled' ||
+      payloadStatus == 'cancelled' ||
+      normalizedFallback == 'cancelled') {
+    return (status: 'cancelled', code: 'cancelled', detail: null);
+  }
+
+  if (code != null && _unavailableToolCodes.contains(code)) {
+    final String? detail = switch (code) {
+      'ruleset_unavailable' => text('当前知识库未收录该印次', 'Edition not in library'),
+      'rules_unavailable' => text('规则库暂未收录该桌游', 'Rules not yet indexed'),
+      'rankings_unavailable' => text('排行榜暂不可用', 'Rankings unavailable'),
+      _ => null,
+    };
+    return (status: 'unavailable', code: code, detail: detail);
+  }
+
+  if (payloadStatus == 'unavailable' || normalizedFallback == 'unavailable') {
+    return (status: 'unavailable', code: code ?? 'unavailable', detail: null);
+  }
+
+  if (payloadStatus == 'failed' || payloadStatus == 'error') {
+    final String? detail = switch (code) {
+      'rule_evidence_withdrawn' => text(
+        '部分引用资料已更新或撤回',
+        'Referenced source is no longer available',
+      ),
+      'permission_denied' => text('当前无法执行该操作', 'Action not permitted'),
+      'invalid_arguments' => text('查询参数无效', 'Invalid request parameters'),
+      _ => null,
+    };
+    return (status: 'failed', code: code, detail: detail);
+  }
+
+  final bool explicitlySucceeded =
+      payloadStatus == 'succeeded' ||
+      (payloadStatus != null &&
+          _explicitClientSuccessStatuses.contains(payloadStatus)) ||
+      (payloadStatus == null &&
+          normalizedFallback != null &&
+          _explicitClientSuccessStatuses.contains(normalizedFallback));
+
+  if (!explicitlySucceeded) {
+    return (status: 'unknown', code: code, detail: null);
+  }
+
+  final Map<Object?, Object?>? data = payload?['data'] is Map
+      ? payload!['data'] as Map<Object?, Object?>
+      : null;
+
+  int listLength(String key) {
+    final Object? value = data?[key];
+    return value is List ? value.length : 0;
+  }
+
+  int countRuleMatches() {
+    if (data == null) return 0;
+    final bool hasMatchLists =
+        data.containsKey('official_matches') ||
+        data.containsKey('community_matches') ||
+        data.containsKey('web_matches');
+    if (hasMatchLists) {
+      final int matches =
+          listLength('official_matches') +
+          listLength('community_matches') +
+          listLength('web_matches');
+      if (matches > 0) return matches;
+    }
+    return listLength('citations');
+  }
+
+  switch (toolName) {
+    case 'finalize_rule_evidence':
+      if (data == null) {
+        return (
+          status: 'failed',
+          code: 'invalid_rule_evidence',
+          detail: null,
+        );
+      }
+      final String? answerStatus = data['answerStatus'] as String?;
+      final int citationCount = listLength('citations') > 0
+          ? listLength('citations')
+          : listLength('usedEvidenceIds');
+      switch (answerStatus) {
+        case 'answered':
+          if (citationCount <= 0) {
+            return (
+              status: 'failed',
+              code: 'invalid_rule_evidence',
+              detail: null,
+            );
+          }
+          return (
+            status: 'succeeded',
+            code: code,
+            detail: text(
+              '确认采用 $citationCount 条依据',
+              'Confirmed $citationCount ${citationCount == 1 ? 'source' : 'sources'}',
+            ),
+          );
+        case 'insufficient':
+          return (
+            status: 'insufficient',
+            code: code,
+            detail: text('当前资料依据不足', 'Insufficient evidence'),
+          );
+        case 'clarify':
+          return (
+            status: 'clarify',
+            code: code,
+            detail: text('需要补充条件', 'Clarification needed'),
+          );
+        case 'conflict':
+          return (
+            status: 'conflict',
+            code: code,
+            detail: citationCount > 0
+                ? text(
+                    '发现规则冲突（$citationCount 条依据）',
+                    'Conflicting rules ($citationCount sources)',
+                  )
+                : text('发现规则冲突', 'Conflicting rules'),
+          );
+        default:
+          return (
+            status: 'failed',
+            code: 'invalid_rule_evidence',
+            detail: null,
+          );
+      }
+    case 'search_game_rules':
+      final int count = countRuleMatches();
+      if (count <= 0) {
+        return (status: 'empty', code: code, detail: null);
+      }
+      return (
+        status: 'succeeded',
+        code: code,
+        detail: text(
+          '找到 $count 条相关规则',
+          'Found $count relevant ${count == 1 ? 'rule' : 'rules'}',
+        ),
+      );
+    case 'read_rule_sections':
+      final int count = countRuleMatches();
+      if (count <= 0) {
+        return (status: 'empty', code: code, detail: null);
+      }
+      return (
+        status: 'succeeded',
+        code: code,
+        detail: text(
+          '已阅读 $count 个相关章节',
+          'Read $count ${count == 1 ? 'section' : 'sections'}',
+        ),
+      );
+    case 'get_rule_toc':
+      final int count = listLength('sections');
+      if (count <= 0) {
+        return (status: 'empty', code: code, detail: null);
+      }
+      return (
+        status: 'succeeded',
+        code: code,
+        detail: text(
+          '共 $count 个目录章节',
+          '$count ${count == 1 ? 'section' : 'sections'}',
+        ),
+      );
+    case 'web_search_rules':
+      final int count = listLength('citations') > 0
+          ? listLength('citations')
+          : listLength('web_matches');
+      if (count <= 0) {
+        return (status: 'unavailable', code: 'web_search_unverified', detail: null);
+      }
+      return (
+        status: 'succeeded',
+        code: code,
+        detail: text(
+          '核实了 $count 条外部资料',
+          'Verified $count external ${count == 1 ? 'source' : 'sources'}',
+        ),
+      );
+    default:
+      return (status: 'succeeded', code: code, detail: null);
   }
 }

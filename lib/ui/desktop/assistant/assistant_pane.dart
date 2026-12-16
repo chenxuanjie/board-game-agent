@@ -532,7 +532,8 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
             );
             final run = watchTranscript(ref, conversation.id);
             final runEvents = run.events;
-            final showRun = runEvents.isNotEmpty || run.isSending;
+            final showRun =
+                run.isSending || runEvents.isNotEmpty || run.runStatus != null;
             final lastAssistantIndex = messages.lastIndexWhere(
               (m) => m.role == ChatRole.assistant,
             );
@@ -583,6 +584,15 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                     return AiRunActivity(
                       events: runEvents,
                       isRunning: run.isSending,
+                      isStopping: run.isStopping,
+                      runStatus: run.runStatus,
+                      localTurnId: run.localTurnId,
+                      startedAt: run.startedAt,
+                      completedAt: run.completedAt,
+                      startedMonotonic: run.startedMonotonic,
+                      frozenElapsed: run.frozenElapsed,
+                      hasVisibleBody: false,
+                      clock: ref.read(assistantClockProvider),
                       palette: palette,
                       copy: ref.read(appSettingsProvider.notifier).copy,
                       contextKey: conversation.id,
@@ -596,6 +606,11 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                     );
                   }
                   final message = messages[index];
+                  final bool targetHasBody =
+                      message.role == ChatRole.assistant &&
+                      sanitizeAssistantCitationText(
+                        message.text,
+                      ).trim().isNotEmpty;
                   return Column(
                     key: ValueKey('${conversation.id}:${message.id}'),
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -604,6 +619,18 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                         AiRunActivity(
                           events: runEvents,
                           isRunning: run.isSending,
+                          isStopping: run.isStopping,
+                          runStatus: run.runStatus,
+                          localTurnId: run.localTurnId,
+                          startedAt: run.startedAt,
+                          completedAt: run.completedAt,
+                          startedMonotonic: run.startedMonotonic,
+                          frozenElapsed: run.frozenElapsed,
+                          hasVisibleBody: targetHasBody,
+                          onRetry: message.canRetry
+                              ? () => retry(message)
+                              : null,
+                          clock: ref.read(assistantClockProvider),
                           palette: palette,
                           copy: ref.read(appSettingsProvider.notifier).copy,
                           contextKey: conversation.id,
@@ -671,7 +698,9 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                                       .read(appSettingsProvider.notifier)
                                       .copy
                                       .speakAgain,
-                            onCopy: () => _copyAnswer(message.text),
+                            onCopy: () => _copyAnswer(
+                              sanitizeAssistantCitationText(message.text),
+                            ),
                             copyTooltip: ref
                                 .read(appSettingsProvider.notifier)
                                 .copy

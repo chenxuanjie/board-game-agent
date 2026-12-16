@@ -6,6 +6,7 @@ import 'package:board_game_agent/features/assistant/models/rule_citation.dart';
 import 'package:board_game_agent/core/theme/palette_registry.dart';
 import 'package:board_game_agent/core/localization/app_copy.dart';
 import 'package:board_game_agent/ui/shared/assistant/message_bubble.dart';
+import 'package:board_game_agent/ui/shared/assistant/rule_source_location.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -333,6 +334,219 @@ void main() {
       );
       expect(userTextRect.width, lessThanOrEqualTo((390 - 36) * 0.82 + 1));
       expect(userTextRect.right, closeTo(contentRight, 1));
+    },
+  );
+
+  testWidgets(
+    'sanitizes legacy assistant citation markers on display while keeping user brackets verbatim and bolding CJK',
+    (WidgetTester tester) async {
+      final ChatMessage legacyAssistant = ChatMessage(
+        id: 'legacy-cite',
+        role: ChatRole.assistant,
+        text:
+            '的**攻击牌（Attack）**基本效果\uE200cite\uE202E9a1b2c3d4e01\uE201，以及**两个正常回合。**通常生效 [[E01]]。',
+        timestamp: DateTime(2026, 12, 16, 12, 0),
+        source: AnswerSource.rulebook,
+      );
+      final ChatMessage userMsg = ChatMessage(
+        id: 'user-brackets',
+        role: ChatRole.user,
+        text: '请问 [E01] 和 [攻击牌] 是什么？',
+        timestamp: DateTime(2026, 12, 16, 11, 59),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Column(
+                children: <Widget>[
+                  MessageBubble(
+                    message: userMsg,
+                    palette: PaletteRegistry.spatialCinema,
+                    copy: AppCopy(AppLanguage.zhHans),
+                    onSpeak: null,
+                  ),
+                  MessageBubble(
+                    message: legacyAssistant,
+                    palette: PaletteRegistry.spatialCinema,
+                    copy: AppCopy(AppLanguage.zhHans),
+                    onSpeak: () {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // User message retains [E01] verbatim.
+      expect(find.text('请问 [E01] 和 [攻击牌] 是什么？'), findsOneWidget);
+
+      // Assistant message strips internal markers and renders CJK bold.
+      final List<TextSpan> assistantSpans = <TextSpan>[];
+      void collect(InlineSpan span, TextStyle? inherited) {
+        if (span is TextSpan) {
+          final TextStyle? merged = inherited?.merge(span.style) ?? span.style;
+          if (span.text != null && span.text!.isNotEmpty) {
+            assistantSpans.add(TextSpan(text: span.text, style: merged));
+          }
+          for (final InlineSpan child in span.children ?? const <InlineSpan>[]) {
+            collect(child, merged);
+          }
+        }
+      }
+
+      for (final SelectableText st in tester.widgetList<SelectableText>(
+        find.byType(SelectableText),
+      )) {
+        if (st.textSpan != null) collect(st.textSpan!, null);
+      }
+      final String combined = assistantSpans.map((s) => s.text).join();
+      expect(combined, contains('的攻击牌（Attack）基本效果，以及两个正常回合。通常生效。'));
+      expect(combined, isNot(contains('\uE200')));
+      expect(combined, isNot(contains('E9a1b2c3d4e01')));
+      expect(combined, isNot(contains('E01')));
+      expect(
+        assistantSpans.any(
+          (s) =>
+              s.text == '攻击牌（Attack）' &&
+              (s.style?.fontWeight?.value ?? 400) >= FontWeight.w600.value,
+        ),
+        isTrue,
+      );
+      expect(
+        assistantSpans.any(
+          (s) =>
+              s.text == '两个正常回合。' &&
+              (s.style?.fontWeight?.value ?? 400) >= FontWeight.w600.value,
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
+    'Bug 13 citation cards preserve all 3 distinct sources, deduplicate title/edition, and keep 未标印次',
+    (WidgetTester tester) async {
+      final List<int> tappedIndices = <int>[];
+      final List<RuleCitation> citations = <RuleCitation>[
+        const RuleCitation(
+          sourceType: 'rulebook',
+          sourceId: 'ek-en-2023',
+          resourceId: 'res-1',
+          publicationRevision: 2,
+          fileSha256: 'abc123',
+          title: 'Exploding Kittens 英文官方规则书',
+          sourceAuthority: 'official',
+          contentOrigin: 'local_translation',
+          editionScope: 'verified',
+          edition: '2019 英文原版（EK-2023-24-r4）',
+          page: 2,
+          section: '2019 英文原版（EK-2023-24-r4） / 行动牌 / 攻击牌（Attack）',
+        ),
+        const RuleCitation(
+          sourceType: 'rulebook',
+          sourceId: 'ek-en-2023',
+          resourceId: 'res-1',
+          publicationRevision: 2,
+          fileSha256: 'abc123',
+          title: 'Exploding Kittens 英文官方规则书',
+          sourceAuthority: 'official',
+          contentOrigin: 'local_translation',
+          editionScope: 'verified',
+          edition: '2019 英文原版（EK-2023-24-r4）',
+          page: 2,
+          section: '2019 英文原版（EK-2023-24-r4） / 行动牌 / 跳过牌（Skip）',
+        ),
+        const RuleCitation(
+          sourceType: 'community',
+          sourceId: 'bgg-thread-1',
+          title: 'BGG 攻击牌叠加讨论',
+          sourceAuthority: 'community',
+          editionScope: 'unknown',
+          permalink: 'https://boardgamegeek.com/thread/12345#post-99',
+          author: 'Designer',
+          postedAt: '2025-05-01T10:00:00Z',
+          section: 'BGG 攻击牌叠加讨论 / 叠加判定',
+        ),
+      ];
+
+      final AppCopy copy = AppCopy(AppLanguage.zhHans);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: MessageBubble(
+                message: ChatMessage(
+                  id: 'bug-13',
+                  role: ChatRole.assistant,
+                  text: '攻击牌会使下一位玩家连续进行两个回合。',
+                  timestamp: DateTime(2026, 12, 16, 12, 0),
+                  source: AnswerSource.rulebook,
+                  citations: citations,
+                ),
+                palette: PaletteRegistry.spatialCinema,
+                copy: copy,
+                onSpeak: () {},
+                onReferenceTap: tappedIndices.add,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // All 3 citations remain distinct (same page, different sections NOT merged).
+      expect(find.text('Exploding Kittens 英文官方规则书'), findsNWidgets(2));
+      expect(find.text('BGG 攻击牌叠加讨论'), findsOneWidget);
+      expect(find.textContaining('攻击牌（Attack）'), findsOneWidget);
+      expect(find.textContaining('跳过牌（Skip）'), findsOneWidget);
+      // Unknown edition scope MUST keep 未标印次.
+      expect(find.textContaining('未标印次'), findsOneWidget);
+      // Compact card omits verbose print code when not colliding, and strips duplicate edition prefix.
+      expect(find.textContaining('EK-2023-24-r4'), findsNothing);
+      expect(find.textContaining('2019 英文原版'), findsNWidgets(2));
+
+      // Detail view preserves full printing code.
+      final String? detailLocation = formatRuleSourceLocation(
+        citations[0],
+        copy,
+        title: citations[0].title,
+        compact: false,
+      );
+      expect(detailLocation, contains('EK-2023-24-r4'));
+      expect(detailLocation, contains('行动牌 / 攻击牌（Attack）'));
+      // Section prefix edition was stripped rather than repeated twice.
+      expect(
+        'EK-2023-24-r4'.allMatches(detailLocation!).length,
+        1,
+      );
+
+      // Tapping each card triggers its exact original citation index (0, 1, 2).
+      await tester.tap(find.textContaining('攻击牌（Attack）'));
+      await tester.tap(find.textContaining('跳过牌（Skip）'));
+      await tester.tap(find.text('BGG 攻击牌叠加讨论'));
+      expect(tappedIndices, <int>[0, 1, 2]);
+
+      // Colliding shortened editions automatically disambiguate print codes.
+      final Set<int> disambiguate = disambiguatedCitationIndices(
+        const <RuleCitation>[
+          RuleCitation(
+            sourceType: 'rulebook',
+            sourceId: 'r1',
+            rulesetId: '2019-r1',
+            edition: '2019 英文原版（EK-2019-r1）',
+          ),
+          RuleCitation(
+            sourceType: 'rulebook',
+            sourceId: 'r2',
+            rulesetId: '2019-r4',
+            edition: '2019 英文原版（EK-2023-24-r4）',
+          ),
+        ],
+      );
+      expect(disambiguate, <int>{0, 1});
     },
   );
 }

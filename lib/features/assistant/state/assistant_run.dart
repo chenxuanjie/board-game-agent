@@ -1,21 +1,41 @@
 part of 'ai_run_provider.dart';
 
 extension AppAssistantRunController on AiRunController {
-  void _startRunPresentation(_ChatGenerationState generation) {
-    final DateTime startedAt = DateTime.now();
+  void _startRunPresentation(
+    _ChatGenerationState generation, {
+    required String localTurnId,
+    required String assistantMessageId,
+    required int attemptNumber,
+  }) {
+    final DateTime startedAt = clock.utcNow();
+    final Duration startedMonotonic = clock.monotonicElapsed();
     final String runId = 'client-${startedAt.microsecondsSinceEpoch}';
     generation
       ..runEvents.clear()
       ..eventIds.clear()
       ..cachedEvents = null
+      ..localTurnId = localTurnId
+      ..assistantMessageId = assistantMessageId
+      ..attemptNumber = attemptNumber
       ..runId = runId
       ..runStartedAt = startedAt
+      ..turnStartedAtUtc = startedAt
+      ..turnStartedMonotonic = startedMonotonic
+      ..frozenElapsed = null
       ..runCompletedAt = null
       ..runStatus = null
       ..runSequence = 0
       ..runResult = null
       ..syntheticRun = true;
     _runExpandedByContext[generation.contextKey ?? ''] = true;
+    diagnostics.startTurn(
+      turnId: localTurnId,
+      conversationId: generation.contextKey ?? '',
+      assistantMessageId: assistantMessageId,
+      attempt: attemptNumber,
+      startedAtUtc: startedAt,
+      startedMonotonic: startedMonotonic,
+    );
     _appendRunEvent(
       generation,
       AiRunEvent(
@@ -33,6 +53,8 @@ extension AppAssistantRunController on AiRunController {
 
   void _recordRunEvent(_ChatGenerationState generation, AiRunEvent event) {
     if (generation.syntheticRun && event.type == AiRunEventType.runStarted) {
+      // Replacing the client placeholder runId with the transport runId must
+      // never reset the user-visible monotonic timer or expand/collapse state.
       generation
         ..runEvents.clear()
         ..eventIds.clear()
@@ -42,6 +64,35 @@ extension AppAssistantRunController on AiRunController {
     _appendRunEvent(generation, event);
     if (event.runResult != null) {
       generation.runResult = event.runResult;
+    }
+    final String? turnId = generation.localTurnId;
+    if (turnId == null) return;
+    switch (event.type) {
+      case AiRunEventType.toolStarted:
+        final String tool = event.toolName?.trim() ?? '';
+        if (tool.isNotEmpty) {
+          diagnostics.recordToolStarted(
+            turnId,
+            toolName: tool,
+            toolCallId: event.toolCallId,
+          );
+        }
+      case AiRunEventType.toolCompleted:
+        final String tool = event.toolName?.trim() ?? '';
+        if (tool.isNotEmpty) {
+          diagnostics.recordToolCompleted(
+            turnId,
+            toolName: tool,
+            toolCallId: event.toolCallId,
+            outcomeStatus: event.status,
+            outcomeCode: event.errorCode,
+          );
+        }
+      case AiRunEventType.retry:
+      case AiRunEventType.resumeStarted:
+        diagnostics.recordRetry(turnId);
+      default:
+        break;
     }
   }
 
@@ -56,7 +107,7 @@ extension AppAssistantRunController on AiRunController {
     generation.cachedEvents = null;
     generation.runId = event.runId;
     if (event.type == AiRunEventType.runStarted) {
-      generation.runStartedAt = event.timestamp;
+      generation.runStartedAt ??= event.timestamp;
     }
     final AiRunStatus? terminalStatus = _runStatusFromEvent(event);
     if (terminalStatus != null) {
@@ -144,20 +195,38 @@ extension AppAssistantRunController on AiRunController {
     _ChatGenerationState generation,
     AiRunStatus status,
   ) {
+    final Duration? startedMono = generation.turnStartedMonotonic;
+    final DateTime? startedUtc =
+        generation.turnStartedAtUtc ?? generation.runStartedAt;
+    if (generation.frozenElapsed == null) {
+      if (startedMono != null) {
+        final Duration elapsed = clock.monotonicElapsed() - startedMono;
+        generation.frozenElapsed = elapsed.isNegative ? Duration.zero : elapsed;
+      } else if (startedUtc != null) {
+        final Duration elapsed = clock.utcNow().difference(startedUtc);
+        generation.frozenElapsed = elapsed.isNegative ? Duration.zero : elapsed;
+      }
+    }
     if (generation.runStatus != null && generation.runCompletedAt != null) {
-      _persistRunCheckpoint(generation, generation.runStatus!);
+      generation.runStatus = status;
+      if (generation.contextKey != null && status == AiRunStatus.completed) {
+        _runExpandedByContext[generation.contextKey!] = false;
+      }
+      _persistRunCheckpoint(generation, status);
       return;
     }
     if (generation.syntheticRun && status == AiRunStatus.completed) {
       _completeSyntheticAnswerStage(generation);
     }
-    final DateTime completedAt = DateTime.now();
+    final DateTime completedAt =
+        startedUtc != null && generation.frozenElapsed != null
+        ? startedUtc.add(generation.frozenElapsed!)
+        : clock.utcNow();
     generation
       ..runStatus = status
       ..runCompletedAt = completedAt;
-    if (generation.contextKey != null) {
-      _runExpandedByContext[generation.contextKey!] =
-          status != AiRunStatus.completed;
+    if (generation.contextKey != null && status == AiRunStatus.completed) {
+      _runExpandedByContext[generation.contextKey!] = false;
     }
     if (!_hasTerminalRunEvent(generation)) {
       final AiRunEventType type = switch (status) {
@@ -215,7 +284,10 @@ extension AppAssistantRunController on AiRunController {
       contextKey: terminal.contextKey ?? conversationId,
       model:
           terminal.model ?? (generation.requestConfig ?? ai.aiApiConfig).model,
-      startedAt: generation.runStartedAt ?? first.timestamp,
+      startedAt:
+          generation.turnStartedAtUtc ??
+          generation.runStartedAt ??
+          first.timestamp,
       completedAt: generation.runCompletedAt ?? terminal.timestamp,
       errorCode: terminal.errorCode,
       errorMessage: terminal.errorMessage,
