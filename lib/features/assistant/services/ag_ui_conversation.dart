@@ -91,6 +91,7 @@ final class AgUiConversation {
     List<ChatMessage> history = const [],
     Map<String, Object?>? options,
     GameInfo? game,
+    String? correlationId,
   }) async* {
     final dispatcher = bindTools?.call(conversation, prompt, language, history);
     const setting = 'set_game_expansions';
@@ -256,6 +257,7 @@ final class AgUiConversation {
         argumentlessTools: const {_navigation},
         execute: execute,
         abortTrigger: abortTrigger,
+        correlationId: correlationId ?? messageId,
       )) {
         if (aborted || terminalEmitted) return;
         switch (step) {

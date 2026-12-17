@@ -37,6 +37,7 @@ extension AppAssistantRunController on AiRunController {
       conversationId: generation.contextKey ?? '',
       assistantMessageId: assistantMessageId,
       attempt: attemptNumber,
+      correlationId: generation.userMessageId,
       startedAtUtc: startedAt,
       startedMonotonic: startedMonotonic,
     );

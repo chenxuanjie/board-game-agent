@@ -67,6 +67,7 @@ final class AssistantTurnTrace {
     required this.assistantMessageId,
     required this.attempt,
     required this.startedAtUtc,
+    this.correlationId,
     this.firstVisibleTextMs,
     this.firstTextMissingReason,
     this.firstLayoutMs,
@@ -91,6 +92,7 @@ final class AssistantTurnTrace {
   final String assistantMessageId;
   final int attempt;
   final DateTime startedAtUtc;
+  final String? correlationId;
   final int? firstVisibleTextMs;
   final String? firstTextMissingReason;
   final int? firstLayoutMs;
@@ -118,6 +120,7 @@ class _MutableTurnTrace {
     required this.attempt,
     required this.startedAtUtc,
     required this.startedMonotonic,
+    this.correlationId,
   });
 
   final String turnId;
@@ -126,6 +129,7 @@ class _MutableTurnTrace {
   final int attempt;
   final DateTime startedAtUtc;
   final Duration startedMonotonic;
+  final String? correlationId;
 
   int? firstVisibleTextMs;
   String? firstTextMissingReason;
@@ -157,6 +161,7 @@ class _MutableTurnTrace {
     assistantMessageId: assistantMessageId,
     attempt: attempt,
     startedAtUtc: startedAtUtc,
+    correlationId: correlationId,
     firstVisibleTextMs: firstVisibleTextMs,
     firstTextMissingReason: firstTextMissingReason,
     firstLayoutMs: firstLayoutMs,
@@ -208,6 +213,7 @@ class AssistantTurnDiagnostics {
     required String conversationId,
     required String assistantMessageId,
     required int attempt,
+    String? correlationId,
     DateTime? startedAtUtc,
     Duration? startedMonotonic,
   }) {
@@ -216,6 +222,7 @@ class AssistantTurnDiagnostics {
       conversationId: conversationId,
       assistantMessageId: assistantMessageId,
       attempt: attempt,
+      correlationId: correlationId,
       startedAtUtc: startedAtUtc ?? clock.utcNow(),
       startedMonotonic: startedMonotonic ?? clock.monotonicElapsed(),
     );
@@ -340,7 +347,9 @@ class AssistantTurnDiagnostics {
     trace.messageReplacedMs = trace.elapsedMs(clock);
     trace.finalBodyLength = bodyLength;
     trace.finalBodyNonEmpty = bodyLength > 0;
-    if (bodyLength > 0 && trace.firstVisibleTextMs == null) {
+    if (bodyLength > 0 &&
+        trace.firstVisibleTextMs == null &&
+        (trace.terminalStatus == null || trace.terminalStatus == 'completed')) {
       trace.firstVisibleTextMs = trace.messageReplacedMs;
       trace.firstTextMissingReason = null;
     }
@@ -354,11 +363,12 @@ class AssistantTurnDiagnostics {
       trace.scrollFollowingAtCommit = scrollFollowing;
     }
     debugPrint(
-      '[chat-trace] turn=${trace.turnId} status=${trace.terminalStatus} '
-      'bodyLen=${trace.finalBodyLength} firstTextMs=${trace.firstVisibleTextMs} '
-      'missing=${trace.firstTextMissingReason} terminalMs=${trace.terminalArrivedMs} '
-      'replacedMs=${trace.messageReplacedMs} publishedMs=${trace.listPublishedMs} '
-      'tools=${trace.toolTimings.length} retries=${trace.retryCount}',
+      '[chat-trace] corr=${trace.correlationId} turn=${trace.turnId} '
+      'status=${trace.terminalStatus} bodyLen=${trace.finalBodyLength} '
+      'firstTextMs=${trace.firstVisibleTextMs} missing=${trace.firstTextMissingReason} '
+      'terminalMs=${trace.terminalArrivedMs} replacedMs=${trace.messageReplacedMs} '
+      'publishedMs=${trace.listPublishedMs} tools=${trace.toolTimings.length} '
+      'retries=${trace.retryCount}',
     );
   }
 
