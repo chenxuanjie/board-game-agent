@@ -1074,10 +1074,7 @@ void main() {
     await tester.tap(button);
     await tester.pumpAndSettle();
     expect(find.byType(AssistantChatScreen), findsOneWidget);
-    expect(
-      find.text('可在「+」中选择规则来源，点击回答下方的引用查看原文。').hitTestable(),
-      findsOneWidget,
-    );
+    expect(find.text('可在「+」中选择规则来源，点击回答下方的引用查看原文。'), findsNothing);
     expect(
       controller.history.messagesForContext(useGlobalMode: false),
       isEmpty,

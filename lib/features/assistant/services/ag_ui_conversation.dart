@@ -227,10 +227,10 @@ final class AgUiConversation {
       }
       final List<AssistantMessage> filteredHistory =
           filterModelConversationHistory(
-            history,
-            excludeFromMessageId: messageId,
-            currentPrompt: prompt,
-          )
+                history,
+                excludeFromMessageId: messageId,
+                currentPrompt: prompt,
+              )
               .map(
                 (ModelHistoryMessage m) => AssistantMessage(
                   id: m.id,
@@ -293,10 +293,7 @@ final class AgUiConversation {
               detail: localized ? '正在恢复连接' : 'Restoring connection',
             );
           case AgUiResuming():
-            yield activity(
-              AiRunEventType.status,
-              status: 'resuming_tool',
-            );
+            yield activity(AiRunEventType.status, status: 'resuming_tool');
           case AgUiDelta(:final text):
             if (evidence.error != null) continue;
             final cleanDelta = sanitizer.add(text);
@@ -391,9 +388,7 @@ final class AgUiConversation {
               : 'The agent request was interrupted. Try again.',
       };
       final AiRunEventType eventType =
-          (code == 'interrupted' ||
-              code == 'expired' ||
-              output.isNotEmpty)
+          (code == 'interrupted' || code == 'expired' || output.isNotEmpty)
           ? AiRunEventType.incomplete
           : AiRunEventType.failed;
       yield BoardGameAiStreamEvent(
@@ -532,15 +527,20 @@ final class RuleConfirmation {
         (value == 'conflict' && ids.length < 2)) {
       return;
     }
+    final passages = data['passages'] is Map ? (data['passages'] as Map) : null;
     final checked = <RuleCitation>[];
     for (final (i, item) in entries.indexed) {
       if (item is! Map || ids[i] is! String || (ids[i] as String).isEmpty) {
         return;
       }
-      final c = RuleCitation.fromMap(item.cast<String, dynamic>());
+      var c = RuleCitation.fromMap(item.cast<String, dynamic>());
       if (c.evidenceId != ids[i] || c.publicationRevision != revision) return;
       if (!recovering && !mapEquals(_candidates[ids[i]]?.toMap(), c.toMap())) {
         return;
+      }
+      final rawPassage = passages?[ids[i]];
+      if (rawPassage is Map) {
+        c = c.withPassage(rawPassage.cast<String, dynamic>());
       }
       checked.add(c);
     }
@@ -699,11 +699,7 @@ AgUiToolOutcome parseAgUiToolOutcome(
   switch (toolName) {
     case 'finalize_rule_evidence':
       if (data == null) {
-        return (
-          status: 'failed',
-          code: 'invalid_rule_evidence',
-          detail: null,
-        );
+        return (status: 'failed', code: 'invalid_rule_evidence', detail: null);
       }
       final String? answerStatus = data['answerStatus'] as String?;
       final int citationCount = listLength('citations') > 0
@@ -800,7 +796,11 @@ AgUiToolOutcome parseAgUiToolOutcome(
           ? listLength('citations')
           : listLength('web_matches');
       if (count <= 0) {
-        return (status: 'unavailable', code: 'web_search_unverified', detail: null);
+        return (
+          status: 'unavailable',
+          code: 'web_search_unverified',
+          detail: null,
+        );
       }
       return (
         status: 'succeeded',

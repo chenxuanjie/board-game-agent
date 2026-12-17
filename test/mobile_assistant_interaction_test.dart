@@ -375,12 +375,13 @@ void main() {
       expect(find.text('规则 4'), findsOneWidget);
       await tester.tap(find.text('收起资料'));
       await tester.pumpAndSettle();
-      final link = find.descendant(
-        of: panel,
-        matching: find.text('https://example.org/rules'),
-      );
       expect(
-        find.ancestor(of: link, matching: find.byType(TextButton)),
+        find.descendant(of: panel, matching: find.text('example.org')),
+        findsOneWidget,
+      );
+      final openLink = find.descendant(of: panel, matching: find.text('打开原帖'));
+      expect(
+        find.ancestor(of: openLink, matching: find.byType(TextButton)),
         findsOneWidget,
       );
       String? copied;
@@ -404,23 +405,25 @@ void main() {
       await tester.tap(copy);
       await tester.pump();
       expect(copied, 'https://example.org/rules');
-      final open = find.descendant(of: panel, matching: find.text('打开资料'));
+      final open = find.descendant(of: panel, matching: find.text('打开原文'));
       await tester.ensureVisible(open);
 
       await tester.tap(open);
       await tester.pump();
       expect(
         find.descendant(
-          of: find.byKey(
-            const ValueKey('desktop-assistant-inspector'),
-            skipOffstage: false,
-          ),
-          skipOffstage: false,
-          matching: find.byType(LinearProgressIndicator, skipOffstage: false),
+          of: find.byKey(const ValueKey('assistant-rule-document-preview')),
+          matching: find.byType(LinearProgressIndicator),
         ),
         findsOneWidget,
       );
 
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('assistant-rule-document-preview')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('全屏打开'));
       await tester.pumpAndSettle();
       expect(
         tester
@@ -490,6 +493,14 @@ void main() {
       expect(find.text('rulebook_cn.md'), findsNothing);
       await tester.tap(citation);
       await tester.pumpAndSettle();
+      final card = find.byKey(const ValueKey('desktop-rule-source-0'));
+      expect(card, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('assistant-rule-document-preview')),
+        findsNothing,
+      );
+      await tester.tap(find.descendant(of: card, matching: find.text('打开原文')));
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('assistant-rule-document-preview')),
         findsOneWidget,
@@ -502,11 +513,40 @@ void main() {
       expect(tester.element(composer), same(original));
       await tester.enterText(composer, '阅读时也能继续追问');
       await tester.pump();
-      await tester.tap(find.text('全屏打开'));
+      expect(find.text('全部依据'), findsNothing);
+      expect(find.byTooltip('返回'), findsOneWidget);
+      await tester.tap(find.byTooltip('全屏打开'));
       await tester.pumpAndSettle();
       expect(find.byType(MarkdownDocumentScreen), findsOneWidget);
+      expect(find.byTooltip('退出全屏'), findsOneWidget);
+      // Collapsing full screen returns to the inline side preview.
+      await tester.tap(find.byTooltip('退出全屏'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MarkdownDocumentScreen), findsNothing);
+      expect(
+        find.byKey(const ValueKey('assistant-rule-document-preview')),
+        findsOneWidget,
+      );
+      // Navigating back from full screen returns to the citation list.
+      await tester.tap(find.byTooltip('全屏打开'));
+      await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('assistant-rule-document-preview')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('desktop-assistant-inspector')),
+        findsOneWidget,
+      );
+      // Re-open inline preview and verify session change clears it.
+      await tester.tap(find.descendant(of: card, matching: find.text('打开原文')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('assistant-rule-document-preview')),
+        findsOneWidget,
+      );
       expect(
         controller.history.openGameAssistant(controller.games.first.id),
         isTrue,
@@ -516,6 +556,73 @@ void main() {
         find.byKey(const ValueKey('assistant-rule-document-preview')),
         findsNothing,
       );
+    },
+  );
+
+  testWidgets(
+    'desktop docks reference loading banner in inspector panel instead of chat column and supports cancel',
+    (tester) async {
+      final gate = Completer<List<int>>();
+      final controller = createTestWorkspace(
+        preferencesService: PreferencesService(),
+        aiService: _Ai(),
+        gameManifestService: FixtureGameManifestService(),
+        remoteAssetService: _PendingPublishedAssets(gate),
+        providerOverrides: [
+          libraryResourcesProvider.overrideWith(_References.new),
+        ],
+        speechService: _Speech(),
+        ttsService: NoopStopTts(),
+        conversationStore: _Store(),
+      );
+      final digest = 'a' * 64;
+      controller.fixtureMessages = [
+        ChatMessage(
+          id: 'pub-cited',
+          role: ChatRole.assistant,
+          text: '已发布规则回答',
+          timestamp: DateTime(2026),
+          citations: [
+            RuleCitation(
+              sourceType: 'rulebook',
+              sourceId: 'cabo:source:en',
+              resourceId: 'cabo:source:en',
+              publicationRevision: 2,
+              fileSha256: digest,
+              title: '公开拍卖 (Open Auction)',
+              page: 3,
+            ),
+          ],
+        ),
+      ];
+      await _mount(tester, controller, desktop: true);
+      final panel = find.byKey(const ValueKey('desktop-assistant-inspector'));
+      final open = find.descendant(of: panel, matching: find.text('打开原文'));
+      await tester.tap(open);
+      await tester.pump();
+
+      expect(
+        find.descendant(of: panel, matching: find.text('正在打开规则资料')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.byType(LinearProgressIndicator),
+        ),
+        findsOneWidget,
+      );
+      // Only the inspector banner is shown — no duplicate banner in chat column.
+      expect(find.text('正在打开规则资料'), findsOneWidget);
+
+      await tester.tap(find.descendant(of: panel, matching: find.text('取消')));
+      await tester.pumpAndSettle();
+      expect(find.text('正在打开规则资料'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('assistant-rule-document-preview')),
+        findsNothing,
+      );
+      gate.complete(const <int>[]);
     },
   );
 
@@ -580,7 +687,11 @@ void main() {
     ];
     await _mount(tester, controller);
     await tester.tap(find.text('官方游戏指南'));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    final webCard = find.byKey(const ValueKey('sheet-rule-source-0'));
+    expect(webCard, findsOneWidget);
+    await tester.tap(find.descendant(of: webCard, matching: find.text('打开原帖')));
+    await tester.pumpAndSettle();
     expect(opened, 'https://example.test/rules');
     expect(find.text('无法打开规则资料，请重试。'), findsNothing);
   });
@@ -662,6 +773,12 @@ void main() {
         );
         await tester.tap(find.text('规则原文'));
         await tester.pumpAndSettle();
+        final pdfCard = find.byKey(const ValueKey('sheet-rule-source-0'));
+        expect(pdfCard, findsOneWidget);
+        await tester.tap(
+          find.descendant(of: pdfCard, matching: find.text('打开原文')),
+        );
+        await tester.pumpAndSettle();
         final pdf = tester.widget<PdfDocumentScreen>(
           find.byType(PdfDocumentScreen),
         );
@@ -670,6 +787,12 @@ void main() {
         await tester.pageBack();
         await tester.pumpAndSettle();
         await tester.tap(find.text('notes'));
+        await tester.pumpAndSettle();
+        final mdCard = find.byKey(const ValueKey('sheet-rule-source-2'));
+        await tester.ensureVisible(mdCard);
+        final mdOpen = find.descendant(of: mdCard, matching: find.text('打开原文'));
+        await tester.ensureVisible(mdOpen);
+        await tester.tap(mdOpen);
         await tester.pumpAndSettle();
         expect(
           tester
@@ -696,6 +819,14 @@ void main() {
         await tester.pageBack();
         await tester.pumpAndSettle();
         await tester.tap(find.text('不可用资料'));
+        await tester.pumpAndSettle();
+        final missingCard = find.byKey(const ValueKey('sheet-rule-source-1'));
+        final missingOpen = find.descendant(
+          of: missingCard,
+          matching: find.text('打开原文'),
+        );
+        await tester.ensureVisible(missingOpen);
+        await tester.tap(missingOpen);
         await tester.pumpAndSettle();
         expect(find.text('无法打开规则资料，请重试。'), findsOneWidget);
         expect(find.byType(PdfDocumentScreen), findsNothing);
@@ -879,6 +1010,27 @@ class _Assets extends RemoteAssetService {
     if (remotePath != 'docs/notes.md') return '# 原文\n规则说明';
     if (++_notesAttempts == 1) return null;
     return '## 原文\n\n抽取 **2 张牌**。\n\n人数 | 手牌\n---|---\n2 | 3';
+  }
+}
+
+class _PendingPublishedAssets extends _Assets {
+  _PendingPublishedAssets(this.gate);
+  final Completer<List<int>> gate;
+
+  @override
+  Future<List<int>> publishedBytes(
+    String resourceId,
+    int revision,
+    String digest, {
+    Completer<void>? abort,
+    void Function(int received, int? total)? onProgress,
+  }) async {
+    final result = await Future.any<List<int>>([
+      gate.future,
+      if (abort != null)
+        abort.future.then((_) => throw StateError('Cancelled')),
+    ]);
+    return result;
   }
 }
 

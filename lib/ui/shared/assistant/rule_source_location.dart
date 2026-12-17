@@ -9,6 +9,8 @@ final RegExp _trailingPrintCode = RegExp(
   r'\s*[（(]\s*[A-Za-z0-9][A-Za-z0-9._-]{2,}\s*[）)]\s*$',
 );
 final RegExp _normalizePunct = RegExp(r'[\s·/|>›»（）()【】\[\]《》]+');
+final RegExp _editionMiddleDot = RegExp(r'\s*·\s*');
+final RegExp _editionNoise = RegExp(r'(?:年|规则书|规则|rulebook|rules)$');
 
 /// Identifies citation indices whose shortened printing label collides with
 /// another citation from a different printing/edition in the same answer, so
@@ -22,11 +24,10 @@ Set<int> disambiguatedCitationIndices(List<RuleCitation> citations) {
         ?.trim();
     if (rawEdition == null || rawEdition.isEmpty) continue;
     final String shortEdition = shortenRuleEditionLabel(rawEdition);
-    final String identity =
-        '${citation.rulesetId?.trim() ?? ''}|$rawEdition';
-    shortToFull.putIfAbsent(shortEdition.toLowerCase(), () => <String>{}).add(
-      identity.toLowerCase(),
-    );
+    final String identity = '${citation.rulesetId?.trim() ?? ''}|$rawEdition';
+    shortToFull
+        .putIfAbsent(shortEdition.toLowerCase(), () => <String>{})
+        .add(identity.toLowerCase());
     entries.add((i, shortEdition.toLowerCase(), identity.toLowerCase()));
   }
   final Set<int> result = <int>{};
@@ -38,17 +39,33 @@ Set<int> disambiguatedCitationIndices(List<RuleCitation> citations) {
   return result;
 }
 
-/// Shortens a verbose printing label such as `2019 英文原版（EK-2023-24-r4）` to
-/// `2019 英文原版` for compact citation cards while keeping full details for
-/// inspection or disambiguation.
+/// Shortens a verbose printing label such as `2019 英文原版（EK-2023-24-r4）` or
+/// `2019 年第二版英文 · CABO online rules 2-4-19` to its leading human label
+/// for compact citation cards while keeping full details for disambiguation.
 String shortenRuleEditionLabel(String raw) {
   final String trimmed = raw.trim();
   if (trimmed.isEmpty) return trimmed;
-  String shortened = trimmed
+  final List<String> dotted = trimmed
+      .split(_editionMiddleDot)
+      .map((String part) => part.trim())
+      .where((String part) => part.isNotEmpty)
+      .toList();
+  String shortened = dotted.isNotEmpty ? dotted.first : trimmed;
+  shortened = shortened
       .replaceFirst(_parentheticalPrintCode, '')
       .replaceFirst(_trailingPrintCode, '')
       .trim();
   return shortened.isEmpty ? trimmed : shortened;
+}
+
+String _editionStem(String value) {
+  String stem = _normalizeCompare(value).replaceAll('年', '');
+  while (true) {
+    final String next = stem.replaceFirst(_editionNoise, '');
+    if (next == stem) break;
+    stem = next;
+  }
+  return stem;
 }
 
 String _normalizeCompare(String value) =>
@@ -79,6 +96,20 @@ String? _cleanSectionPath(
         _normalizeCompare(candidate),
   };
 
+  final Set<String> editionStems = <String>{
+    for (final String? candidate in <String?>[
+      citation.rulesetLabel,
+      citation.edition,
+      displayEdition,
+      if (citation.rulesetLabel != null)
+        shortenRuleEditionLabel(citation.rulesetLabel!),
+      if (citation.edition != null) shortenRuleEditionLabel(citation.edition!),
+    ])
+      if (candidate != null && candidate.trim().isNotEmpty) ...<String>[
+        _editionStem(candidate),
+      ],
+  }..removeWhere((String stem) => stem.length < 4);
+
   final List<String> rawSegments = raw
       .split(_sectionSeparator)
       .map((String part) => part.trim())
@@ -87,18 +118,35 @@ String? _cleanSectionPath(
 
   if (rawSegments.isEmpty) return null;
 
+  bool matchesEditionStem(String segment) {
+    final String stem = _editionStem(segment);
+    if (stem.length < 4) return false;
+    for (final String ref in editionStems) {
+      if (stem == ref || stem.contains(ref) || ref.contains(stem)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   bool isRedundantSegment(String segment) {
     final String key = _normalizeCompare(segment);
     if (key.isEmpty) return true;
     if (redundantKeys.contains(key)) return true;
     final String shortSeg = _normalizeCompare(shortenRuleEditionLabel(segment));
     if (shortSeg.isNotEmpty && redundantKeys.contains(shortSeg)) return true;
-    return false;
+    return matchesEditionStem(segment);
   }
 
-  // Strip redundant leading edition/title prefixes while preserving distinct
-  // chapter/clause segments so same-page sections remain distinguishable.
+  // Strip redundant leading document header prefixes (e.g. `Bézier Games ·
+  // 2019 第二版英文规则`) while preserving distinct chapter/clause segments so
+  // same-page sections remain distinguishable.
   int start = 0;
+  for (int i = 0; i < rawSegments.length && i < 2; i++) {
+    if (matchesEditionStem(rawSegments[i])) {
+      start = i + 1;
+    }
+  }
   while (start < rawSegments.length && isRedundantSegment(rawSegments[start])) {
     start++;
   }
@@ -133,20 +181,26 @@ String? formatRuleSourceLocation(
   String? title,
   bool compact = false,
   bool disambiguateEdition = false,
+  bool includePage = true,
 }) {
   final int? page = citation.page;
   final int? first = citation.lineStart;
   final int? last = citation.lineEnd;
   final int? end = citation.pageEnd;
-  final String pages = end != null && end != page ? '$page–$end' : '$page';
+  final String pages = page != null && end != null && end > page
+      ? '$page–$end'
+      : '$page';
 
-  final String? rawEdition = (citation.rulesetLabel ?? citation.edition)?.trim();
+  final String? rawEdition = (citation.rulesetLabel ?? citation.edition)
+      ?.trim();
   String? editionPart;
   if (rawEdition != null && rawEdition.isNotEmpty) {
     final String candidate = compact && !disambiguateEdition
         ? shortenRuleEditionLabel(rawEdition)
         : rawEdition;
-    final String normalizedTitle = title == null ? '' : _normalizeCompare(title);
+    final String normalizedTitle = title == null
+        ? ''
+        : _normalizeCompare(title);
     final String normalizedCandidate = _normalizeCompare(candidate);
     final bool titleAlreadyContainsEdition =
         normalizedTitle.isNotEmpty &&
@@ -171,10 +225,7 @@ String? formatRuleSourceLocation(
       citation.sourceType == 'faq'
           ? copy.localized('官方 FAQ', 'Official FAQ')
           : citation.contentOrigin == 'local_translation'
-          ? copy.localized(
-              '官方原件·本地中文整理',
-              'Official source · local Chinese summary',
-            )
+          ? copy.localized('官方规则（中文整理）', 'Official rules (Chinese summary)')
           : copy.localized('官方原件', 'Official source')
     else if (citation.sourceAuthority == 'designer_ruling' ||
         citation.sourceAuthority == 'designer')
@@ -192,7 +243,8 @@ String? formatRuleSourceLocation(
     ?citation.author,
     if (citation.postedAt ?? citation.retrievedAt case final String date?)
       date.split('T').first,
-    if (page != null) copy.localized('第 $pages 页', 'Page $pages'),
+    if (includePage && page != null)
+      copy.localized('第 $pages 页', 'Page $pages'),
     if (first != null)
       last == null || last == first
           ? copy.localized('第 $first 行', 'Line $first')

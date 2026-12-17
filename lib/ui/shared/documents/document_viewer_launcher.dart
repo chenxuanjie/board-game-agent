@@ -8,32 +8,52 @@ export 'document_highlight_target.dart';
 import 'markdown_document_screen.dart';
 import 'pdf_document_screen.dart';
 
+/// How a full-screen document viewer closed when launched from an inline preview.
+enum DocumentViewerExit { back, collapse }
+
 /// Opens a resolved resource with the viewer for its actual format.
 abstract final class DocumentViewerLauncher {
-  static Future<void> open(
+  static Future<DocumentViewerExit> open(
     BuildContext context, {
     required ResolvedDocument document,
     required String title,
     int page = 1,
     DocumentHighlightTarget? target,
-  }) {
-    final Widget screen = switch (document.renderType) {
-      DocumentRenderType.pdf => PdfDocumentScreen(
-        remotePath: document.remotePath,
-        verifiedBytes: document.verifiedBytes,
-        title: title,
-        initialPage: (target?.page ?? page).clamp(1, 0x7fffffff),
-      ),
-      DocumentRenderType.markdown => MarkdownDocumentScreen(
-        remotePath: document.remotePath,
-        verifiedBytes: document.verifiedBytes,
-        title: title,
-        target: target,
-      ),
-      _ => LibraryResourceDocumentScreen(document: document, title: title),
-    };
-    return Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => screen));
+    bool canCollapse = false,
+  }) async {
+    final DocumentViewerExit? result = await Navigator.of(context)
+        .push<DocumentViewerExit>(
+          MaterialPageRoute<DocumentViewerExit>(
+            builder: (BuildContext routeContext) {
+              final VoidCallback? onCollapse = canCollapse
+                  ? () => Navigator.of(
+                      routeContext,
+                    ).pop(DocumentViewerExit.collapse)
+                  : null;
+              return switch (document.renderType) {
+                DocumentRenderType.pdf => PdfDocumentScreen(
+                  remotePath: document.remotePath,
+                  verifiedBytes: document.verifiedBytes,
+                  title: title,
+                  initialPage: (target?.page ?? page).clamp(1, 0x7fffffff),
+                  target: target,
+                  onCollapse: onCollapse,
+                ),
+                DocumentRenderType.markdown => MarkdownDocumentScreen(
+                  remotePath: document.remotePath,
+                  verifiedBytes: document.verifiedBytes,
+                  title: title,
+                  target: target,
+                  onCollapse: onCollapse,
+                ),
+                _ => LibraryResourceDocumentScreen(
+                  document: document,
+                  title: title,
+                ),
+              };
+            },
+          ),
+        );
+    return result ?? DocumentViewerExit.back;
   }
 }

@@ -20,6 +20,7 @@ Future<Uint8List> readAssetBytes(
   Stream<List<int>> stream, {
   required Future<void> abort,
   required int maxBytes,
+  void Function(int received)? onProgress,
 }) async {
   final bytes = BytesBuilder(copy: false);
   final result = Completer<Uint8List>();
@@ -31,6 +32,7 @@ Future<Uint8List> readAssetBytes(
         result.completeError(StateError('request_too_large'));
       } else {
         bytes.add(chunk);
+        onProgress?.call(bytes.length);
       }
     },
     onError: (Object error, StackTrace stack) {

@@ -17,24 +17,40 @@ class MarkdownDocumentScreen extends ConsumerWidget {
     required this.title,
     this.target,
     this.verifiedBytes,
+    this.onCollapse,
   });
 
   final String remotePath, title;
   final List<int>? verifiedBytes;
   final DocumentHighlightTarget? target;
+  final VoidCallback? onCollapse;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    appBar: AppBar(title: Text(title)),
-    backgroundColor: AppPalette.of(context).pageBackground,
-    body: MarkdownDocumentBody(
-      remotePath: remotePath,
-      verifiedBytes: verifiedBytes,
-      title: title,
-      target: target,
-      onBack: () => Navigator.of(context).maybePop(),
-    ),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appLanguageProvider);
+    final copy = ref.read(appSettingsProvider.notifier).copy;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(title),
+        actions: <Widget>[
+          if (onCollapse case final VoidCallback collapse)
+            IconButton(
+              tooltip: copy.localized('退出全屏', 'Exit full screen'),
+              icon: const Icon(Icons.close_fullscreen_rounded),
+              onPressed: collapse,
+            ),
+        ],
+      ),
+      backgroundColor: AppPalette.of(context).pageBackground,
+      body: MarkdownDocumentBody(
+        remotePath: remotePath,
+        verifiedBytes: verifiedBytes,
+        title: title,
+        target: target,
+        onBack: () => Navigator.of(context).maybePop(),
+      ),
+    );
+  }
 }
 
 class MarkdownDocumentBody extends ConsumerStatefulWidget {

@@ -21,7 +21,6 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
     show
         AssistantConversationActions,
         AssistantHeaderTitle,
-        AssistantCitationLink,
         AssistantReferenceFrame,
         AssistantHistorySearchController,
         AssistantHistoryButton,
@@ -34,6 +33,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:pdfrx/pdfrx.dart' show PdfViewerController;
 import 'package:url_launcher/url_launcher.dart' show launchUrl, LaunchMode;
 
 import '../../core/localization/app_copy.dart';
@@ -55,6 +55,7 @@ import '../shared/assistant/assistant_presentation.dart';
 import '../shared/assistant/assistant_reference.dart';
 import '../shared/assistant/assistant_theme.dart';
 import '../shared/assistant/assistant_workspace.dart';
+import '../shared/assistant/citation_reference_card.dart';
 import '../shared/assistant/conversation_drawer.dart';
 import '../shared/assistant/conversation_save_notice.dart';
 import '../shared/assistant/desktop_assistant_colors.dart';

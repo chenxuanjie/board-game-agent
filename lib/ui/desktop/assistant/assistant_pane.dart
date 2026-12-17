@@ -67,7 +67,9 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
   String? _inspectedMessageId;
   int? _inspectedSourceIndex;
   int _sourceRequest = 0;
+  int _sourcePulseRequest = 0;
   final _inspectorScroll = ScrollController();
+  final _previewPdfController = PdfViewerController();
   final _inspectorToggleFocus = FocusNode();
   final _inspectorFocus = FocusScopeNode();
   final _inspectorCloseFocus = FocusNode();
@@ -265,6 +267,11 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                             pinnedHistory: pinnedHistory,
                             showHistory: showHistory,
                             showInspector: showInspector,
+                            showLoadingInChat:
+                                openingReference &&
+                                !(workbench &&
+                                    showInspector &&
+                                    preview == null),
                           ),
                         ),
                         trailing: SizedBox(
@@ -332,7 +339,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                                                 _openReference(
                                                   inspected,
                                                   i,
-                                                  canPreview: true,
+                                                  canPreview: canPreview,
                                                 );
                                               }
                                             },
@@ -343,6 +350,21 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                                             scroll: _inspectorScroll,
                                             sourceIndex: _inspectedSourceIndex,
                                             sourceRequest: _sourceRequest,
+                                            sourcePulseRequest:
+                                                _sourcePulseRequest,
+                                            loadingBanner: openingReference
+                                                ? referenceLoadingBanner(
+                                                    context,
+                                                    palette: palette,
+                                                    copy: ref
+                                                        .read(
+                                                          appSettingsProvider
+                                                              .notifier,
+                                                        )
+                                                        .copy,
+                                                    docked: true,
+                                                  )
+                                                : null,
                                             onClose: () => _closeInspector(
                                               restoreFocus: true,
                                             ),
@@ -377,6 +399,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
     required bool pinnedHistory,
     required bool showHistory,
     required bool showInspector,
+    required bool showLoadingInChat,
   }) {
     final palette = AppPalette.of(context);
     final useGlobalMode = conversation.isGlobal;
@@ -514,15 +537,6 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
             ),
           ),
         ),
-        if (ref
-            .read(conversationListProvider)
-            .hasRuleContext(useGlobalMode: useGlobalMode))
-          Padding(
-            padding: EdgeInsets.fromLTRB(contentInset, 10, contentInset, 0),
-            child: AssistantRuleSearchNotice(
-              copy: ref.read(appSettingsProvider.notifier).copy,
-            ),
-          ),
       ],
       transcript: [
         Consumer(
@@ -618,11 +632,8 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                     palette: palette,
                     copy: copy,
                     clock: clock,
-                    expandedForMessage: (String messageId) =>
-                        runController.aiRunExpandedForMessage(
-                          conversation.id,
-                          messageId,
-                        ),
+                    expandedForMessage: (String messageId) => runController
+                        .aiRunExpandedForMessage(conversation.id, messageId),
                     onExpandedForMessage: (String messageId, bool expanded) =>
                         runController.setAiRunExpandedForMessage(
                           conversationId: conversation.id,
@@ -660,12 +671,20 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                             isLatest: index == lastAssistantIndex,
                             onSourceTap: workbench
                                 ? () => _openInspector(message)
+                                : (message.citations.isNotEmpty ||
+                                      message.evidence.isNotEmpty)
+                                ? () => unawaited(
+                                    openAssistantReferencesSheet(message),
+                                  )
                                 : null,
-                            onReferenceTap: (source) => _openReference(
-                              message,
-                              source,
-                              canPreview: canPreview,
-                            ),
+                            onReferenceTap: (source) => workbench
+                                ? _openInspector(message, source)
+                                : unawaited(
+                                    openAssistantReferencesSheet(
+                                      message,
+                                      initialIndex: source,
+                                    ),
+                                  ),
                             maxWidth: workbench ? 760 : 780,
                             desktopLayout: true,
                             onSpeak:
@@ -718,17 +737,15 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
             );
           },
         ),
-        if (openingReference)
+        if (showLoadingInChat)
           Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: LinearProgressIndicator(
-              minHeight: 2,
-              semanticsLabel: ref
-                  .read(appSettingsProvider.notifier)
-                  .copy
-                  .localized('正在打开规则资料', 'Opening source'),
+            top: 8,
+            left: 16,
+            right: 16,
+            child: referenceLoadingBanner(
+              context,
+              palette: palette,
+              copy: ref.read(appSettingsProvider.notifier).copy,
             ),
           ),
         Positioned(
@@ -782,6 +799,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
   void _openInspector(ChatMessage message, [int? index]) {
     final hasSources =
         message.citations.isNotEmpty || message.evidence.isNotEmpty;
+    cancelOpeningReference();
     setState(() {
       _inspectorOverride = true;
       _preview = null;
@@ -789,6 +807,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
       _inspectedMessageId = message.id;
       _inspectedSourceIndex = hasSources ? (index ?? 0) : null;
       _sourceRequest++;
+      _sourcePulseRequest = index != null && hasSources ? _sourceRequest : 0;
     });
   }
 
@@ -810,8 +829,10 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                     game != ref.read(selectedGameProvider).id) {
                   return true;
                 }
-                if (reference.document.renderType !=
-                        DocumentRenderType.markdown ||
+                if ((reference.document.renderType !=
+                            DocumentRenderType.markdown &&
+                        reference.document.renderType !=
+                            DocumentRenderType.pdf) ||
                     (context.size?.width ?? 0) < 960) {
                   return false;
                 }
@@ -833,57 +854,146 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
     AssistantDocumentReference reference,
   ) {
     final copy = ref.read(appSettingsProvider.notifier).copy;
-    return AssistantReferenceFrame(
-      surfaceKey: const ValueKey('assistant-rule-document-preview'),
-      title: reference.title,
-      closeLabel: copy.localized('关闭规则依据', 'Close rule sources'),
-      closeFocus: _inspectorCloseFocus,
-      onClose: () => _closeInspector(restoreFocus: true),
-      appearance: AppPalette.of(context).assistantAppearance,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.end,
-            children: [
-              TextButton(
-                onPressed: () => setState(() {
-                  _preview = null;
-                  _previewRequest++;
-                }),
-                child: Text(copy.localized('全部依据', 'All sources')),
+    final appearance = AppPalette.of(context).assistantAppearance;
+    final toolbarStyle = assistantDesktopToolbarStyle(context);
+    final isPdf = reference.document.renderType == DocumentRenderType.pdf;
+    void exitPreview() => setState(() {
+      _preview = null;
+      _previewRequest++;
+    });
+    return Material(
+      key: const ValueKey('assistant-rule-document-preview'),
+      color: appearance.referenceSurface ?? appearance.surface,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(left: BorderSide(color: appearance.outline)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              height: assistantDesktopHeaderHeight(context),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: appearance.outline)),
               ),
-              TextButton(
-                onPressed: () => DocumentViewerLauncher.open(
-                  context,
-
-                  document: reference.document,
-                  title: reference.title,
-                  target: reference.target,
-                ),
-                child: Text(copy.localized('全屏打开', 'Open full screen')),
+              child: Row(
+                children: [
+                  IconButton(
+                    key: const ValueKey('assistant-preview-back'),
+                    tooltip: copy.localized('返回', 'Back'),
+                    onPressed: exitPreview,
+                    style: toolbarStyle,
+                    icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                  ),
+                  const SizedBox(width: 2),
+                  Expanded(
+                    child: Text(
+                      reference.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: appearance.text,
+                      ),
+                    ),
+                  ),
+                  if (isPdf) ...[
+                    IconButton(
+                      tooltip: copy.localized('缩小', 'Zoom out'),
+                      onPressed: () {
+                        if (_previewPdfController.isReady) {
+                          unawaited(_previewPdfController.zoomDown());
+                        }
+                      },
+                      style: toolbarStyle,
+                      icon: const Icon(Icons.remove_rounded, size: 18),
+                    ),
+                    IconButton(
+                      tooltip: copy.localized('放大', 'Zoom in'),
+                      onPressed: () {
+                        if (_previewPdfController.isReady) {
+                          unawaited(_previewPdfController.zoomUp());
+                        }
+                      },
+                      style: toolbarStyle,
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                    ),
+                  ],
+                  IconButton(
+                    tooltip: copy.localized('全屏打开', 'Open full screen'),
+                    onPressed: () =>
+                        unawaited(_openFullScreenPreview(reference)),
+                    style: toolbarStyle,
+                    icon: const Icon(Icons.open_in_full_rounded, size: 17),
+                  ),
+                  IconButton(
+                    key: const ValueKey('assistant-reference-close'),
+                    focusNode: _inspectorCloseFocus,
+                    tooltip: copy.localized('关闭规则依据', 'Close rule sources'),
+                    onPressed: () => _closeInspector(restoreFocus: true),
+                    style: toolbarStyle,
+                    icon: const Icon(Icons.close_rounded, size: 19),
+                  ),
+                ],
               ),
-            ],
-          ),
-          Expanded(
-            child: MarkdownDocumentBody(
-              verifiedBytes: reference.document.verifiedBytes,
-              remotePath: reference.document.remotePath,
-              title: reference.title,
-              target: reference.target,
-              inline: true,
-              onBack: () => setState(() => _preview = null),
             ),
-          ),
-        ],
+            Expanded(
+              child: isPdf
+                  ? PdfDocumentBody(
+                      remotePath: reference.document.remotePath,
+                      verifiedBytes: reference.document.verifiedBytes,
+                      title: reference.title,
+                      initialPage: (reference.target.page ?? 1).clamp(
+                        1,
+                        0x7fffffff,
+                      ),
+                      target: reference.target,
+                      inline: true,
+                      controller: _previewPdfController,
+                      onBack: exitPreview,
+                    )
+                  : MarkdownDocumentBody(
+                      verifiedBytes: reference.document.verifiedBytes,
+                      remotePath: reference.document.remotePath,
+                      title: reference.title,
+                      target: reference.target,
+                      inline: true,
+                      onBack: exitPreview,
+                    ),
+            ),
+          ],
+        ),
       ),
     );
+  }
+
+  Future<void> _openFullScreenPreview(
+    AssistantDocumentReference reference,
+  ) async {
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final exit = await DocumentViewerLauncher.open(
+      context,
+      document: reference.document,
+      title: reference.title,
+      target: reference.target,
+      canCollapse: true,
+    );
+    if (!mounted || !identical(_preview, reference)) return;
+    if (exit != DocumentViewerExit.collapse) {
+      setState(() {
+        _preview = null;
+        _previewRequest++;
+      });
+    }
   }
 
   void _closeInspector({bool restoreFocus = false}) {
     setState(() {
       _preview = null;
       _previewRequest++;
+      _sourcePulseRequest = 0;
       _inspectorOverride = false;
     });
     if (restoreFocus && _inspectorFocus.hasFocus) {
@@ -903,6 +1013,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
     _inspectorOwner = ref.read(activeAccountScopeProvider).scopeKey;
     _inspectedMessageId = null;
     _inspectedSourceIndex = null;
+    _sourcePulseRequest = 0;
     if (_inspectorScroll.hasClients) _inspectorScroll.jumpTo(0);
   }
 

@@ -12,6 +12,10 @@ class RuleCitation {
     this.lineEnd,
     this.section,
     this.quote,
+    this.excerptBefore,
+    this.excerptMatch,
+    this.excerptAfter,
+    this.excerptFull,
     this.fileSha256,
     this.edition,
     this.publicationRevision,
@@ -46,6 +50,10 @@ class RuleCitation {
   final int? lineEnd;
   final String? section;
   final String? quote;
+  final String? excerptBefore;
+  final String? excerptMatch;
+  final String? excerptAfter;
+  final String? excerptFull;
   final String? fileSha256;
   final String? edition;
   final int? publicationRevision;
@@ -68,6 +76,65 @@ class RuleCitation {
   final String? rulesetId;
   final String? knowledgeReleaseId;
 
+  bool get hasExcerpt =>
+      (excerptBefore?.trim().isNotEmpty ?? false) ||
+      (excerptMatch?.trim().isNotEmpty ?? false) ||
+      (excerptAfter?.trim().isNotEmpty ?? false) ||
+      (excerptFull?.trim().isNotEmpty ?? false);
+
+  static String? _nonEmptyString(Object? value) {
+    if (value is! String) return null;
+    return value.trim().isEmpty ? null : value;
+  }
+
+  RuleCitation withPassage(Map<String, dynamic> passage) {
+    final before = _nonEmptyString(passage['before']);
+    final match = _nonEmptyString(passage['match']);
+    final after = _nonEmptyString(passage['after']);
+    final full = _nonEmptyString(passage['full']);
+    if (before == null && match == null && after == null && full == null) {
+      return this;
+    }
+    return RuleCitation(
+      sourceType: sourceType,
+      sourceId: sourceId,
+      title: title,
+      path: path,
+      url: url,
+      language: language,
+      page: page,
+      lineStart: lineStart,
+      lineEnd: lineEnd,
+      section: section,
+      quote: quote ?? match,
+      excerptBefore: before,
+      excerptMatch: match,
+      excerptAfter: after,
+      excerptFull: full,
+      fileSha256: fileSha256,
+      edition: edition,
+      publicationRevision: publicationRevision,
+      evidenceId: evidenceId,
+      resourceId: resourceId,
+      sourceAuthority: sourceAuthority,
+      contentOrigin: contentOrigin,
+      editionScope: editionScope,
+      expansionId: expansionId,
+      expansionLabel: expansionLabel,
+      sourceLanguage: sourceLanguage,
+      pageEnd: pageEnd,
+      rulesetLabel: rulesetLabel,
+      permalink: permalink,
+      author: author,
+      postedAt: postedAt,
+      retrievedAt: retrievedAt,
+      updatedAt: updatedAt,
+      group: group,
+      rulesetId: rulesetId,
+      knowledgeReleaseId: knowledgeReleaseId,
+    );
+  }
+
   Map<String, dynamic> toMap({bool includeQuote = true}) => <String, dynamic>{
     'sourceType': sourceType,
     'sourceId': sourceId,
@@ -80,6 +147,10 @@ class RuleCitation {
     if (lineEnd != null) 'lineEnd': lineEnd,
     if (section != null) 'section': section,
     if (includeQuote && quote != null) 'quote': quote,
+    if (includeQuote && excerptBefore != null) 'excerptBefore': excerptBefore,
+    if (includeQuote && excerptMatch != null) 'excerptMatch': excerptMatch,
+    if (includeQuote && excerptAfter != null) 'excerptAfter': excerptAfter,
+    if (includeQuote && excerptFull != null) 'excerptFull': excerptFull,
     if (fileSha256 != null) 'fileSha256': fileSha256,
     if (edition != null) 'edition': edition,
     if (publicationRevision != null) 'publicationRevision': publicationRevision,
@@ -115,6 +186,10 @@ class RuleCitation {
     lineEnd: map['lineEnd'] as int?,
     section: map['section'] as String?,
     quote: map['quote'] as String?,
+    excerptBefore: _nonEmptyString(map['excerptBefore']),
+    excerptMatch: _nonEmptyString(map['excerptMatch']),
+    excerptAfter: _nonEmptyString(map['excerptAfter']),
+    excerptFull: _nonEmptyString(map['excerptFull']),
     fileSha256: map['fileSha256'] as String?,
     edition: map['edition'] as String?,
     publicationRevision: (map['publicationRevision'] as num?)?.toInt(),

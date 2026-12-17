@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/state/workspace_lifecycle.dart';
+import '../../../core/localization/app_copy.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../features/assistant/models/chat_message.dart';
@@ -32,6 +33,7 @@ import '../documents/document_highlight_target.dart';
 import 'assistant_presentation.dart';
 import 'assistant_reference.dart';
 import 'assistant_theme.dart';
+import 'citation_reference_card.dart';
 
 typedef AssistantDocumentReference = ({
   ResolvedDocument document,
@@ -147,6 +149,9 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
 
   @override
   void dispose() {
+    if (_referenceAbort?.isCompleted == false) {
+      _referenceAbort!.complete();
+    }
     _unbind();
     draftController.dispose();
     scrollFollow.dispose();
@@ -431,6 +436,158 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   }
 
   bool openingReference = false;
+  double? referenceProgress;
+  ({int received, int? total})? referenceDownloadBytes;
+  Completer<void>? _referenceAbort;
+
+  void cancelOpeningReference() {
+    final abort = _referenceAbort;
+    if (abort != null && !abort.isCompleted) {
+      abort.complete();
+    }
+  }
+
+  Future<void> openAssistantReferencesSheet(
+    ChatMessage message, {
+    int? initialIndex,
+  }) async {
+    final references = assistantReferenceEntries(
+      message.citations,
+      message.evidence,
+    );
+    if (references.isEmpty || !mounted) return;
+    final resources = assistantContainer
+        .read(libraryResourcesProvider.notifier)
+        .libraryResources;
+    await showCitationReferencesSheet(
+      context,
+      references: references,
+      palette: AppPalette.of(context),
+      copy: _history.copy,
+      resolveTitle: (citation) {
+        final rawPath = citation.path?.trim().replaceAll('\\', '/');
+        final resource = findAssistantReferenceResource(
+          resources,
+          path: rawPath,
+          sourceId: citation.resourceId ?? citation.sourceId,
+        );
+        return resolveRuleCitationTitle(
+          citation,
+          _history.copy,
+          fallbackPath: rawPath ?? resource?.remotePath,
+          resourceTitle: resource?.title,
+        );
+      },
+      onOpenReference: (index) =>
+          unawaited(openAssistantReference(message, index)),
+      initialIndex: initialIndex,
+    );
+  }
+
+  String _formatByteProgress(int received, int? total) {
+    String fmt(int bytes) {
+      if (bytes >= 1024 * 1024) {
+        return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+      }
+      if (bytes >= 1024) {
+        return '${(bytes / 1024).round()} KB';
+      }
+      return '$bytes B';
+    }
+
+    if (total != null && total > 0) {
+      return '${fmt(received)} / ${fmt(total)}';
+    }
+    return fmt(received);
+  }
+
+  Widget referenceLoadingBanner(
+    BuildContext context, {
+    required AppPalette palette,
+    required AppCopy copy,
+    bool docked = false,
+  }) {
+    final progress = referenceProgress;
+    final stats = referenceDownloadBytes;
+    final String label = stats != null && stats.received > 0
+        ? '${copy.localized('正在下载规则资料', 'Downloading source')} · ${_formatByteProgress(stats.received, stats.total)}'
+        : copy.localized('正在打开规则资料', 'Opening source');
+    final Widget body = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: palette.textPrimary,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: cancelOpeningReference,
+              style: TextButton.styleFrom(
+                foregroundColor: palette.textSecondary,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(0, 28),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                copy.localized('取消', 'Cancel'),
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: LinearProgressIndicator(
+            value: progress,
+            minHeight: 3,
+            semanticsLabel: label,
+          ),
+        ),
+      ],
+    );
+    if (docked) {
+      return Container(
+        padding: const EdgeInsets.fromLTRB(14, 8, 8, 10),
+        decoration: BoxDecoration(
+          color: palette.surface,
+          border: Border(bottom: BorderSide(color: palette.outline)),
+        ),
+        child: body,
+      );
+    }
+    return Material(
+      color: palette.surface.withValues(alpha: 0.96),
+      elevation: 1,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 6, 6, 8),
+        decoration: BoxDecoration(
+          border: Border.all(color: palette.outline),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: body,
+      ),
+    );
+  }
+
+  void _clearReferenceLoading() {
+    _referenceAbort = null;
+    openingReference = false;
+    referenceProgress = null;
+    referenceDownloadBytes = null;
+  }
+
   Future<void> openAssistantReference(
     ChatMessage message,
     int index, {
@@ -456,10 +613,16 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     final evidence = citation == null
         ? message.evidence[index - message.citations.length]
         : null;
-    setState(() => openingReference = true);
+    final abort = Completer<void>();
+    setState(() {
+      _referenceAbort = abort;
+      openingReference = true;
+      referenceProgress = null;
+      referenceDownloadBytes = null;
+    });
     try {
       await session.stopDictation();
-      if (!mounted || !current()) return;
+      if (!mounted || !current() || abort.isCompleted) return;
       final resource = findAssistantReferenceResource(
         assistantContainer
             .read(libraryResourcesProvider.notifier)
@@ -482,16 +645,39 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       final ResolvedDocument? document;
       if (citation?.resourceId != null) {
         final item = citation!;
+        final revision = item.publicationRevision;
+        final digest = item.fileSha256;
+        if (revision == null || digest == null) {
+          throw const FormatException('invalid_reference');
+        }
+        final throttle = Stopwatch()..start();
+        var hasReported = false;
         final bytes = await resolver.source.remote.publishedBytes(
           item.resourceId!,
-          item.publicationRevision!,
-          item.fileSha256!,
+          revision,
+          digest,
+          abort: abort,
+          onProgress: (received, total) {
+            if (!mounted || abort.isCompleted || !current()) return;
+            if (hasReported &&
+                throttle.elapsedMilliseconds < 80 &&
+                (total == null || received < total)) {
+              return;
+            }
+            hasReported = true;
+            throttle.reset();
+            setState(() {
+              referenceDownloadBytes = (received: received, total: total);
+              referenceProgress = total != null && total > 0
+                  ? (received / total).clamp(0.0, 1.0)
+                  : null;
+            });
+          },
         );
         final pdf =
             bytes.length >= 5 && String.fromCharCodes(bytes.take(5)) == '%PDF-';
         document = ResolvedDocument(
-          remotePath:
-              'publication/${item.publicationRevision}/${item.fileSha256}.${pdf ? 'pdf' : 'md'}',
+          remotePath: 'publication/$revision/$digest.${pdf ? 'pdf' : 'md'}',
           verifiedBytes: bytes,
           renderType: pdf
               ? DocumentRenderType.pdf
@@ -504,8 +690,20 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         }
         document = await resolver.resolveLibraryResource(resource);
       }
-      if (!current()) return;
+      if (!current() || abort.isCompleted) return;
       if (document == null) throw StateError('Source unavailable');
+      String? nonEmpty(String? value) {
+        final trimmed = value?.trim();
+        return trimmed == null || trimmed.isEmpty ? null : trimmed;
+      }
+
+      final targetSection = document.renderType == DocumentRenderType.pdf
+          ? (nonEmpty(citation?.title) ??
+                nonEmpty(citation?.section) ??
+                evidence?.section)
+          : (nonEmpty(citation?.section) ??
+                nonEmpty(citation?.title) ??
+                evidence?.section);
       final reference = (
         document: document,
         title: ruleDocumentTitle(
@@ -515,16 +713,17 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         ),
         target: DocumentHighlightTarget(
           page: citation?.page,
-          section: citation?.section ?? evidence?.section,
+          section: targetSection,
           lineStart: citation?.lineStart ?? evidence?.lineStart,
           lineEnd: citation?.lineEnd ?? evidence?.lineEnd,
-          quote: citation?.quote ?? evidence?.excerpt,
+          quote: citation?.excerptMatch ?? citation?.quote ?? evidence?.excerpt,
         ),
       );
-      setState(() => openingReference = false);
+      setState(_clearReferenceLoading);
       if (preview?.call(reference) == true || !mounted) return;
       await presentDocument(reference);
     } catch (_) {
+      if (abort.isCompleted) return;
       if (mounted && current()) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -543,8 +742,8 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         );
       }
     } finally {
-      if (mounted && openingReference) {
-        setState(() => openingReference = false);
+      if (mounted && (openingReference || _referenceAbort == abort)) {
+        setState(_clearReferenceLoading);
       }
     }
   }

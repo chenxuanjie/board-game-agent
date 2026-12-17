@@ -20,6 +20,7 @@ import 'browser_asset_cache_stub.dart'
 /// Account credentials and legacy JSON manifests never enter this transport.
 class RemoteAssetService {
   static const _snapshotMaxBytes = 16 * 1024 * 1024;
+  static const _publishedMaxBytes = 64 * 1024 * 1024;
   RemoteAssetService({
     http.Client? client,
     Uri? Function()? serviceOrigin,
@@ -100,8 +101,10 @@ class RemoteAssetService {
     Completer<void>? abort,
     Future<void>? abortTrigger,
     String? jsonBody,
+    Map<String, String>? headers,
     Duration? timeout,
     int maxBytes = 4 * 1024 * 1024,
+    void Function(int received, int? total)? onProgress,
   }) async {
     if (_closed || abort?.isCompleted == true) {
       throw StateError('Request cancelled');
@@ -119,6 +122,9 @@ class RemoteAssetService {
       uri,
       abortTrigger: cancellation.future,
     )..followRedirects = false;
+    if (headers != null && headers.isNotEmpty) {
+      request.headers.addAll(headers);
+    }
     if (jsonBody != null) {
       request.headers['Content-Type'] = 'application/json';
       request.bodyBytes = utf8.encode(jsonBody);
@@ -129,10 +135,17 @@ class RemoteAssetService {
       pendingResponse = _client.send(request);
       final stream = await awaitAssetRead(pendingResponse, cancellation.future);
       responseClaimed = true;
+      final totalBytes =
+          stream.contentLength != null && stream.contentLength! > 0
+          ? stream.contentLength
+          : null;
       final body = await readAssetBytes(
         stream.stream,
         abort: cancellation.future,
         maxBytes: maxBytes,
+        onProgress: onProgress == null
+            ? null
+            : (received) => onProgress(received, totalBytes),
       );
       if (cancellation.isCompleted) throw StateError('Request cancelled');
       return http.Response.bytes(
@@ -162,11 +175,47 @@ class RemoteAssetService {
     }
   }
 
+  Future<Uint8List?> _readPublishedCache(
+    String key,
+    String digest, {
+    Future<void>? abort,
+  }) async {
+    try {
+      final Uint8List? bytes;
+      if (browser) {
+        bytes = await readBrowserAsset(key);
+      } else {
+        final file = await _file(key);
+        if (!await file.exists()) return null;
+        if (await file.length() > _publishedMaxBytes) return null;
+        bytes = await file.readAsBytes();
+      }
+      if (bytes == null || bytes.isEmpty || bytes.length > _publishedMaxBytes) {
+        return null;
+      }
+      final actual = await digestAssetBytes(bytes, abort: abort);
+      return actual == digest ? bytes : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writePublishedCache(String key, Uint8List bytes) async {
+    if (bytes.length > _publishedMaxBytes) return;
+    try {
+      await _write(key, bytes);
+    } catch (_) {
+      // Cache persistence is best-effort (e.g. quota exceeded or no storage).
+    }
+  }
+
   Future<List<int>> publishedBytes(
     String resourceId,
     int revision,
-    String digest,
-  ) async {
+    String digest, {
+    Completer<void>? abort,
+    void Function(int received, int? total)? onProgress,
+  }) async {
     final origin = serviceOrigin;
     if (origin == null ||
         revision < 1 ||
@@ -174,15 +223,39 @@ class RemoteAssetService {
         !RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}$').hasMatch(resourceId)) {
       throw const FormatException('invalid_reference');
     }
+    final cacheKey = '${_prefix(origin)}/published/$digest.bin';
+    final cached = await _readPublishedCache(
+      cacheKey,
+      digest,
+      abort: abort?.future,
+    );
+    if (abort?.isCompleted == true) {
+      throw StateError('Request cancelled');
+    }
     final uri = origin.resolve(
       '${browser ? '/api' : ''}/v1/apps/board_game_agent/catalog/resources/${Uri.encodeComponent(resourceId)}/content?version=$digest&publication_revision=$revision',
     );
-    final response = await _request(uri, maxBytes: 64 * 1024 * 1024);
-    if (!_current(origin) ||
-        response.statusCode != 200 ||
-        response.bodyBytes.isEmpty ||
-        sha256.convert(response.bodyBytes).toString() != digest) {
+    final response = await _request(
+      uri,
+      abort: abort,
+      headers: cached == null ? null : {'If-None-Match': '"$digest"'},
+      maxBytes: _publishedMaxBytes,
+      onProgress: onProgress,
+    );
+    if (!_current(origin)) {
       throw StateError('publication_unavailable');
+    }
+    if (response.statusCode == 304 && cached != null) {
+      return cached;
+    }
+    if (response.statusCode != 200 ||
+        response.bodyBytes.isEmpty ||
+        await digestAssetBytes(response.bodyBytes, abort: abort?.future) !=
+            digest) {
+      throw StateError('publication_unavailable');
+    }
+    if (cached == null && abort?.isCompleted != true) {
+      await _writePublishedCache(cacheKey, response.bodyBytes);
     }
     return response.bodyBytes;
   }
