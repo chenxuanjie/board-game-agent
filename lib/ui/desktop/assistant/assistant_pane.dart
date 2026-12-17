@@ -327,6 +327,15 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                                             preview,
                                           )
                                         : _DesktopRuleSourcesPanel(
+                                            openReference: (i) {
+                                              if (inspected != null) {
+                                                _openReference(
+                                                  inspected,
+                                                  i,
+                                                  canPreview: true,
+                                                );
+                                              }
+                                            },
                                             closeFocus: _inspectorCloseFocus,
 
                                             game: game,
@@ -394,12 +403,12 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
         (useGlobalMode
             ? copy.conversationGeneral
             : copy.localized('桌游', 'Game'));
-    final mode =
-        ref
-            .read(conversationListProvider)
-            .allowSmartSupplement(useGlobalMode: useGlobalMode)
-        ? copy.smartSupplementLabel
-        : copy.knowledgeOnlyLabel;
+    final mode = copy.modeLabel(
+      ref
+          .read(conversationListProvider)
+          .chatAnswerMode(useGlobalMode: useGlobalMode)
+          .code,
+    );
     final badge = '$scope · $mode';
     return AssistantChatBody(
       header: [
@@ -507,7 +516,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
         ),
         if (ref
             .read(conversationListProvider)
-            .usesIndexedRulesForContext(useGlobalMode: useGlobalMode))
+            .hasRuleContext(useGlobalMode: useGlobalMode))
           Padding(
             padding: EdgeInsets.fromLTRB(contentInset, 10, contentInset, 0),
             child: AssistantRuleSearchNotice(
@@ -523,10 +532,18 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
             );
             final run = watchTranscript(ref, conversation.id);
             final runEvents = run.events;
-            final showRun = runEvents.isNotEmpty || run.isSending;
+            final showRun =
+                run.isSending || runEvents.isNotEmpty || run.runStatus != null;
+            final showTrailingRun = shouldShowTrailingRunActivity(
+              messages: messages,
+              run: run,
+            );
             final lastAssistantIndex = messages.lastIndexWhere(
               (m) => m.role == ChatRole.assistant,
             );
+            final runController = ref.read(aiRunControllerProvider);
+            final clock = ref.read(assistantClockProvider);
+            final copy = ref.read(appSettingsProvider.notifier).copy;
             return AssistantConversationTransition(
               positioning: scrollFollow.isPositioning,
               identity: conversation.id,
@@ -546,7 +563,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                         28,
                       ),
                       child: AssistantWelcome(
-                        copy: ref.read(appSettingsProvider.notifier).copy,
+                        copy: copy,
                         compact: box.maxHeight < 320,
                         gameTitle: game?.title,
                         onPrompt: usePrompt,
@@ -566,50 +583,63 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                   contentInset,
                   16,
                 ),
-                itemCount:
-                    messages.length +
-                    (showRun && lastAssistantIndex < 0 ? 1 : 0),
+                itemCount: messages.length + (showTrailingRun ? 1 : 0),
                 itemBuilder: (context, index) {
                   if (index == messages.length) {
                     return AiRunActivity(
                       events: runEvents,
                       isRunning: run.isSending,
+                      isStopping: run.isStopping,
+                      runStatus: run.runStatus,
+                      localTurnId: run.localTurnId,
+                      startedAt: run.startedAt,
+                      completedAt: run.completedAt,
+                      startedMonotonic: run.startedMonotonic,
+                      frozenElapsed: run.frozenElapsed,
+                      hasVisibleBody: false,
+                      clock: clock,
                       palette: palette,
-                      copy: ref.read(appSettingsProvider.notifier).copy,
+                      copy: copy,
                       contextKey: conversation.id,
                       initialExpanded: run.runExpanded,
-                      onExpandedChanged: (bool expanded) => ref
-                          .read(aiRunControllerProvider)
-                          .setAiRunExpandedForContext(
+                      onExpandedChanged: (bool expanded) =>
+                          runController.setAiRunExpandedForContext(
                             useGlobalMode: useGlobalMode,
                             expanded: expanded,
                           ),
                     );
                   }
                   final message = messages[index];
+                  final Widget? activity = buildMessageRunActivity(
+                    messages: messages,
+                    index: index,
+                    conversationId: conversation.id,
+                    run: run,
+                    palette: palette,
+                    copy: copy,
+                    clock: clock,
+                    expandedForMessage: (String messageId) =>
+                        runController.aiRunExpandedForMessage(
+                          conversation.id,
+                          messageId,
+                        ),
+                    onExpandedForMessage: (String messageId, bool expanded) =>
+                        runController.setAiRunExpandedForMessage(
+                          conversationId: conversation.id,
+                          messageId: messageId,
+                          expanded: expanded,
+                        ),
+                    onRetry: message.canRetry ? () => retry(message) : null,
+                  );
                   return Column(
                     key: ValueKey('${conversation.id}:${message.id}'),
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (showRun && index == lastAssistantIndex)
-                        AiRunActivity(
-                          events: runEvents,
-                          isRunning: run.isSending,
-                          palette: palette,
-                          copy: ref.read(appSettingsProvider.notifier).copy,
-                          contextKey: conversation.id,
-                          initialExpanded: run.runExpanded,
-                          onExpandedChanged: (bool expanded) => ref
-                              .read(aiRunControllerProvider)
-                              .setAiRunExpandedForContext(
-                                useGlobalMode: useGlobalMode,
-                                expanded: expanded,
-                              ),
-                        ),
+                      ?activity,
                       assistantMessageRow(
                         conversationId: conversation.id,
                         message: message,
-                        showRun: showRun,
+                        showRun: activity != null || showRun,
                         builder: (message) => AssistantMessageEntrance(
                           key: ValueKey('${conversation.id}:${message.id}'),
                           animate: knownMessages.add(message.id),
@@ -662,7 +692,9 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                                       .read(appSettingsProvider.notifier)
                                       .copy
                                       .speakAgain,
-                            onCopy: () => _copyAnswer(message.text),
+                            onCopy: () => _copyAnswer(
+                              sanitizeAssistantCitationText(message.text),
+                            ),
                             copyTooltip: ref
                                 .read(appSettingsProvider.notifier)
                                 .copy
@@ -835,6 +867,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
           ),
           Expanded(
             child: MarkdownDocumentBody(
+              verifiedBytes: reference.document.verifiedBytes,
               remotePath: reference.document.remotePath,
               title: reference.title,
               target: reference.target,

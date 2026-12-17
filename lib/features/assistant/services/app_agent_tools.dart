@@ -32,8 +32,6 @@ import 'ag_ui_conversation.dart';
 import 'app_navigation_intent.dart';
 import 'app_query_tools.dart';
 import 'app_write_tools.dart';
-import 'rule_evidence_client.dart';
-import 'rule_knowledge_retriever.dart';
 
 final appAgentToolContextProvider = Provider(AppAgentToolContext._);
 
@@ -326,57 +324,6 @@ AgentToolDispatcher bindAppAgentTools({
             },
       ], 'visible_comments');
     }),
-    bind(
-      'get_rule_evidence',
-      {...target, 'query': (value) => text(value, 400)},
-      (args, abort) async {
-        final game = gameFor(args);
-        if (game == null) {
-          return const AgentToolResult.failure('game_not_found_or_ambiguous');
-        }
-        if (game.id != explodingKittensEvidenceGameId) {
-          const retriever = RuleKnowledgeRetriever();
-          final chunks = await retriever.retrieveForQuery(
-            game: game,
-            query: args['query'] as String,
-            assetSourceConfigs: context.assetSources,
-            remoteAssetService: remoteAssets,
-          );
-          if (!current()) return const AgentToolResult.failure('cancelled');
-          return buildRuleEvidenceToolResult([
-            for (final chunk in chunks)
-              {
-                'excerpt': chunk.content,
-                'citations': [retriever.citationFor(game, chunk).toMap()],
-              },
-          ]);
-        }
-        try {
-          final matches = await searchRuleEvidence(
-            transport: remoteAssets,
-            query: args['query'] as String,
-            abortTrigger: abort,
-          );
-          if (!current()) return const AgentToolResult.failure('cancelled');
-          if (matches.isEmpty) {
-            return const AgentToolResult.failure('no_rule_evidence');
-          }
-          return buildRuleEvidenceToolResult([
-            for (final match in matches.values)
-              {
-                'excerpt': AppQueryTools.excerpt(match.chunk.content, 1500),
-                'citations': match.citations
-                    .take(6)
-                    .map((citation) => citation.toMap(includeQuote: false))
-                    .toList(),
-              },
-          ]);
-        } on RuleEvidenceRevisionUnavailable {
-          return const AgentToolResult.failure('ruleset_unavailable');
-        }
-      },
-      timeout: const Duration(seconds: 25),
-    ),
   ];
 
   for (final kind in AppWriteKind.values) {
@@ -531,16 +478,33 @@ AgentToolDispatcher bindAppAgentTools({
                   )
                   .toString();
               if (entry == null) {
-                await comments!.publish(
+                final String operationId = 'c${key.substring(0, 32)}';
+                final bool alreadyQueuedOrVisible =
+                    comments!.pendingIds.contains(operationId) ||
+                    comments.projection
+                        .forGame(game.slug, comments.pendingIds)
+                        .any((item) => item.id == operationId && !item.deleted);
+                if (alreadyQueuedOrVisible) {
+                  return (true, 'already_in_requested_state');
+                }
+                await comments.publish(
                   game: game.slug,
                   text: body!,
-                  operationId: 'c${key.substring(0, 32)}',
+                  operationId: operationId,
                   stillAllowed: canSave,
                 );
               } else {
                 final operationId =
                     '${key.substring(0, 8)}-${key.substring(8, 12)}-4${key.substring(13, 16)}-8${key.substring(17, 20)}-${key.substring(20, 32)}';
-                await comments!.delete(
+                final bool alreadyDeletedOrPending =
+                    comments!.pendingIds.contains(operationId) ||
+                    comments.projection
+                        .forGame(game.slug, comments.pendingIds)
+                        .any((item) => item.id == entry.id && item.deleted);
+                if (alreadyDeletedOrPending) {
+                  return (true, 'already_in_requested_state');
+                }
+                await comments.delete(
                   entry,
                   operationId: operationId,
                   stillAllowed: canSave,
@@ -569,24 +533,4 @@ AgentToolDispatcher bindAppAgentTools({
   }
 
   return AgentToolDispatcher(tools);
-}
-
-/// Keep the complete tool envelope within the AG-UI transport budget.
-AgentToolResult buildRuleEvidenceToolResult(
-  List<Map<String, Object?>> candidates,
-) {
-  final matches = <Map<String, Object?>>[];
-  final result = AgentToolResult.success(
-    'rule_evidence',
-    data: {'matches': matches},
-  );
-  for (final candidate in candidates) {
-    matches.add(candidate);
-    if (utf8.encode(jsonEncode(result.toJson())).length > 72 * 1024) {
-      matches.removeLast();
-    }
-  }
-  return matches.isEmpty
-      ? const AgentToolResult.failure('no_rule_evidence')
-      : result;
 }

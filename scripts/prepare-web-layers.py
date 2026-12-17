@@ -10,6 +10,13 @@ import shutil
 GROUPS = ("engine", "sync", "pdf", "fonts", "media", "app")
 GENERATED_ASSETS = {"AssetManifest.bin", "AssetManifest.bin.json", "AssetManifest.json",
                     "FontManifest.json", "NOTICES"}
+# Flutter tree-shakes icon fonts per Dart build; keep them in app/ so icon edits
+# do not invalidate the large static CJK font layer.
+TREE_SHAKEN_ICON_FONTS = {
+    "MaterialIcons-Regular.otf",
+    "MaterialIcons.otf",
+    "CupertinoIcons.ttf",
+}
 
 
 def group_for(path):
@@ -20,6 +27,8 @@ def group_for(path):
         return "sync"
     if parts[:3] == ("assets", "packages", "pdfrx"):
         return "pdf"
+    if path.name in TREE_SHAKEN_ICON_FONTS:
+        return "app"
     if path.suffix.lower() in {".ttf", ".otf", ".woff", ".woff2"} or "fonts" in parts:
         return "fonts"
     if ((parts[0] == "assets" and path.name not in GENERATED_ASSETS)

@@ -12,11 +12,12 @@ import '../../library/state/library_source_provider.dart';
 import '../../settings/services/preferences_service.dart';
 import '../models/ai_answer_mode.dart';
 import '../models/ai_conversation.dart';
+import '../models/ai_run.dart';
 import '../models/chat_message.dart';
 import '../services/ai_service.dart';
 import '../services/board_history_storage.dart';
+import '../services/citation_text_sanitizer.dart';
 import '../services/conversation_store.dart';
-import '../services/rule_evidence_client.dart';
 
 import 'ai_run_provider.dart';
 import 'assistant_domain.dart';
@@ -161,8 +162,8 @@ class Conversations extends AssistantDomain {
   }
 
   ConversationStore get conversationStore => _historyStorage.store;
-  AiAnswerMode _gameAnswerMode = AiAnswerMode.knowledgeOnly;
-  AiAnswerMode _globalAnswerMode = AiAnswerMode.knowledgeThenDirect;
+  AiAnswerMode _gameAnswerMode = AiAnswerMode.smartSupplement;
+  AiAnswerMode _globalAnswerMode = AiAnswerMode.smartSupplement;
   bool _globalUseCurrentGameKnowledge = false;
   Future<void> _conversationSaveQueue = Future<void>.value();
   bool _conversationSaveScheduled = false;
@@ -186,7 +187,7 @@ class Conversations extends AssistantDomain {
   AiAnswerMode get globalAnswerMode => _globalAnswerMode;
   bool get globalUseCurrentGameKnowledge =>
       (_globalUseCurrentGameKnowledge ||
-          _globalAnswerMode == AiAnswerMode.knowledgeOnly) &&
+          _globalAnswerMode != AiAnswerMode.smartSupplement) &&
       assistantKnowledgeAvailable;
   List<AiConversation> get conversations => _visibleConversations;
   UnmodifiableListView<ChatMessage> get messages =>
@@ -210,22 +211,18 @@ class Conversations extends AssistantDomain {
 
   AiAnswerMode chatAnswerMode({required bool useGlobalMode}) =>
       useGlobalMode && !assistantKnowledgeAvailable
-      ? AiAnswerMode.knowledgeThenDirect
+      ? AiAnswerMode.smartSupplement
       : useGlobalMode
       ? _globalAnswerMode
       : _gameAnswerMode;
 
   bool allowSmartSupplement({required bool useGlobalMode}) =>
       chatAnswerMode(useGlobalMode: useGlobalMode) ==
-      AiAnswerMode.knowledgeThenDirect;
+      AiAnswerMode.smartSupplement;
 
-  bool usesIndexedRulesForContext({required bool useGlobalMode}) =>
-      usesIndexedRuleEvidence(
-        gameId: (useGlobalMode ? selectedGame : assistantGame).id,
-        answerMode: chatAnswerMode(useGlobalMode: useGlobalMode),
-        useGlobalMode: useGlobalMode,
-        useCurrentGameKnowledge: globalUseCurrentGameKnowledge,
-      );
+  bool hasRuleContext({required bool useGlobalMode}) =>
+      assistantKnowledgeAvailable &&
+      (!useGlobalMode || globalUseCurrentGameKnowledge);
 
   /// Resolves legacy AI notifications that were persisted before activities
   /// carried a conversation target. New notifications already contain these
@@ -490,15 +487,21 @@ class Conversations extends AssistantDomain {
   Future<void> setAllowSmartSupplement(
     bool enabled, {
     required bool useGlobalMode,
+  }) => setAnswerMode(
+    enabled ? AiAnswerMode.smartSupplement : AiAnswerMode.libraryAll,
+    useGlobalMode: useGlobalMode,
+  );
+
+  Future<void> setAnswerMode(
+    AiAnswerMode next, {
+    required bool useGlobalMode,
   }) async {
     if (mutationsBlocked) return;
+    final enabled = next == AiAnswerMode.smartSupplement;
     if (!enabled && !assistantKnowledgeAvailable) {
       throw StateError('Knowledge sources unavailable');
     }
     final epoch = identityEpoch;
-    final AiAnswerMode next = enabled
-        ? AiAnswerMode.knowledgeThenDirect
-        : AiAnswerMode.knowledgeOnly;
     final previous = useGlobalMode ? _globalAnswerMode : _gameAnswerMode;
     final bindContext =
         useGlobalMode && !enabled && !_globalUseCurrentGameKnowledge;
@@ -527,12 +530,12 @@ class Conversations extends AssistantDomain {
     if (mutationsBlocked) return;
     if (enabled && !assistantKnowledgeAvailable) return;
     final loosenMode =
-        !enabled && _globalAnswerMode == AiAnswerMode.knowledgeOnly;
+        !enabled && _globalAnswerMode != AiAnswerMode.smartSupplement;
     if (_globalUseCurrentGameKnowledge == enabled && !loosenMode) return;
     final epoch = identityEpoch;
     if (loosenMode) {
       await scopePreferences.saveGlobalAnswerSettings(
-        AiAnswerMode.knowledgeThenDirect,
+        AiAnswerMode.smartSupplement,
         false,
       );
     } else {
@@ -540,7 +543,7 @@ class Conversations extends AssistantDomain {
     }
     if (epoch != identityEpoch) return;
     _globalUseCurrentGameKnowledge = enabled;
-    if (loosenMode) _globalAnswerMode = AiAnswerMode.knowledgeThenDirect;
+    if (loosenMode) _globalAnswerMode = AiAnswerMode.smartSupplement;
     publish();
   }
 
@@ -989,14 +992,18 @@ class Conversations extends AssistantDomain {
         _conversations.remove(id);
         runs.remove(id);
       }
+      bool normalizedInterrupted = false;
       for (final entry in changes.updated.entries) {
         final restored = _conversationFromStoredEntry(entry.key, entry.value);
         if (restored != null && !restored.isUnstarted) {
+          if (_normalizeInterruptedDrafts(restored)) {
+            normalizedInterrupted = true;
+          }
           _conversations[entry.key] = restored;
           runs.markStale(entry.key);
         }
       }
-      return false;
+      return normalizedInterrupted;
     }
     final conversations = changes.updated;
     // Unsent conversations exist only in memory. A refresh of this account
@@ -1004,16 +1011,19 @@ class Conversations extends AssistantDomain {
     _conversations.removeWhere(
       (_, conversation) => !reloading || !conversation.isDraft,
     );
-    bool removedLegacyGreetings = false;
+    bool needsResave = false;
     for (final MapEntry<String, dynamic> entry in conversations.entries) {
       final AiConversation? restored = _conversationFromStoredEntry(
         entry.key,
         entry.value,
       );
       if (restored?.discardLegacyBootstrapGreeting() == true) {
-        removedLegacyGreetings = true;
+        needsResave = true;
       }
       if (restored != null && !restored.isUnstarted) {
+        if (_normalizeInterruptedDrafts(restored)) {
+          needsResave = true;
+        }
         _conversations[entry.key] = restored;
       } else if (restored != null) {
         debugPrint(
@@ -1026,7 +1036,54 @@ class Conversations extends AssistantDomain {
       '[chat] restored conversations: ${_conversations.keys.join(', ')}',
     );
     runs.markStale();
-    return removedLegacyGreetings;
+    return needsResave;
+  }
+
+  /// Persisted `streaming` drafts restored after an app crash/restart must
+  /// never masquerade as completed answers. Convert inactive drafts to
+  /// `incomplete` with retry enabled while preserving partial fragments.
+  bool _normalizeInterruptedDrafts(AiConversation conversation) {
+    if (runs.isConversationRunning(conversation.id)) return false;
+    bool changed = false;
+    for (int i = 0; i < conversation.messages.length; i++) {
+      final ChatMessage message = conversation.messages[i];
+      if (message.role != ChatRole.assistant || !message.isStreaming) {
+        continue;
+      }
+      String? retryPrompt = message.retryPrompt?.trim();
+      if (retryPrompt == null || retryPrompt.isEmpty) {
+        for (int j = i - 1; j >= 0; j--) {
+          if (conversation.messages[j].role == ChatRole.user &&
+              conversation.messages[j].text.trim().isNotEmpty) {
+            retryPrompt = conversation.messages[j].text.trim();
+            break;
+          }
+        }
+      }
+      final String sanitizedPartial = sanitizeAssistantCitationText(
+        message.text,
+      ).trim();
+      final AiRunSummary? summary = message.runSummary;
+      final AiRunSummary? nextSummary = summary != null &&
+              summary.status == AiRunStatus.completed
+          ? summary.copyWith(status: AiRunStatus.incomplete)
+          : summary;
+      conversation.messages[i] = message.copyWith(
+        text: sanitizedPartial.isNotEmpty
+            ? sanitizedPartial
+            : copy.aiReplyIncomplete,
+        state: ChatMessageState.incomplete,
+        clearSource: true,
+        evidence: const [],
+        citations: const [],
+        canRetry: retryPrompt != null && retryPrompt.isNotEmpty,
+        retryPrompt: retryPrompt,
+        clearRetryPrompt: retryPrompt == null || retryPrompt.isEmpty,
+        runSummary: nextSummary,
+      );
+      changed = true;
+    }
+    return changed;
   }
 
   Future<void> _persistConversations({

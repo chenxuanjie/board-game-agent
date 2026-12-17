@@ -1341,7 +1341,7 @@ void main() {
       final reply = controller.history
           .messagesForContext(useGlobalMode: true)
           .last;
-      expect(reply.isFailed, isTrue);
+      expect(reply.isCancelled, isTrue);
       expect(reply.canRetry, isTrue);
       expect(reply.retryPrompt, '取消回归');
       expect(reply.source, isNull);

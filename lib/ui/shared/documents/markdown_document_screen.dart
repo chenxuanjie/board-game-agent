@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,9 +16,11 @@ class MarkdownDocumentScreen extends ConsumerWidget {
     required this.remotePath,
     required this.title,
     this.target,
+    this.verifiedBytes,
   });
 
   final String remotePath, title;
+  final List<int>? verifiedBytes;
   final DocumentHighlightTarget? target;
 
   @override
@@ -26,6 +29,7 @@ class MarkdownDocumentScreen extends ConsumerWidget {
     backgroundColor: AppPalette.of(context).pageBackground,
     body: MarkdownDocumentBody(
       remotePath: remotePath,
+      verifiedBytes: verifiedBytes,
       title: title,
       target: target,
       onBack: () => Navigator.of(context).maybePop(),
@@ -39,11 +43,13 @@ class MarkdownDocumentBody extends ConsumerStatefulWidget {
     required this.remotePath,
     required this.title,
     this.target,
+    this.verifiedBytes,
     this.onBack,
     this.inline = false,
   });
 
   final String remotePath, title;
+  final List<int>? verifiedBytes;
   final DocumentHighlightTarget? target;
   final VoidCallback? onBack;
   final bool inline;
@@ -81,9 +87,11 @@ class _MarkdownDocumentBodyState extends ConsumerState<MarkdownDocumentBody> {
   void _load() {
     _parsedText = null;
     _located = false;
-    _contentFuture = ref
-        .read(documentResolverProvider)
-        .loadMarkdownDocument(widget.remotePath);
+    _contentFuture = widget.verifiedBytes != null
+        ? Future.value(utf8.decode(widget.verifiedBytes!))
+        : ref
+              .read(documentResolverProvider)
+              .loadMarkdownDocument(widget.remotePath);
   }
 
   void _scrollToHighlight() {

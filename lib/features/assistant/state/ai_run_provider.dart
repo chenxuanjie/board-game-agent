@@ -19,10 +19,13 @@ import '../models/ai_model_policy.dart';
 import '../models/ai_run.dart';
 import '../models/board_game_ai_answer.dart';
 import '../models/chat_message.dart';
+import '../models/evidence_chunk.dart';
 import '../models/rule_citation.dart';
 import '../services/ai_error_presenter.dart';
 import '../services/ai_service.dart';
+import '../services/citation_text_sanitizer.dart';
 import 'assistant_domain.dart';
+import 'assistant_turn_diagnostics.dart';
 import 'conversations_provider.dart';
 import 'streaming_reply_provider.dart';
 import 'voice_provider.dart';
@@ -47,12 +50,16 @@ final aiRunControllerProvider = Provider<AiRunController>((ref) {
 });
 
 class AiRunController extends AssistantDomain {
-  AiRunController(super.ref, super.scope, super.services);
+  AiRunController(super.ref, super.scope, super.services)
+    : clock = ref.read(assistantClockProvider),
+      diagnostics = ref.read(assistantTurnDiagnosticsProvider);
   @override
   String get participantId => 'aiRunController';
 
   Conversations get history => ref.read(conversationListProvider);
   VoiceController get voice => ref.read(voiceControllerProvider);
+  final AssistantClock clock;
+  final AssistantTurnDiagnostics diagnostics;
   @override
   bool get isIdle => !_generationStates.values.any((state) => state.isSending);
   @override
@@ -93,6 +100,9 @@ class AiRunController extends AssistantDomain {
   void remove(String id) {
     _generationStates.remove(id);
     _runExpandedByContext.remove(id);
+    _runExpandedByMessage.removeWhere(
+      (String key, _) => key.startsWith('$id|'),
+    );
   }
 
   void markStale([String? id]) {
@@ -113,14 +123,24 @@ class AiRunController extends AssistantDomain {
 
   AiRunView snapshot(String id) {
     final generation = _generationForKey(id);
+    final String? msgId = generation.assistantMessageId;
     return (
       isSending: isConversationRunning(id),
+      isStopping: generation.isStopping,
       runId: generation.runId,
+      localTurnId: generation.localTurnId,
+      assistantMessageId: msgId,
+      attemptNumber: generation.attemptNumber,
       runStatus: generation.runStatus,
       events: generation.eventSnapshot,
-      runExpanded: _runExpandedByContext[id],
-      startedAt: generation.runStartedAt,
+      runExpanded: msgId != null
+          ? (_runExpandedByMessage[_messageExpandKey(id, msgId)] ??
+                _runExpandedByContext[id])
+          : _runExpandedByContext[id],
+      startedAt: generation.turnStartedAtUtc ?? generation.runStartedAt,
       completedAt: generation.runCompletedAt,
+      startedMonotonic: generation.turnStartedMonotonic,
+      frozenElapsed: generation.frozenElapsed,
     );
   }
 
@@ -147,8 +167,13 @@ class AiRunController extends AssistantDomain {
         ..eventIds.clear()
         ..cachedEvents = null
         ..runId = null
+        ..localTurnId = null
+        ..assistantMessageId = null
         ..contextKey = null
         ..runStartedAt = null
+        ..turnStartedAtUtc = null
+        ..turnStartedMonotonic = null
+        ..frozenElapsed = null
         ..runCompletedAt = null
         ..runStatus = null
         ..runResult = null
@@ -160,6 +185,11 @@ class AiRunController extends AssistantDomain {
       (key, _) =>
           !preserveActiveRuns || _generationStates[key]?.isSending != true,
     );
+    _runExpandedByMessage.removeWhere((key, _) {
+      final int sep = key.indexOf('|');
+      final String convId = sep > 0 ? key.substring(0, sep) : key;
+      return !preserveActiveRuns || _generationStates[convId]?.isSending != true;
+    });
     publish();
   }
 
@@ -169,9 +199,49 @@ class AiRunController extends AssistantDomain {
   final Map<String, _ChatGenerationState> _generationStates =
       <String, _ChatGenerationState>{};
   final Map<String, bool> _runExpandedByContext = <String, bool>{};
+  final Map<String, bool> _runExpandedByMessage = <String, bool>{};
+  static String _messageExpandKey(String conversationId, String messageId) =>
+      '$conversationId|$messageId';
+
+  void _setExpandedForMessage(
+    String conversationId,
+    String? messageId,
+    bool expanded,
+  ) {
+    _runExpandedByContext[conversationId] = expanded;
+    if (messageId != null && messageId.isNotEmpty) {
+      _runExpandedByMessage[_messageExpandKey(conversationId, messageId)] =
+          expanded;
+    }
+  }
+
+  bool? aiRunExpandedForMessage(String conversationId, String messageId) =>
+      _runExpandedByMessage[_messageExpandKey(conversationId, messageId)];
+
+  void setAiRunExpandedForMessage({
+    required String conversationId,
+    required String messageId,
+    required bool expanded,
+  }) {
+    if (mutationsBlocked) return;
+    final String key = _messageExpandKey(conversationId, messageId);
+    final bool isActiveMessage =
+        _generationStates[conversationId]?.assistantMessageId == messageId;
+    if (_runExpandedByMessage[key] == expanded &&
+        (!isActiveMessage || _runExpandedByContext[conversationId] == expanded)) {
+      return;
+    }
+    _runExpandedByMessage[key] = expanded;
+    if (isActiveMessage) {
+      _runExpandedByContext[conversationId] = expanded;
+    }
+    publish();
+  }
   bool get isSending => isSendingForContext(useGlobalMode: false);
   bool isSendingForContext({required bool useGlobalMode}) =>
       _generationStateForContext(useGlobalMode: useGlobalMode).isSending;
+  bool isStoppingForContext({required bool useGlobalMode}) =>
+      _generationStateForContext(useGlobalMode: useGlobalMode).isStopping;
   List<AiRunEvent> aiRunEventsForContext({required bool useGlobalMode}) =>
       _generationStateForContext(useGlobalMode: useGlobalMode).eventSnapshot;
   String? aiRunIdForContext({required bool useGlobalMode}) =>
@@ -195,8 +265,14 @@ class AiRunController extends AssistantDomain {
     final String key = history.conversationKeyForContext(
       useGlobalMode: useGlobalMode,
     );
-    if (_runExpandedByContext[key] == expanded) return;
-    _runExpandedByContext[key] = expanded;
+    final String? activeMsgId = _generationStates[key]?.assistantMessageId;
+    final bool unchanged =
+        _runExpandedByContext[key] == expanded &&
+        (activeMsgId == null ||
+            _runExpandedByMessage[_messageExpandKey(key, activeMsgId)] ==
+                expanded);
+    if (unchanged) return;
+    _setExpandedForMessage(key, activeMsgId, expanded);
     publish();
   }
 
@@ -220,6 +296,8 @@ class AiRunController extends AssistantDomain {
       if (checkpoint != null && checkpoint.events.isNotEmpty) {
         generation
           ..runId = checkpoint.runId
+          ..assistantMessageId = checkpoint.assistantMessageId
+          ..attemptNumber = checkpoint.attemptNumber ?? 1
           ..runEvents.clear()
           ..runEvents.addAll(checkpoint.events)
           ..eventIds.clear()
@@ -228,6 +306,14 @@ class AiRunController extends AssistantDomain {
           )
           ..cachedEvents = null
           ..runStartedAt = checkpoint.startedAt
+          ..turnStartedAtUtc = checkpoint.startedAt
+          ..turnStartedMonotonic = null
+          ..frozenElapsed =
+              (checkpoint.startedAt != null &&
+                  checkpoint.completedAt != null &&
+                  !checkpoint.completedAt!.isBefore(checkpoint.startedAt!))
+              ? checkpoint.completedAt!.difference(checkpoint.startedAt!)
+              : null
           ..runCompletedAt = checkpoint.completedAt
           ..runStatus = checkpoint.status
           ..syntheticRun = false;
@@ -269,10 +355,29 @@ class AiRunController extends AssistantDomain {
       _generationStates[conversationId]?.isSending == true;
 
   Future<void> stopGenerating({bool useGlobalMode = false}) async {
-    final _ChatGenerationState generation = _generationStateForContext(
+    final String conversationId = history.conversationKeyForContext(
       useGlobalMode: useGlobalMode,
     );
+    final _ChatGenerationState generation = _generationForKey(conversationId);
+    // If generation is already finished (e.g., terminal answer committed),
+    // stopping must only stop secondary tasks such as TTS playback and never
+    // alter the committed reply.
+    if (!generation.isSending) {
+      if (conversationId == history.selectedConversationId) {
+        voice.stopConversationVoice();
+      }
+      return;
+    }
+    if (generation.wasStopped || generation.terminalCommitted) return;
     generation.stop(_StopReason.user);
+    final String? turnId = generation.localTurnId;
+    if (turnId != null) {
+      diagnostics.recordStopped(turnId);
+    }
+    if (!closed) {
+      ref.invalidate(_runActivityProvider(conversationId));
+      publish();
+    }
   }
 
   Future<void> clearConversation() async {
@@ -402,6 +507,7 @@ class AiRunController extends AssistantDomain {
     int? retryStart;
     int? retryEnd;
     String? retryMessageId;
+    int? retriedPreviousAttempt;
     if (retryTargetId != null) {
       final index = messages.indexWhere((m) => m.id == retryTargetId);
       if (index < 0 ||
@@ -409,6 +515,7 @@ class AiRunController extends AssistantDomain {
           messages[index].retryPrompt?.trim() != trimmed) {
         return false;
       }
+      retriedPreviousAttempt = messages[index].runSummary?.attemptNumber;
       retryStart = index;
       retryEnd = index + 1;
       if (index > 0 &&
@@ -437,6 +544,11 @@ class AiRunController extends AssistantDomain {
       return false;
     }
 
+    // Stop any previous reply's TTS immediately when starting a new turn.
+    if (conversationId == history.selectedConversationId) {
+      voice.stopConversationVoice();
+    }
+
     if (retryStart != null) messages.removeRange(retryStart, retryEnd!);
     final firstSubmission = !messages.any((item) => item.role == ChatRole.user);
     messages.add(userMessage);
@@ -450,13 +562,22 @@ class AiRunController extends AssistantDomain {
     final int contextEpoch = generation.contextEpoch;
     final finished = Completer<void>();
     generation.finished = finished;
+    final String localTurnId = const Uuid().v4();
+    final String draftId = '${const Uuid().v4()}-assistant';
+    final int attemptNumber = retryTargetId == null
+        ? 1
+        : (retriedPreviousAttempt ?? generation.attemptNumber) + 1;
     generation
       ..useGlobalMode = useGlobalMode
       ..requestConfig = requestConfig
       ..contextKey = conversationId
       ..userMessageId = userMessage.id;
-    _startRunPresentation(generation);
-    final String draftId = '${const Uuid().v4()}-assistant';
+    _startRunPresentation(
+      generation,
+      localTurnId: localTurnId,
+      assistantMessageId: draftId,
+      attemptNumber: attemptNumber,
+    );
     final ChatMessage draftMessage = ChatMessage(
       id: draftId,
       role: ChatRole.assistant,
@@ -468,16 +589,18 @@ class AiRunController extends AssistantDomain {
     _publishMessages();
     final StreamTextBatcher deltaBatcher = StreamTextBatcher((String delta) {
       if (switching ||
+          generation.terminalCommitted ||
           generation.operationToken != operationToken ||
           generation.contextEpoch != contextEpoch) {
         return;
       }
       final ChatMessage? current = _messageById(messages, draftId);
       if (current == null) return;
-      _replaceMessage(
-        messages,
-        current.copyWith(text: '${current.text}$delta'),
-      );
+      final String updatedText = '${current.text}$delta';
+      if (updatedText.trim().isNotEmpty) {
+        diagnostics.recordFirstVisibleText(localTurnId);
+      }
+      _replaceMessage(messages, current.copyWith(text: updatedText));
       final provider = streamingReplyProvider(conversationId);
       if (!closed && ref.exists(provider)) {
         ref.read(provider.notifier).replace(_messageById(messages, draftId)!);
@@ -490,23 +613,36 @@ class AiRunController extends AssistantDomain {
 
     BoardGameAiAnswer? finalAnswer;
     bool promptCommitted = false;
+    ({String text, String messageId, String conversationId, String turnId})?
+        pendingAutoSpeak;
     final replyCopy = copy;
     void finishStoppedReply() {
-      _finishRunPresentation(generation, AiRunStatus.cancelled);
+      if (generation.terminalCommitted) return;
+      generation.terminalCommitted = true;
+      final AiRunStatus stoppedStatus = generation.isStopping
+          ? AiRunStatus.cancelled
+          : AiRunStatus.incomplete;
+      final AiRunSummary? summary = _buildRunSummary(generation, stoppedStatus);
       final draft = _messageById(messages, draftId);
-      if (draft == null) return;
-      final reply = generation.stoppedReply(
-        draft,
-        promptCommitted: promptCommitted,
-        prompt: trimmed,
-        copy: replyCopy,
-        answer: finalAnswer,
-      );
-      if (reply == null) {
-        messages.removeWhere((item) => item.id == draftId);
-      } else {
-        _replaceMessage(messages, reply);
+      if (draft != null) {
+        final reply = generation.stoppedReply(
+          draft,
+          promptCommitted: promptCommitted,
+          prompt: trimmed,
+          copy: replyCopy,
+          runSummary: summary,
+        );
+        if (reply == null) {
+          messages.removeWhere((item) => item.id == draftId);
+        } else {
+          _replaceMessage(messages, reply);
+          final provider = streamingReplyProvider(conversationId);
+          if (!closed && ref.exists(provider)) {
+            ref.read(provider.notifier).replace(reply);
+          }
+        }
       }
+      _finishRunPresentation(generation, stoppedStatus);
     }
 
     try {
@@ -531,6 +667,7 @@ class AiRunController extends AssistantDomain {
 
       BoardGameAiStreamEvent? terminalEvent;
       AiRunResult? terminalRunResult;
+      bool recoveredAnswerReceived = false;
       await for (final BoardGameAiStreamEvent event in _abortableAiStream(
         services.ai.streamReply(
           prompt: trimmed,
@@ -553,10 +690,13 @@ class AiRunController extends AssistantDomain {
       )) {
         if (switching ||
             generation.wasStopped ||
+            generation.terminalCommitted ||
             generation.operationToken != operationToken ||
             generation.contextEpoch != contextEpoch) {
           break;
         }
+        // Ignore any late/duplicate frames arriving after a recovered answer.
+        if (recoveredAnswerReceived) continue;
         if (event.runEvent != null) {
           _recordRunEvent(generation, event.runEvent!);
         } else {
@@ -567,6 +707,30 @@ class AiRunController extends AssistantDomain {
         }
         if (event.runResult != null) {
           terminalRunResult = event.runResult;
+        }
+        if (event.replaceDraft && event.answer != null) {
+          // Full recovered text replaces any accumulated partial draft rather
+          // than appending to it.
+          recoveredAnswerReceived = true;
+          deltaBatcher.discard();
+          finalAnswer = event.answer;
+          final String recoveredText = sanitizeAssistantCitationText(
+            event.answer!.text,
+          ).trim();
+          final ChatMessage? current = _messageById(messages, draftId);
+          if (current != null && recoveredText.isNotEmpty) {
+            diagnostics.recordFirstVisibleText(localTurnId);
+            final ChatMessage replacedDraft = current.copyWith(
+              text: recoveredText,
+            );
+            _replaceMessage(messages, replacedDraft);
+            final provider = streamingReplyProvider(conversationId);
+            if (!closed && ref.exists(provider)) {
+              ref.read(provider.notifier).replace(replacedDraft);
+            }
+          }
+          _completeSyntheticAnswerStage(generation);
+          continue;
         }
         if (event.delta.isNotEmpty) {
           // Coalesce text updates independently of the application shell.
@@ -580,6 +744,7 @@ class AiRunController extends AssistantDomain {
         }
         if (event.answer != null) {
           deltaBatcher.flush();
+          if (generation.wasStopped || generation.terminalCommitted) break;
           finalAnswer = event.answer;
           _completeSyntheticAnswerStage(generation);
         }
@@ -594,45 +759,127 @@ class AiRunController extends AssistantDomain {
       deltaBatcher.flush();
       final ChatMessage? currentDraft = _messageById(messages, draftId);
       if (generation.wasStopped) {
+        diagnostics.recordTerminalArrived(
+          localTurnId,
+          status: generation.isStopping ? 'cancelled' : 'incomplete',
+          bodyLength: (currentDraft?.text.trim().length ?? 0),
+          errorCategory: generation.isStopping
+              ? 'user_cancelled'
+              : 'lifecycle_interrupted',
+        );
         finishStoppedReply();
+        diagnostics.recordMessageReplaced(
+          localTurnId,
+          bodyLength: (_messageById(messages, draftId)?.text.trim().length ?? 0),
+        );
         history.trimConversationMessages(messages);
         history.queueConversationSave(conversationId: conversationId);
-      } else if (finalAnswer != null) {
-        _finishRunPresentation(generation, AiRunStatus.completed);
+      } else if (finalAnswer != null && !generation.terminalCommitted) {
+        generation.terminalCommitted = true;
         final BoardGameAiAnswer answer = finalAnswer;
-        final ChatMessage nextMessage = (currentDraft ?? draftMessage).copyWith(
-          text: answer.text,
-          source: answer.source,
-          evidence: answer.evidence,
-          citations: answer.citations,
-          state: ChatMessageState.complete,
-          canRetry: false,
-          retryPrompt: null,
-        );
-        _replaceMessage(messages, nextMessage);
-        history.trimConversationMessages(messages);
-        history.queueConversationSave(conversationId: conversationId);
-        activityLog.record(
-          kind: AppActivityKind.aiCompleted,
-          title: copy.activityAiCompletedTitle,
-          message: copy.activityAiCompletedMessage(game.title),
-          conversationId: conversationId,
-          messageId: draftId,
-        );
+        final String cleanBody = sanitizeAssistantCitationText(
+          answer.text,
+        ).trim();
+        if (cleanBody.isEmpty) {
+          // Guard against Screenshot-2: never show green completion when the
+          // committed body is missing or empty after protocol cleanup.
+          diagnostics.recordTerminalArrived(
+            localTurnId,
+            status: 'incomplete',
+            bodyLength: 0,
+            errorCategory: 'empty_body',
+          );
+          final AiRunSummary? summary = _buildRunSummary(
+            generation,
+            AiRunStatus.incomplete,
+          );
+          final String notice = copy.localized(
+            '未收到完整回答，请重试。',
+            'Did not receive a complete answer. Try again.',
+          );
+          final ChatMessage incompleteMessage =
+              (currentDraft ?? draftMessage).copyWith(
+                text: notice,
+                state: ChatMessageState.incomplete,
+                clearSource: true,
+                evidence: const <EvidenceChunk>[],
+                citations: const <RuleCitation>[],
+                canRetry: true,
+                retryPrompt: trimmed,
+                runSummary: summary,
+              );
+          _replaceMessage(messages, incompleteMessage);
+          final provider = streamingReplyProvider(conversationId);
+          if (!closed && ref.exists(provider)) {
+            ref.read(provider.notifier).replace(incompleteMessage);
+          }
+          diagnostics.recordMessageReplaced(localTurnId, bodyLength: 0);
+          _finishRunPresentation(generation, AiRunStatus.incomplete);
+          history.trimConversationMessages(messages);
+          history.queueConversationSave(conversationId: conversationId);
+        } else {
+          diagnostics.recordTerminalArrived(
+            localTurnId,
+            status: 'completed',
+            bodyLength: cleanBody.length,
+          );
+          final AiRunSummary? summary = _buildRunSummary(
+            generation,
+            AiRunStatus.completed,
+            verifiedCitationCount: answer.citations.length,
+          );
+          final ChatMessage nextMessage = (currentDraft ?? draftMessage)
+              .copyWith(
+                text: cleanBody,
+                source: answer.source,
+                evidence: answer.evidence,
+                citations: answer.citations,
+                state: ChatMessageState.complete,
+                canRetry: false,
+                clearRetryPrompt: true,
+                runSummary: summary,
+              );
+          // Commit final message body, citations, and frozen summary BEFORE
+          // marking the run completed so no frame can display "Duration 41s"
+          // while the body is still missing.
+          _replaceMessage(messages, nextMessage);
+          final provider = streamingReplyProvider(conversationId);
+          if (!closed && ref.exists(provider)) {
+            ref.read(provider.notifier).replace(nextMessage);
+          }
+          diagnostics.recordMessageReplaced(
+            localTurnId,
+            bodyLength: cleanBody.length,
+          );
+          _finishRunPresentation(generation, AiRunStatus.completed);
+          history.trimConversationMessages(messages);
+          history.queueConversationSave(conversationId: conversationId);
+          activityLog.record(
+            kind: AppActivityKind.aiCompleted,
+            title: copy.activityAiCompletedTitle,
+            message: copy.activityAiCompletedMessage(game.title),
+            conversationId: conversationId,
+            messageId: draftId,
+          );
 
-        // TTS can hold the request open for the full playback duration.
-        // Publish the final text and citations before handing it to speech.
-        if (!closed &&
-            voice.voiceReplyEnabled &&
-            history.selectedConversationId == conversationId) {
-          history.publish();
-          await voice.speakReply(answer.text, draftId, conversationId);
+          // Stage auto-speech to fire AFTER the send lock is released in
+          // finally so TTS playback never blocks the next prompt or inflates
+          // generation elapsed time.
+          if (!closed &&
+              voice.voiceReplyEnabled &&
+              history.selectedConversationId == conversationId) {
+            pendingAutoSpeak = (
+              text: cleanBody,
+              messageId: draftId,
+              conversationId: conversationId,
+              turnId: localTurnId,
+            );
+          }
         }
-      } else if (terminalEvent != null) {
-        _finishRunPresentation(
-          generation,
-          _runStatusFromEvent(terminalEvent.runEvent) ?? AiRunStatus.failed,
-        );
+      } else if (terminalEvent != null && !generation.terminalCommitted) {
+        generation.terminalCommitted = true;
+        final AiRunStatus terminalStatus =
+            _runStatusFromEvent(terminalEvent.runEvent) ?? AiRunStatus.failed;
         final AiRunEvent? runEvent = terminalEvent.runEvent;
         debugPrint(
           '[chat] stream ended without answer type=${runEvent?.type.name} '
@@ -640,7 +887,19 @@ class AiRunController extends AssistantDomain {
           'message=${terminalEvent.errorMessage ?? runEvent?.errorMessage}',
         );
         final ChatMessage? draft = _messageById(messages, draftId);
-        final String partialText = draft?.text.trim() ?? '';
+        final String partialText = sanitizeAssistantCitationText(
+          draft?.text ?? '',
+        ).trim();
+        diagnostics.recordTerminalArrived(
+          localTurnId,
+          status: terminalStatus.name,
+          bodyLength: partialText.length,
+          errorCategory: runEvent?.errorCode ?? terminalStatus.name,
+        );
+        final AiRunSummary? summary = _buildRunSummary(
+          generation,
+          terminalStatus,
+        );
         final String terminalNotice = switch (runEvent?.type) {
           AiRunEventType.incomplete => copy.aiReplyIncomplete,
           AiRunEventType.cancelled => copy.aiReplyIncomplete,
@@ -662,16 +921,32 @@ class AiRunController extends AssistantDomain {
         );
         final String text = partialText.isEmpty
             ? failureNotice
-            : '${draft!.text}\n\n$failureNotice';
-        _replaceMessage(
-          messages,
-          (draft ?? draftMessage).copyWith(
-            text: text,
-            state: ChatMessageState.failed,
-            canRetry: true,
-            retryPrompt: trimmed,
-          ),
+            : '$partialText\n\n$failureNotice';
+        final ChatMessageState messageState = switch (terminalStatus) {
+          AiRunStatus.cancelled => ChatMessageState.cancelled,
+          AiRunStatus.incomplete => ChatMessageState.incomplete,
+          _ => ChatMessageState.failed,
+        };
+        final ChatMessage failedMessage = (draft ?? draftMessage).copyWith(
+          text: text,
+          state: messageState,
+          clearSource: true,
+          evidence: const <EvidenceChunk>[],
+          citations: const <RuleCitation>[],
+          canRetry: true,
+          retryPrompt: trimmed,
+          runSummary: summary,
         );
+        _replaceMessage(messages, failedMessage);
+        final provider = streamingReplyProvider(conversationId);
+        if (!closed && ref.exists(provider)) {
+          ref.read(provider.notifier).replace(failedMessage);
+        }
+        diagnostics.recordMessageReplaced(
+          localTurnId,
+          bodyLength: text.length,
+        );
+        _finishRunPresentation(generation, terminalStatus);
         activityLog.record(
           kind: AppActivityKind.aiFailed,
           title: copy.activityAiFailedTitle,
@@ -681,7 +956,13 @@ class AiRunController extends AssistantDomain {
         );
         history.trimConversationMessages(messages);
         history.queueConversationSave(conversationId: conversationId);
-      } else {
+      } else if (!generation.terminalCommitted) {
+        diagnostics.recordTerminalArrived(
+          localTurnId,
+          status: 'incomplete',
+          bodyLength: 0,
+          errorCategory: 'stream_ended_without_answer',
+        );
         _finishRunPresentation(generation, AiRunStatus.incomplete);
         throw StateError('The AI stream ended without an answer.');
       }
@@ -695,11 +976,35 @@ class AiRunController extends AssistantDomain {
         return true;
       }
       if (generation.wasStopped) {
+        diagnostics.recordTerminalArrived(
+          localTurnId,
+          status: generation.isStopping ? 'cancelled' : 'incomplete',
+          bodyLength: (_messageById(messages, draftId)?.text.trim().length ?? 0),
+          errorCategory: generation.isStopping
+              ? 'user_cancelled'
+              : 'lifecycle_interrupted',
+        );
         finishStoppedReply();
-      } else {
-        _finishRunPresentation(generation, AiRunStatus.failed);
+        diagnostics.recordMessageReplaced(
+          localTurnId,
+          bodyLength: (_messageById(messages, draftId)?.text.trim().length ?? 0),
+        );
+      } else if (!generation.terminalCommitted) {
+        generation.terminalCommitted = true;
         final ChatMessage? currentDraft = _messageById(messages, draftId);
-        final String partialText = currentDraft?.text.trim() ?? '';
+        final String partialText = sanitizeAssistantCitationText(
+          currentDraft?.text ?? '',
+        ).trim();
+        diagnostics.recordTerminalArrived(
+          localTurnId,
+          status: 'failed',
+          bodyLength: partialText.length,
+          errorCategory: error.runtimeType.toString(),
+        );
+        final AiRunSummary? summary = _buildRunSummary(
+          generation,
+          AiRunStatus.failed,
+        );
         final String failureNotice = _failureNotice(
           promptCommitted ? copy.aiReplyFailed : copy.aiPromptNotSaved,
           reason: promptCommitted
@@ -713,16 +1018,28 @@ class AiRunController extends AssistantDomain {
         );
         final String text = partialText.isEmpty
             ? failureNotice
-            : '${currentDraft!.text}\n\n$failureNotice';
-        _replaceMessage(
-          messages,
-          (currentDraft ?? draftMessage).copyWith(
-            text: text,
-            state: ChatMessageState.failed,
-            canRetry: true,
-            retryPrompt: trimmed,
-          ),
+            : '$partialText\n\n$failureNotice';
+        final ChatMessage failedMessage =
+            (currentDraft ?? draftMessage).copyWith(
+              text: text,
+              state: ChatMessageState.failed,
+              clearSource: true,
+              evidence: const <EvidenceChunk>[],
+              citations: const <RuleCitation>[],
+              canRetry: true,
+              retryPrompt: trimmed,
+              runSummary: summary,
+            );
+        _replaceMessage(messages, failedMessage);
+        final provider = streamingReplyProvider(conversationId);
+        if (!closed && ref.exists(provider)) {
+          ref.read(provider.notifier).replace(failedMessage);
+        }
+        diagnostics.recordMessageReplaced(
+          localTurnId,
+          bodyLength: text.length,
         );
+        _finishRunPresentation(generation, AiRunStatus.failed);
         activityLog.record(
           kind: AppActivityKind.aiFailed,
           title: copy.activityAiFailedTitle,
@@ -736,11 +1053,32 @@ class AiRunController extends AssistantDomain {
       history.trimConversationMessages(messages);
       history.queueConversationSave(conversationId: conversationId);
     } finally {
-      deltaBatcher.dispose();
+      deltaBatcher.discard();
       if (!finished.isCompleted) finished.complete();
       if (generation.operationToken == operationToken) {
+        // Release the send lock and publish final UI FIRST, then start
+        // independent auto-speech so TTS never blocks the next prompt.
         generation.endRequest();
         _publishMessages();
+        if (!closed) {
+          diagnostics.recordListPublished(localTurnId);
+        }
+        final autoSpeak = pendingAutoSpeak;
+        if (autoSpeak != null &&
+            !closed &&
+            !switching &&
+            voice.voiceReplyEnabled &&
+            history.selectedConversationId == autoSpeak.conversationId &&
+            !generation.isSending) {
+          diagnostics.recordSpeechStarted(autoSpeak.turnId);
+          unawaited(
+            voice.speakReply(
+              autoSpeak.text,
+              autoSpeak.messageId,
+              autoSpeak.conversationId,
+            ),
+          );
+        }
       }
     }
     return true;
@@ -833,12 +1171,18 @@ Stream<BoardGameAiStreamEvent> _abortableAiStream(
 
 typedef AiRunView = ({
   bool isSending,
+  bool isStopping,
   String? runId,
+  String? localTurnId,
+  String? assistantMessageId,
+  int attemptNumber,
   AiRunStatus? runStatus,
   List<AiRunEvent> events,
   bool? runExpanded,
   DateTime? startedAt,
   DateTime? completedAt,
+  Duration? startedMonotonic,
+  Duration? frozenElapsed,
 });
 // The run owns its event log. Invalidate a leaf signal so only active
 // projections refresh, without a dependency back to their controller.

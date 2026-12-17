@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/state/workspace_lifecycle.dart';
+import '../../features/assistant/services/citation_text_sanitizer.dart';
 import '../../features/assistant/state/ai_run_provider.dart';
+import '../../features/assistant/state/assistant_turn_diagnostics.dart';
 import '../../features/assistant/state/conversations_provider.dart';
 import '../../features/assistant/state/voice_provider.dart';
 import '../../features/games/state/catalog_provider.dart';
@@ -109,7 +111,7 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
     final double headerInset = topSafeInset + 78;
     final showRuleSearchNotice = ref
         .read(conversationListProvider)
-        .usesIndexedRulesForContext(useGlobalMode: useGlobalMode);
+        .hasRuleContext(useGlobalMode: useGlobalMode);
     final String? scopedGameTitle =
         !useGlobalMode && ref.read(catalogSnapshotProvider).isNotEmpty
         ? ref
@@ -132,11 +134,12 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
                   ref.read(catalogSnapshotProvider).isNotEmpty
               ? ref.read(selectedGameProvider).title
               : copy.conversationGeneral)
-        : ref
-              .read(conversationListProvider)
-              .allowSmartSupplement(useGlobalMode: false)
-        ? copy.smartSupplementLabel
-        : copy.knowledgeOnlyLabel;
+        : copy.modeLabel(
+            ref
+                .read(conversationListProvider)
+                .chatAnswerMode(useGlobalMode: useGlobalMode)
+                .code,
+          );
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final Widget conversationsTrigger = AssistantHeaderPressFeedback(
       child: IconButton(
@@ -403,7 +406,7 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
           : 'game:${ref.read(conversationListProvider).assistantGame.id}');
 
   Future<void> _copyAssistantAnswer(String text) async {
-    final String value = text.trim();
+    final String value = sanitizeAssistantCitationText(text).trim();
     if (value.isEmpty) {
       return;
     }
@@ -511,10 +514,14 @@ class _MessageList extends ConsumerWidget {
     ref.watch(voiceControllerProvider);
 
     final copy = ref.read(appSettingsProvider.notifier).copy;
+    final runController = ref.read(aiRunControllerProvider);
+    final clock = ref.read(assistantClockProvider);
     final runEvents = run.events;
-    final bool showRun = runEvents.isNotEmpty || run.isSending;
-    final int lastAssistantIndex = messages.lastIndexWhere(
-      (ChatMessage message) => message.role == ChatRole.assistant,
+    final bool showRun =
+        run.isSending || runEvents.isNotEmpty || run.runStatus != null;
+    final bool showTrailingRun = shouldShowTrailingRunActivity(
+      messages: messages,
+      run: run,
     );
     return AssistantConversationTransition(
       positioning: scrollFollow.isPositioning,
@@ -550,13 +557,21 @@ class _MessageList extends ConsumerWidget {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         controller: scrollController,
         padding: EdgeInsets.fromLTRB(18, headerInset + 4, 18, 16),
-        itemCount:
-            messages.length + (showRun && lastAssistantIndex < 0 ? 1 : 0),
+        itemCount: messages.length + (showTrailingRun ? 1 : 0),
         itemBuilder: (context, index) {
           if (index == messages.length) {
             return AiRunActivity(
               events: runEvents,
               isRunning: run.isSending,
+              isStopping: run.isStopping,
+              runStatus: run.runStatus,
+              localTurnId: run.localTurnId,
+              startedAt: run.startedAt,
+              completedAt: run.completedAt,
+              startedMonotonic: run.startedMonotonic,
+              frozenElapsed: run.frozenElapsed,
+              hasVisibleBody: false,
+              clock: clock,
               palette: AppPalette.of(context),
               copy: copy,
               contextKey: runContextKey,
@@ -565,24 +580,33 @@ class _MessageList extends ConsumerWidget {
             );
           }
           final message = messages[index];
+          final Widget? activity = buildMessageRunActivity(
+            messages: messages,
+            index: index,
+            conversationId: runContextKey,
+            run: run,
+            palette: AppPalette.of(context),
+            copy: copy,
+            clock: clock,
+            expandedForMessage: (String messageId) => runController
+                .aiRunExpandedForMessage(runContextKey, messageId),
+            onExpandedForMessage: (String messageId, bool expanded) =>
+                runController.setAiRunExpandedForMessage(
+                  conversationId: runContextKey,
+                  messageId: messageId,
+                  expanded: expanded,
+                ),
+            onRetry: message.canRetry ? () => onRetry(message) : null,
+          );
           return Column(
             key: ValueKey('$runContextKey:${message.id}'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (showRun && index == lastAssistantIndex)
-                AiRunActivity(
-                  events: runEvents,
-                  isRunning: run.isSending,
-                  palette: AppPalette.of(context),
-                  copy: copy,
-                  contextKey: runContextKey,
-                  initialExpanded: run.runExpanded,
-                  onExpandedChanged: onRunExpandedChanged,
-                ),
+              ?activity,
               assistantMessageRow(
                 conversationId: runContextKey,
                 message: message,
-                showRun: showRun,
+                showRun: activity != null || showRun,
                 builder: (message) => AssistantMessageEntrance(
                   key: ValueKey('$runContextKey:${message.id}'),
                   animate: animateMessage(message.id),

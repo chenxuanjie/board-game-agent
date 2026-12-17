@@ -100,7 +100,7 @@ pwsh -NoProfile -File $entry docker -Project C:/Study/MyCode/MyProject/board-gam
 
 ## 构建缓存与更新流量
 
-云端构建在 Actions 宿主机利用 `subosito/flutter-action` 的缓存完成依赖解析与 Flutter Web 编译；`Dockerfile` 只负责把已编好的 `build/web` 经 `scripts/prepare-web-layers.py` 分成引擎、PowerSync、PDF、字体、图片和业务代码六组并装入 `nginx:1.28-alpine`。生成清单进入业务代码组，每组统一时间戳与权限后通过 `COPY --link` 形成独立镜像层，且直接拒绝 `.pdf` 或游戏 `docs/` 文件进入 Web 镜像。运行镜像不包含 SDK、分组清单或编译缓存。当前 Nginx/Python 基础镜像固定 digest。
+云端构建在 Actions 宿主机利用 `subosito/flutter-action` 的缓存完成依赖解析与 Flutter Web 编译；`Dockerfile` 只负责把已编好的 `build/web` 经 `scripts/prepare-web-layers.py` 分成引擎、PowerSync、PDF、字体、图片和业务代码六组并装入 `nginx:1.28-alpine`。生成清单及 Flutter 编译期自动裁剪的图标字体（`MaterialIcons-Regular.otf`、`CupertinoIcons.ttf` 等）进入业务代码组，避免图标变更连带失效大型中文字体层；每组统一时间戳与权限后通过 `COPY --link` 形成独立镜像层，且直接拒绝 `.pdf` 或游戏 `docs/` 文件进入 Web 镜像。运行镜像不包含 SDK、分组清单或编译缓存。当前 Nginx/Python 基础镜像固定 digest。
 
 Nginx 使用构建时生成的 SHA-256 ETag 映射，支持强/弱 ETag、列表及通配符重验证；映射独立存放在站点目录之外。静态资源不使用统一时间戳推导的旧 ETag 或 If-Modified-Since 判断，避免同大小内容更新仍命中旧缓存。API 的 ETag、Range、SSE 和 WebSocket 转发保持原契约。构建步骤只复制 Flutter 编译所需输入，运行配置或资源分层脚本变化不应单独触发 Flutter 重编译。
 

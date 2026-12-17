@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/state/workspace_lifecycle.dart';
 import '../models/assistant_mode.dart';
 import '../models/chat_message.dart';
+import '../services/citation_text_sanitizer.dart';
 import '../services/realtime_voice_service.dart';
 
 import 'ai_run_provider.dart';
@@ -127,17 +128,44 @@ class VoiceController extends AssistantDomain {
     String messageId,
     String conversationId,
   ) async {
-    if (_voiceReplyEnabled &&
-        conversationId ==
-            ref.read(conversationListProvider).selectedConversationId) {
-      await _trackVoiceOperation(
-        () => _speakMessageNow(
-          text,
-          messageId: messageId,
-          autoConversationId: conversationId,
-        ),
-      );
+    if (closed ||
+        mutationsBlocked ||
+        !voiceReplyAvailable ||
+        !_voiceReplyEnabled) {
+      return;
     }
+    if (conversationId !=
+        ref.read(conversationListProvider).selectedConversationId) {
+      return;
+    }
+    if (!_isCompletedMessageInConversation(conversationId, messageId)) {
+      return;
+    }
+    if (ref.read(aiRunControllerProvider).isConversationRunning(conversationId)) {
+      return;
+    }
+    await _trackVoiceOperation(
+      () => _speakMessageNow(
+        text,
+        messageId: messageId,
+        autoConversationId: conversationId,
+      ),
+    );
+  }
+
+  bool _isCompletedMessageInConversation(
+    String conversationId,
+    String messageId,
+  ) {
+    final conversation = ref.read(conversationListProvider).records[conversationId];
+    if (conversation == null) return false;
+    for (final ChatMessage message in conversation.messages) {
+      if (message.id == messageId) {
+        return message.role == ChatRole.assistant &&
+            message.state == ChatMessageState.complete;
+      }
+    }
+    return false;
   }
 
   Future<void> _trackVoiceOperation(Future<void> Function() action) {
@@ -229,6 +257,8 @@ class VoiceController extends AssistantDomain {
     String? autoConversationId,
   }) async {
     if (!voiceReplyAvailable) return;
+    final String cleanText = sanitizeAssistantCitationText(text).trim();
+    if (cleanText.isEmpty) return;
     final epoch = identityEpoch;
     final token = ++_playbackToken;
     _playingVoice = true;
@@ -246,17 +276,26 @@ class VoiceController extends AssistantDomain {
           (!_voiceReplyEnabled ||
               autoConversationId !=
                   ref.read(conversationListProvider).selectedConversationId ||
-              !ref
+              ref
                   .read(aiRunControllerProvider)
-                  .isConversationRunning(autoConversationId))) {
+                  .isConversationRunning(autoConversationId) ||
+              (messageId != null &&
+                  !_isCompletedMessageInConversation(
+                    autoConversationId,
+                    messageId,
+                  )))) {
         return;
       }
-      await services.tts.speak(text);
+      await services.tts.speak(cleanText);
+    } catch (error) {
+      // TTS failures or unavailability must only affect playback UI and never
+      // turn an already-completed message into a failure or block sending.
+      debugPrint('[voice] tts playback failed: ${error.runtimeType}');
     } finally {
       if (token == _playbackToken) {
         _playingVoice = false;
         _spokenMessageId = null;
-        publish();
+        if (!closed) publish();
       }
     }
   }

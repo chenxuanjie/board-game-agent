@@ -38,11 +38,12 @@ List<({int index, RuleCitation citation})> assistantReferenceEntries(
       a.lineStart == b.lineStart &&
       a.section?.trim().toLowerCase() == b.section?.trim().toLowerCase();
   for (final (index, citation) in citations.indexed) {
-    if (!entries.any(
-      (entry) =>
-          sameSource(entry.citation, citation) &&
-          sameLocation(entry.citation, citation),
-    )) {
+    if (citation.evidenceId != null ||
+        !entries.any(
+          (entry) =>
+              sameSource(entry.citation, citation) &&
+              sameLocation(entry.citation, citation),
+        )) {
       entries.add((index: index, citation: citation));
     }
   }

@@ -3,6 +3,7 @@ part of '../business_panes.dart';
 class _DesktopRuleSourcesPanel extends ConsumerStatefulWidget {
   const _DesktopRuleSourcesPanel({
     required this.closeFocus,
+    required this.openReference,
     required this.game,
     required this.message,
     required this.scroll,
@@ -14,6 +15,7 @@ class _DesktopRuleSourcesPanel extends ConsumerStatefulWidget {
   });
 
   final FocusNode closeFocus;
+  final ValueChanged<int> openReference;
   final GameInfo? game;
   final ChatMessage? message;
   final ScrollController scroll;
@@ -298,7 +300,7 @@ class _DesktopRuleSourcesPanelState
     final resource = findAssistantReferenceResource(
       resources,
       path: rawPath,
-      sourceId: citation.sourceId,
+      sourceId: citation.resourceId ?? citation.sourceId,
     );
     final title = citation.sourceType == 'web'
         ? citation.title ?? copy.localized('联网网页', 'Web page')
@@ -311,20 +313,32 @@ class _DesktopRuleSourcesPanelState
       context,
       index: index,
       title: title,
-      details: formatRuleSourceLocation(citation, copy),
-      quote: citation.quote,
-      url: citation.url,
-      link: _documentLink(
-        context,
-        resource,
-        target: DocumentHighlightTarget(
-          page: citation.page,
-          section: citation.section,
-          lineStart: citation.lineStart,
-          lineEnd: citation.lineEnd,
-          quote: citation.quote,
-        ),
+      details: formatRuleSourceLocation(
+        citation,
+        copy,
+        title: title,
+        compact: false,
       ),
+      quote: citation.quote,
+      url: citation.permalink ?? citation.url,
+      link: citation.resourceId != null
+          ? _link(
+              context,
+              copy.localized('打开原文', 'Open source'),
+              Icons.open_in_new_rounded,
+              () => widget.openReference(index),
+            )
+          : _documentLink(
+              context,
+              resource,
+              target: DocumentHighlightTarget(
+                page: citation.page,
+                section: citation.section,
+                lineStart: citation.lineStart,
+                lineEnd: citation.lineEnd,
+                quote: citation.quote,
+              ),
+            ),
     );
   }
 

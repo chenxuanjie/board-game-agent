@@ -72,6 +72,7 @@ class GameInfo {
     required this.rulebookAssetPath,
     required this.faqAssetPath,
     List<String>? knowledgeAssetPaths,
+    this.expansions = const [],
     List<GameResource>? resources,
     required this.heroTagline,
     required this.assistantIntro,
@@ -133,6 +134,7 @@ class GameInfo {
   final String rulebookAssetPath;
   final String faqAssetPath;
   final List<String> knowledgeAssetPaths;
+  final List<GameExpansion> expansions;
   final List<GameResource> resources;
   final String heroTagline;
   final String assistantIntro;
@@ -144,4 +146,25 @@ class GameInfo {
   final List<String> roundFlow;
   final List<String> assistantSkills;
   final List<String> quickPrompts;
+}
+
+class GameExpansion {
+  GameExpansion.fromMap(Map row)
+    : id = row['expansion_id'] as String,
+      defaultRuleset = row['default_ruleset'] as String?,
+      titles = Map<String, String>.from(row['titles'] as Map),
+      requires = List<String>.from(row['requires'] as List? ?? []),
+      incompatible = List<String>.from(row['incompatible_with'] as List? ?? []),
+      compatible = List<String>.from(row['compatible_rulesets'] as List? ?? []),
+      status = row['status'] as String? ?? '',
+      references = Map<String, dynamic>.from(
+        row['incompatibility_refs'] as Map? ?? {},
+      );
+  final String id, status;
+  final String? defaultRuleset;
+  final Map<String, String> titles;
+  final List<String> requires, incompatible, compatible;
+  final Map<String, dynamic> references;
+  String title(bool zh) =>
+      titles[zh ? 'zhHans' : 'en'] ?? titles.values.firstOrNull ?? id;
 }

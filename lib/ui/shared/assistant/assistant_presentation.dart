@@ -41,8 +41,8 @@ class AssistantRuleSearchNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       copy.localized(
-        '当前使用新版 RAG，通过关键词检索规则资料。',
-        'This assistant uses the new RAG system to find rules by keyword.',
+        '可在「+」中选择规则来源，点击回答下方的引用查看原文。',
+        'Choose sources under + and tap a citation to read the original.',
       ),
       style: Theme.of(context).textTheme.bodySmall?.copyWith(
         color: AppPalette.of(context).textSecondary,
@@ -208,6 +208,9 @@ class AssistantComposerState
           final sending = providers
               .read(aiRunControllerProvider)
               .isSendingForContext(useGlobalMode: widget.useGlobalMode);
+          final stopping = providers
+              .read(aiRunControllerProvider)
+              .isStoppingForContext(useGlobalMode: widget.useGlobalMode);
           final listening =
               providers.read(voiceControllerProvider).isListening &&
               widget.onMicTap != null;
@@ -222,13 +225,15 @@ class AssistantComposerState
           final voiceAction = spec.voiceAction;
           final actionIcon = spec.actionIcon;
           final actionLabel = sending
-              ? copy.stopGenerating
+              ? (stopping
+                    ? copy.localized('正在停止', 'Stopping')
+                    : copy.stopGenerating)
               : spec.stopRecording
               ? copy.tapToStop
               : voiceAction
               ? copy.speechReady
               : copy.send;
-          final enabled = spec.actionEnabled;
+          final enabled = spec.actionEnabled && !(sending && stopping);
           // Scaffold removes viewInsets from its body's MediaQuery. The view
           // still exposes the IME animation, including its closing frames.
           final keyboardInset = keyboardHeight(context);
@@ -409,7 +414,14 @@ class AssistantComposerState
                     size: 14,
                     color: toolColor,
                   ),
-                  label: Text(copy.knowledgeOnlyLabel),
+                  label: Text(
+                    copy.modeLabel(
+                      providers
+                          .read(conversationListProvider)
+                          .chatAnswerMode(useGlobalMode: widget.useGlobalMode)
+                          .code,
+                    ),
+                  ),
                   style: TextButton.styleFrom(
                     foregroundColor: toolColor,
                     padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -430,7 +442,14 @@ class AssistantComposerState
                   ),
                   color: toolColor,
                   tooltip: knowledgeOnly
-                      ? copy.knowledgeOnlyLabel
+                      ? copy.modeLabel(
+                          providers
+                              .read(conversationListProvider)
+                              .chatAnswerMode(
+                                useGlobalMode: widget.useGlobalMode,
+                              )
+                              .code,
+                        )
                       : copy.assistantContextTitle,
                   onPressed: () => showBoardAnswerSettings(
                     buttonContext,

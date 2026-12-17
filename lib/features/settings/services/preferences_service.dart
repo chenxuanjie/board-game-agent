@@ -330,13 +330,13 @@ class PreferencesService {
     if (personalStore case final store?) {
       return AiAnswerModeX.fromCode(
         (await store.preferences())['game_answer_mode'] as String,
-        fallback: AiAnswerMode.knowledgeOnly,
+        fallback: AiAnswerMode.smartSupplement,
       );
     }
     final prefs = await _prefs;
     return AiAnswerModeX.fromCode(
       prefs.getString(_personalKey(_gameAnswerModeKey)),
-      fallback: AiAnswerMode.knowledgeOnly,
+      fallback: AiAnswerMode.smartSupplement,
     );
   }
 
@@ -358,13 +358,13 @@ class PreferencesService {
     if (personalStore case final store?) {
       return AiAnswerModeX.fromCode(
         (await store.preferences())['global_answer_mode'] as String,
-        fallback: AiAnswerMode.knowledgeThenDirect,
+        fallback: AiAnswerMode.smartSupplement,
       );
     }
     final prefs = await _prefs;
     return AiAnswerModeX.fromCode(
       prefs.getString(_personalKey(_globalAnswerModeKey)),
-      fallback: AiAnswerMode.knowledgeThenDirect,
+      fallback: AiAnswerMode.smartSupplement,
     );
   }
 

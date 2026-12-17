@@ -4,12 +4,17 @@ enum _StopReason { user, lifecycle }
 
 class _ChatGenerationState {
   String? userMessageId;
+  String? assistantMessageId;
+  String? localTurnId;
+  int attemptNumber = 0;
   Completer<void>? finished;
   AiApiConfig? requestConfig;
   Completer<void>? _abort;
   bool get isSending => _abort != null;
   _StopReason? _stopReason;
   bool get wasStopped => _stopReason != null;
+  bool get isStopping => isSending && _stopReason == _StopReason.user;
+  bool terminalCommitted = false;
 
   bool syntheticRun = false;
   bool checkpointRestored = false;
@@ -19,6 +24,9 @@ class _ChatGenerationState {
   String? contextKey;
   DateTime? runStartedAt;
   DateTime? runCompletedAt;
+  DateTime? turnStartedAtUtc;
+  Duration? turnStartedMonotonic;
+  Duration? frozenElapsed;
   AiRunStatus? runStatus;
   int operationToken = 0;
   int contextEpoch = 0;
@@ -31,6 +39,8 @@ class _ChatGenerationState {
 
   Future<void> beginRequest() {
     _stopReason = null;
+    terminalCommitted = false;
+    frozenElapsed = null;
     final signal = Completer<void>();
     _abort = signal;
     return signal.future;
@@ -53,22 +63,29 @@ class _ChatGenerationState {
     required bool promptCommitted,
     required String prompt,
     required AppCopy copy,
-    BoardGameAiAnswer? answer,
+    AiRunSummary? runSummary,
   }) {
-    final hasText = draft.text.trim().isNotEmpty;
-    if (!hasText && (_stopReason != _StopReason.user || !promptCommitted)) {
+    final String sanitized = sanitizeAssistantCitationText(draft.text).trim();
+    final bool hasText = sanitized.isNotEmpty;
+    final bool userStopped = _stopReason == _StopReason.user;
+    if (!hasText && (!userStopped || !promptCommitted)) {
       return null;
     }
+    // A stopped or lifecycle-interrupted draft must NEVER be promoted to
+    // `complete` or carry verified citations/verdict sources.
     return draft.copyWith(
       text: hasText
-          ? draft.text
+          ? sanitized
           : copy.localized('已停止生成', 'Generation stopped'),
-      state: hasText ? ChatMessageState.complete : ChatMessageState.failed,
-      source: hasText ? answer?.source : null,
-      evidence: hasText ? answer?.evidence : null,
-      citations: hasText ? answer?.citations : null,
+      state: userStopped
+          ? ChatMessageState.cancelled
+          : ChatMessageState.incomplete,
+      clearSource: true,
+      evidence: const <EvidenceChunk>[],
+      citations: const <RuleCitation>[],
       canRetry: true,
       retryPrompt: prompt,
+      runSummary: runSummary,
     );
   }
 }

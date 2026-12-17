@@ -22,6 +22,7 @@ import 'board_game_question_router.dart';
 import '../../library/services/remote_asset_service.dart';
 import '../../library/services/cancellable_asset_bytes.dart';
 import 'ai_service.dart';
+import 'assistant_history_filter.dart';
 import 'responses_compaction_store.dart';
 import 'responses_request_budget.dart';
 import '../models/responses_context_window.dart';
@@ -187,7 +188,7 @@ class ResponsesRulesWorkflow {
       useCurrentGameKnowledge: useCurrentGameKnowledge,
     );
 
-    if (answerMode == AiAnswerMode.knowledgeThenDirect) {
+    if (answerMode == AiAnswerMode.smartSupplement) {
       final BoardGameQuestionRoutingDecision routing =
           await _resolveQuestionRoute(
             context: context,
@@ -267,7 +268,7 @@ class ResponsesRulesWorkflow {
       useCurrentGameKnowledge: useCurrentGameKnowledge,
     );
 
-    if (answerMode == AiAnswerMode.knowledgeThenDirect) {
+    if (answerMode == AiAnswerMode.smartSupplement) {
       final BoardGameQuestionRoutingDecision localRouting = _questionRouter
           .decide(
             prompt: prompt,
@@ -439,7 +440,7 @@ class ResponsesRulesWorkflow {
     required bool useCurrentGameKnowledge,
   }) {
     if (useGlobalMode && !useCurrentGameKnowledge) {
-      if (answerMode == AiAnswerMode.knowledgeOnly) {
+      if (answerMode == AiAnswerMode.libraryAll) {
         return <AiStageDefinition>[_unavailableKnowledgeStage(gameId: game.id)];
       }
       return <AiStageDefinition>[
@@ -498,7 +499,7 @@ class ResponsesRulesWorkflow {
       ),
     ];
 
-    if (answerMode == AiAnswerMode.knowledgeOnly) return stages;
+    if (answerMode == AiAnswerMode.libraryAll) return stages;
 
     stages.addAll(<AiStageDefinition>[
       AiStageDefinition(
@@ -542,7 +543,7 @@ class ResponsesRulesWorkflow {
     required Future<void>? abortTrigger,
   }) {
     if (useGlobalMode && !useCurrentGameKnowledge) {
-      if (answerMode == AiAnswerMode.knowledgeOnly) {
+      if (answerMode == AiAnswerMode.libraryAll) {
         return <AiStageDefinition>[_unavailableKnowledgeStage(gameId: game.id)];
       }
       final AiKnowledgeScope fallbackScope = AiKnowledgeScope.fallback(
@@ -604,7 +605,7 @@ class ResponsesRulesWorkflow {
       ),
     ];
 
-    if (answerMode == AiAnswerMode.knowledgeOnly) return stages;
+    if (answerMode == AiAnswerMode.libraryAll) return stages;
 
     final AiKnowledgeScope webScope = AiKnowledgeScope.web(gameId: game.id);
     final AiKnowledgeScope fallbackScope = AiKnowledgeScope.fallback(
@@ -2807,30 +2808,22 @@ class ResponsesRulesWorkflow {
     List<ChatMessage> history,
     String prompt,
   ) {
-    final List<ChatMessage> nonEmptyHistory = history
-        .where((message) => message.text.trim().isNotEmpty)
-        .toList(growable: false);
-    final int start = nonEmptyHistory.length > _maxConversationMessages
-        ? nonEmptyHistory.length - _maxConversationMessages
-        : 0;
-    final List<ResponsesInputItem> result = nonEmptyHistory
-        .sublist(start)
+    final List<ModelHistoryMessage> filtered = filterModelConversationHistory(
+      history,
+      currentPrompt: prompt,
+      appendCurrentPrompt: true,
+      maxHistoryMessages: _maxConversationMessages,
+    );
+    return filtered
         .map(
-          (message) => ResponsesTextInput(
-            message.text.trim(),
+          (ModelHistoryMessage message) => ResponsesTextInput(
+            message.text,
             role: message.role == ChatRole.user
                 ? ResponsesInputRole.user
                 : ResponsesInputRole.assistant,
           ),
         )
         .toList();
-    if (result.isEmpty ||
-        result.last is! ResponsesTextInput ||
-        (result.last as ResponsesTextInput).role != ResponsesInputRole.user ||
-        (result.last as ResponsesTextInput).text != prompt) {
-      result.add(ResponsesTextInput(prompt));
-    }
-    return result;
   }
 
   AiEndpointConfig _endpoint(AiApiConfig config) => AiEndpointConfig(

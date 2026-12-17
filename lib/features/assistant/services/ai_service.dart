@@ -20,6 +20,7 @@ class BoardGameAiStreamEvent {
     this.delta = '',
     this.answer,
     this.isDone = false,
+    this.replaceDraft = false,
     this.status,
     this.statusDetail,
     this.citations = const <RuleCitation>[],
@@ -32,6 +33,10 @@ class BoardGameAiStreamEvent {
   final String delta;
   final BoardGameAiAnswer? answer;
   final bool isDone;
+
+  /// When true, [answer] replaces any accumulated draft text (for example
+  /// after `AgUiRecovered`) instead of appending to existing partial deltas.
+  final bool replaceDraft;
   final String? status, statusDetail;
   final List<RuleCitation> citations;
   final AiRunEvent? runEvent;

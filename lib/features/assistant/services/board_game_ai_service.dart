@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:app_ai_assistant/model_access.dart';
 import 'package:flutter/foundation.dart';
-import 'package:crypto/crypto.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/ai_api_config.dart';
@@ -11,14 +10,13 @@ import '../models/ai_answer_mode.dart';
 import '../models/answer_source.dart';
 import '../../../core/localization/app_language.dart';
 import '../../library/models/asset_source_config.dart';
-import '../../library/models/rule_document.dart';
 import '../models/board_game_ai_answer.dart';
 import '../models/chat_message.dart';
 import '../models/evidence_chunk.dart';
-import '../models/rule_citation.dart';
 import '../../games/models/game_info.dart';
 import 'ai_service.dart';
 import 'ag_ui_conversation.dart';
+import 'assistant_history_filter.dart';
 import 'board_game_prompt_builder.dart';
 import 'board_game_question_classifier.dart';
 import 'board_game_question_router.dart';
@@ -26,7 +24,6 @@ import 'knowledge_answer_parser.dart';
 import '../../library/services/remote_asset_service.dart';
 import 'rule_knowledge_retriever.dart';
 import 'responses_rules_workflow.dart';
-import 'rule_evidence_client.dart';
 
 /// Application-level AI service for board-game questions.
 ///
@@ -36,10 +33,6 @@ import 'rule_evidence_client.dart';
 class BoardGameAiService implements AiService, AiConversationContextReset {
   static const int _maxKnowledgeCharsForDirectFallback = 12000;
   static const int _maxConversationMessages = 12;
-  static final RegExp _indexedEvidenceHeader = RegExp(
-    r'^\s*(?:```(?:json)?\s*)?\{\s*"status"\s*:\s*"answered"\s*,\s*"evidence"\s*:\s*(\[[^\]]*\])\s*,',
-  );
-
   BoardGameAiService({
     required AiClient aiClient,
     RuleKnowledgeRetriever? knowledgeRetriever,
@@ -85,6 +78,31 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
     );
   }
 
+  BoardGameAiAnswer? _customRuleNotice(
+    String prompt,
+    GameInfo game,
+    AppLanguage language,
+    bool global,
+    bool scoped,
+  ) {
+    if (global && !scoped) return null;
+    if (_questionRouter.route(
+          prompt: prompt,
+          game: game,
+          useGlobalMode: global,
+          useCurrentGameKnowledge: scoped,
+        ) !=
+        BoardGameQuestionRoute.gameKnowledge) {
+      return null;
+    }
+    return BoardGameAiAnswer(
+      text: language == AppLanguage.zhHans
+          ? '请切换到账号服务查询分印次规则和原文依据。'
+          : 'Switch to the account service for printing-specific rules and sources.',
+      source: AnswerSource.insufficient,
+    );
+  }
+
   @override
   Future<BoardGameAiAnswer> generateReply({
     required String prompt,
@@ -119,25 +137,15 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
       );
     }
     _resolveAllowedModel(config);
-    if (usesIndexedRuleEvidence(
-      gameId: game.id,
-      answerMode: answerMode,
-      useGlobalMode: useGlobalMode,
-      useCurrentGameKnowledge: useCurrentGameKnowledge,
-    )) {
-      final terminal = await _indexedReply(
-        prompt: prompt,
-        language: language,
-        game: game,
-        answerMode: answerMode,
-        config: config,
-        remoteAssetService: remoteAssetService,
-        conversationHistory: conversationHistory,
-        streamModel: false,
-      ).last;
-      return terminal.answer!;
-    }
     if (_responsesEnabled(config)) {
+      final notice = _customRuleNotice(
+        prompt,
+        game,
+        language,
+        useGlobalMode,
+        useCurrentGameKnowledge,
+      );
+      if (notice != null) return notice;
       return _responsesWorkflow!.generateReply(
         prompt: prompt,
         language: language,
@@ -152,7 +160,7 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
         useCurrentGameKnowledge: useCurrentGameKnowledge,
       );
     }
-    if (answerMode == AiAnswerMode.knowledgeThenDirect) {
+    if (answerMode == AiAnswerMode.smartSupplement) {
       final BoardGameQuestionRoutingDecision routing =
           await _resolveLegacyQuestionRoute(
             prompt: prompt,
@@ -193,7 +201,7 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
 
     if (evidence.isEmpty) {
       debugPrint('[ai] no local knowledge loaded for ${game.slug}');
-      if (answerMode == AiAnswerMode.knowledgeOnly) {
+      if (answerMode == AiAnswerMode.libraryAll) {
         return _unknownAnswer(language);
       }
       return _answerDirectlyWithGameContext(
@@ -222,7 +230,7 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
     }
 
     debugPrint('[ai] local knowledge insufficient for ${game.slug}');
-    if (answerMode == AiAnswerMode.knowledgeOnly) {
+    if (answerMode == AiAnswerMode.libraryAll) {
       return knowledgeAnswer;
     }
 
@@ -256,18 +264,11 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
     Future<void>? abortTrigger,
   }) async* {
     final model = _resolveAllowedModel(config);
-    if (_agentConversation case final agent?
-        when config.accountService &&
-            !_usePublishedRules(
-              config: config,
-              game: game,
-              answerMode: answerMode,
-              useGlobalMode: useGlobalMode,
-              useCurrentGameKnowledge: useCurrentGameKnowledge,
-            )) {
+    if (_agentConversation case final agent? when config.accountService) {
       final message = conversationHistory.lastOrNull;
       final scoped = !useGlobalMode || useCurrentGameKnowledge;
       yield* agent.stream(
+        game: scoped ? game : null,
         conversation: conversationId ?? const Uuid().v4(),
         messageId: message?.role == ChatRole.user
             ? message!.id
@@ -280,35 +281,29 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
           'model': model.modelId,
           'effort': model.reasoningEffort,
           'tier': model.serviceTier,
-          'knowledge_only': answerMode == AiAnswerMode.knowledgeOnly,
-          if (scoped) 'game': game.title,
+          'answer_mode': answerMode.code,
+          if (scoped) 'edition_id': game.id,
         },
       );
       return;
     }
 
-    if (_usePublishedRules(
-      config: config,
-      game: game,
-      answerMode: answerMode,
-      useGlobalMode: useGlobalMode,
-      useCurrentGameKnowledge: useCurrentGameKnowledge,
-    )) {
-      yield* _indexedReply(
-        prompt: prompt,
-        language: language,
-        game: game,
-        answerMode: answerMode,
-        config: config,
-        remoteAssetService: remoteAssetService,
-        assetSourceConfigs: assetSourceConfigs,
-        conversationHistory: conversationHistory,
-        streamModel: true,
-        abortTrigger: abortTrigger,
-      );
-      return;
-    }
     if (_responsesEnabled(config)) {
+      final notice = _customRuleNotice(
+        prompt,
+        game,
+        language,
+        useGlobalMode,
+        useCurrentGameKnowledge,
+      );
+      if (notice != null) {
+        yield BoardGameAiStreamEvent(
+          delta: notice.text,
+          answer: notice,
+          isDone: true,
+        );
+        return;
+      }
       yield* _responsesWorkflow!.streamReply(
         prompt: prompt,
         language: language,
@@ -325,7 +320,7 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
       );
       return;
     }
-    if (answerMode == AiAnswerMode.knowledgeThenDirect) {
+    if (answerMode == AiAnswerMode.smartSupplement) {
       final BoardGameQuestionRoutingDecision localRouting = _questionRouter
           .decide(
             prompt: prompt,
@@ -437,7 +432,7 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
         return;
       }
 
-      if (answerMode == AiAnswerMode.knowledgeOnly) {
+      if (answerMode == AiAnswerMode.libraryAll) {
         yield BoardGameAiStreamEvent(
           delta: knowledgeAnswer.text,
           answer: knowledgeAnswer,
@@ -445,7 +440,7 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
         );
         return;
       }
-    } else if (answerMode == AiAnswerMode.knowledgeOnly) {
+    } else if (answerMode == AiAnswerMode.libraryAll) {
       final BoardGameAiAnswer answer = _unknownAnswer(language);
       yield BoardGameAiStreamEvent(
         delta: answer.text,
@@ -470,527 +465,6 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
       conversation: conversation,
       abortTrigger: abortTrigger,
     );
-  }
-
-  bool _usePublishedRules({
-    required AiApiConfig config,
-    required GameInfo game,
-    required AiAnswerMode answerMode,
-    required bool useGlobalMode,
-    required bool useCurrentGameKnowledge,
-  }) =>
-      usesIndexedRuleEvidence(
-        gameId: game.id,
-        answerMode: answerMode,
-        useGlobalMode: useGlobalMode,
-        useCurrentGameKnowledge: useCurrentGameKnowledge,
-      ) ||
-      (config.accountService &&
-          _agentConversation != null &&
-          (!useGlobalMode || useCurrentGameKnowledge) &&
-          _hasPublishedPdf(game));
-
-  bool _hasPublishedPdf(GameInfo game) => game.resources.any(
-    (resource) =>
-        resource.enabled &&
-        resource.aiEnabled &&
-        resource.format == 'pdf' &&
-        !resource.isInOthersDirectory,
-  );
-
-  Stream<BoardGameAiStreamEvent> _indexedReply({
-    required String prompt,
-    required AppLanguage language,
-    required GameInfo game,
-    required AiAnswerMode answerMode,
-    required AiApiConfig config,
-    required RemoteAssetService remoteAssetService,
-    List<AssetSourceConfig> assetSourceConfigs = const [],
-    required List<ChatMessage> conversationHistory,
-    required bool streamModel,
-    Future<void>? abortTrigger,
-  }) async* {
-    var cancelled = false;
-    abortTrigger?.then((_) => cancelled = true);
-    var matches = const <String, RuleEvidenceMatch>{};
-    BoardGameAiAnswer? insufficient;
-    final ruleFiles = <Map<String, String>>[];
-    try {
-      if (cancelled) return;
-      yield BoardGameAiStreamEvent(
-        status: 'searching_rules',
-        statusDetail: game.title,
-      );
-      if (game.id == explodingKittensEvidenceGameId) {
-        matches = await searchRuleEvidence(
-          transport: remoteAssetService,
-          query: prompt,
-          abortTrigger: abortTrigger,
-        );
-      } else {
-        final verified = <String, RuleEvidenceMatch>{};
-        final elapsed = Stopwatch()..start();
-        var remainingBytes = 230000;
-        for (final resource
-            in game.resources
-                .where(
-                  (resource) =>
-                      resource.enabled &&
-                      resource.aiEnabled &&
-                      resource.isAvailable &&
-                      resource.format == 'pdf' &&
-                      !resource.isInOthersDirectory,
-                )
-                .take(4)) {
-          if (cancelled) return;
-          final remaining = const Duration(seconds: 20) - elapsed.elapsed;
-          if (remaining.isNegative || remainingBytes == 0) break;
-          final path = resource.assetPathFor(game.slug);
-          List<int>? bytes;
-          try {
-            bytes = await remoteAssetService
-                .loadBytes(
-                  sources: assetSourceConfigs,
-                  remotePath: path,
-                  maxBytes: remainingBytes,
-                  timeout: remaining,
-                  abortTrigger: abortTrigger,
-                )
-                .timeout(remaining);
-          } on StateError catch (error) {
-            if (error.message == 'Library source changed') rethrow;
-            // A PDF can exceed the attachment budget while its Markdown
-            // counterpart is still retrievable.
-            continue;
-          } on Exception {
-            continue;
-          }
-          if (cancelled) return;
-          if (bytes == null || bytes.isEmpty || bytes.length > remainingBytes) {
-            continue;
-          }
-          final digest = sha256.convert(bytes).toString();
-          if (resource.sha256 != null && digest != resource.sha256) continue;
-          final doc = RuleDocument(
-            id: resource.id,
-            title: resource.fileName,
-            path: path,
-            format: resource.format,
-            language: resource.language,
-            sourceType: resource.sourceClass,
-            version: resource.edition,
-            sourceUrl: resource.sourceUrl,
-            fileSha256: digest,
-            publicationRevision:
-                remoteAssetService.catalog?.files[path]?.sha256 == digest
-                ? remoteAssetService.catalog?.revision
-                : null,
-          );
-          ruleFiles.add({
-            'filename': resource.fileName.replaceFirst(
-              RegExp(r'\.pdf$', caseSensitive: false),
-              '.pdf',
-            ),
-            'data': base64Encode(bytes),
-          });
-          verified[resource.id] = RuleEvidenceMatch(
-            EvidenceChunk(
-              sourcePath: resource.id,
-              content:
-                  'Evidence ID ${resource.id}: attached ${resource.fileName} (${resource.edition})',
-            ),
-            [doc.toCitation()],
-          );
-          remainingBytes -= bytes.length;
-        }
-        if (!cancelled) {
-          final chunks = await _knowledgeRetriever.retrieveForQuery(
-            game: game,
-            query: prompt,
-            assetSourceConfigs: assetSourceConfigs,
-            remoteAssetService: remoteAssetService,
-          );
-          for (final chunk in chunks.take(6)) {
-            final id = 'rule-${verified.length + 1}';
-            verified[id] = RuleEvidenceMatch(
-              EvidenceChunk(
-                sourcePath: id,
-                content: chunk.content,
-                title: chunk.title,
-                section: chunk.section,
-                lineStart: chunk.lineStart,
-                lineEnd: chunk.lineEnd,
-                excerpt: chunk.excerpt,
-              ),
-              [_knowledgeRetriever.citationFor(game, chunk)],
-            );
-          }
-        }
-        matches = verified;
-      }
-    } on RuleEvidenceRevisionUnavailable {
-      if (cancelled) return;
-      final answer = BoardGameAiAnswer(
-        text: language == AppLanguage.zhHans
-            ? '当前知识库未收录你指定的规则印次。'
-            : 'The current knowledge base does not cover the requested rule edition.',
-        source: AnswerSource.insufficient,
-      );
-      yield BoardGameAiStreamEvent(
-        delta: answer.text,
-        answer: answer,
-        isDone: true,
-      );
-      return;
-    } on Object catch (error) {
-      if (error is! Exception && error is! StateError) rethrow;
-      if (cancelled) return;
-      insufficient = BoardGameAiAnswer(
-        text: language == AppLanguage.zhHans
-            ? '当前知识库暂不可用，请稍后重试。'
-            : 'The current knowledge base is unavailable. Please try again later.',
-        source: AnswerSource.insufficient,
-      );
-    }
-    if (cancelled) return;
-    final conversation = _buildConversationMessages(
-      conversationHistory,
-      prompt,
-    );
-    if (matches.isEmpty) {
-      if (answerMode == AiAnswerMode.knowledgeThenDirect) {
-        yield* _indexedSupplement(
-          language: language,
-          game: game,
-          config: config,
-          conversation: conversation,
-          streamModel: streamModel,
-          abortTrigger: abortTrigger,
-        );
-        return;
-      }
-      final answer = insufficient ?? _unknownAnswer(language);
-      yield BoardGameAiStreamEvent(
-        delta: answer.text,
-        answer: answer,
-        isDone: true,
-      );
-      return;
-    }
-
-    yield BoardGameAiStreamEvent(
-      status: 'evidence_found',
-      statusDetail: '${matches.length}',
-    );
-
-    final instructions = _promptBuilder.buildIndexedKnowledgePrompt(
-      language: language,
-      game: game,
-      knowledgeContext: _knowledgeRetriever.formatForPrompt([
-        for (final match in matches.values) match.chunk,
-      ]),
-    );
-    final options = _generationOptions(
-      config,
-      temperature: 0.1,
-      topP: 0.95,
-      maxCompletionTokens: 3200,
-      frequencyPenalty: 0,
-      presencePenalty: 0,
-    );
-    String raw;
-    var emitted = '';
-    if (streamModel) {
-      final buffer = StringBuffer();
-      final deltas = ruleFiles.isNotEmpty
-          ? _streamIndexedAgent(
-              config,
-              instructions,
-              conversation,
-              abortTrigger,
-              ruleFiles: ruleFiles,
-            )
-          : _streamIndexedModel(
-              config,
-              instructions,
-              conversation,
-              options,
-              abortTrigger,
-            );
-      await for (final delta in deltas) {
-        if (cancelled) return;
-        buffer.write(delta);
-        final partial = buffer.toString();
-        final header = _indexedEvidenceHeader.firstMatch(partial);
-        if (header == null ||
-            _evidenceIds(_decodeJson(header.group(1)!), matches) == null) {
-          continue;
-        }
-        final text = _partialKnowledgeAnswer(partial);
-        if (text.length > emitted.length && text.startsWith(emitted)) {
-          yield BoardGameAiStreamEvent(delta: text.substring(emitted.length));
-          emitted = text;
-        }
-      }
-      raw = buffer.toString();
-    } else {
-      raw = await _completeIndexedModel(
-        config,
-        instructions,
-        conversation,
-        options,
-      );
-    }
-    if (cancelled) return;
-    final answer = _verifiedIndexedAnswer(raw, matches, language);
-    if (answerMode == AiAnswerMode.knowledgeThenDirect &&
-        answer.source == AnswerSource.insufficient &&
-        emitted.isEmpty) {
-      yield* _indexedSupplement(
-        language: language,
-        game: game,
-        config: config,
-        conversation: conversation,
-        streamModel: streamModel,
-        abortTrigger: abortTrigger,
-      );
-      return;
-    }
-    final remaining = answer.text.startsWith(emitted)
-        ? answer.text.substring(emitted.length)
-        : '';
-    yield BoardGameAiStreamEvent(
-      delta: remaining,
-      answer: answer,
-      isDone: true,
-    );
-  }
-
-  Stream<BoardGameAiStreamEvent> _indexedSupplement({
-    required AppLanguage language,
-    required GameInfo game,
-    required AiApiConfig config,
-    required List<AiMessage> conversation,
-    required bool streamModel,
-    Future<void>? abortTrigger,
-  }) async* {
-    final instructions = _promptBuilder.buildDirectFallbackSystemPrompt(
-      language: language,
-      game: game,
-      useGlobalMode: false,
-      knowledgeContext: '',
-    );
-    final options = _generationOptions(
-      config,
-      temperature: 0.7,
-      topP: 0.95,
-      maxCompletionTokens: 1024,
-      frequencyPenalty: 0,
-      presencePenalty: 0,
-    );
-    final notice = language == AppLanguage.zhHans
-        ? '以下是智能补充，缺少已验证的规则依据。'
-        : 'This model answer has no verified rule evidence.';
-    final buffer = StringBuffer();
-    if (streamModel) {
-      await for (final delta in _streamIndexedModel(
-        config,
-        instructions,
-        conversation,
-        options,
-        abortTrigger,
-      )) {
-        if (delta.isEmpty) continue;
-        if (buffer.isEmpty) {
-          yield BoardGameAiStreamEvent(delta: '$notice\n\n');
-        }
-        buffer.write(delta);
-        yield BoardGameAiStreamEvent(delta: delta);
-      }
-    } else {
-      buffer.write(
-        await _completeIndexedModel(
-          config,
-          instructions,
-          conversation,
-          options,
-        ),
-      );
-    }
-    final text = buffer.toString().trim();
-    if (text.isEmpty) throw StateError('The AI response was empty.');
-    yield BoardGameAiStreamEvent(
-      answer: BoardGameAiAnswer(
-        text: '$notice\n\n$text',
-        source: AnswerSource.generalAdvice,
-      ),
-      isDone: true,
-    );
-  }
-
-  Future<String> _completeIndexedModel(
-    AiApiConfig config,
-    String instructions,
-    List<AiMessage> conversation,
-    AiGenerationOptions options,
-  ) => _responsesEnabled(config)
-      ? _responsesWorkflow!.completeIndexedAnswer(
-          config,
-          instructions,
-          conversation,
-        )
-      : _complete(
-          config: config,
-          systemPrompt: instructions,
-          conversation: conversation,
-          options: options,
-        );
-
-  Stream<String> _streamIndexedModel(
-    AiApiConfig config,
-    String instructions,
-    List<AiMessage> conversation,
-    AiGenerationOptions options,
-    Future<void>? abortTrigger,
-  ) => config.accountService && _agentConversation != null
-      ? _streamIndexedAgent(config, instructions, conversation, abortTrigger)
-      : _responsesEnabled(config)
-      ? _responsesWorkflow!.streamIndexedAnswer(
-          config,
-          instructions,
-          conversation,
-          abortTrigger: abortTrigger,
-        )
-      : _aiClient
-            .stream(
-              AiRequest(
-                endpoint: _endpointFor(config),
-                messages: [AiMessage.system(instructions), ...conversation],
-                options: options,
-              ),
-              abortTrigger: abortTrigger,
-            )
-            .map((event) => event.delta);
-
-  Stream<String> _streamIndexedAgent(
-    AiApiConfig config,
-    String instructions,
-    List<AiMessage> conversation,
-    Future<void>? abortTrigger, {
-    List<Map<String, String>> ruleFiles = const [],
-  }) async* {
-    final model = _resolveAllowedModel(config);
-    final messages = [
-      for (final message in conversation.where(
-        (message) => message.role != AiMessageRole.system,
-      ))
-        ChatMessage(
-          id: const Uuid().v4(),
-          role: message.role == AiMessageRole.user
-              ? ChatRole.user
-              : ChatRole.assistant,
-          text: message.content,
-          timestamp: DateTime.now(),
-        ),
-    ];
-    if (messages.isEmpty) return;
-    final latest = messages.last;
-    await for (final event in _agentConversation!.stream(
-      conversation: const Uuid().v4(),
-      messageId: latest.id,
-      prompt: latest.text,
-      language: AppLanguage.en,
-      abortTrigger: abortTrigger,
-      history: messages,
-      options: {
-        'model': model.modelId,
-        'effort': model.reasoningEffort,
-        'tier': model.serviceTier,
-        'indexed_context': instructions,
-        if (ruleFiles.isNotEmpty) 'rule_files': ruleFiles,
-        'transient': true,
-      },
-    )) {
-      if (event.isFailure) {
-        throw StateError(
-          event.errorMessage ?? 'The agent did not return an answer.',
-        );
-      }
-      if (event.delta.isNotEmpty) yield event.delta;
-    }
-  }
-
-  BoardGameAiAnswer _verifiedIndexedAnswer(
-    String raw,
-    Map<String, RuleEvidenceMatch> matches,
-    AppLanguage language,
-  ) {
-    final value = _decodeJson(
-      raw
-          .trim()
-          .replaceFirst(RegExp(r'^```(?:json)?\s*'), '')
-          .replaceFirst(RegExp(r'\s*```$'), ''),
-    );
-    final header = value == null
-        ? _indexedEvidenceHeader.firstMatch(raw)
-        : null;
-    final status = value is Map
-        ? value['status']
-        : header == null
-        ? null
-        : 'answered';
-    final rawEvidence = value is Map
-        ? value['evidence']
-        : header == null
-        ? null
-        : _decodeJson(header.group(1)!);
-    final text = value is Map && value['answer'] is String
-        ? (value['answer'] as String).trim()
-        : header == null
-        ? ''
-        : _partialKnowledgeAnswer(raw).trim();
-    if (text.isEmpty) return _unknownAnswer(language);
-    if (status == 'unknown') {
-      return BoardGameAiAnswer(text: text, source: AnswerSource.insufficient);
-    }
-    final ids = _evidenceIds(rawEvidence, matches);
-    if (status != 'answered' || ids == null) return _unknownAnswer(language);
-    final citations = <(String, int?, String?, int?), RuleCitation>{
-      for (final id in ids)
-        for (final citation in matches[id]!.citations)
-          (
-            citation.sourceId,
-            citation.page,
-            citation.edition,
-            citation.lineStart,
-          ): citation,
-    };
-    return BoardGameAiAnswer(
-      text: text,
-      source: AnswerSource.rulebook,
-      evidence: [for (final id in ids) matches[id]!.chunk],
-      citations: citations.values.toList(),
-    );
-  }
-
-  Set<String>? _evidenceIds(
-    Object? value,
-    Map<String, RuleEvidenceMatch> matches,
-  ) {
-    if (value is! List ||
-        value.isEmpty ||
-        value.any((id) => id is! String || !matches.containsKey(id))) {
-      return null;
-    }
-    return value.cast<String>().toSet();
-  }
-
-  Object? _decodeJson(String value) {
-    try {
-      return jsonDecode(value);
-    } on FormatException {
-      return null;
-    }
   }
 
   @override
@@ -1380,25 +854,19 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
     List<ChatMessage> history,
     String prompt,
   ) {
-    final List<AiMessage> messages = history
-        .where((ChatMessage message) => message.text.trim().isNotEmpty)
-        .map((ChatMessage message) {
-          return message.role == ChatRole.user
-              ? AiMessage.user(message.text.trim())
-              : AiMessage.assistant(message.text.trim());
-        })
-        .toList();
-
-    if (messages.isEmpty ||
-        messages.last.role != AiMessageRole.user ||
-        messages.last.content != prompt) {
-      messages.add(AiMessage.user(prompt));
-    }
-
-    final int firstIndex = messages.length > _maxConversationMessages
-        ? messages.length - _maxConversationMessages
-        : 0;
-    return List<AiMessage>.unmodifiable(messages.sublist(firstIndex));
+    final List<ModelHistoryMessage> filtered = filterModelConversationHistory(
+      history,
+      currentPrompt: prompt,
+      appendCurrentPrompt: true,
+      maxMessages: _maxConversationMessages,
+    );
+    return List<AiMessage>.unmodifiable(
+      filtered.map(
+        (ModelHistoryMessage item) => item.role == ChatRole.user
+            ? AiMessage.user(item.text)
+            : AiMessage.assistant(item.text),
+      ),
+    );
   }
 
   BoardGameAiAnswer _unknownAnswer(AppLanguage language) {

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'dart:async';
 import 'dart:convert';
 
@@ -16,6 +17,10 @@ import '../models/chat_message.dart';
 import '../models/rule_citation.dart';
 import '../models/ai_api_config.dart';
 import 'ai_service.dart';
+import 'assistant_history_filter.dart';
+import 'citation_text_sanitizer.dart';
+import 'game_expansions.dart';
+import '../../games/models/game_info.dart';
 
 enum RankingOpenResult { opened, alreadyOpen, unavailable }
 
@@ -25,6 +30,7 @@ final class AgUiConversation {
     required this.openRankings,
     this.bindTools,
     FlutterSecureStorage? receiptStorage,
+    this.streamFinalAnswer = true,
   }) : _runner = AgUiToolRunner(
          AgUiClient(
            client: client,
@@ -37,6 +43,8 @@ final class AgUiConversation {
              : _BoardReceipts(receiptStorage),
        );
 
+  static const streamFinalAnswerCapability = 'stream-final-answer';
+  final bool streamFinalAnswer;
   final AgUiToolRunner _runner;
   final AgentToolDispatcher Function(
     String conversation,
@@ -85,69 +93,68 @@ final class AgUiConversation {
     required Future<void>? abortTrigger,
     List<ChatMessage> history = const [],
     Map<String, Object?>? options,
+    GameInfo? game,
+    String? correlationId,
   }) async* {
     final dispatcher = bindTools?.call(conversation, prompt, language, history);
-    final only = options?['knowledge_only'] == true;
-    final names = options?['indexed_context'] != null
-        ? <String>{}
-        : only
-        ? {
-            if (dispatcher?.names.contains('get_rule_evidence') == true)
-              'get_rule_evidence',
-          }
-        : {_navigation, ...?dispatcher?.names};
-    final citations = <String, RuleCitation>{};
+    const setting = 'set_game_expansions';
+    final config = game != null && game.expansions.isNotEmpty
+        ? GameExpansions(game, conversation)
+        : null;
+    final names = {
+      _navigation,
+      ...?dispatcher?.names,
+      if (config != null) setting,
+    };
+    final evidence = RuleConfirmation();
     final clientRun = _uuid.v4();
     var sequence = 0;
     final output = StringBuffer();
+    final sanitizer = CitationTextSanitizerBuffer();
     final localized = language == AppLanguage.zhHans;
-    var receivedEvidence = false;
-    String? evidenceError;
-    bool rulesetUnavailable() => evidenceError == 'ruleset_unavailable';
-    void recordCitations(Object? entries) {
-      if (entries is! List) return;
-      for (final item in entries) {
-        if (item is! Map<String, dynamic>) continue;
-        final citation = RuleCitation.fromMap(item);
-        citations['${citation.sourceId}:${citation.page}:${citation.lineStart}:${citation.section}'] =
-            citation;
-      }
-    }
-
-    void recordEvidence(Object? payload) {
-      if (payload is String) {
-        try {
-          payload = jsonDecode(payload);
-        } on FormatException {
-          return;
-        }
-      }
-      if (payload is! Map) return;
-      final code = payload['code'];
-      if (code == 'ruleset_unavailable' ||
-          (!receivedEvidence &&
-              (code == 'game_not_found_or_ambiguous' ||
-                  code == 'no_rule_evidence'))) {
-        evidenceError = code as String;
-      }
-      if (payload['code'] != 'rule_evidence' ||
-          payload['status'] != 'succeeded') {
-        return;
-      }
-      receivedEvidence = true;
-      evidenceError = null;
-      final data = payload['data'];
-      if (data is Map && data['matches'] is List) {
-        for (final match in data['matches'] as List) {
-          if (match is Map) recordCitations(match['citations']);
-        }
-      }
+    BoardGameAiAnswer answer(String text) {
+      final error = evidence.error;
+      final sanitized = sanitizeAssistantCitationText(text).trim();
+      final body = switch (error) {
+        'ruleset_unavailable' => _unavailableEdition(language),
+        'rules_unavailable' =>
+          localized
+              ? '该桌游的新版规则库尚未录入。'
+              : 'Rules are not yet available for this game.',
+        'invalid_confirmation' || 'rule_evidence_validation_failed' =>
+          localized
+              ? '规则依据校验失败，暂时无法给出裁定。'
+              : 'The evidence could not be verified.',
+        _ => sanitized,
+      };
+      if (body.isEmpty) throw const FormatException('agent_protocol');
+      final status = evidence.status;
+      final prefix = switch (status) {
+        'clarify' => localized ? '需要补充条件' : 'Clarification needed',
+        'conflict' => localized ? '规则存在冲突' : 'Conflicting rules',
+        'insufficient' => localized ? '依据不足' : 'Insufficient evidence',
+        _ => '',
+      };
+      return BoardGameAiAnswer(
+        text: prefix.isEmpty || error != null ? body : '**$prefix**\n\n$body',
+        source: evidence.verified
+            ? AnswerSource.rulebook
+            : evidence.required || error != null
+            ? AnswerSource.insufficient
+            : AnswerSource.generalAdvice,
+        citations: evidence.citations,
+      );
     }
 
     BoardGameAiStreamEvent activity(
       AiRunEventType type, {
       String? tool,
+      String? toolCallId,
       String? status,
+      String? detail,
+      String? errorCode,
+      int? attempt,
+      int? maxAttempts,
     }) => BoardGameAiStreamEvent(
       runEvent: AiRunEvent(
         runId: clientRun,
@@ -156,7 +163,12 @@ final class AgUiConversation {
         timestamp: DateTime.now(),
         stageId: tool ?? 'answering',
         toolName: tool,
+        toolCallId: toolCallId,
         status: status,
+        detail: detail,
+        errorCode: errorCode,
+        attempt: attempt,
+        maxAttempts: maxAttempts,
       ),
     );
 
@@ -166,6 +178,12 @@ final class AgUiConversation {
       Map<String, dynamic> arguments,
       Future<void> abort,
     ) async {
+      if (name == setting && config != null) {
+        var active = true;
+        unawaited(abort.then((_) => active = false));
+        final receipt = await config.save(arguments, current: () => active);
+        return (status: receipt['code'] as String, payload: receipt);
+      }
       if (name == _navigation) {
         final String status;
         if (dispatcher != null && dispatcher.names.contains(name)) {
@@ -191,107 +209,158 @@ final class AgUiConversation {
       );
     }
 
+    final String threadId = _thread(conversation);
+    bool aborted = false;
+    if (abortTrigger != null) {
+      unawaited(abortTrigger.then((_) => aborted = true));
+    }
+    bool terminalEmitted = false;
     try {
       yield activity(AiRunEventType.runStarted);
+      if (config != null) {
+        final snapshot = await config.load();
+        options = {
+          ...?options,
+          'configuration_version': snapshot.version,
+          'enabled_expansion_ids': snapshot.ids,
+        };
+      }
+      final List<AssistantMessage> filteredHistory =
+          filterModelConversationHistory(
+            history,
+            excludeFromMessageId: messageId,
+            currentPrompt: prompt,
+          )
+              .map(
+                (ModelHistoryMessage m) => AssistantMessage(
+                  id: m.id,
+                  text: m.text,
+                  role: m.role == ChatRole.user
+                      ? AssistantRole.user
+                      : AssistantRole.assistant,
+                ),
+              )
+              .toList(growable: false);
       var answering = false;
       await for (final step in _runner.run(
-        thread: _thread(conversation),
+        thread: threadId,
         messageId: messageId,
         prompt: prompt,
         options: options,
-        history: history
-            .takeWhile((m) => m.id != messageId)
-            .where((m) => m.state == ChatMessageState.complete)
-            .map(
-              (m) => AssistantMessage(
-                id: m.id,
-                text: m.text,
-                role: m.role == ChatRole.user
-                    ? AssistantRole.user
-                    : AssistantRole.assistant,
-              ),
-            ),
+        history: filteredHistory,
         tools: names,
-        serverTools: const {_ranking},
+        serverTools: {
+          _ranking,
+          'get_rule_toc',
+          'search_game_rules',
+          'read_rule_sections',
+          'finalize_rule_evidence',
+          if (options?['answer_mode'] == 'smart_supplement') 'web_search_rules',
+        },
         argumentlessTools: const {_navigation},
         execute: execute,
         abortTrigger: abortTrigger,
+        correlationId: correlationId ?? messageId,
+        capabilities: streamFinalAnswer
+            ? const {streamFinalAnswerCapability}
+            : const {},
       )) {
+        if (aborted || terminalEmitted) return;
         switch (step) {
           case AgUiRecovered(:final state):
-            recordCitations(state['citations']);
-            final unavailable = state['evidenceError'] == 'ruleset_unavailable';
-            final text = unavailable
-                ? _unavailableEdition(language)
-                : only && citations.isEmpty
-                ? _insufficientText(language, state['evidenceError'] as String?)
-                : state['text'] as String;
+            final Object? stateThread = state['threadId'];
+            if (stateThread is String &&
+                stateThread.isNotEmpty &&
+                stateThread != threadId) {
+              throw const FormatException('invalid_recovered_thread');
+            }
+            evidence.restore(state, messageId);
+            final recovered = answer(state['text'] as String);
+            terminalEmitted = true;
+            // Full recovered text replaces any partial draft rather than
+            // appending as a delta so duplicate concatenation can never occur.
             yield BoardGameAiStreamEvent(
-              delta: text,
-              answer: BoardGameAiAnswer(
-                text: text,
-                source: citations.isNotEmpty
-                    ? AnswerSource.rulebook
-                    : (only || unavailable
-                          ? AnswerSource.insufficient
-                          : AnswerSource.generalAdvice),
-                citations: citations.values.toList(),
-              ),
+              answer: recovered,
               isDone: true,
+              replaceDraft: true,
             );
             return;
-
-          case AgUiResuming(:final payload):
-            recordEvidence(payload);
+          case AgUiReconnecting(:final attempt, :final maxAttempts):
+            yield activity(
+              AiRunEventType.resumeStarted,
+              attempt: attempt,
+              maxAttempts: maxAttempts,
+              detail: localized ? '正在恢复连接' : 'Restoring connection',
+            );
+          case AgUiResuming():
+            yield activity(
+              AiRunEventType.status,
+              status: 'resuming_tool',
+            );
           case AgUiDelta(:final text):
-            if ((only && !receivedEvidence) || rulesetUnavailable()) continue;
+            if (evidence.error != null) continue;
+            final cleanDelta = sanitizer.add(text);
+            if (cleanDelta.isEmpty) continue;
             if (!answering) {
               answering = true;
               yield activity(AiRunEventType.stageStarted);
             }
-            output.write(text);
-            yield BoardGameAiStreamEvent(delta: text);
-          case AgUiToolStarted(:final name):
-            yield activity(AiRunEventType.toolStarted, tool: name);
-          case AgUiToolCompleted(:final name, :final content, :final status):
-            recordEvidence(content);
+            output.write(cleanDelta);
+            yield BoardGameAiStreamEvent(delta: cleanDelta);
+          case AgUiToolStarted(:final name, :final callId):
+            evidence.start(name);
+            yield activity(
+              AiRunEventType.toolStarted,
+              tool: name,
+              toolCallId: callId,
+            );
+          case AgUiToolCompleted(
+            :final name,
+            :final content,
+            :final callId,
+            :final status,
+          ):
+            evidence.complete(name, content, messageId: messageId);
+            final parsed = parseAgUiToolOutcome(
+              name,
+              content,
+              fallbackStatus: status,
+              localized: localized,
+            );
             yield activity(
               AiRunEventType.toolCompleted,
               tool: name,
-              status:
-                  status ??
-                  (content is String &&
-                          content.contains('"rankings_unavailable"')
-                      ? 'unavailable'
-                      : null),
+              toolCallId: callId,
+              status: parsed.status,
+              detail: parsed.detail,
+              errorCode: parsed.code,
             );
           case AgUiFinished():
-            final text = rulesetUnavailable()
-                ? _unavailableEdition(language)
-                : only && !receivedEvidence
-                ? _insufficientText(language, evidenceError)
-                : output.toString().trim();
-            if (text.isEmpty) throw const FormatException('agent_protocol');
-            if (rulesetUnavailable() || (only && !receivedEvidence)) {
-              yield BoardGameAiStreamEvent(delta: text);
+            final flushed = sanitizer.finish();
+            if (flushed.isNotEmpty && evidence.error == null) {
+              if (!answering) {
+                answering = true;
+                yield activity(AiRunEventType.stageStarted);
+              }
+              output.write(flushed);
+              yield BoardGameAiStreamEvent(delta: flushed);
             }
+            final completed = answer(output.toString());
+            if (output.isEmpty) {
+              yield BoardGameAiStreamEvent(delta: completed.text);
+            }
+            terminalEmitted = true;
             yield activity(AiRunEventType.stageCompleted);
             yield BoardGameAiStreamEvent(
-              answer: BoardGameAiAnswer(
-                text: text,
-                source: receivedEvidence
-                    ? AnswerSource.rulebook
-                    : (only || rulesetUnavailable()
-                          ? AnswerSource.insufficient
-                          : AnswerSource.generalAdvice),
-                citations: citations.values.toList(),
-              ),
+              answer: completed,
               isDone: true,
+              replaceDraft: true,
             );
             return;
         }
       }
     } catch (error) {
+      if (aborted || terminalEmitted) return;
       final failure = AssistantFailure.fromError(error);
       final code = switch (failure) {
         AssistantFailure(statusCode: 404) => 'unavailable',
@@ -299,6 +368,8 @@ final class AgUiConversation {
         AssistantFailure(kind: AssistantFailureKind.unauthorized) => 'account',
         AssistantFailure(kind: AssistantFailureKind.busy) => 'busy',
         AssistantFailure(kind: AssistantFailureKind.timeout) => 'timeout',
+        AssistantFailure(kind: AssistantFailureKind.interrupted) =>
+          'interrupted',
         _ => 'failed',
       };
       final message = switch (code) {
@@ -319,7 +390,25 @@ final class AgUiConversation {
               ? '助手请求中断，请重试'
               : 'The agent request was interrupted. Try again.',
       };
-      yield BoardGameAiStreamEvent(isFailure: true, errorMessage: message);
+      final AiRunEventType eventType =
+          (code == 'interrupted' ||
+              code == 'expired' ||
+              output.isNotEmpty)
+          ? AiRunEventType.incomplete
+          : AiRunEventType.failed;
+      yield BoardGameAiStreamEvent(
+        isFailure: true,
+        errorMessage: message,
+        runEvent: AiRunEvent(
+          runId: clientRun,
+          sequence: sequence++,
+          type: eventType,
+          timestamp: DateTime.now(),
+          stageId: 'answering',
+          errorCode: code,
+          errorMessage: message,
+        ),
+      );
     }
   }
 }
@@ -341,23 +430,387 @@ final class _BoardReceipts implements AgUiReceiptStore {
       storage.write(key: _key(thread), value: value);
 }
 
-String _insufficientText(AppLanguage language, [String? code]) {
-  if (code == 'game_not_found_or_ambiguous') {
-    return language == AppLanguage.zhHans
-        ? '未识别到目标桌游。请在问题中写明桌游名，或先选择桌游。'
-        : 'Name the game in your question or select it first.';
-  }
-  if (code == 'no_rule_evidence') {
-    return language == AppLanguage.zhHans
-        ? '当前规则资料未覆盖这个问题。可以 补充问题细节，或切换为智能补充。'
-        : 'The current rules do not cover this question. Try a more specific question or allow AI supplementation.';
-  }
-  return language == AppLanguage.zhHans
-      ? '现有规则资料不足，无法确认。'
-      : 'The available rules do not establish an answer.';
-}
-
 String _unavailableEdition(AppLanguage language) =>
     language == AppLanguage.zhHans
     ? '当前知识库未收录你指定的规则印次。'
     : 'The current knowledge base does not cover the requested rule edition.';
+
+final class RuleConfirmation {
+  static const _sources = {
+    'search_game_rules',
+    'read_rule_sections',
+    'web_search_rules',
+  };
+  static const _finalize = 'finalize_rule_evidence';
+  final _candidates = <String, RuleCitation>{};
+  String? _error;
+  String? status;
+  bool required = false;
+  List<RuleCitation> citations = const [];
+  bool get verified =>
+      status == 'answered' && citations.isNotEmpty && error == null;
+  String? get error =>
+      _error ?? (required && status == null ? 'invalid_confirmation' : null);
+
+  void start(String name) {
+    if (!_sources.contains(name) && name != _finalize) return;
+    if (status != null && name != _finalize) {
+      throw const FormatException('evidence_frozen');
+    }
+    required = true;
+  }
+
+  void complete(String name, Object? payload, {String? messageId}) {
+    if (!_sources.contains(name) &&
+        name != _finalize &&
+        name != 'get_rule_toc') {
+      return;
+    }
+    if (payload is String) {
+      try {
+        payload = jsonDecode(payload);
+      } on FormatException {
+        return;
+      }
+    }
+    if (payload is! Map) return;
+    final code = payload['code'];
+    if (code == 'ruleset_unavailable' || code == 'rules_unavailable') {
+      _error = code as String;
+      return;
+    }
+    if (payload['status'] != 'succeeded') return;
+    final data = payload['data'];
+    if (data is! Map) return;
+    if (status != null) return;
+    if (name == _finalize && code == 'rule_evidence_finalized' && required) {
+      _confirm(
+        data,
+        recovering:
+            messageId != null &&
+            payload['replayMessageId'] == messageId &&
+            _candidates.isEmpty,
+      );
+    } else if (_sources.contains(name) && code == 'rule_evidence') {
+      if (_error == 'rules_unavailable') _error = null;
+      for (final item in data['citations'] as List? ?? const []) {
+        final citation = RuleCitation.fromMap(
+          (item as Map).cast<String, dynamic>(),
+        );
+        final id = citation.evidenceId;
+        if (id != null && id.isNotEmpty) _candidates[id] = citation;
+      }
+    }
+  }
+
+  void restore(Map state, String messageId) {
+    if (state['state'] != 'completed' || state['messageId'] != messageId) {
+      throw const FormatException('invalid_recovered_turn');
+    }
+    _error = state['evidenceError'] as String?;
+    required = state['answerStatus'] != null || _error != null;
+    if (required) _confirm(state, recovering: true);
+  }
+
+  void _confirm(Map data, {required bool recovering}) {
+    final value = data['answerStatus'];
+    final ids = data['usedEvidenceIds'];
+    final entries = data['citations'];
+    final revision = data['publicationRevision'];
+    if (!const {
+          'answered',
+          'clarify',
+          'conflict',
+          'insufficient',
+        }.contains(value) ||
+        ids is! List ||
+        entries is! List ||
+        ids.length != entries.length ||
+        ids.toSet().length != ids.length ||
+        (ids.isNotEmpty && revision is! int) ||
+        (value == 'answered' && ids.isEmpty) ||
+        (value == 'conflict' && ids.length < 2)) {
+      return;
+    }
+    final checked = <RuleCitation>[];
+    for (final (i, item) in entries.indexed) {
+      if (item is! Map || ids[i] is! String || (ids[i] as String).isEmpty) {
+        return;
+      }
+      final c = RuleCitation.fromMap(item.cast<String, dynamic>());
+      if (c.evidenceId != ids[i] || c.publicationRevision != revision) return;
+      if (!recovering && !mapEquals(_candidates[ids[i]]?.toMap(), c.toMap())) {
+        return;
+      }
+      checked.add(c);
+    }
+    status = value as String;
+    citations = List.unmodifiable(checked);
+  }
+}
+
+typedef AgUiToolOutcome = ({String status, String? code, String? detail});
+
+const Set<String> _unavailableToolCodes = <String>{
+  'rankings_unavailable',
+  'ruleset_unavailable',
+  'rules_unavailable',
+  'web_search_unavailable',
+  'web_search_scope_unavailable',
+  'web_search_unverified',
+  'tool_unavailable',
+  'rule_confirmation_unavailable',
+  'expansion_unavailable',
+  'expansion_ruleset_unavailable',
+  'unavailable',
+};
+
+const Set<String> _explicitClientSuccessStatuses = <String>{
+  'succeeded',
+  'ok',
+  'opened',
+  'already_open',
+  'data_read',
+  'saved',
+  'updated',
+  'added',
+  'removed',
+  'posted',
+  'deleted',
+  'voted',
+  'withdrawn',
+};
+
+/// Parses a raw AG-UI tool result into a safe, user-facing outcome without
+/// leaking raw JSON or assuming completion implies success.
+AgUiToolOutcome parseAgUiToolOutcome(
+  String toolName,
+  Object? content, {
+  String? fallbackStatus,
+  required bool localized,
+}) {
+  String text(String zh, String en) => localized ? zh : en;
+
+  Map<Object?, Object?>? payload;
+  if (content is Map) {
+    payload = content;
+  } else if (content is String) {
+    final String trimmed = content.trim();
+    if (trimmed.isNotEmpty) {
+      try {
+        final Object? decoded = jsonDecode(trimmed);
+        if (decoded is Map) {
+          payload = decoded;
+        } else {
+          return (
+            status: 'failed',
+            code: 'malformed_tool_result',
+            detail: text('返回格式无法识别', 'Unreadable tool response'),
+          );
+        }
+      } on FormatException {
+        return (
+          status: 'failed',
+          code: 'malformed_tool_result',
+          detail: text('返回格式无法识别', 'Unreadable tool response'),
+        );
+      }
+    }
+  }
+
+  final String? payloadStatus = payload?['status'] is String
+      ? (payload!['status'] as String).trim()
+      : null;
+  final String? code = payload?['code'] is String
+      ? (payload!['code'] as String).trim()
+      : null;
+  final String? normalizedFallback = fallbackStatus?.trim();
+
+  if (code == 'cancelled' ||
+      payloadStatus == 'cancelled' ||
+      normalizedFallback == 'cancelled') {
+    return (status: 'cancelled', code: 'cancelled', detail: null);
+  }
+
+  if (code != null && _unavailableToolCodes.contains(code)) {
+    final String? detail = switch (code) {
+      'ruleset_unavailable' => text('当前知识库未收录该印次', 'Edition not in library'),
+      'rules_unavailable' => text('规则库暂未收录该桌游', 'Rules not yet indexed'),
+      'rankings_unavailable' => text('排行榜暂不可用', 'Rankings unavailable'),
+      _ => null,
+    };
+    return (status: 'unavailable', code: code, detail: detail);
+  }
+
+  if (payloadStatus == 'unavailable' || normalizedFallback == 'unavailable') {
+    return (status: 'unavailable', code: code ?? 'unavailable', detail: null);
+  }
+
+  if (payloadStatus == 'failed' || payloadStatus == 'error') {
+    final String? detail = switch (code) {
+      'rule_evidence_withdrawn' => text(
+        '部分引用资料已更新或撤回',
+        'Referenced source is no longer available',
+      ),
+      'permission_denied' => text('当前无法执行该操作', 'Action not permitted'),
+      'invalid_arguments' => text('查询参数无效', 'Invalid request parameters'),
+      _ => null,
+    };
+    return (status: 'failed', code: code, detail: detail);
+  }
+
+  final bool explicitlySucceeded =
+      payloadStatus == 'succeeded' ||
+      (payloadStatus != null &&
+          _explicitClientSuccessStatuses.contains(payloadStatus)) ||
+      (payloadStatus == null &&
+          normalizedFallback != null &&
+          _explicitClientSuccessStatuses.contains(normalizedFallback));
+
+  if (!explicitlySucceeded) {
+    return (status: 'unknown', code: code, detail: null);
+  }
+
+  final Map<Object?, Object?>? data = payload?['data'] is Map
+      ? payload!['data'] as Map<Object?, Object?>
+      : null;
+
+  int listLength(String key) {
+    final Object? value = data?[key];
+    return value is List ? value.length : 0;
+  }
+
+  int countRuleMatches() {
+    if (data == null) return 0;
+    final bool hasMatchLists =
+        data.containsKey('official_matches') ||
+        data.containsKey('community_matches') ||
+        data.containsKey('web_matches');
+    if (hasMatchLists) {
+      final int matches =
+          listLength('official_matches') +
+          listLength('community_matches') +
+          listLength('web_matches');
+      if (matches > 0) return matches;
+    }
+    return listLength('citations');
+  }
+
+  switch (toolName) {
+    case 'finalize_rule_evidence':
+      if (data == null) {
+        return (
+          status: 'failed',
+          code: 'invalid_rule_evidence',
+          detail: null,
+        );
+      }
+      final String? answerStatus = data['answerStatus'] as String?;
+      final int citationCount = listLength('citations') > 0
+          ? listLength('citations')
+          : listLength('usedEvidenceIds');
+      switch (answerStatus) {
+        case 'answered':
+          if (citationCount <= 0) {
+            return (
+              status: 'failed',
+              code: 'invalid_rule_evidence',
+              detail: null,
+            );
+          }
+          return (
+            status: 'succeeded',
+            code: code,
+            detail: text(
+              '确认采用 $citationCount 条依据',
+              'Confirmed $citationCount ${citationCount == 1 ? 'source' : 'sources'}',
+            ),
+          );
+        case 'insufficient':
+          return (
+            status: 'insufficient',
+            code: code,
+            detail: text('当前资料依据不足', 'Insufficient evidence'),
+          );
+        case 'clarify':
+          return (
+            status: 'clarify',
+            code: code,
+            detail: text('需要补充条件', 'Clarification needed'),
+          );
+        case 'conflict':
+          return (
+            status: 'conflict',
+            code: code,
+            detail: citationCount > 0
+                ? text(
+                    '发现规则冲突（$citationCount 条依据）',
+                    'Conflicting rules ($citationCount sources)',
+                  )
+                : text('发现规则冲突', 'Conflicting rules'),
+          );
+        default:
+          return (
+            status: 'failed',
+            code: 'invalid_rule_evidence',
+            detail: null,
+          );
+      }
+    case 'search_game_rules':
+      final int count = countRuleMatches();
+      if (count <= 0) {
+        return (status: 'empty', code: code, detail: null);
+      }
+      return (
+        status: 'succeeded',
+        code: code,
+        detail: text(
+          '找到 $count 条相关规则',
+          'Found $count relevant ${count == 1 ? 'rule' : 'rules'}',
+        ),
+      );
+    case 'read_rule_sections':
+      final int count = countRuleMatches();
+      if (count <= 0) {
+        return (status: 'empty', code: code, detail: null);
+      }
+      return (
+        status: 'succeeded',
+        code: code,
+        detail: text(
+          '已阅读 $count 个相关章节',
+          'Read $count ${count == 1 ? 'section' : 'sections'}',
+        ),
+      );
+    case 'get_rule_toc':
+      final int count = listLength('sections');
+      if (count <= 0) {
+        return (status: 'empty', code: code, detail: null);
+      }
+      return (
+        status: 'succeeded',
+        code: code,
+        detail: text(
+          '共 $count 个目录章节',
+          '$count ${count == 1 ? 'section' : 'sections'}',
+        ),
+      );
+    case 'web_search_rules':
+      final int count = listLength('citations') > 0
+          ? listLength('citations')
+          : listLength('web_matches');
+      if (count <= 0) {
+        return (status: 'unavailable', code: 'web_search_unverified', detail: null);
+      }
+      return (
+        status: 'succeeded',
+        code: code,
+        detail: text(
+          '核实了 $count 条外部资料',
+          'Verified $count external ${count == 1 ? 'source' : 'sources'}',
+        ),
+      );
+    default:
+      return (status: 'succeeded', code: code, detail: null);
+  }
+}

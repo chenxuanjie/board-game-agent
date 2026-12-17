@@ -20,11 +20,13 @@ abstract final class DocumentViewerLauncher {
     final Widget screen = switch (document.renderType) {
       DocumentRenderType.pdf => PdfDocumentScreen(
         remotePath: document.remotePath,
+        verifiedBytes: document.verifiedBytes,
         title: title,
         initialPage: (target?.page ?? page).clamp(1, 0x7fffffff),
       ),
       DocumentRenderType.markdown => MarkdownDocumentScreen(
         remotePath: document.remotePath,
+        verifiedBytes: document.verifiedBytes,
         title: title,
         target: target,
       ),

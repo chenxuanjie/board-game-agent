@@ -22,6 +22,7 @@ class GameManifest {
     required this.faqPaths,
     required this.knowledgePaths,
     required this.resources,
+    this.expansions = const [],
     this.browseCategories = const <String>[],
     required this.locales,
   });
@@ -44,6 +45,7 @@ class GameManifest {
   final Map<String, String> faqPaths;
   final Map<String, List<String>> knowledgePaths;
   final List<GameResource> resources;
+  final List<GameExpansion> expansions;
   final List<String> browseCategories;
   final Map<String, GameLocaleContent> locales;
 
@@ -70,6 +72,7 @@ class GameManifest {
     }
     final bindings =
         (json['bindings'] as List)
+            .where((b) => byId[b['resource_id']]?.expansionId == null)
             .map((value) => (value as Map).cast<String, dynamic>())
             .toList()
           ..sort(
@@ -133,6 +136,10 @@ class GameManifest {
           ],
       },
       resources: resources,
+      expansions: [
+        for (final row in json['expansions'] as List? ?? const [])
+          GameExpansion.fromMap(row as Map),
+      ],
       browseCategories: _stringList(json['categories']),
       locales: {
         for (final entry in localeData.entries)
@@ -215,6 +222,7 @@ class GameManifest {
       faqAssetPath: faqPath,
       knowledgeAssetPaths: knowledge.isNotEmpty ? knowledge : fallbackKnowledge,
       resources: resources,
+      expansions: expansions,
       heroTagline: content.heroTagline,
       assistantIntro: content.assistantIntro,
       summary: content.summary,
@@ -236,6 +244,7 @@ class GameManifest {
     final List<GameResource> candidates = resources
         .where(
           (resource) =>
+              resource.expansionId == null &&
               documentTypes.contains(resource.documentType) &&
               resource.isAvailable &&
               resource.enabled &&
@@ -252,6 +261,7 @@ class GameManifest {
     final List<GameResource> candidates = resources
         .where(
           (resource) =>
+              resource.expansionId == null &&
               resource.aiEnabled &&
               resource.isAvailable &&
               !resource.isInOthersDirectory &&

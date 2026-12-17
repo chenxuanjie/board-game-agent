@@ -20,6 +20,7 @@ import '../../../features/assistant/models/rule_document_title.dart';
 import '../../../features/assistant/state/ai_config_provider.dart';
 import '../../../features/assistant/state/ai_run_provider.dart';
 import '../../../features/assistant/state/assistant_session_provider.dart';
+import '../../../features/assistant/state/assistant_turn_diagnostics.dart';
 import '../../../features/assistant/state/conversations_provider.dart';
 import '../../../features/assistant/state/streaming_reply_provider.dart';
 import '../../../features/assistant/state/voice_provider.dart';
@@ -224,6 +225,41 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       activity: (events.length, events.lastOrNull),
       isRunning: _runs.isSendingForContext(useGlobalMode: global),
     );
+    _scheduleTargetMessageVisibilityProbe(global);
+  }
+
+  void _scheduleTargetMessageVisibilityProbe(bool global) {
+    final String conversationId = _history.conversationKeyForContext(
+      useGlobalMode: global,
+    );
+    final String? targetId = _runs.snapshot(conversationId).assistantMessageId;
+    if (targetId == null || targetId.isEmpty) return;
+    final diagnostics = assistantContainer.read(
+      assistantTurnDiagnosticsProvider,
+    );
+    final existing = diagnostics.traceForMessage(targetId);
+    if (existing == null || existing.firstVisibleInViewportMs != null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final BuildContext? targetContext = messageKeys[targetId]?.currentContext;
+      if (targetContext == null || !targetContext.mounted) return;
+      final RenderObject? box = targetContext.findRenderObject();
+      if (box is! RenderBox || !box.hasSize || box.size.height <= 0) return;
+      final RenderObject? rootBox = context.findRenderObject();
+      bool visibleInViewport = true;
+      if (rootBox is RenderBox && rootBox.hasSize) {
+        final Offset topLeft = box.localToGlobal(Offset.zero);
+        final Rect targetRect = topLeft & box.size;
+        final Offset rootTopLeft = rootBox.localToGlobal(Offset.zero);
+        final Rect viewportRect = rootTopLeft & rootBox.size;
+        visibleInViewport = targetRect.overlaps(viewportRect);
+      }
+      diagnostics.recordMessageLaidOut(
+        targetId,
+        visibleInViewport: visibleInViewport,
+        scrollFollowing: scrollFollow.isFollowing,
+      );
+    });
   }
 
   void _followChanged() => setState(() {});
@@ -429,25 +465,52 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
             .read(libraryResourcesProvider.notifier)
             .libraryResources,
         path: citation?.path ?? evidence?.sourcePath,
-        sourceId: citation?.sourceId,
+        sourceId: citation?.resourceId ?? citation?.sourceId,
       );
-      final uri = AssistantCitationLink.parse(citation?.url);
-      if (citation?.sourceType == 'web' || (resource == null && uri != null)) {
+      final uri = AssistantCitationLink.parse(
+        citation?.permalink ?? citation?.url,
+      );
+      if (citation?.permalink != null ||
+          citation?.sourceType == 'web_search' ||
+          citation?.sourceType == 'web' ||
+          (resource == null && uri != null && citation?.resourceId == null)) {
         if (uri == null) throw StateError('Invalid source URL');
         await _openReferenceLink(uri, current);
         return;
       }
-      if (resource == null) throw StateError('Source unavailable');
-      final document = await assistantContainer
-          .read(documentResolverProvider)
-          .resolveLibraryResource(resource);
+      final resolver = assistantContainer.read(documentResolverProvider);
+      final ResolvedDocument? document;
+      if (citation?.resourceId != null) {
+        final item = citation!;
+        final bytes = await resolver.source.remote.publishedBytes(
+          item.resourceId!,
+          item.publicationRevision!,
+          item.fileSha256!,
+        );
+        final pdf =
+            bytes.length >= 5 && String.fromCharCodes(bytes.take(5)) == '%PDF-';
+        document = ResolvedDocument(
+          remotePath:
+              'publication/${item.publicationRevision}/${item.fileSha256}.${pdf ? 'pdf' : 'md'}',
+          verifiedBytes: bytes,
+          renderType: pdf
+              ? DocumentRenderType.pdf
+              : DocumentRenderType.markdown,
+          label: item.title ?? item.sourceId,
+        );
+      } else {
+        if (resource == null || citation?.evidenceId != null) {
+          throw StateError('Source unavailable');
+        }
+        document = await resolver.resolveLibraryResource(resource);
+      }
       if (!current()) return;
       if (document == null) throw StateError('Source unavailable');
       final reference = (
         document: document,
         title: ruleDocumentTitle(
-          resource.remotePath,
-          title: resource.title,
+          document.remotePath,
+          title: document.label,
           language: _history.language,
         ),
         target: DocumentHighlightTarget(
@@ -466,10 +529,15 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              _history.copy.localized(
-                '无法打开规则资料，请重试。',
-                'Could not open the source. Try again.',
-              ),
+              citation?.resourceId == null
+                  ? _history.copy.localized(
+                      '无法打开规则资料，请重试。',
+                      'Could not open the source. Try again.',
+                    )
+                  : _history.copy.localized(
+                      '无法打开原文，资料可能已撤回或该版本暂不可用。',
+                      'Source withdrawn or referenced version unavailable.',
+                    ),
             ),
           ),
         );

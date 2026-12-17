@@ -301,7 +301,13 @@ class AppCopy {
   String get assistantModeHint => isChinese
       ? '你可以只按本桌游知识库回答；打开智能补充后，普通问题直接回答，桌游问题才查资料。'
       : 'Keep answers limited to the local game knowledge base, or let smart supplement route general questions directly and search only for game questions.';
-  String get knowledgeOnlyLabel => isChinese ? '仅知识库' : 'Knowledge Only';
+  String get knowledgeOnlyLabel => isChinese ? '知识库综合' : 'Library sources';
+  String get officialOnlyLabel => localized('仅官方规则', 'Official rules only');
+  String modeLabel(String code) => switch (code) {
+    'official_only' => officialOnlyLabel,
+    'library_all' => knowledgeOnlyLabel,
+    _ => smartSupplementLabel,
+  };
   String get smartSupplementLabel => isChinese ? '智能补充' : 'Smart Supplement';
   String get smartSupplementSwitchLabel =>
       isChinese ? '知识不足时智能补充' : 'Supplement when knowledge is insufficient';
