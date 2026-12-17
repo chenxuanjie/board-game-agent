@@ -519,33 +519,35 @@ void main() {
     },
   );
 
-  testWidgets('Loomex loads once and retries when its model menu opens', (
-    tester,
-  ) async {
-    final ai = _ModelDiscoveryAi();
-    final controller = _createWorkspace(_Speech(), ai: ai);
-    controller.ai.configureAccountAi('user-a');
-    expect(ai.requests, hasLength(1));
-    await _mount(tester, controller, desktop: true);
-    expect(ai.requests, hasLength(1));
-    ai.requests.single.completeError(StateError('offline'));
-    await tester.pumpAndSettle();
-    expect(controller.ai.availableAiModels, hasLength(1));
-    await tester.tap(find.byKey(const ValueKey('desktop-model-selector')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(ai.requests, hasLength(2));
-    ai.requests.last.complete(const [
-      AiModel(id: 'gpt-5.6'),
-      AiModel(id: 'gpt-6.1-sol'),
-    ]);
-    await tester.pumpAndSettle();
-    expect(controller.ai.hasLoadedAiModelCatalog, isTrue);
-    expect(
-      find.byKey(const ValueKey('desktop-model-option-gpt-5.6')),
-      findsOneWidget,
-    );
-  });
+  testWidgets(
+    'Default AI service loads once, auto-selects first model, and retries when its model menu opens',
+    (tester) async {
+      final ai = _ModelDiscoveryAi();
+      final controller = _createWorkspace(_Speech(), ai: ai);
+      controller.ai.configureAccountAi('user-a');
+      expect(ai.requests, hasLength(1));
+      await _mount(tester, controller, desktop: true);
+      expect(ai.requests, hasLength(1));
+      ai.requests.single.completeError(StateError('offline'));
+      await tester.pumpAndSettle();
+      expect(controller.ai.availableAiModels, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('desktop-model-selector')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(ai.requests, hasLength(2));
+      ai.requests.last.complete(const [
+        AiModel(id: 'gpt-5.6'),
+        AiModel(id: 'gpt-6.1-sol'),
+      ]);
+      await tester.pumpAndSettle();
+      expect(controller.ai.hasLoadedAiModelCatalog, isTrue);
+      expect(controller.ai.aiApiConfig.model, 'gpt-5.6');
+      expect(
+        find.byKey(const ValueKey('desktop-model-option-gpt-5.6')),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('web citation opens the validated external URL', (tester) async {
     const channel = MethodChannel('plugins.flutter.io/url_launcher');

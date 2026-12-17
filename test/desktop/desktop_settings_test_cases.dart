@@ -205,6 +205,29 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('default AI service hides base URL and API key fields', (
+    tester,
+  ) async {
+    await context.controller.ai.saveAiApiConfig(AiApiConfig.defaultLoomex);
+    await _mount(tester, context.controller, const Size(1280, 800));
+    await _navigate(tester, '设置');
+    await _selectDesktopSettingsTab(tester, 'ai');
+    expect(find.text('默认AI服务'), findsWidgets);
+    expect(find.text('Loomex'), findsNothing);
+    expect(
+      find
+          .byKey(const ValueKey<String>('desktop-settings-ai-base-url'))
+          .hitTestable(),
+      findsNothing,
+    );
+    expect(
+      find
+          .byKey(const ValueKey<String>('desktop-settings-ai-api-key'))
+          .hitTestable(),
+      findsNothing,
+    );
+  });
+
   testWidgets('desktop WebDAV settings use an independent connection page', (
     tester,
   ) async {
@@ -413,8 +436,11 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
         );
 
     expect(result.connected, isFalse);
-    expect(result.modelCount, 1);
-    expect(context.controller.ai.availableAiModels.single.id, 'gpt-5.6-sol');
+    expect(result.modelCount, 3);
+    expect(
+      context.controller.ai.availableAiModels.map((AiModel m) => m.id),
+      <String>['gpt-5.5', 'gpt-5.6-sol', 'text-embedding-3-large'],
+    );
     expect(context.controller.ai.aiApiConfig.model, isEmpty);
     expect(
       context.controller.ai.aiConnectivityStatus.state,
@@ -423,7 +449,7 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
   });
 
   test(
-    'discovery filters old models without deleting a saved selection',
+    'discovery preserves all returned models without deleting a saved selection',
     () async {
       await context.controller.ai.saveAiApiConfig(
         context.controller.ai.aiApiConfig.copyWith(
@@ -435,9 +461,13 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
       final List<AiModel> visible = await context.controller.ai
           .refreshAiModels();
 
-      expect(visible.map((AiModel model) => model.id), <String>['gpt-5.6-sol']);
+      expect(visible.map((AiModel model) => model.id), <String>[
+        'gpt-5.5',
+        'gpt-5.6-sol',
+        'text-embedding-3-large',
+      ]);
       expect(context.controller.ai.aiApiConfig.model, 'gpt-5.5');
-      expect(context.controller.ai.selectedAiModelResolution.isUsable, isFalse);
+      expect(context.controller.ai.selectedAiModelResolution.isUsable, isTrue);
       await context.controller.ai.setAiReasoningEffort(
         AiReasoningEffort.automatic,
       );
@@ -449,7 +479,7 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
   );
 
   test(
-    'changing reasoning keeps discovery and resets unsupported effort',
+    'changing reasoning keeps discovery and retains stored effort across models',
     () async {
       await context.controller.ai.saveAiApiConfig(
         context.controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-sol'),
@@ -457,13 +487,13 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
       await context.controller.ai.refreshAiModels();
       await context.controller.ai.setAiReasoningEffort(AiReasoningEffort.none);
 
-      expect(context.controller.ai.availableAiModels, hasLength(1));
+      expect(context.controller.ai.availableAiModels, hasLength(3));
       await context.controller.ai.setAiModel('gpt-6-astra');
       expect(
         context.controller.ai.aiApiConfig.reasoningEffort,
-        AiReasoningEffort.automatic,
+        AiReasoningEffort.none,
       );
-      expect(context.controller.ai.availableAiModels, hasLength(1));
+      expect(context.controller.ai.availableAiModels, hasLength(3));
     },
   );
 

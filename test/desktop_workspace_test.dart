@@ -288,7 +288,7 @@ void main() {
       expect(rect.height, lessThanOrEqualTo(430));
       expect(
         find.byKey(const ValueKey<String>('desktop-model-option-gpt-5.5')),
-        findsNothing,
+        findsOneWidget,
       );
 
       expect(

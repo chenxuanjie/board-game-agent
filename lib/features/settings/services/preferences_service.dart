@@ -101,6 +101,7 @@ class PreferencesService {
   static const _colorSchemeKey = 'color_scheme';
   static const _aiApiConfigKey = 'ai_api_config';
   static const _aiCustomPresetsKey = 'ai_custom_presets';
+  static const _accountAiPreferencesKey = 'account_ai_preferences_v1';
   static const _gameAnswerModeKey = 'game_answer_mode';
   static const _globalAnswerModeKey = 'global_answer_mode';
   static const _globalUseCurrentGameKnowledgeKey =
@@ -324,6 +325,72 @@ class PreferencesService {
   Future<void> saveAiCustomPresets(Iterable<AiApiConfig> configs) async {
     final prefs = await _prefs;
     await prefs.setString(_aiCustomPresetsKey, AiApiConfig.encodeList(configs));
+  }
+
+  Future<AccountAiPreferences> loadAccountAiPreferences() async {
+    if (personalStore case final store?) {
+      final row = await store.preferences();
+      return (
+        model: (row['account_ai_model'] as String?)?.trim() ?? '',
+        reasoningEffort: AiReasoningEffortX.fromStored(
+          row['account_ai_reasoning_effort'] as String?,
+        ),
+        responseSpeed: AiResponseSpeedX.fromStored(
+          row['account_ai_response_speed'] as String?,
+        ),
+      );
+    }
+    if (identityUserId == null) return defaultAccountAiPreferences;
+    final raw = (await _prefs).getString(
+      _personalKey(_accountAiPreferencesKey),
+    );
+    if (raw == null || raw.trim().isEmpty) return defaultAccountAiPreferences;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return defaultAccountAiPreferences;
+      final effortRaw = decoded['reasoningEffort'] as String?;
+      return (
+        model: (decoded['model'] as String?)?.trim() ?? '',
+        reasoningEffort: effortRaw == null
+            ? defaultAccountAiPreferences.reasoningEffort
+            : AiReasoningEffortX.fromStored(effortRaw),
+        responseSpeed: AiResponseSpeedX.fromStored(
+          decoded['responseSpeed'] as String?,
+        ),
+      );
+    } catch (_) {
+      return defaultAccountAiPreferences;
+    }
+  }
+
+  Future<void> saveAccountAiPreferences(
+    AccountAiPreferences next, {
+    bool includeModel = true,
+  }) async {
+    final normalizedModel = next.model.trim();
+    if (personalStore case final store?) {
+      final values = <String, Object>{
+        if (includeModel) 'account_ai_model': normalizedModel,
+        'account_ai_reasoning_effort': next.reasoningEffort.storageValue,
+        'account_ai_response_speed': next.responseSpeed.storageValue,
+      };
+      return _trackPersonalWrite(() => store.setPreferences(values));
+    }
+    if (identityUserId == null) return;
+    await _trackPersonalWrite(() async {
+      final existing = includeModel ? null : await loadAccountAiPreferences();
+      final payload = jsonEncode({
+        'model': includeModel ? normalizedModel : existing!.model,
+        'reasoningEffort': next.reasoningEffort.storageValue,
+        'responseSpeed': next.responseSpeed.storageValue,
+      });
+      await _requirePersonalWrite(
+        (await _prefs).setString(
+          _personalKey(_accountAiPreferencesKey),
+          payload,
+        ),
+      );
+    });
   }
 
   Future<AiAnswerMode> loadGameAnswerMode() async {

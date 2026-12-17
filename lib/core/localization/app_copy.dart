@@ -40,8 +40,7 @@ class AppCopy {
   String get aiApiKeyLabel => isChinese ? '接口密钥' : 'API Key';
   String get aiApiPresetLabel => isChinese ? '常用服务预设' : 'Provider preset';
   String get aiApiModelLabel => isChinese ? '模型名称' : 'Model';
-  String get aiApiModelSelectHint =>
-      isChinese ? '选择 GPT-5.6 及以上模型' : 'Select a GPT-5.6+ model';
+  String get aiApiModelSelectHint => isChinese ? '选择可用模型' : 'Select a model';
   String get aiApiReasoningEffortLabel =>
       isChinese ? '推理强度' : 'Reasoning effort';
   String get aiApiReasoningSelectHint => isChinese ? '选择强度' : 'Select effort';
@@ -93,9 +92,8 @@ class AppCopy {
       : 'Reasoning effort and service tier support depend on the provider.';
   String get aiApiModelRequired =>
       isChinese ? '请先获取并选择一个模型' : 'Fetch and select a model first';
-  String get aiApiModelNotAllowed => isChinese
-      ? '当前仅支持 GPT-5.6 及以上的已知文本模型，请重新选择'
-      : 'Select a known GPT-5.6+ text model';
+  String get aiApiModelNotAllowed =>
+      isChinese ? '模型名称格式无效，请重新选择' : 'Invalid model identifier; select another';
   String get aiApiReasoningUnsupported => isChinese
       ? '当前模型不支持所选推理强度，请重新选择'
       : 'This model does not support the selected reasoning effort';
@@ -104,9 +102,8 @@ class AppCopy {
   String get aiApiModelsLoading => isChinese ? '正在加载模型列表…' : 'Loading models…';
   String aiApiModelsLoaded(int count) =>
       isChinese ? '已加载 $count 个模型' : '$count models loaded';
-  String get aiApiModelsEmpty => isChinese
-      ? '没有符合 GPT-5.6 及以上规则的模型'
-      : 'No models match the GPT-5.6+ policy';
+  String get aiApiModelsEmpty =>
+      isChinese ? '当前服务没有返回可用模型' : 'No available models returned';
   String get aiApiModelsFailed =>
       isChinese ? '模型列表加载失败' : 'Could not load models';
   String aiApiModelsSaved(int count) =>
@@ -131,7 +128,7 @@ class AppCopy {
   String aiProviderPresetName(AiProviderPreset preset) {
     switch (preset) {
       case AiProviderPreset.loomex:
-        return 'Loomex';
+        return isChinese ? '默认AI服务' : 'Default AI Service';
       case AiProviderPreset.openAi:
         return 'OpenAI';
       case AiProviderPreset.deepSeek:

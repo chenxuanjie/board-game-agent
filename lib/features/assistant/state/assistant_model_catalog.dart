@@ -42,9 +42,7 @@ final class AssistantModelCatalog {
 
   void reset({bool loomex = false}) {
     _requests.invalidate();
-    _models = loomex
-        ? const [AiModel(id: AiApiConfig.defaultLoomexModel, ownedBy: 'loomex')]
-        : const [];
+    _models = const [];
     _catalogLoaded = false;
     _state = AiModelLoadState.idle;
     _error = null;

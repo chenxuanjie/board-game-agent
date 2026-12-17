@@ -350,6 +350,7 @@ class AppBootstrap {
     final commits = await Future.wait([
       providers.read(conversationListProvider).readForReload(scope, hint),
       providers.read(voiceControllerProvider).readForReload(scope, hint),
+      providers.read(aiConfigProvider.notifier).readForReload(scope, hint),
     ]);
     bool current() =>
         !_isClosed &&

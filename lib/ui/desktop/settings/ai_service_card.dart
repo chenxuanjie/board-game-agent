@@ -68,12 +68,9 @@ class _AiServiceCard extends ConsumerWidget {
         reasoningEffort != savedConfig.reasoningEffort ||
         responseSpeed != savedConfig.responseSpeed;
 
-    final List<AiModel> models =
-        managed && ref.read(aiConfigProvider.notifier).availableAiModels.isEmpty
-        ? const <AiModel>[
-            AiModel(id: AiApiConfig.defaultLoomexModel, ownedBy: 'loomex'),
-          ]
-        : ref.read(aiConfigProvider.notifier).availableAiModels;
+    final List<AiModel> models = ref
+        .read(aiConfigProvider.notifier)
+        .availableAiModels;
     final String normalizedModel = modelController.text.trim();
     final List<String> modelIds = models
         .map((AiModel model) => model.id)
@@ -210,26 +207,24 @@ class _AiServiceCard extends ConsumerWidget {
                 ),
               ),
             ),
-            SettingsRow(
-              title: copy.localized('接口地址', 'Base URL'),
-              subtitle: managed
-                  ? copy.localized(
-                      '托管服务地址由当前登录环境自动分配',
-                      'Managed service endpoint is configured automatically',
-                    )
-                  : copy.localized(
-                      '支持官方端点或兼容 OpenAI 协议的转发地址',
-                      'Official endpoint or OpenAI-compatible proxy URL',
-                    ),
-              trailing: SettingsTextField(
-                fieldKey: const ValueKey<String>(
-                  'desktop-settings-ai-base-url',
+            SettingsAnimatedReveal(
+              visible: !managed,
+              child: SettingsRow(
+                title: copy.localized('接口地址', 'Base URL'),
+                subtitle: copy.localized(
+                  '支持官方端点或兼容 OpenAI 协议的转发地址',
+                  'Official endpoint or OpenAI-compatible proxy URL',
                 ),
-                controller: baseUrlController,
-                enabled: !saving && !managed,
-                monospace: true,
-                width: fieldWidth,
-                onChanged: onAiFieldChanged,
+                trailing: SettingsTextField(
+                  fieldKey: const ValueKey<String>(
+                    'desktop-settings-ai-base-url',
+                  ),
+                  controller: baseUrlController,
+                  enabled: !saving,
+                  monospace: true,
+                  width: fieldWidth,
+                  onChanged: onAiFieldChanged,
+                ),
               ),
             ),
             SettingsAnimatedReveal(

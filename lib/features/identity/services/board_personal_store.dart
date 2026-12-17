@@ -19,6 +19,9 @@ const _fields = <String, List<String>>{
     'game_answer_mode',
     'global_answer_mode',
     'use_game_knowledge',
+    'account_ai_model',
+    'account_ai_reasoning_effort',
+    'account_ai_response_speed',
   ],
   'conversations': [
     'title',
@@ -315,7 +318,9 @@ class BoardPersonalStore extends ChangeNotifier {
     validateJson(r);
     if ((r['id'] as String).length > 200 ||
         table == 'conversations' && (r['title'] as String).length > 200 ||
-        table == 'preferences' && (r['nickname'] as String).length > 80 ||
+        table == 'preferences' &&
+            ((r['nickname'] as String).length > 80 ||
+                (r['account_ai_model'] as String).length > 128) ||
         table == 'messages' &&
             ((r['citations'] as List).length > 200 ||
                 (r['evidence'] as List).length > 200)) {
@@ -364,11 +369,18 @@ class BoardPersonalStore extends ChangeNotifier {
     'game_answer_mode': 'smart_supplement',
     'global_answer_mode': 'smart_supplement',
     'use_game_knowledge': false,
+    'account_ai_model': '',
+    'account_ai_reasoning_effort': 'low',
+    'account_ai_response_speed': 'standard',
   };
-  Future<Map<String, dynamic>> preferences() async => {
+  Map<String, dynamic> _mergePreferenceDefaults(Map<String, dynamic>? row) => {
     ...preferenceDefaults,
-    ...(await records('preferences')).firstOrNull ?? {},
+    if (row != null)
+      for (final entry in row.entries)
+        if (entry.value != null) entry.key: entry.value,
   };
+  Future<Map<String, dynamic>> preferences() async =>
+      _mergePreferenceDefaults((await records('preferences')).firstOrNull);
   Future<void> setPreference(String key, Object value) =>
       setPreferences({key: value});
 
@@ -381,8 +393,9 @@ class BoardPersonalStore extends ChangeNotifier {
         "SELECT * FROM preferences WHERE id='profile' AND deleted_at IS NULL",
       );
       final r = {
-        ...preferenceDefaults,
-        if (old != null) ..._record('preferences', old),
+        ..._mergePreferenceDefaults(
+          old == null ? null : _record('preferences', old),
+        ),
         ...values,
       };
       await _put(tx, 'preferences', r, changedFields: values.keys.toList());

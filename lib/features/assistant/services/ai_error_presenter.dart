@@ -52,12 +52,15 @@ class AiErrorPresentation {
             : 'The files and conversation exceed this request limit. Use fewer files or start a new conversation',
       );
     }
-    if (value.contains('请先登录后使用 loomex') || value.contains('请先登录后使用loomex')) {
+    if (value.contains('请先登录后使用默认ai服务') ||
+        value.contains('请先登录后使用 默认ai服务') ||
+        value.contains('请先登录后使用 loomex') ||
+        value.contains('请先登录后使用loomex')) {
       return AiErrorPresentation(
         code: 'account_required',
         message: chinese
-            ? '请登录后使用 Loomex，或选择自定义模型服务'
-            : 'Sign in to use Loomex, or choose a custom model service',
+            ? '请登录后使用默认AI服务，或选择自定义模型服务'
+            : 'Sign in to use Default AI Service, or choose a custom model service',
       );
     }
     if (value.contains('loomex_session_expired') ||

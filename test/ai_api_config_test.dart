@@ -144,6 +144,12 @@ void main() {
       isTrue,
     );
     expect(AiApiConfig.isBuiltInProviderName('Loomex'), isTrue);
+    expect(AiApiConfig.isBuiltInProviderName('默认AI服务'), isTrue);
+    expect(AiApiConfig.isBuiltInProviderName('Default AI Service'), isTrue);
+    expect(AiApiConfig.defaultLoomex.name, '默认AI服务');
+    expect(AiApiConfig.defaultLoomex.baseUrl, isEmpty);
+    expect(AiApiConfig.defaultLoomex.model, isEmpty);
+    expect(AiApiConfig.defaultLoomex.toMap()['baseUrl'], isEmpty);
   });
 
   test(

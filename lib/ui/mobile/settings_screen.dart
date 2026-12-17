@@ -196,7 +196,9 @@ class _MobileSettingsScreenState extends ConsumerState<MobileSettingsScreen> {
   String _aiSummary(AppCopy copy) {
     final AiApiConfig config = ref.read(aiConfigProvider.notifier).aiApiConfig;
     final String provider = switch (config.providerPreset) {
-      AiProviderPreset.loomex => 'Loomex',
+      AiProviderPreset.loomex => copy.aiProviderPresetName(
+        AiProviderPreset.loomex,
+      ),
       AiProviderPreset.openAi => copy.aiProviderPresetName(
         AiProviderPreset.openAi,
       ),
@@ -716,7 +718,10 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
     if (!mounted) return;
 
     final List<_AiPresetOption> options = _presetOptions();
-    final _AiPresetOption savedPreset = _presetForConfig(options, next);
+    final AiApiConfig persisted = ref
+        .read(aiConfigProvider.notifier)
+        .aiApiConfig;
+    final _AiPresetOption savedPreset = _presetForConfig(options, persisted);
     final String resultMessage;
     final bool succeeded;
     if (models != null && models.isNotEmpty) {
@@ -740,6 +745,11 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
     }
     setState(() {
       _selectedPreset = savedPreset;
+      _selectedModel = persisted.model.trim().isEmpty
+          ? null
+          : persisted.model.trim();
+      _selectedReasoningEffort = persisted.reasoningEffort;
+      _selectedResponseSpeed = persisted.responseSpeed;
       _lastTestMessage = resultMessage;
       _lastTestSucceeded = succeeded;
       _isTesting = false;
@@ -782,8 +792,12 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
       name: _selectedPreset.isCustom
           ? _nameController.text.trim()
           : _selectedPreset.config.name,
-      baseUrl: _urlController.text.trim(),
-      apiKey: _keyController.text.trim(),
+      baseUrl: _selectedPreset.config.accountService
+          ? ''
+          : _urlController.text.trim(),
+      apiKey: _selectedPreset.config.accountService
+          ? ''
+          : _keyController.text.trim(),
       model: _selectedModel ?? '',
       reasoningEffort: _selectedReasoningEffort,
       responseSpeed: _selectedResponseSpeed,
@@ -816,8 +830,8 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
     return <_AiPresetOption>[
       _AiPresetOption(
         id: 'builtin:loomex',
-        label: 'Loomex',
-        config: AiApiConfig.defaultLoomex,
+        label: copy.aiProviderPresetName(AiProviderPreset.loomex),
+        config: ref.read(aiConfigProvider.notifier).accountServiceConfig,
       ),
       _AiPresetOption(
         id: 'builtin:openai',
@@ -913,6 +927,31 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
   Widget build(BuildContext context) {
     ref.watch(aiConfigProvider);
 
+    ref.listen<AiApiConfig>(aiConfigProvider.select((s) => s.config), (
+      previous,
+      next,
+    ) {
+      if (!mounted || _isTesting) return;
+      if (_selectedPreset.id == 'builtin:loomex' && next.accountService) {
+        final prevModel = previous?.model.trim();
+        final draftMatchesPrev =
+            (_selectedModel ?? '') == (prevModel ?? '') &&
+            (previous == null ||
+                (_selectedReasoningEffort == previous.reasoningEffort &&
+                    _selectedResponseSpeed == previous.responseSpeed));
+        final nextModel = next.model.trim().isEmpty ? null : next.model.trim();
+        if (draftMatchesPrev &&
+            (_selectedModel != nextModel ||
+                _selectedReasoningEffort != next.reasoningEffort ||
+                _selectedResponseSpeed != next.responseSpeed)) {
+          setState(() {
+            _selectedModel = nextModel;
+            _selectedReasoningEffort = next.reasoningEffort;
+            _selectedResponseSpeed = next.responseSpeed;
+          });
+        }
+      }
+    });
     final AppCopy copy = ref.watch(appCopyProvider);
     final AppPalette palette = AppPalette.of(context);
     final SettingsKitStyle style = _mobileSettingsKitStyle(context);
@@ -928,12 +967,9 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
     final List<AiReasoningEffort> visibleReasoning =
         AiModelPolicy.selectableReasoningEfforts(_selectedModel ?? '') ??
         const <AiReasoningEffort>[];
-    final List<AiModel> models =
-        managed && ref.read(aiConfigProvider.notifier).availableAiModels.isEmpty
-        ? const <AiModel>[
-            AiModel(id: AiApiConfig.defaultLoomexModel, ownedBy: 'loomex'),
-          ]
-        : ref.read(aiConfigProvider.notifier).availableAiModels;
+    final List<AiModel> models = ref
+        .read(aiConfigProvider.notifier)
+        .availableAiModels;
     final List<String> modelIds = models
         .map((AiModel m) => m.id)
         .toList(growable: false);
@@ -1112,22 +1148,19 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
                     ),
                   ),
                 ),
-                SettingsFormFieldRow(
-                  label: copy.aiApiUrlLabel,
-                  helperText: managed
-                      ? copy.localized(
-                          '由当前登录环境自动分配',
-                          'Configured automatically by your signed-in environment',
-                        )
-                      : null,
-                  child: SettingsTextField(
-                    fieldKey: const ValueKey<String>(
-                      'mobile-settings-ai-base-url',
+                SettingsAnimatedReveal(
+                  visible: !managed,
+                  child: SettingsFormFieldRow(
+                    label: copy.aiApiUrlLabel,
+                    child: SettingsTextField(
+                      fieldKey: const ValueKey<String>(
+                        'mobile-settings-ai-base-url',
+                      ),
+                      controller: _urlController,
+                      enabled: !_isTesting && selectedPreset.isCustom,
+                      monospace: true,
+                      onChanged: _handleAiFieldChanged,
                     ),
-                    controller: _urlController,
-                    enabled: !_isTesting && selectedPreset.isCustom,
-                    monospace: true,
-                    onChanged: _handleAiFieldChanged,
                   ),
                 ),
                 SettingsAnimatedReveal(
