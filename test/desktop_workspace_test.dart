@@ -155,7 +155,7 @@ void main() {
   });
 
   testWidgets(
-    'desktop assistant shows the source notice for Exploding Kittens',
+    'desktop assistant omits persistent source notice for Exploding Kittens',
     (tester) async {
       expect(controller.history.openGameAssistant('exploding-kittens'), isTrue);
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -171,7 +171,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       final notice = find.text('可在「+」中选择规则来源，点击回答下方的引用查看原文。');
-      expect(notice.hitTestable(), findsOneWidget);
+      expect(notice, findsNothing);
       controller.history.openGlobalAssistant();
       await tester.pumpAndSettle();
       expect(notice, findsNothing);
@@ -288,7 +288,7 @@ void main() {
       expect(rect.height, lessThanOrEqualTo(430));
       expect(
         find.byKey(const ValueKey<String>('desktop-model-option-gpt-5.5')),
-        findsNothing,
+        findsOneWidget,
       );
 
       expect(

@@ -25,8 +25,8 @@ class DesktopAiSettingsDraft {
   AiApiConfig mergeWith(AiApiConfig current) => current.copyWith(
     name: provider.trim(),
     model: model.trim(),
-    apiKey: apiKey.trim(),
-    baseUrl: baseUrl.trim(),
+    apiKey: accountService ? '' : apiKey.trim(),
+    baseUrl: accountService ? '' : baseUrl.trim(),
     reasoningEffort: reasoningEffort,
     responseSpeed: responseSpeed,
     accountService: accountService,
@@ -77,22 +77,24 @@ class DesktopAiSettingsService {
         copy.localized('请输入供应商名称。', 'Enter a provider name.'),
       );
     }
-    final Uri? endpoint = Uri.tryParse(baseUrl);
-    if (endpoint == null ||
-        !endpoint.hasScheme ||
-        !endpoint.hasAuthority ||
-        (endpoint.scheme != 'http' && endpoint.scheme != 'https')) {
-      throw DesktopAiSettingsException(
-        copy.localized(
-          '请输入有效的 HTTP 或 HTTPS 接口地址。',
-          'Enter a valid HTTP or HTTPS base URL.',
-        ),
-      );
-    }
-    if (!draft.accountService && apiKey.isEmpty) {
-      throw DesktopAiSettingsException(
-        copy.localized('请输入 API Key。', 'Enter an API key.'),
-      );
+    if (!draft.accountService) {
+      final Uri? endpoint = Uri.tryParse(baseUrl);
+      if (endpoint == null ||
+          !endpoint.hasScheme ||
+          !endpoint.hasAuthority ||
+          (endpoint.scheme != 'http' && endpoint.scheme != 'https')) {
+        throw DesktopAiSettingsException(
+          copy.localized(
+            '请输入有效的 HTTP 或 HTTPS 接口地址。',
+            'Enter a valid HTTP or HTTPS base URL.',
+          ),
+        );
+      }
+      if (apiKey.isEmpty) {
+        throw DesktopAiSettingsException(
+          copy.localized('请输入 API Key。', 'Enter an API key.'),
+        );
+      }
     }
 
     final AiApiConfig config = draft.mergeWith(aiSettings.aiApiConfig);

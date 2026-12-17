@@ -32,25 +32,6 @@ export 'package:app_ai_assistant/app_ai_assistant.dart'
         AssistantConversationTransition,
         AssistantMessageEntrance;
 
-class AssistantRuleSearchNotice extends StatelessWidget {
-  const AssistantRuleSearchNotice({super.key, required this.copy});
-
-  final AppCopy copy;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      copy.localized(
-        '可在「+」中选择规则来源，点击回答下方的引用查看原文。',
-        'Choose sources under + and tap a citation to read the original.',
-      ),
-      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-        color: AppPalette.of(context).textSecondary,
-      ),
-    );
-  }
-}
-
 class AssistantWelcome extends StatelessWidget {
   const AssistantWelcome({
     super.key,

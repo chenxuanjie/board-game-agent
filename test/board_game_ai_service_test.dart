@@ -16,6 +16,7 @@ import 'package:board_game_agent/features/library/models/asset_source_config.dar
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
 import 'package:board_game_agent/features/games/models/game_info.dart';
 import 'package:board_game_agent/features/assistant/services/board_game_ai_service.dart';
+import 'package:board_game_agent/features/assistant/services/board_game_prompt_builder.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/ag_ui_conversation.dart';
 import 'package:board_game_agent/features/assistant/services/app_write_tools.dart';
@@ -297,6 +298,41 @@ void main() {
         service.publishedBytes('cabo:source:en', 7, digest),
         throwsStateError,
       );
+    },
+  );
+
+  test(
+    'BoardGamePromptBuilder English instructions request English and omit trailing source lists',
+    () {
+      final builder = BoardGamePromptBuilder();
+      final game = _gameInfo();
+      final doc = builder.buildResponsesDocumentInstructions(
+        language: AppLanguage.en,
+        game: game,
+        sourceLabel: 'official rules',
+        sourceIds: const ['s1'],
+      );
+      final web = builder.buildResponsesWebInstructions(
+        language: AppLanguage.en,
+        game: game,
+      );
+      final knowledge = builder.buildResponsesKnowledgeInstructions(
+        language: AppLanguage.en,
+        game: game,
+        useGlobalMode: false,
+      );
+      for (final prompt in [doc, web, knowledge]) {
+        expect(prompt, contains('in English'));
+        expect(prompt, isNot(contains('in Chinese')));
+        expect(prompt, contains('source lists out of the answer body'));
+      }
+      final zhDoc = builder.buildResponsesDocumentInstructions(
+        language: AppLanguage.zhHans,
+        game: game,
+        sourceLabel: '官方规则',
+        sourceIds: const ['s1'],
+      );
+      expect(zhDoc, contains('避免写原始 .md/.pdf 文件名或在末尾罗列参考来源'));
     },
   );
 

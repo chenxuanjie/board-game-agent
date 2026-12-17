@@ -22,6 +22,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_palette.dart';
+import '../../../features/assistant/models/ai_api_config.dart';
 import '../../../features/assistant/models/ai_conversation.dart';
 import '../app_modals.dart';
 import 'assistant_theme.dart';
@@ -261,7 +262,12 @@ class _ConversationHistoryPanelState
                 ? (id) => ValueKey('desktop-conversation-group-$id')
                 : null,
             status: configured
-                ? ref.read(aiConfigProvider.notifier).aiApiConfig.name
+                ? (ref
+                          .read(aiConfigProvider.notifier)
+                          .aiApiConfig
+                          .accountService
+                      ? copy.aiProviderPresetName(AiProviderPreset.loomex)
+                      : ref.read(aiConfigProvider.notifier).aiApiConfig.name)
                 : copy.localized('尚未配置 AI 服务', 'AI service not configured'),
             statusColor: configured ? palette.success : palette.textSecondary,
             title: (chat) => chat.title,

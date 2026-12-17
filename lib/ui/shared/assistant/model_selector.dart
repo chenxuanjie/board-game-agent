@@ -93,7 +93,7 @@ class _AssistantModelSelectorState
     final copy = owner.read(appSettingsProvider.notifier).copy;
     final services = [
       if (owner.read(aiConfigProvider.notifier).accountAiAvailable)
-        AiApiConfig.defaultLoomex,
+        owner.read(aiConfigProvider.notifier).accountServiceConfig,
       ...owner
           .read(aiConfigProvider.notifier)
           .customAiPresets
@@ -106,13 +106,16 @@ class _AssistantModelSelectorState
     );
     final unsaved =
         selected < 0 && !active.accountService && active.isConfigured;
+    String displayName(AiApiConfig config) => config.accountService
+        ? copy.aiProviderPresetName(AiProviderPreset.loomex)
+        : config.name;
     return AssistantModelSetting(
       isProvider: true,
-      label: active.name,
+      label: displayName(active),
       selected: selected < 0 ? null : '$selected',
       options: [
         for (final (i, p) in services.indexed)
-          AssistantOption('$i', p.name, description: p.model),
+          AssistantOption('$i', displayName(p), description: p.model),
         if (services.isEmpty)
           AssistantOption(
             'empty',

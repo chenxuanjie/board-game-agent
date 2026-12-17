@@ -77,10 +77,12 @@ class MessageBubble extends StatelessWidget {
         : (message.isFailed && message.source == AnswerSource.rulebook)
         ? null
         : message.source;
-    final List<RuleCitation> visibleCitations =
-        message.isComplete ? message.citations : const <RuleCitation>[];
-    final List<EvidenceChunk> visibleEvidence =
-        hideProvenance ? const <EvidenceChunk>[] : message.evidence;
+    final List<RuleCitation> visibleCitations = message.isComplete
+        ? message.citations
+        : const <RuleCitation>[];
+    final List<EvidenceChunk> visibleEvidence = hideProvenance
+        ? const <EvidenceChunk>[]
+        : message.evidence;
     final referenceCount = assistantReferenceEntries(
       visibleCitations,
       visibleEvidence,
@@ -137,6 +139,7 @@ class MessageBubble extends StatelessWidget {
               referenceCount: onSourceTap == null ? 0 : referenceCount,
               onTap: onSourceTap,
               messageId: message.id,
+              desktopLayout: desktopLayout,
               palette: palette,
               copy: copy,
             )
@@ -464,12 +467,14 @@ class _SourceLabel extends StatelessWidget {
     required this.copy,
     this.referenceCount = 0,
     this.messageId,
+    this.desktopLayout = false,
     this.onTap,
   });
 
   final AnswerSource? source;
   final int referenceCount;
   final String? messageId;
+  final bool desktopLayout;
   final VoidCallback? onTap;
   final AppPalette palette;
   final AppCopy copy;
@@ -555,7 +560,10 @@ class _SourceLabel extends StatelessWidget {
               onTap: onTap,
               borderRadius: BorderRadius.circular(999),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 32),
+                constraints: BoxConstraints(
+                  minWidth: desktopLayout ? 0 : 48,
+                  minHeight: desktopLayout ? 32 : 48,
+                ),
                 child: Center(widthFactor: 1, heightFactor: 1, child: badge),
               ),
             ),

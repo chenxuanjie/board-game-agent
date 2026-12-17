@@ -321,8 +321,8 @@ class _DesktopSettingsPaneState extends ConsumerState<DesktopSettingsPane> {
     return <_DesktopAiProviderOption>[
       _DesktopAiProviderOption(
         id: 'builtin:loomex',
-        label: 'Loomex',
-        config: AiApiConfig.defaultLoomex,
+        label: copy.aiProviderPresetName(AiProviderPreset.loomex),
+        config: ref.read(aiConfigProvider.notifier).accountServiceConfig,
       ),
       _DesktopAiProviderOption(
         id: 'builtin:openai',
@@ -408,6 +408,30 @@ class _DesktopSettingsPaneState extends ConsumerState<DesktopSettingsPane> {
     ref.watch(voiceControllerProvider);
     ref.watch(appSettingsProvider);
     ref.watch(skinShopProvider);
+    ref.listen<AiApiConfig>(aiConfigProvider.select((s) => s.config), (
+      previous,
+      next,
+    ) {
+      if (!mounted || _savingAi) return;
+      if (_aiProviderOptionId == 'builtin:loomex' && next.accountService) {
+        final prevModel = previous?.model.trim() ?? '';
+        final draftMatchesPrev =
+            _aiModel.text.trim() == prevModel &&
+            (previous == null ||
+                (_aiReasoningEffort == previous.reasoningEffort &&
+                    _aiResponseSpeed == previous.responseSpeed));
+        if (draftMatchesPrev &&
+            (_aiModel.text.trim() != next.model.trim() ||
+                _aiReasoningEffort != next.reasoningEffort ||
+                _aiResponseSpeed != next.responseSpeed)) {
+          setState(() {
+            _aiModel.text = next.model;
+            _aiReasoningEffort = next.reasoningEffort;
+            _aiResponseSpeed = next.responseSpeed;
+          });
+        }
+      }
+    });
     ref.watch(aiConfigProvider);
     final SettingsKitStyle kitStyle = _desktopSettingsKitStyle(context);
     final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;

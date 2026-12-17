@@ -31,7 +31,7 @@ final class AccountAiHttpClient extends http.BaseClient {
         origin == null ||
         !service.dataScopeReady ||
         !service.isSignedIn) {
-      throw http.ClientException('请先登录后使用 Loomex');
+      throw http.ClientException('请先登录后使用默认AI服务');
     }
     final operation = request.url.path.replaceFirst(RegExp(r'^/v1/'), '');
     final route = operation == 'models' && request.method == 'GET'

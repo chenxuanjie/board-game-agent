@@ -64,6 +64,18 @@ extension AiResponseSpeedX on AiResponseSpeed {
   }
 }
 
+typedef AccountAiPreferences = ({
+  String model,
+  AiReasoningEffort reasoningEffort,
+  AiResponseSpeed responseSpeed,
+});
+
+const AccountAiPreferences defaultAccountAiPreferences = (
+  model: '',
+  reasoningEffort: AiReasoningEffort.low,
+  responseSpeed: AiResponseSpeed.standard,
+);
+
 class AiApiConfig {
   const AiApiConfig({
     required this.name,
@@ -96,13 +108,11 @@ class AiApiConfig {
       accountService ? '$accountTransportOrigin/v1' : baseUrl;
   String get clientApiKey => accountService ? 'account-session' : apiKey;
 
-  static const defaultLoomexModel = 'gpt-6.1-sol';
-
   static const defaultLoomex = AiApiConfig(
-    name: 'Loomex',
-    baseUrl: 'https://www.loomex.lol/v1',
+    name: '默认AI服务',
+    baseUrl: '',
     apiKey: '',
-    model: defaultLoomexModel,
+    model: '',
     apiKeyHeader: 'Authorization',
     reasoningEffort: AiReasoningEffort.low,
     responseSpeed: AiResponseSpeed.standard,
@@ -171,7 +181,7 @@ class AiApiConfig {
   Map<String, dynamic> toMap() {
     return <String, dynamic>{
       'name': name,
-      'baseUrl': baseUrl,
+      'baseUrl': accountService ? '' : baseUrl,
       'apiKey': accountService ? '' : apiKey,
       'serviceMode': accountService ? 'account' : 'byok',
       'model': model,
@@ -226,6 +236,8 @@ class AiApiConfig {
     final String normalized = value.trim().toLowerCase();
     return normalized == defaultOpenAi.name.toLowerCase() ||
         normalized == defaultLoomex.name.toLowerCase() ||
+        normalized == 'loomex' ||
+        normalized == 'default ai service' ||
         normalized == defaultDeepSeek.name.toLowerCase() ||
         normalized == defaultCustom.name.toLowerCase();
   }
@@ -242,9 +254,7 @@ class AiApiConfig {
           jsonDecode(source) as Map<String, dynamic>;
       if (json['serviceMode'] == 'account') {
         return defaultLoomex.copyWith(
-          model: (json['model'] as String?)?.trim().isNotEmpty == true
-              ? (json['model'] as String).trim()
-              : defaultLoomex.model,
+          model: (json['model'] as String?)?.trim() ?? '',
           reasoningEffort: AiReasoningEffortX.fromStored(
             (json['reasoningEffort'] as String?) ??
                 defaultLoomex.reasoningEffort.name,

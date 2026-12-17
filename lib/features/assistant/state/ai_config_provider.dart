@@ -53,14 +53,18 @@ final class AiConfig extends Notifier<AiConfigState> {
   AiService get _aiService => _hooks.service;
   PreferencesService get _preferencesService =>
       ref.read(initialAccountScopeProvider).preferences;
+  ActiveAccountScope get _activeScope => ref.read(activeAccountScopeProvider);
   AppCopy get copy => ref.read(appCopyProvider);
   AppLanguage get _language => ref.read(appLanguageProvider);
   AiApiConfig _aiApiConfig = AiApiConfig.defaultOpenAi;
   String? _accountAiScope;
+  AccountAiPreferences _accountAiPreferences = defaultAccountAiPreferences;
+  String? _loadedPreferencesScopeKey;
   List<AiApiConfig> _customAiPresets = const [];
   ConnectivityStatus _aiConnectivityStatus = ConnectivityStatus.unknown('未检测');
   ConnectivityStatus get aiConnectivityStatus => _aiConnectivityStatus;
   Future<void>? _aiConfigSaveQueue;
+  int _inFlightSaves = 0;
   Future<void>? _aiServiceStatusRefreshFuture;
   int _aiServiceStatusGeneration = 0;
   late final _modelCatalog = AssistantModelCatalog(
@@ -83,11 +87,7 @@ final class AiConfig extends Notifier<AiConfigState> {
   @override
   AiConfigState build() {
     final coordinator = ref.read(workspaceLifecycleProvider.notifier);
-    ref.onDispose(
-      coordinator.registerParticipant(
-        DeviceWriteParticipant('ai-config', drain),
-      ),
-    );
+    ref.onDispose(coordinator.registerParticipant(_AiConfigParticipant(this)));
     ref.onDispose(resetDiscovery);
     return _snapshot();
   }
@@ -107,16 +107,136 @@ final class AiConfig extends Notifier<AiConfigState> {
     _notifyListeners();
   }
 
+  bool get _isIdle => _inFlightSaves == 0;
+
+  Future<void> _abortTransient() async {
+    _aiServiceStatusGeneration++;
+    _aiServiceStatusRefreshFuture = null;
+  }
+
   Future<void> drain() async {
     await _aiConfigSaveQueue;
+    await _activeScope.preferences.drainPersonalWrites();
+  }
+
+  Future<VoidCallback> readForReload(
+    ActiveAccountScope scope,
+    ScopeReloadHint hint,
+  ) async {
+    if (!scope.isSignedIn) {
+      return () {
+        if (!ref.mounted || ref.read(activeAccountScopeProvider) != scope) {
+          return;
+        }
+        _accountAiPreferences = defaultAccountAiPreferences;
+        _loadedPreferencesScopeKey = null;
+        if (_aiApiConfig.accountService) {
+          _aiApiConfig = _buildAccountConfig(scope: null);
+          _notifyListeners();
+        }
+      };
+    }
+    final loaded = await scope.preferences.loadAccountAiPreferences().timeout(
+      const Duration(seconds: 8),
+    );
+    return () {
+      if (!ref.mounted || ref.read(activeAccountScopeProvider) != scope) {
+        return;
+      }
+      _accountAiPreferences = loaded;
+      _loadedPreferencesScopeKey = scope.scopeKey;
+      if (_aiApiConfig.accountService) {
+        final previous = _aiApiConfig;
+        final updated = _buildAccountConfig(
+          scope: _accountAiScope ?? scope.scopeKey,
+        );
+        _aiApiConfig = updated;
+        if (_aiRunContextChanged(previous, updated)) {
+          _hooks.clearRuns(true);
+          _hooks.saveHistory();
+        }
+        _notifyListeners();
+      }
+    };
+  }
+
+  String _resolvedAccountModel() {
+    final preferred = _accountAiPreferences.model.trim();
+    if (_modelCatalog.hasLoadedCatalog) {
+      if (_modelCatalog.models.isEmpty) return '';
+      if (preferred.isNotEmpty &&
+          _modelCatalog.models.any((item) => item.id == preferred)) {
+        return preferred;
+      }
+      return _modelCatalog.models.first.id;
+    }
+    return preferred;
+  }
+
+  AiApiConfig _buildAccountConfig({String? scope}) =>
+      AiApiConfig.defaultLoomex.copyWith(
+        accountContext: scope ?? _accountAiScope ?? '',
+        model: _resolvedAccountModel(),
+        reasoningEffort: _accountAiPreferences.reasoningEffort,
+        responseSpeed: _accountAiPreferences.responseSpeed,
+      );
+
+  AiApiConfig get accountServiceConfig => _buildAccountConfig();
+
+  void _reconcileActiveAccountModel() {
+    if (!_aiApiConfig.accountService) return;
+    final nextModel = _resolvedAccountModel();
+    if (_aiApiConfig.model != nextModel) {
+      _aiApiConfig = _aiApiConfig.copyWith(model: nextModel);
+      _notifyListeners();
+    }
+  }
+
+  PreferencesService? _accountPreferencesFor(String? scope) {
+    final active = _activeScope;
+    if (active.isSignedIn && (scope == null || active.scopeKey == scope)) {
+      return active.preferences;
+    }
+    if (scope != null) {
+      return _preferencesService.forIdentityScope(scope);
+    }
+    return null;
+  }
+
+  Future<void> _loadAccountPreferencesForScope(String scope) async {
+    final prefs = _accountPreferencesFor(scope);
+    if (prefs == null) return;
+    try {
+      final loaded = await prefs.loadAccountAiPreferences();
+      if (!ref.mounted || _accountAiScope != scope) return;
+      _accountAiPreferences = loaded;
+      _loadedPreferencesScopeKey = scope;
+      if (_aiApiConfig.accountService) {
+        _aiApiConfig = _buildAccountConfig(scope: scope);
+        _notifyListeners();
+      }
+    } catch (_) {
+      // Keep defaults when preference storage cannot be read.
+    }
   }
 
   Future<void> restore() async {
     var presets = await _preferencesService.loadAiCustomPresets();
-    final config = await _preferencesService.loadAiApiConfig();
+    var config = await _preferencesService.loadAiApiConfig();
     if (_isSaveableCustomPreset(config)) {
       presets = _upsertCustomPreset(presets, config);
       await _preferencesService.saveAiCustomPresets(presets);
+    }
+    if (config.accountService) {
+      if (_activeScope.isSignedIn) {
+        _accountAiPreferences = await _activeScope.preferences
+            .loadAccountAiPreferences();
+        _loadedPreferencesScopeKey = _activeScope.scopeKey;
+      } else {
+        _accountAiPreferences = defaultAccountAiPreferences;
+        _loadedPreferencesScopeKey = null;
+      }
+      config = _buildAccountConfig(scope: _accountAiScope);
     }
     _customAiPresets = List.unmodifiable(presets);
     _aiApiConfig = config;
@@ -128,25 +248,32 @@ final class AiConfig extends Notifier<AiConfigState> {
 
   void configureAccountAi(String? scope) {
     final previousScope = _accountAiScope;
-    if (previousScope != scope) {
+    final scopeChanged = previousScope != scope;
+    if (scopeChanged) {
       _aiServiceStatusGeneration++;
       _aiServiceStatusRefreshFuture = null;
+      if (_loadedPreferencesScopeKey != scope) {
+        _accountAiPreferences = defaultAccountAiPreferences;
+        _loadedPreferencesScopeKey = null;
+      }
     }
     _accountAiScope = scope;
     if (scope != null && !_aiApiConfig.isConfigured) {
       // Supply the login default without overwriting a saved BYOK selection.
-      _aiApiConfig = AiApiConfig.defaultLoomex;
+      _aiApiConfig = _buildAccountConfig(scope: scope);
     }
     if (_aiApiConfig.accountService &&
-        (previousScope != scope ||
-            _aiApiConfig.accountContext != (scope ?? ''))) {
-      _aiApiConfig = _aiApiConfig.copyWith(accountContext: scope ?? '');
-      _modelCatalog.reset(loomex: scope != null);
+        (scopeChanged || _aiApiConfig.accountContext != (scope ?? ''))) {
+      _modelCatalog.reset();
+      _aiApiConfig = _buildAccountConfig(scope: scope);
       _aiConnectivityStatus = ConnectivityStatus.unknown(
-        scope == null ? '请登录后使用 Loomex' : '等待检查',
+        scope == null ? '请登录后使用默认AI服务' : '等待检查',
       );
     }
     _notifyListeners();
+    if (scope != null && _loadedPreferencesScopeKey != scope) {
+      unawaited(_loadAccountPreferencesForScope(scope));
+    }
     if (scope != null && _aiApiConfig.accountService) {
       unawaited(ensureAiModelsLoaded());
     }
@@ -173,13 +300,18 @@ final class AiConfig extends Notifier<AiConfigState> {
     if (ref.read(workspaceMutationsBlockedProvider)) {
       throw StateError('正在准备安装更新，请稍后重试');
     }
-    final write = (_aiConfigSaveQueue ?? Future<void>.value()).then(
-      (_) => _saveAiApiConfig(
-        next,
-        forNextRun: forNextRun,
-        rememberPreset: rememberPreset,
-      ),
-    );
+    _inFlightSaves++;
+    final write = (_aiConfigSaveQueue ?? Future<void>.value())
+        .then(
+          (_) => _saveAiApiConfig(
+            next,
+            forNextRun: forNextRun,
+            rememberPreset: rememberPreset,
+          ),
+        )
+        .whenComplete(() {
+          _inFlightSaves--;
+        });
     _aiConfigSaveQueue = write.catchError((Object _) {});
     await write;
   }
@@ -190,11 +322,40 @@ final class AiConfig extends Notifier<AiConfigState> {
     required bool rememberPreset,
   }) async {
     final AiApiConfig previous = _aiApiConfig;
-    next = next.copyWith(
-      accountContext: next.accountService ? (_accountAiScope ?? '') : '',
-    );
-    // Publish config/clear Run state only after the durable write succeeds.
-    await _preferencesService.saveAiApiConfig(next);
+    final String requestedModel = next.model.trim();
+    if (next.accountService) {
+      final scope = _accountAiScope;
+      final bool explicitModel = requestedModel.isNotEmpty;
+      final AccountAiPreferences nextPrefs = (
+        model: explicitModel ? requestedModel : _accountAiPreferences.model,
+        reasoningEffort: next.reasoningEffort,
+        responseSpeed: next.responseSpeed,
+      );
+      final AiApiConfig pointer = AiApiConfig.defaultLoomex.copyWith(
+        model: '',
+        baseUrl: '',
+        apiKey: '',
+      );
+      // Persist pointer without leaking account-specific model into device key.
+      await _preferencesService.saveAiApiConfig(pointer);
+      final accountPrefs = _accountPreferencesFor(scope);
+      if (accountPrefs != null) {
+        await accountPrefs.saveAccountAiPreferences(
+          nextPrefs,
+          includeModel: explicitModel,
+        );
+        _accountAiPreferences = nextPrefs;
+        _loadedPreferencesScopeKey = scope;
+      }
+      next = _buildAccountConfig(scope: scope);
+      if (explicitModel) {
+        next = next.copyWith(model: requestedModel);
+      }
+    } else {
+      next = next.copyWith(accountContext: '');
+      // Publish config/clear Run state only after the durable write succeeds.
+      await _preferencesService.saveAiApiConfig(next);
+    }
     ++_aiServiceStatusGeneration;
     _aiServiceStatusRefreshFuture = null;
     final bool runContextChanged = _aiRunContextChanged(previous, next);
@@ -210,7 +371,7 @@ final class AiConfig extends Notifier<AiConfigState> {
       !next.isConfigured ? '未配置 AI 服务' : '等待检查',
     );
     if (!AssistantModelCatalog.sameSource(previous, next)) {
-      _modelCatalog.reset(loomex: next.accountService && accountAiAvailable);
+      _modelCatalog.reset();
     }
     if (rememberPreset && _isSaveableCustomPreset(next)) {
       final presets = _upsertCustomPreset(_customAiPresets, next);
@@ -239,11 +400,7 @@ final class AiConfig extends Notifier<AiConfigState> {
       return;
     }
     if (!AiModelPolicy.allowsModel(normalized)) {
-      throw ArgumentError.value(
-        model,
-        'model',
-        'Model is outside the GPT-5.6+ catalog',
-      );
+      throw ArgumentError.value(model, 'model', 'Invalid AI model identifier');
     }
     final List<AiReasoningEffort> supported = AiModelPolicy.reasoningEfforts(
       normalized,
@@ -317,8 +474,17 @@ final class AiConfig extends Notifier<AiConfigState> {
     return result;
   }
 
-  Future<List<AiModel>> refreshAiModels({AiApiConfig? config}) =>
-      _modelCatalog.refresh(config ?? _aiApiConfig);
+  Future<List<AiModel>> refreshAiModels({AiApiConfig? config}) async {
+    final target = config ?? _aiApiConfig;
+    final models = await _modelCatalog.refresh(target);
+    if (ref.mounted &&
+        target.accountService &&
+        _aiApiConfig.accountService &&
+        AssistantModelCatalog.sameSource(target, _aiApiConfig)) {
+      _reconcileActiveAccountModel();
+    }
+    return models;
+  }
 
   Future<void> ensureAiModelsLoaded() async {
     if (!ref.mounted ||
@@ -421,7 +587,7 @@ final class AiConfig extends Notifier<AiConfigState> {
       _modelCatalog.reset();
       _aiConnectivityStatus = ConnectivityStatus(
         state: ConnectivityState.failure,
-        message: config.accountService ? '请登录后使用 Loomex' : '未配置 AI 服务',
+        message: config.accountService ? '请登录后使用默认AI服务' : '未配置 AI 服务',
         checkedAt: DateTime.now(),
       );
       _notifyListeners();
@@ -466,7 +632,9 @@ final class AiConfig extends Notifier<AiConfigState> {
         );
         onStage?.call(AiServiceCheckStage.chatProbe);
         _notifyListeners();
-        final AiHealthResult health = await _aiService.checkConnection(config);
+        final AiHealthResult health = await _aiService.checkConnection(
+          _aiApiConfig,
+        );
         if (!ref.mounted || generation != _aiServiceStatusGeneration) return;
         _aiConnectivityStatus = ConnectivityStatus(
           state: health.success
@@ -501,4 +669,24 @@ final class AiConfig extends Notifier<AiConfigState> {
   String _safeStatusError(Object error) {
     return AiErrorPresentation.from(error, language: _language).message;
   }
+}
+
+final class _AiConfigParticipant implements ScopedWorkParticipant {
+  const _AiConfigParticipant(this._owner);
+  final AiConfig _owner;
+  @override
+  String get participantId => 'ai-config';
+  @override
+  bool get isIdle => _owner._isIdle;
+  @override
+  String? get updateBlockingReason => null;
+  @override
+  Future<void> abortTransientWork() => _owner._abortTransient();
+  @override
+  Future<void> drainLocalWrites() => _owner.drain();
+  @override
+  Future<VoidCallback> readForReload(
+    ActiveAccountScope scope,
+    ScopeReloadHint hint,
+  ) => _owner.readForReload(scope, hint);
 }

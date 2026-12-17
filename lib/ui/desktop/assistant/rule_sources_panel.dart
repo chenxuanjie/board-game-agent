@@ -9,6 +9,8 @@ class _DesktopRuleSourcesPanel extends ConsumerStatefulWidget {
     required this.scroll,
     required this.sourceIndex,
     required this.sourceRequest,
+    this.sourcePulseRequest = 0,
+    this.loadingBanner,
     required this.onClose,
     this.onOpenRules,
     this.onOpenGame,
@@ -21,6 +23,8 @@ class _DesktopRuleSourcesPanel extends ConsumerStatefulWidget {
   final ScrollController scroll;
   final int? sourceIndex;
   final int sourceRequest;
+  final int sourcePulseRequest;
+  final Widget? loadingBanner;
   final VoidCallback onClose;
   final ValueChanged<GameInfo>? onOpenRules;
   final ValueChanged<GameInfo>? onOpenGame;
@@ -160,95 +164,128 @@ class _DesktopRuleSourcesPanelState
       appearance: palette.assistantAppearance,
       background: DesktopAssistantColors.inspector(context),
       loading: _opening,
-      child: SingleChildScrollView(
-        controller: widget.scroll,
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _section(context, copy.localized('当前资料', 'Current materials')),
-            if (game != null) ...[
-              Text(
-                game.title,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 6),
-            ],
-            if (game == null)
-              _muted(
-                context,
-                copy.localized('此会话未绑定桌游资料', 'This chat has no game context.'),
-              )
-            else if (rules.isEmpty)
-              _muted(
-                context,
-                copy.localized(
-                  '资料库暂无可用规则资料',
-                  'No rule documents are available in the library.',
-                ),
-              )
-            else
-              for (final resource in _expanded ? rules : rules.take(3))
-                _link(
-                  context,
-                  resource.title,
-                  Icons.menu_book_outlined,
-                  _opening ? null : () => _open(resource),
-                ),
-
-            if (rules.length > 3)
-              _link(
-                context,
-                _expanded
-                    ? copy.localized('收起资料', 'Show fewer documents')
-                    : copy.localized(
-                        '共 ${rules.length} 项资料',
-                        '${rules.length} documents',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ?widget.loadingBanner,
+          Expanded(
+            child: SingleChildScrollView(
+              controller: widget.scroll,
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _section(
+                    context,
+                    copy.localized('当前资料', 'Current materials'),
+                  ),
+                  if (game != null) ...[
+                    Text(
+                      game.title,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
                       ),
-                _expanded
-                    ? Icons.expand_less_rounded
-                    : Icons.expand_more_rounded,
-                () => setState(() => _expanded = !_expanded),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
+                  if (game == null)
+                    _muted(
+                      context,
+                      copy.localized(
+                        '此会话未绑定桌游资料',
+                        'This chat has no game context.',
+                      ),
+                    )
+                  else if (rules.isEmpty)
+                    _muted(
+                      context,
+                      copy.localized(
+                        '资料库暂无可用规则资料',
+                        'No rule documents are available in the library.',
+                      ),
+                    )
+                  else
+                    for (final resource in _expanded ? rules : rules.take(3))
+                      _link(
+                        context,
+                        resource.title,
+                        Icons.menu_book_outlined,
+                        _opening ? null : () => _open(resource),
+                      ),
+                  if (rules.length > 3)
+                    _link(
+                      context,
+                      _expanded
+                          ? copy.localized('收起资料', 'Show fewer documents')
+                          : copy.localized(
+                              '共 ${rules.length} 项资料',
+                              '${rules.length} documents',
+                            ),
+                      _expanded
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      () => setState(() => _expanded = !_expanded),
+                    ),
+                  const SizedBox(height: 17),
+                  _section(context, copy.localized('回答引用', 'Answer sources')),
+                  if (references.isEmpty)
+                    _muted(
+                      context,
+                      copy.localized(
+                        '这条回答暂无引用',
+                        'No sources for this answer yet.',
+                      ),
+                    )
+                  else
+                    Builder(
+                      builder: (BuildContext context) {
+                        final disambiguate = disambiguatedCitationIndices(
+                          references
+                              .map((entry) => entry.citation)
+                              .toList(growable: false),
+                        );
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (int i = 0; i < references.length; i++)
+                              _citationCard(
+                                context,
+                                references[i].citation,
+                                references[i].index,
+                                resources,
+                                disambiguateEdition: disambiguate.contains(i),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  if (game != null &&
+                      (widget.onOpenRules != null ||
+                          widget.onOpenGame != null)) ...[
+                    const SizedBox(height: 14),
+                    Divider(height: 1, color: palette.outline),
+                    const SizedBox(height: 6),
+                    if (widget.onOpenRules case final openRules?)
+                      _link(
+                        context,
+                        copy.localized('打开规则资料', 'Open rule materials'),
+                        Icons.library_books_outlined,
+                        () => openRules(game),
+                      ),
+                    if (widget.onOpenGame case final openGame?)
+                      _link(
+                        context,
+                        copy.localized('查看桌游详情', 'View game details'),
+                        Icons.open_in_new_rounded,
+                        () => openGame(game),
+                      ),
+                  ],
+                ],
               ),
-            const SizedBox(height: 17),
-            _section(context, copy.localized('回答引用', 'Answer sources')),
-            if (references.isEmpty)
-              _muted(
-                context,
-                copy.localized('这条回答暂无引用', 'No sources for this answer yet.'),
-              ),
-            for (final reference in references)
-              _citationCard(
-                context,
-                reference.citation,
-                reference.index,
-                resources,
-              ),
-            if (game != null &&
-                (widget.onOpenRules != null || widget.onOpenGame != null)) ...[
-              const SizedBox(height: 14),
-              Divider(height: 1, color: palette.outline),
-              const SizedBox(height: 6),
-              if (widget.onOpenRules case final openRules?)
-                _link(
-                  context,
-                  copy.localized('打开规则资料', 'Open rule materials'),
-                  Icons.library_books_outlined,
-                  () => openRules(game),
-                ),
-              if (widget.onOpenGame case final openGame?)
-                _link(
-                  context,
-                  copy.localized('查看桌游详情', 'View game details'),
-                  Icons.open_in_new_rounded,
-                  () => openGame(game),
-                ),
-            ],
-          ],
-        ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -272,133 +309,51 @@ class _DesktopRuleSourcesPanelState
     );
   }
 
-  Widget? _documentLink(
-    BuildContext context,
-    DesktopLibraryResource? resource, {
-    DocumentHighlightTarget? target,
-  }) {
-    if (resource == null) return null;
-    final copy = ref.read(appSettingsProvider.notifier).copy;
-    return _link(
-      context,
-      resource.format == DesktopLibraryResourceFormat.pdf
-          ? copy.localized('打开 PDF', 'Open PDF')
-          : copy.localized('打开资料', 'Open document'),
-      Icons.open_in_new_rounded,
-      _opening ? null : () => _open(resource, target: target),
-    );
-  }
-
   Widget _citationCard(
     BuildContext context,
     RuleCitation citation,
     int index,
-    List<DesktopLibraryResource> resources,
-  ) {
+    List<DesktopLibraryResource> resources, {
+    required bool disambiguateEdition,
+  }) {
     final copy = ref.read(appSettingsProvider.notifier).copy;
+    final palette = AppPalette.of(context);
     final rawPath = citation.path?.trim().replaceAll('\\', '/');
     final resource = findAssistantReferenceResource(
       resources,
       path: rawPath,
       sourceId: citation.resourceId ?? citation.sourceId,
     );
-    final title = citation.sourceType == 'web'
-        ? citation.title ?? copy.localized('联网网页', 'Web page')
-        : ruleDocumentTitle(
-            rawPath ?? resource?.remotePath ?? citation.sourceId,
-            title: resource?.title ?? citation.title,
-            language: copy.language,
-          );
-    return _sourceCard(
-      context,
-      index: index,
-      title: title,
-      details: formatRuleSourceLocation(
-        citation,
-        copy,
-        title: title,
-        compact: false,
-      ),
-      quote: citation.quote,
-      url: citation.permalink ?? citation.url,
-      link: citation.resourceId != null
-          ? _link(
-              context,
-              copy.localized('打开原文', 'Open source'),
-              Icons.open_in_new_rounded,
-              () => widget.openReference(index),
-            )
-          : _documentLink(
-              context,
-              resource,
-              target: DocumentHighlightTarget(
-                page: citation.page,
-                section: citation.section,
-                lineStart: citation.lineStart,
-                lineEnd: citation.lineEnd,
-                quote: citation.quote,
-              ),
-            ),
+    final title = resolveRuleCitationTitle(
+      citation,
+      copy,
+      fallbackPath: rawPath ?? resource?.remotePath,
+      resourceTitle: resource?.title,
     );
-  }
-
-  Widget _sourceCard(
-    BuildContext context, {
-    required int index,
-    required String title,
-    String? details,
-    String? quote,
-    String? url,
-    Widget? link,
-  }) {
-    final palette = AppPalette.of(context);
     final selected = widget.sourceIndex == index;
-    final metadata = [
-      details,
-      if (AssistantCitationLink.parse(url) == null) url,
-    ].whereType<String>().where((text) => text.trim().isNotEmpty);
-    return Semantics(
+    final VoidCallback? onOpenDocument;
+    if (citation.resourceId != null ||
+        (resource != null &&
+            !isWebRuleCitation(citation) &&
+            citation.evidenceId == null)) {
+      onOpenDocument = () => widget.openReference(index);
+    } else {
+      onOpenDocument = null;
+    }
+    return CitationReferenceCard(
+      key: selected ? _target : null,
+      cardKey: ValueKey('desktop-rule-source-$index'),
+      citation: citation,
+      title: title,
+      palette: palette,
+      copy: copy,
       selected: selected,
-      child: Container(
-        key: selected ? _target : null,
-        margin: const EdgeInsets.only(top: 8),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: selected ? palette.primaryContainer : palette.surface,
-          border: Border.all(
-            color: selected ? palette.focusRing : palette.outline,
-          ),
-          borderRadius: BorderRadius.circular(11),
-        ),
-        child: Column(
-          key: ValueKey('desktop-rule-source-$index'),
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-            ),
-            for (final text in metadata) ...[
-              const SizedBox(height: 4),
-              _muted(context, text, selectable: true),
-            ],
-            if (quote != null && quote.trim().isNotEmpty) ...[
-              const SizedBox(height: 7),
-              SelectableText(
-                quote.trim(),
-                style: const TextStyle(fontSize: 14, height: 1.55),
-              ),
-            ],
-            if (url != null && AssistantCitationLink.parse(url) != null)
-              AssistantCitationLink(
-                url: url,
-                onOpen: _openUrl,
-                copy: ref.read(appSettingsProvider.notifier).copy.assistantCopy,
-              ),
-            ?link,
-          ],
-        ),
-      ),
+      pulseRequest: selected && widget.sourcePulseRequest > 0
+          ? widget.sourcePulseRequest
+          : 0,
+      disambiguateEdition: disambiguateEdition,
+      onOpenDocument: onOpenDocument,
+      onOpenUrl: _openUrl,
     );
   }
 

@@ -1870,11 +1870,15 @@ void main() {
       expect(inspector, findsNothing);
       await tester.tap(find.text('Turn order'));
       await tester.pumpAndSettle();
-      expect(inspector, findsNothing);
-      expect(
-        find.text('Could not open the source. Try again.'),
-        findsOneWidget,
+      expect(inspector, findsOneWidget);
+      final jumpedSource = find.byKey(const ValueKey('desktop-rule-source-1'));
+      final jumpedSemantics = tester.widget<Semantics>(
+        find.ancestor(of: jumpedSource, matching: find.byType(Semantics)).first,
       );
+      expect(jumpedSemantics.properties.selected, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(inspector, findsNothing);
       await tester.tap(
         find.byKey(const ValueKey('desktop-message-source-cited')),
       );

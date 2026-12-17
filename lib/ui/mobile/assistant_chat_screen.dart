@@ -109,9 +109,6 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
     final canGoBack = ModalRoute.of(context)?.canPop ?? false;
     final double topSafeInset = MediaQuery.paddingOf(context).top;
     final double headerInset = topSafeInset + 78;
-    final showRuleSearchNotice = ref
-        .read(conversationListProvider)
-        .hasRuleContext(useGlobalMode: useGlobalMode);
     final String? scopedGameTitle =
         !useGlobalMode && ref.read(catalogSnapshotProvider).isNotEmpty
         ? ref
@@ -249,16 +246,7 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
             ),
             child: AssistantChatBody(
               alignment: CrossAxisAlignment.center,
-              header: [
-                if (showRuleSearchNotice)
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(18, topSafeInset + 72, 18, 4),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: AssistantRuleSearchNotice(copy: copy),
-                    ),
-                  ),
-              ],
+              header: const <Widget>[],
               transcript: [
                 Consumer(
                   builder: (context, ref, _) {
@@ -286,9 +274,14 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
                       animateMessage: knownMessages.add,
                       messageKeys: messageKeys,
                       highlightedId: searchHighlight,
-                      headerInset: showRuleSearchNotice ? 12 : headerInset + 6,
+                      headerInset: headerInset + 6,
                       scrollFollow: scrollFollow,
-                      onReferenceTap: openAssistantReference,
+                      onReferenceTap: (message, index) =>
+                          openAssistantReferencesSheet(
+                            message,
+                            initialIndex: index,
+                          ),
+                      onSourceTap: openAssistantReferencesSheet,
                     );
                   },
                 ),
@@ -296,7 +289,7 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
                   top: 0,
                   left: 0,
                   right: 0,
-                  height: showRuleSearchNotice ? 22 : topSafeInset + 98,
+                  height: topSafeInset + 98,
                   child: IgnorePointer(
                     child: DecoratedBox(
                       key: const ValueKey('assistant-header-fade'),
@@ -308,11 +301,6 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
                               ? [
                                   palette.surface.withValues(alpha: .5),
                                   palette.surface.withValues(alpha: 0),
-                                ]
-                              : showRuleSearchNotice
-                              ? <Color>[
-                                  palette.pageBackground,
-                                  palette.pageBackground.withValues(alpha: 0),
                                 ]
                               : <Color>[
                                   palette.pageBackground,
@@ -330,7 +318,7 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
                                   ),
                                   palette.pageBackground.withValues(alpha: 0),
                                 ],
-                          stops: backdrop || showRuleSearchNotice
+                          stops: backdrop
                               ? const <double>[0, 1]
                               : const <double>[0, 0.48, 0.62, 0.76, 0.89, 1],
                         ),
@@ -355,12 +343,13 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
                 ),
                 if (openingReference)
                   Positioned(
-                    left: 18,
-                    right: 18,
-                    top: showRuleSearchNotice ? 0 : headerInset + 4,
-                    child: Semantics(
-                      label: copy.localized('正在打开规则资料', 'Opening source'),
-                      child: const LinearProgressIndicator(minHeight: 2),
+                    left: 14,
+                    right: 14,
+                    top: headerInset + 8,
+                    child: referenceLoadingBanner(
+                      context,
+                      palette: palette,
+                      copy: copy,
                     ),
                   ),
               ],
@@ -487,6 +476,7 @@ class _MessageList extends ConsumerWidget {
     required this.headerInset,
     required this.scrollFollow,
     required this.onReferenceTap,
+    this.onSourceTap,
   });
 
   final List<ChatMessage> messages;
@@ -506,6 +496,7 @@ class _MessageList extends ConsumerWidget {
   final double headerInset;
   final AssistantScrollFollowController scrollFollow;
   final Future<void> Function(ChatMessage, int) onReferenceTap;
+  final Future<void> Function(ChatMessage)? onSourceTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -588,8 +579,8 @@ class _MessageList extends ConsumerWidget {
             palette: AppPalette.of(context),
             copy: copy,
             clock: clock,
-            expandedForMessage: (String messageId) => runController
-                .aiRunExpandedForMessage(runContextKey, messageId),
+            expandedForMessage: (String messageId) =>
+                runController.aiRunExpandedForMessage(runContextKey, messageId),
             onExpandedForMessage: (String messageId, bool expanded) =>
                 runController.setAiRunExpandedForMessage(
                   conversationId: runContextKey,
@@ -616,6 +607,12 @@ class _MessageList extends ConsumerWidget {
                   anchorKey: messageKeys.putIfAbsent(message.id, GlobalKey.new),
                   child: MessageBubble(
                     message: message,
+                    onSourceTap:
+                        onSourceTap == null ||
+                            (message.citations.isEmpty &&
+                                message.evidence.isEmpty)
+                        ? null
+                        : () => onSourceTap!(message),
                     onReferenceTap: (reference) =>
                         onReferenceTap(message, reference),
                     palette: AppPalette.of(context),

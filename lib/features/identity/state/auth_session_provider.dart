@@ -111,7 +111,7 @@ final class AuthSession extends Notifier<AuthSessionState> {
         gateway is! ServiceIdentityGateway ||
         id == null ||
         (expectedUser != null && id != expectedUser)) {
-      throw StateError('请先登录后使用 Loomex');
+      throw StateError('请先登录后使用默认AI服务');
     }
     final token = await gateway.accessToken(id);
     if (_disposed ||

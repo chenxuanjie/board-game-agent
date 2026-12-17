@@ -37,7 +37,7 @@ void main() {
       await second;
       calls.first.completeError(StateError('old account'));
       await expectLater(first, throwsStateError);
-      expect(catalog.models.single.id, 'gpt-5.6');
+      expect(catalog.models.map((m) => m.id).toList(), ['gpt-5.6', 'unlisted']);
       expect(catalog.error, isNull);
       expect(catalog.state, AiModelLoadState.success);
       final late = catalog.refresh(bob);
