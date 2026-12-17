@@ -65,6 +65,50 @@ extension AssistantErrors on AiRunController {
     return lines.join('\n');
   }
 
+  List<RuleCitation> _confirmedCitations(
+    _ChatGenerationState generation, {
+    AiRunResult? runResult,
+    List<RuleCitation> existing = const <RuleCitation>[],
+  }) {
+    final List<AiStageResult> stageResults = <AiStageResult>[];
+    if (runResult != null) {
+      stageResults.addAll(runResult.stages);
+    }
+    if (stageResults.isEmpty) {
+      for (final AiRunEvent event in generation.runEvents) {
+        final AiStageResult? result = event.stageResult;
+        if (event.type != AiRunEventType.stageCompleted || result == null) {
+          continue;
+        }
+        stageResults.add(result);
+      }
+    }
+    final Map<String, AiStageResult> latestByStage = <String, AiStageResult>{
+      for (final AiStageResult result in stageResults) result.stageId: result,
+    };
+    final List<RuleCitation> out = <RuleCitation>[];
+    final Set<String> seen = <String>{};
+    void addCitation(RuleCitation c) {
+      final String key =
+          '${c.evidenceId ?? ''}|${c.sourceType}|${c.sourceId}|'
+          '${c.resourceId ?? ''}|${c.page ?? ''}|${c.section ?? ''}|'
+          '${c.url ?? ''}|${c.quote ?? ''}';
+      if (seen.add(key)) out.add(c);
+    }
+
+    for (final RuleCitation c in existing) {
+      addCitation(c);
+    }
+    for (final AiStageResult result in latestByStage.values) {
+      for (final RuleCitation c in result.citations) {
+        addCitation(c);
+      }
+    }
+    return out.isEmpty
+        ? const <RuleCitation>[]
+        : List<RuleCitation>.unmodifiable(out);
+  }
+
   /// Builds user-readable progress from validated stage results only.
   ///
   /// Raw JSON, tool arguments and partial structured output are intentionally
@@ -94,20 +138,27 @@ extension AssistantErrors on AiRunController {
       for (final AiStageResult result in stageResults) result.stageId: result,
     };
     final List<String> lines = <String>[];
-    void addLine(String value) {
+    final Set<String> seenStageSummaries = <String>{};
+    void addSummary(String value) {
       final String normalized = value.trimRight();
-      if (normalized.isNotEmpty && !lines.contains(normalized)) {
+      if (normalized.isNotEmpty && seenStageSummaries.add(normalized)) {
         lines.add(normalized);
       }
     }
+
+    String citationKey(RuleCitation c, {required bool confirmed}) =>
+        '${confirmed ? 1 : 0}|${c.sourceType}|${c.sourceId}|${c.resourceId}|'
+        '${c.title}|${c.path}|${c.section}|${c.page}|${c.pageEnd}|'
+        '${c.quote}|${c.url}';
 
     for (final AiStageResult result in latestByStage.values) {
       final String label = _progressStageLabel(result.stageId);
       final int inspected = result.inspectedSources.length;
       final int citations = result.citations.length;
+      bool summaryMentionedInspected = false;
       switch (result.status) {
         case AiStageStatus.answered:
-          addLine(
+          addSummary(
             citations > 0
                 ? language == AppLanguage.zhHans
                       ? '$label：已确认 $citations 条依据'
@@ -117,19 +168,20 @@ extension AssistantErrors on AiRunController {
                 : '$label: stage result confirmed',
           );
         case AiStageStatus.insufficient:
-          addLine(
+          summaryMentionedInspected = true;
+          addSummary(
             language == AppLanguage.zhHans
                 ? '$label：已检查 $inspected 份资料，未找到可直接引用的内容'
                 : '$label: checked $inspected source(s), no directly citable result',
           );
         case AiStageStatus.unavailable:
-          addLine(
+          addSummary(
             language == AppLanguage.zhHans
                 ? '$label：资料暂时不可用'
                 : '$label: sources were temporarily unavailable',
           );
         case AiStageStatus.skipped:
-          addLine(
+          addSummary(
             language == AppLanguage.zhHans
                 ? '$label：按当前知识范围跳过'
                 : '$label: skipped by the active knowledge scope',
@@ -138,7 +190,8 @@ extension AssistantErrors on AiRunController {
         case AiStageStatus.incomplete:
         case AiStageStatus.cancelled:
           if (inspected == 0 && citations == 0) continue;
-          addLine(
+          if (citations == 0) summaryMentionedInspected = true;
+          addSummary(
             citations > 0
                 ? language == AppLanguage.zhHans
                       ? '$label：阶段未完成，但已确认 $citations 条依据'
@@ -151,35 +204,50 @@ extension AssistantErrors on AiRunController {
 
       // Keep the compact stage summary, then expose every confirmed item.
       // These are already validated RuleCitation values, never raw provider
-      // payloads or unparsed structured output.
+      // payloads or unparsed structured output. Deduplicate per citation item
+      // so shared lines like the same page number are preserved across items.
       final bool canDescribeInspectedSources =
           result.status != AiStageStatus.unavailable &&
           result.status != AiStageStatus.skipped;
+      final Set<String> seenStageCitations = <String>{};
       if (canDescribeInspectedSources && result.inspectedSources.isNotEmpty) {
-        addLine(
-          language == AppLanguage.zhHans
-              ? '$label：已检查 ${result.inspectedSources.length} 份资料'
-              : '$label: checked ${result.inspectedSources.length} source(s)',
-        );
+        if (!summaryMentionedInspected) {
+          addSummary(
+            language == AppLanguage.zhHans
+                ? '$label：已检查 ${result.inspectedSources.length} 份资料'
+                : '$label: checked ${result.inspectedSources.length} source(s)',
+          );
+        }
         for (final RuleCitation citation in result.inspectedSources) {
+          if (!seenStageCitations.add(
+            citationKey(citation, confirmed: false),
+          )) {
+            continue;
+          }
           for (final String detail in _confirmedCitationLines(
             citation,
             confirmed: false,
           )) {
-            addLine('  $detail');
+            final String normalized = detail.trimRight();
+            if (normalized.isNotEmpty) lines.add('  $normalized');
           }
         }
       }
       if (result.citations.isNotEmpty) {
-        for (int index = 0; index < result.citations.length; index++) {
-          final RuleCitation citation = result.citations[index];
+        int displayIndex = 0;
+        for (final RuleCitation citation in result.citations) {
+          if (!seenStageCitations.add(citationKey(citation, confirmed: true))) {
+            continue;
+          }
+          displayIndex++;
           final List<String> citationLines = _confirmedCitationLines(
             citation,
             confirmed: true,
-            index: index + 1,
+            index: displayIndex,
           );
           for (final String detail in citationLines) {
-            addLine('  $detail');
+            final String normalized = detail.trimRight();
+            if (normalized.isNotEmpty) lines.add('  $normalized');
           }
         }
       }

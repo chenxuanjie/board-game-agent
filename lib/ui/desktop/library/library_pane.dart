@@ -400,31 +400,10 @@ class DesktopLibraryPaneState extends ConsumerState<DesktopLibraryPane> {
     ResolvedDocument document,
     String title,
   ) async {
-    if (document.renderType == DocumentRenderType.markdown) {
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) => MarkdownDocumentScreen(
-            remotePath: document.remotePath,
-            title: title,
-          ),
-        ),
-      );
-      return;
-    }
-    if (document.renderType != DocumentRenderType.pdf) {
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              LibraryResourceDocumentScreen(document: document, title: title),
-        ),
-      );
-      return;
-    }
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            PdfDocumentScreen(title: title, remotePath: document.remotePath),
-      ),
+    await DocumentViewerLauncher.open(
+      context,
+      document: document,
+      title: title,
     );
   }
 

@@ -102,7 +102,11 @@ class _AssistantModelSelectorState
     final selected = services.indexWhere(
       (p) => active.accountService
           ? p.accountService
-          : p.toJson() == active.toJson(),
+          : (!p.accountService &&
+                p.normalizedName == active.normalizedName &&
+                p.baseUrl.trim() == active.baseUrl.trim() &&
+                p.apiKey.trim() == active.apiKey.trim() &&
+                p.model.trim() == active.model.trim()),
     );
     final unsaved =
         selected < 0 && !active.accountService && active.isConfigured;
@@ -200,10 +204,10 @@ class _AssistantModelSelectorState
         modelsPlaceholderOnly: !ref
             .read(aiConfigProvider.notifier)
             .hasLoadedAiModelCatalog,
-        modelsError:
-            ref.read(aiConfigProvider.notifier).aiModelLoadState ==
-                AiModelLoadState.failure
-            ? copy.aiApiModelsFailed
+        modelsError: catalog.status == AiModelLoadState.failure
+            ? ((catalog.error?.trim().isNotEmpty ?? false)
+                  ? '${copy.aiApiModelsFailed}：${catalog.error!.trim()}'
+                  : copy.aiApiModelsFailed)
             : null,
         emptyModelsLabel: !config.isConfigured
             ? copy.localized(
@@ -322,7 +326,7 @@ class _AssistantModelSelectorState
           '${copy.aiApiReasoningEffortLabel}: $effortLabel'
           '${loading ? copy.localized(', 正在加载模型', ', Loading models') : ''}',
       child: Tooltip(
-        message: widget.workbench ? modelLabel : '',
+        message: widget.workbench || widget.iconOnly ? modelLabel : '',
         excludeFromSemantics: true,
         child: Material(
           color: Colors.transparent,

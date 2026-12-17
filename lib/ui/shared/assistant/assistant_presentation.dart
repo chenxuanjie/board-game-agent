@@ -100,6 +100,7 @@ class AssistantComposer extends StatefulWidget {
     this.contextGameTitle,
     this.keyboardVisible,
     this.onConfigureAi,
+    this.onArrowUpWhenEmpty,
   });
 
   final TextEditingController textController;
@@ -111,6 +112,7 @@ class AssistantComposer extends StatefulWidget {
   final String? contextGameTitle;
   final bool? keyboardVisible;
   final VoidCallback? onConfigureAi;
+  final VoidCallback? onArrowUpWhenEmpty;
 
   @override
   State<AssistantComposer> createState() => AssistantComposerState();
@@ -122,6 +124,8 @@ class AssistantComposerState
       ProviderScope.containerOf(context, listen: false);
   @override
   TextEditingController get draftController => widget.textController;
+  @override
+  VoidCallback? get onArrowUpWhenEmpty => widget.onArrowUpWhenEmpty;
   final GlobalKey _launchKey = GlobalKey();
   final GlobalKey _composerBodyKey = GlobalKey();
   bool _pickerOpen = false;
@@ -146,6 +150,9 @@ class AssistantComposerState
       cancel: copy.localized('取消', 'Cancel'),
       title: copy.localized('编辑问题', 'Edit question'),
       done: copy.localized('完成', 'Done'),
+      send: copy.send,
+      copy: copy.assistantCopy,
+      onSendExpanded: (_) => submitDraft(),
     );
   }
 
@@ -233,7 +240,7 @@ class AssistantComposerState
                       (defaultTargetPlatform != TargetPlatform.android &&
                           defaultTargetPlatform != TargetPlatform.iOS)
                   ? focused
-                  : mobileKeyboard);
+                  : true);
           return LayoutBuilder(
             builder: (context, constraints) {
               final workbench = widget.workbench;
@@ -360,10 +367,12 @@ class AssistantComposerState
                           ? SkyComposerSurface.cursor
                           : AmalfiComposerSurface.cursorColor)
                     : null,
-                hintText: copy.localized(
-                  '询问桌游助手',
-                  'Ask the board game assistant',
-                ),
+                hintText: (widget.contextGameTitle?.trim().isNotEmpty ?? false)
+                    ? copy.localized(
+                        '询问《${widget.contextGameTitle!.trim()}》规则…',
+                        'Ask about ${widget.contextGameTitle!.trim()} rules…',
+                      )
+                    : copy.localized('询问桌游助手', 'Ask the board game assistant'),
                 hintStyle: decorated
                     ? textStyle.copyWith(
                         color: fireside
@@ -480,10 +489,16 @@ class AssistantComposerState
                   sky &&
                   (workbench ||
                       (!canExpandDraft && constraints.maxWidth >= 272));
+              final showMobileModelLabel =
+                  !workbench &&
+                  !skyLabel &&
+                  expanded &&
+                  !canExpandDraft &&
+                  constraints.maxWidth >= 280;
               final selector = AssistantModelSelector(
                 enabled: true,
                 compact: true,
-                iconOnly: !workbench && !skyLabel,
+                iconOnly: !workbench && !skyLabel && !showMobileModelLabel,
                 leading: skyLabel
                     ? const Icon(
                         Icons.cloud_outlined,
@@ -511,15 +526,20 @@ class AssistantComposerState
                     widget.onConfigureAi ??
                     () => Navigator.of(context).pushNamed('/settings/ai'),
               );
-              final model = skyLabel && !workbench
+              final model = (skyLabel || showMobileModelLabel) && !workbench
                   ? SizedBox(
                       height: 48,
                       width: math.min(
                         160.0,
-                        constraints.maxWidth - 2 * horizontalPad - 100,
+                        math.max(
+                          48.0,
+                          constraints.maxWidth - 2 * horizontalPad - 104,
+                        ),
                       ),
                       child: Align(
-                        alignment: Alignment.centerLeft,
+                        alignment: wideDecorated || glass
+                            ? Alignment.centerLeft
+                            : Alignment.centerRight,
                         child: selector,
                       ),
                     )
@@ -575,7 +595,29 @@ class AssistantComposerState
                     : null,
                 borderRadius: BorderRadius.circular(24),
               );
-              final actionGlyph = sky && !sending && !listening
+              final canDictate = spec.canLongPressDictate;
+              final Color actionForeground = fireside || sky
+                  ? Colors.white
+                  : frostSnow
+                  ? FrostSnowComposerSurface.actionForeground
+                  : glass
+                  ? (highContrast
+                        ? Colors.black
+                        : AmalfiComposerSurface.actionForeground)
+                  : palette.surface;
+              final Widget baseActionGlyph = sending && stopping
+                  ? SizedBox(
+                      key: const ValueKey('assistant-stopping-spinner'),
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          actionForeground.withValues(alpha: 0.78),
+                        ),
+                      ),
+                    )
+                  : sky && !sending && !listening
                   ? SkyActionIcon(pulse: _sendPulse, voice: voiceAction)
                   : AnimatedSwitcher(
                       duration: AppMotion.duration(context),
@@ -585,7 +627,24 @@ class AssistantComposerState
                         size: glass ? 18 : 21,
                       ),
                     );
-              final canDictate = spec.canLongPressDictate;
+              final Widget actionGlyph = canDictate && !sending && !listening
+                  ? Stack(
+                      clipBehavior: Clip.none,
+                      alignment: Alignment.center,
+                      children: [
+                        baseActionGlyph,
+                        Positioned(
+                          right: -5,
+                          bottom: -4,
+                          child: Icon(
+                            Icons.mic_none_rounded,
+                            size: 10,
+                            color: actionForeground.withValues(alpha: 0.8),
+                          ),
+                        ),
+                      ],
+                    )
+                  : baseActionGlyph;
               final action = TooltipTheme(
                 key: _launchKey,
                 data: TooltipTheme.of(
@@ -607,9 +666,13 @@ class AssistantComposerState
                       tooltip: actionLabel,
                       onLongPress: canDictate ? widget.onMicTap : null,
                       onPressed: sending
-                          ? () => providers
-                                .read(assistantSessionProvider)
-                                .cancel(useGlobalMode: widget.useGlobalMode)
+                          ? (stopping
+                                ? null
+                                : () => providers
+                                      .read(assistantSessionProvider)
+                                      .cancel(
+                                        useGlobalMode: widget.useGlobalMode,
+                                      ))
                           : spec.stopRecording
                           ? widget.onMicTap
                           : canSend
@@ -686,7 +749,9 @@ class AssistantComposerState
                                 ? copy.tapToStop
                                 : copy.speechReady,
                             onPressed: sending ? null : widget.onMicTap,
-                            color: toolColor,
+                            color: listening && !sending
+                                ? palette.primary
+                                : toolColor,
                             style: IconButton.styleFrom(
                               minimumSize: Size.square(toolSize),
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,

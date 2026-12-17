@@ -20,6 +20,8 @@ class AiConversation {
     required this.updatedAt,
     this.gameId,
     this.opened = true,
+    this.pinned = false,
+    this.customTitle = false,
     this.lastRun,
     this.agentThreadVersion,
     List<ChatMessage> messages = const <ChatMessage>[],
@@ -37,6 +39,8 @@ class AiConversation {
   /// Older stores without this field derive the value from the presence of a
   /// user message during migration.
   final bool opened;
+  bool pinned;
+  bool customTitle;
 
   /// Latest local Run checkpoint, restored for activity continuity.
   AiRunCheckpoint? lastRun;
@@ -79,6 +83,8 @@ class AiConversation {
     AiConversationScope? scope,
     String? gameId,
     bool? opened,
+    bool? pinned,
+    bool? customTitle,
     AiRunCheckpoint? lastRun,
     bool clearLastRun = false,
     DateTime? createdAt,
@@ -91,6 +97,8 @@ class AiConversation {
       scope: scope ?? this.scope,
       gameId: gameId ?? this.gameId,
       opened: opened ?? this.opened,
+      pinned: pinned ?? this.pinned,
+      customTitle: customTitle ?? this.customTitle,
       agentThreadVersion: agentThreadVersion,
       lastRun: clearLastRun ? null : (lastRun ?? this.lastRun),
       createdAt: createdAt ?? this.createdAt,
@@ -106,6 +114,8 @@ class AiConversation {
       'scope': scope.name,
       if (gameId != null) 'gameId': gameId,
       'opened': opened,
+      if (pinned) 'pinned': true,
+      if (customTitle) 'customTitle': true,
       if (agentThreadVersion != null) 'agentThreadVersion': agentThreadVersion,
       if (lastRun != null) 'lastRun': lastRun!.toMap(),
       'createdAt': createdAt.toIso8601String(),
@@ -156,6 +166,8 @@ class AiConversation {
       scope: scope,
       gameId: gameId?.isEmpty == true ? null : gameId,
       opened: opened,
+      pinned: map['pinned'] == true,
+      customTitle: map['customTitle'] == true,
       agentThreadVersion: map['agentThreadVersion'] as String?,
       lastRun: map['lastRun'] is Map
           ? AiRunCheckpoint.fromMap(

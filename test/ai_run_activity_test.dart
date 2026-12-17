@@ -742,8 +742,7 @@ void main() {
     expect(find.text('正在整理回答'), findsOneWidget);
     expect(find.text('资料：波多黎各规则书'), findsNothing);
 
-    await tester.tap(find.byType(ExpansionTile).first);
-    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(ExpansionTile), findsNothing);
     expect(find.text('资料：波多黎各规则书'), findsNothing);
   });
 
@@ -794,9 +793,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('resume'), findsOneWidget);
+    expect(find.text('正在恢复连接'), findsOneWidget);
     expect(find.textContaining('第 1 次尝试'), findsNothing);
-    await tester.tap(find.text('resume'));
+    await tester.tap(find.text('正在恢复连接'));
     await tester.pumpAndSettle();
     expect(find.textContaining('第 1 次尝试'), findsOneWidget);
   });
@@ -962,76 +961,79 @@ void main() {
     expect(find.textContaining('detail:'), findsNothing);
   });
 
-  test('formatAssistantElapsed covers 0, 1, 12, 41, 59, 60, 68, and 3665 seconds', () {
-    expect(
-      formatAssistantElapsed(Duration.zero, isChinese: true, active: true),
-      '已用 0 秒',
-    );
-    expect(
-      formatAssistantElapsed(
-        const Duration(seconds: 1),
-        isChinese: true,
-        active: true,
-      ),
-      '已用 1 秒',
-    );
-    expect(
-      formatAssistantElapsed(
-        const Duration(seconds: 12),
-        isChinese: true,
-        active: false,
-      ),
-      '用时 12 秒',
-    );
-    expect(
-      formatAssistantElapsed(
-        const Duration(seconds: 41),
-        isChinese: true,
-        active: false,
-      ),
-      '用时 41 秒',
-    );
-    expect(
-      formatAssistantElapsed(
-        const Duration(seconds: 59),
-        isChinese: true,
-        active: true,
-      ),
-      '已用 59 秒',
-    );
-    expect(
-      formatAssistantElapsed(
-        const Duration(seconds: 60),
-        isChinese: true,
-        active: true,
-      ),
-      '已用 1 分 00 秒',
-    );
-    expect(
-      formatAssistantElapsed(
-        const Duration(seconds: 68),
-        isChinese: true,
-        active: true,
-      ),
-      '已用 1 分 08 秒',
-    );
-    expect(
-      formatAssistantElapsed(
-        const Duration(seconds: 3665),
-        isChinese: true,
-        active: true,
-      ),
-      '已用 1 小时 01 分 05 秒',
-    );
-    expect(
-      formatAssistantElapsed(
-        const Duration(seconds: 68),
-        isChinese: false,
-        active: false,
-      ),
-      'Duration 1m 08s',
-    );
-  });
+  test(
+    'formatAssistantElapsed covers 0, 1, 12, 41, 59, 60, 68, and 3665 seconds',
+    () {
+      expect(
+        formatAssistantElapsed(Duration.zero, isChinese: true, active: true),
+        '已用 0 秒',
+      );
+      expect(
+        formatAssistantElapsed(
+          const Duration(seconds: 1),
+          isChinese: true,
+          active: true,
+        ),
+        '已用 1 秒',
+      );
+      expect(
+        formatAssistantElapsed(
+          const Duration(seconds: 12),
+          isChinese: true,
+          active: false,
+        ),
+        '用时 12 秒',
+      );
+      expect(
+        formatAssistantElapsed(
+          const Duration(seconds: 41),
+          isChinese: true,
+          active: false,
+        ),
+        '用时 41 秒',
+      );
+      expect(
+        formatAssistantElapsed(
+          const Duration(seconds: 59),
+          isChinese: true,
+          active: true,
+        ),
+        '已用 59 秒',
+      );
+      expect(
+        formatAssistantElapsed(
+          const Duration(seconds: 60),
+          isChinese: true,
+          active: true,
+        ),
+        '已用 1 分 00 秒',
+      );
+      expect(
+        formatAssistantElapsed(
+          const Duration(seconds: 68),
+          isChinese: true,
+          active: true,
+        ),
+        '已用 1 分 08 秒',
+      );
+      expect(
+        formatAssistantElapsed(
+          const Duration(seconds: 3665),
+          isChinese: true,
+          active: true,
+        ),
+        '已用 1 小时 01 分 05 秒',
+      );
+      expect(
+        formatAssistantElapsed(
+          const Duration(seconds: 68),
+          isChinese: false,
+          active: false,
+        ),
+        'Duration 1m 08s',
+      );
+    },
+  );
 
   testWidgets(
     'live Codex timer ticks across 0/6/18/40s, freezes at 41s, and stays frozen after +30s',
@@ -1043,7 +1045,14 @@ void main() {
         monotonicElapsed: () => mono,
       );
       void advanceToSeconds(int seconds) {
-        now = DateTime.utc(2026, 12, 16, 12, 0, 0).add(Duration(seconds: seconds));
+        now = DateTime.utc(
+          2026,
+          12,
+          16,
+          12,
+          0,
+          0,
+        ).add(Duration(seconds: seconds));
         mono = Duration(seconds: seconds);
       }
 

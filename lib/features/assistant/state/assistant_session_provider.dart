@@ -53,6 +53,7 @@ class AssistantSessionController extends AssistantSessionState {
   @override
   void onScopeReset() {
     _creating = false;
+    _clearing = false;
     _deletingId = null;
     _starting = false;
   }
@@ -73,10 +74,12 @@ class AssistantSessionController extends AssistantSessionState {
   }
 
   bool _creating = false;
+  bool _clearing = false;
   String? _deletingId;
   bool get creating => _creating;
+  bool get clearing => _clearing;
   String? get deletingId => _deletingId;
-  bool get changing => creating || deletingId != null;
+  bool get changing => creating || clearing || deletingId != null;
 
   void selectConversation(String id, {String? messageId}) {
     if (blocked) return;
@@ -119,6 +122,28 @@ class AssistantSessionController extends AssistantSessionState {
       }
     }
   }
+
+  Future<bool> clearAllConversations() async {
+    if (changing || !isCurrent(selectionVersion)) return false;
+    final generation = epoch;
+    _clearing = true;
+    notifyListeners();
+    try {
+      await history.clearAllConversations();
+      return !disposed && generation == epoch;
+    } finally {
+      if (!disposed && generation == epoch) {
+        _clearing = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> renameConversation(String id, String title) =>
+      history.renameConversation(id, title);
+
+  Future<bool> togglePinConversation(String id) =>
+      history.togglePinConversation(id);
 
   /// Returns a validation notice for the originating view, if still active.
   /// Once accepted, the run and its persistence are owned by the run controller.
@@ -167,6 +192,70 @@ class AssistantSessionController extends AssistantSessionState {
     );
     return notice;
   }
+
+  Future<String?> _runMessageAction({
+    required bool useGlobalMode,
+    required Future<bool> Function() dispatch,
+  }) async {
+    final view = current;
+    final version = selectionVersion;
+    if (!isCurrent(version) ||
+        (deletingId != null && deletingId == view.id) ||
+        runs.isSendingForContext(useGlobalMode: useGlobalMode)) {
+      return null;
+    }
+    if (!ref.read(aiConfigProvider.notifier).hasSelectedAiModel) {
+      return ref.read(appSettingsProvider.notifier).copy.aiApiModelRequired;
+    }
+    String? notice;
+    await submitAction(
+      running: runs.isSendingForContext(useGlobalMode: useGlobalMode),
+      retry: true,
+      dispatch: (_) async {
+        final accepted = await dispatch();
+        if (!accepted && isCurrent(version)) {
+          notice =
+              runs.lastPromptSaveError ??
+              ref.read(aiConfigProvider.notifier).aiConnectivityStatus.message;
+        }
+        return accepted;
+      },
+    );
+    return notice;
+  }
+
+  Future<String?> regenerate(
+    ChatMessage assistantMessage, {
+    required bool useGlobalMode,
+  }) => _runMessageAction(
+    useGlobalMode: useGlobalMode,
+    dispatch: () =>
+        runs.regenerateMessage(assistantMessage, useGlobalMode: useGlobalMode),
+  );
+
+  Future<String?> editAndResend(
+    ChatMessage userMessage,
+    String newPrompt, {
+    required bool useGlobalMode,
+  }) => _runMessageAction(
+    useGlobalMode: useGlobalMode,
+    dispatch: () => runs.editAndResendMessage(
+      userMessage,
+      newPrompt,
+      useGlobalMode: useGlobalMode,
+    ),
+  );
+
+  Future<String?> retryOrphanedUser(
+    ChatMessage userMessage, {
+    required bool useGlobalMode,
+  }) => _runMessageAction(
+    useGlobalMode: useGlobalMode,
+    dispatch: () => runs.retryOrphanedUserMessage(
+      userMessage,
+      useGlobalMode: useGlobalMode,
+    ),
+  );
 
   Future<void> cancel({required bool useGlobalMode}) => cancelAction(
     running: runs.isSendingForContext(useGlobalMode: useGlobalMode),

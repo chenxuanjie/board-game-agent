@@ -63,6 +63,28 @@ class AiErrorPresentation {
             : 'Sign in to use Default AI Service, or choose a custom model service',
       );
     }
+    if (value.contains('loomex_upstream_auth_failed')) {
+      return AiErrorPresentation(
+        code: 'upstream_auth_failed',
+        message: chinese
+            ? '默认AI服务鉴权失败，请联系管理员检查服务端配置'
+            : 'Default AI Service authentication failed. Check server configuration',
+      );
+    }
+    if (value.contains('loomex_upstream_bad_response')) {
+      return AiErrorPresentation(
+        code: 'upstream_bad_response',
+        message: chinese
+            ? '默认AI服务返回异常，请更换模型或稍后重试'
+            : 'Default AI Service returned a bad response. Try another model or retry later',
+      );
+    }
+    if (value.contains('loomex_upstream_timeout')) {
+      return AiErrorPresentation(
+        code: 'network_timeout',
+        message: chinese ? '网络请求超时' : 'The network request timed out',
+      );
+    }
     if (value.contains('loomex_session_expired') ||
         (value.contains('/ai/loomex/') ||
                 value.contains('loomex.account.invalid')) &&

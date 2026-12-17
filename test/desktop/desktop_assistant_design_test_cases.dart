@@ -234,7 +234,10 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
           );
           await tester.pumpAndSettle();
           expect(ai.requests, 1);
-          expect(find.text(controller.copy.aiApiModelsFailed), findsOneWidget);
+          expect(
+            find.textContaining(controller.copy.aiApiModelsFailed),
+            findsOneWidget,
+          );
           expect(find.text('模型获取失败，请重试。'), findsNothing);
           expect(find.text('重新获取'), findsNothing);
           expect(find.byIcon(Icons.refresh_rounded), findsOneWidget);
@@ -276,7 +279,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
   }
 
   _assistantDesignTest(
-    'service switch does not discard an unsaved built-in provider',
+    'service switch preserves a configured built-in provider and can switch back',
     (tester) async {
       final controller = await tester.runAsync(
         () => _createController(
@@ -310,9 +313,13 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Personal service · gpt-6-sol'));
       await tester.pumpAndSettle();
-      expect(controller.ai.aiApiConfig.name, 'OpenAI');
-      expect(controller.ai.aiApiConfig.apiKey, 'builtin-key');
-      expect(find.text('当前服务配置尚未保存为独立方案，请先在 AI 设置中处理，再切换服务。'), findsOneWidget);
+      expect(controller.ai.aiApiConfig.name, 'Personal service');
+      expect(
+        controller.ai.customAiPresets.any(
+          (p) => p.name == 'OpenAI' && p.apiKey == 'builtin-key',
+        ),
+        isTrue,
+      );
       expect(tester.takeException(), isNull);
     },
   );

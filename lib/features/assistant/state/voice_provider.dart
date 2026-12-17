@@ -1,13 +1,17 @@
 import 'dart:async';
 
+import 'package:app_ai_assistant_services/app_ai_assistant_services.dart'
+    show AssistantSpeechText;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/state/workspace_lifecycle.dart';
+import '../../../core/localization/app_language.dart';
 import '../models/assistant_mode.dart';
 import '../models/chat_message.dart';
 import '../services/citation_text_sanitizer.dart';
 import '../services/realtime_voice_service.dart';
+import '../services/speech_service.dart';
 
 import 'ai_run_provider.dart';
 import 'assistant_domain.dart';
@@ -30,6 +34,8 @@ final voiceControllerProvider = Provider<VoiceController>((ref) {
 class VoiceController extends AssistantDomain {
   VoiceController(super.ref, super.scope, super.services) {
     services.listeningStopped = _handleListeningStopped;
+    services.listeningError = _handleListeningError;
+    services.speech.onError = services.onListeningError;
   }
   @override
   String get participantId => 'voiceController';
@@ -141,7 +147,9 @@ class VoiceController extends AssistantDomain {
     if (!_isCompletedMessageInConversation(conversationId, messageId)) {
       return;
     }
-    if (ref.read(aiRunControllerProvider).isConversationRunning(conversationId)) {
+    if (ref
+        .read(aiRunControllerProvider)
+        .isConversationRunning(conversationId)) {
       return;
     }
     await _trackVoiceOperation(
@@ -157,7 +165,9 @@ class VoiceController extends AssistantDomain {
     String conversationId,
     String messageId,
   ) {
-    final conversation = ref.read(conversationListProvider).records[conversationId];
+    final conversation = ref
+        .read(conversationListProvider)
+        .records[conversationId];
     if (conversation == null) return false;
     for (final ChatMessage message in conversation.messages) {
       if (message.id == messageId) {
@@ -178,18 +188,29 @@ class VoiceController extends AssistantDomain {
     return operation;
   }
 
+  static const double _baseSpeechRate = 0.42;
+  static const List<double> speechSpeedOptions = <double>[0.75, 1.0, 1.25, 1.5];
   final List<Future<void>> _voiceOperations = [];
   int _playbackToken = 0;
   String? _spokenMessageId;
   bool _playingVoice = false;
+  bool _speechPaused = false;
+  double _speechSpeedMultiplier = 1.0;
+  double _speechProgress = 0.0;
   bool _voiceReplyEnabled = true;
   AssistantMode _assistantMode = AssistantMode.textAndDictation;
   bool _isListening = false;
   int _listeningSession = 0;
   bool _startingListening = false;
   Future<void>? _listeningStopFuture;
+  int _speechErrorSerial = 0;
+  ({int serial, String message})? _latestSpeechError;
   bool get voiceReplyEnabled => _voiceReplyEnabled;
   bool get voiceReplyAvailable => services.tts.isAvailable;
+  bool get isPlayingVoice => _playingVoice;
+  bool get isSpeechPaused => _speechPaused;
+  double get speechSpeedMultiplier => _speechSpeedMultiplier;
+  double get speechProgress => _speechProgress;
   AssistantMode get assistantMode => _assistantMode;
   bool get realtimeVoiceAvailable =>
       services.realtime.availability == RealtimeVoiceAvailability.available;
@@ -197,7 +218,13 @@ class VoiceController extends AssistantDomain {
       services.realtime.availabilityMessage;
   bool get speechAvailable => services.speechAvailable;
   bool get isListening => _isListening;
-  String? get speechError => services.speech.lastError;
+  ({int serial, String message})? get latestSpeechError => _latestSpeechError;
+  String? get speechError {
+    final String? raw = services.speech.lastError;
+    if (raw == null || raw.trim().isEmpty) return null;
+    return SpeechService.formatError(raw, language);
+  }
+
   Future<void> setVoiceReplyEnabled(bool enabled) async {
     if (mutationsBlocked) return;
     if (!voiceReplyAvailable) {
@@ -259,10 +286,27 @@ class VoiceController extends AssistantDomain {
     if (!voiceReplyAvailable) return;
     final String cleanText = sanitizeAssistantCitationText(text).trim();
     if (cleanText.isEmpty) return;
+    final String locale = language.speechLocale.replaceAll('_', '-');
+    if (AssistantSpeechText.toSpeechPlainText(
+      cleanText,
+      locale: locale,
+    ).trim().isEmpty) {
+      return;
+    }
     final epoch = identityEpoch;
     final token = ++_playbackToken;
     _playingVoice = true;
+    _speechPaused = false;
+    _speechProgress = 0.0;
     _spokenMessageId = messageId;
+    services.tts.onProgress = (double value) {
+      if (closed || token != _playbackToken || !_playingVoice) return;
+      final double clamped = value.clamp(0.0, 1.0);
+      if ((clamped - _speechProgress).abs() >= 0.02 || clamped >= 1.0) {
+        _speechProgress = clamped;
+        publish();
+      }
+    };
     publish();
     try {
       await services.tts.setLanguage(language);
@@ -286,6 +330,11 @@ class VoiceController extends AssistantDomain {
                   )))) {
         return;
       }
+      if ((_speechSpeedMultiplier - 1.0).abs() >= 0.001) {
+        await services.tts.setSpeechRate(
+          (_baseSpeechRate * _speechSpeedMultiplier).clamp(0.1, 1.0),
+        );
+      }
       await services.tts.speak(cleanText);
     } catch (error) {
       // TTS failures or unavailability must only affect playback UI and never
@@ -293,7 +342,10 @@ class VoiceController extends AssistantDomain {
       debugPrint('[voice] tts playback failed: ${error.runtimeType}');
     } finally {
       if (token == _playbackToken) {
+        services.tts.onProgress = null;
         _playingVoice = false;
+        _speechPaused = false;
+        _speechProgress = 0.0;
         _spokenMessageId = null;
         if (!closed) publish();
       }
@@ -304,10 +356,47 @@ class VoiceController extends AssistantDomain {
     if (_playingVoice) unawaited(_trackVoiceOperation(stopSpeaking));
   }
 
+  Future<void> pauseSpeaking() async {
+    if (closed || !_playingVoice || _speechPaused) return;
+    _speechPaused = true;
+    publish();
+    await services.tts.pause();
+  }
+
+  Future<void> resumeSpeaking() async {
+    if (closed || !_playingVoice || !_speechPaused) return;
+    _speechPaused = false;
+    publish();
+    await services.tts.resume();
+  }
+
+  Future<void> togglePauseSpeaking() =>
+      _speechPaused ? resumeSpeaking() : pauseSpeaking();
+
+  Future<void> cycleSpeechSpeed() {
+    final int current = speechSpeedOptions.indexOf(_speechSpeedMultiplier);
+    final double next =
+        speechSpeedOptions[(current + 1) % speechSpeedOptions.length];
+    return setSpeechSpeedMultiplier(next);
+  }
+
+  Future<void> setSpeechSpeedMultiplier(double multiplier) async {
+    final double clamped = multiplier.clamp(0.75, 1.5);
+    if ((_speechSpeedMultiplier - clamped).abs() < 0.001) return;
+    _speechSpeedMultiplier = clamped;
+    publish();
+    await services.tts.setSpeechRate(
+      (_baseSpeechRate * clamped).clamp(0.1, 1.0),
+    );
+  }
+
   Future<void> stopSpeaking() {
     _playbackToken++;
-    final notify = _playingVoice;
+    services.tts.onProgress = null;
+    final notify = _playingVoice || _speechPaused;
     _playingVoice = false;
+    _speechPaused = false;
+    _speechProgress = 0.0;
     _spokenMessageId = null;
     final stopped = services.tts.stop();
     if (notify) publish();
@@ -412,6 +501,22 @@ class VoiceController extends AssistantDomain {
     _isListening = false;
     _setLevel(0);
     if (wasListening) publish();
+  }
+
+  void _handleListeningError(String raw) {
+    if (closed) return;
+    final bool wasActive = _isListening || _startingListening;
+    _isListening = false;
+    _setLevel(0);
+    if (wasActive && raw.trim().isNotEmpty) {
+      _latestSpeechError = (
+        serial: ++_speechErrorSerial,
+        message: SpeechService.formatError(raw, language),
+      );
+      publish();
+    } else if (wasActive) {
+      publish();
+    }
   }
 
   void _handleSpeechLevel(double level) {

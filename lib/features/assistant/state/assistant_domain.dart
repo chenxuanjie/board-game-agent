@@ -43,7 +43,9 @@ final class AssistantServices {
   bool speechInitialized = false;
   bool speechAvailable = false;
   VoidCallback? listeningStopped;
+  ValueChanged<String>? listeningError;
   void onListeningStopped() => listeningStopped?.call();
+  void onListeningError(String message) => listeningError?.call(message);
 }
 
 abstract class AssistantDomain implements ScopedWorkParticipant {

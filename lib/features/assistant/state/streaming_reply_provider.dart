@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -18,8 +17,10 @@ class StreamingReply extends Notifier<ChatMessage?> {
   @override
   ChatMessage? build() {
     final messages = ref.watch(conversationMessagesProvider(id));
-    final last = messages.lastOrNull;
-    return last?.state == ChatMessageState.streaming ? last : null;
+    for (int i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].state == ChatMessageState.streaming) return messages[i];
+    }
+    return null;
   }
 
   void replace(ChatMessage message) => state = message;

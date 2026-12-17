@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:app_ai_assistant/app_ai_assistant.dart'
     show
@@ -65,6 +66,7 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   ({String id, int serial})? _shown;
   bool _changing = false;
   bool _ensureScheduled = false;
+  int _lastSpeechErrorSerial = 0;
 
   // Also handles restored destinations and the first frame after an account
   // switch. The workspace can be disposed or rebound before the callback.
@@ -200,7 +202,7 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   void watchAssistantState() {
     ref.watch(conversationListProvider);
     ref.watch(aiRunControllerProvider);
-    ref.watch(voiceControllerProvider);
+    final voice = ref.watch(voiceControllerProvider);
     ref.watch(aiConfigProvider);
     ref.listen(conversationListProvider, (_, _) => _updateContent());
     ref.listen(aiRunControllerProvider, (_, _) => _updateContent());
@@ -208,6 +210,13 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       aiConfigProvider,
       (_, _) => unawaited(_ai.ensureAiModelsLoaded()),
     );
+    final ({int serial, String message})? err = voice.latestSpeechError;
+    if (err != null && err.serial != _lastSpeechErrorSerial) {
+      _lastSpeechErrorSerial = err.serial;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _notice(err.message);
+      });
+    }
   }
 
   // Keep unread tracking active when the lazy list unmounts the last row.
@@ -300,6 +309,267 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
 
   Future<void> send() => _submit();
   Future<void> retry(ChatMessage message) => _submit(message);
+
+  Future<void> regenerate(ChatMessage message) async {
+    final owner = session;
+    final version = owner.selectionVersion;
+    if (_ai.hasSelectedAiModel &&
+        !_runs.isSendingForContext(useGlobalMode: useGlobalMode)) {
+      onSubmitting();
+      scrollFollow.followLatest(animated: false);
+    }
+    final notice = await owner.regenerate(
+      message,
+      useGlobalMode: useGlobalMode,
+    );
+    if (mounted &&
+        owner == session &&
+        owner.isCurrent(version) &&
+        notice != null) {
+      _notice(notice);
+    }
+  }
+
+  Future<void> retryOrphanedUser(ChatMessage userMessage) async {
+    final owner = session;
+    final version = owner.selectionVersion;
+    if (_ai.hasSelectedAiModel &&
+        !_runs.isSendingForContext(useGlobalMode: useGlobalMode)) {
+      onSubmitting();
+      scrollFollow.followLatest(animated: false);
+    }
+    final notice = await owner.retryOrphanedUser(
+      userMessage,
+      useGlobalMode: useGlobalMode,
+    );
+    if (mounted &&
+        owner == session &&
+        owner.isCurrent(version) &&
+        notice != null) {
+      _notice(notice);
+    }
+  }
+
+  Future<void> editMessage(ChatMessage userMessage) async {
+    if (userMessage.role != ChatRole.user ||
+        _runs.isSendingForContext(useGlobalMode: useGlobalMode)) {
+      return;
+    }
+    final owner = session;
+    final version = owner.selectionVersion;
+    final copy = _history.copy;
+    final controller = TextEditingController(text: userMessage.text);
+    final messages = _history.messagesForContext(useGlobalMode: useGlobalMode);
+    final index = messages.indexWhere((m) => m.id == userMessage.id);
+    final bool hasFollowing = index >= 0 && index < messages.length - 1;
+    final String? edited = await showAppDialog<String>(
+      context: context,
+      animationStyle: AppMotion.menuStyle(context),
+      builder: (BuildContext dialogContext) =>
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (BuildContext _, TextEditingValue value, Widget? _) {
+              final bool canSubmit = value.text.trim().isNotEmpty;
+              return AlertDialog(
+                title: Text(copy.localized('编辑并重发', 'Edit & resend')),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    TextField(
+                      key: const ValueKey('assistant-edit-message-input'),
+                      controller: controller,
+                      autofocus: true,
+                      minLines: 2,
+                      maxLines: 6,
+                      decoration: InputDecoration(
+                        hintText: copy.localized('修改你的问题', 'Edit your message'),
+                      ),
+                    ),
+                    if (hasFollowing) ...<Widget>[
+                      const SizedBox(height: 8),
+                      Text(
+                        copy.localized(
+                          '重发后将替换此消息之后的对话内容。',
+                          'Resending will replace messages after this one.',
+                        ),
+                        style: Theme.of(dialogContext).textTheme.bodySmall
+                            ?.copyWith(
+                              color: AppPalette.of(dialogContext).textSecondary,
+                            ),
+                      ),
+                    ],
+                  ],
+                ),
+                actions: <Widget>[
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    child: Text(copy.localized('取消', 'Cancel')),
+                  ),
+                  FilledButton(
+                    key: const ValueKey('assistant-confirm-edit-resend'),
+                    onPressed: canSubmit
+                        ? () =>
+                              Navigator.of(dialogContext).pop(value.text.trim())
+                        : null,
+                    child: Text(copy.localized('发送', 'Send')),
+                  ),
+                ],
+              );
+            },
+          ),
+    );
+    controller.dispose();
+    if (edited == null ||
+        edited.isEmpty ||
+        !mounted ||
+        owner != session ||
+        !owner.isCurrent(version)) {
+      return;
+    }
+    if (_ai.hasSelectedAiModel &&
+        !_runs.isSendingForContext(useGlobalMode: useGlobalMode)) {
+      onSubmitting();
+      scrollFollow.followLatest(animated: false);
+    }
+    final notice = await owner.editAndResend(
+      userMessage,
+      edited,
+      useGlobalMode: useGlobalMode,
+    );
+    if (mounted &&
+        owner == session &&
+        owner.isCurrent(version) &&
+        notice != null) {
+      _notice(notice);
+    }
+  }
+
+  Future<void> editLastUserMessage() async {
+    if (_runs.isSendingForContext(useGlobalMode: useGlobalMode)) return;
+    final messages = _history.messagesForContext(useGlobalMode: useGlobalMode);
+    for (int i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role == ChatRole.user) {
+        await editMessage(messages[i]);
+        return;
+      }
+    }
+  }
+
+  List<PopupMenuEntry<String>> autoReadMenuItems(AppCopy copy) {
+    final voice = assistantContainer.read(voiceControllerProvider);
+    if (!voice.voiceReplyAvailable) return const <PopupMenuEntry<String>>[];
+    return <PopupMenuEntry<String>>[
+      CheckedPopupMenuItem<String>(
+        key: const ValueKey('assistant-menu-auto-read'),
+        value: 'toggle_auto_read',
+        checked: voice.voiceReplyEnabled,
+        child: Text(copy.localized('自动朗读回答', 'Auto-read replies')),
+      ),
+    ];
+  }
+
+  void handleExtraConversationMenu(String value) {
+    if (value == 'toggle_auto_read') {
+      final voice = assistantContainer.read(voiceControllerProvider);
+      unawaited(voice.setVoiceReplyEnabled(!voice.voiceReplyEnabled));
+    }
+  }
+
+  Widget? speechPlaybackBar(
+    BuildContext context, {
+    required AppPalette palette,
+    required AppCopy copy,
+    bool desktop = false,
+  }) {
+    final voice = assistantContainer.read(voiceControllerProvider);
+    if (!voice.isPlayingVoice) return null;
+    final String speedLabel = voice.speechSpeedMultiplier == 1.0
+        ? '1×'
+        : '${voice.speechSpeedMultiplier.toStringAsFixed(voice.speechSpeedMultiplier * 100 % 25 == 0 && voice.speechSpeedMultiplier != 1.5 ? 2 : 1)}×';
+    final double minTarget = desktop ? 32 : 44;
+    return Container(
+      key: const ValueKey('assistant-speech-bar'),
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: palette.surfaceContainer.withValues(alpha: 0.92),
+        border: Border.all(color: palette.outline.withValues(alpha: 0.6)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: <Widget>[
+          IconButton(
+            key: const ValueKey('assistant-speech-pause-toggle'),
+            tooltip: voice.isSpeechPaused
+                ? copy.localized('继续朗读', 'Resume speaking')
+                : copy.localized('暂停朗读', 'Pause speaking'),
+            constraints: BoxConstraints.tightFor(
+              width: minTarget,
+              height: minTarget,
+            ),
+            padding: EdgeInsets.zero,
+            icon: Icon(
+              voice.isSpeechPaused
+                  ? Icons.play_arrow_rounded
+                  : Icons.pause_rounded,
+              size: 18,
+              color: palette.textPrimary,
+            ),
+            onPressed: () => unawaited(voice.togglePauseSpeaking()),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                value: voice.speechProgress.clamp(0.0, 1.0),
+                minHeight: 3,
+                backgroundColor: palette.outline.withValues(alpha: 0.35),
+                valueColor: AlwaysStoppedAnimation<Color>(palette.textPrimary),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            key: const ValueKey('assistant-speech-speed'),
+            onPressed: () => unawaited(voice.cycleSpeechSpeed()),
+            style: TextButton.styleFrom(
+              foregroundColor: palette.textPrimary,
+              minimumSize: Size(desktop ? 40 : 44, minTarget),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              tapTargetSize: desktop
+                  ? MaterialTapTargetSize.shrinkWrap
+                  : MaterialTapTargetSize.padded,
+            ),
+            child: Text(
+              speedLabel,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('assistant-speech-stop'),
+            tooltip: copy.localized('关闭朗读', 'Close playback'),
+            constraints: BoxConstraints.tightFor(
+              width: minTarget,
+              height: minTarget,
+            ),
+            padding: EdgeInsets.zero,
+            icon: Icon(
+              Icons.close_rounded,
+              size: 17,
+              color: palette.textSecondary,
+            ),
+            onPressed: () => unawaited(voice.stopSpeaking()),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _submit([ChatMessage? retry]) async {
     final owner = session;
@@ -506,6 +776,7 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     required AppPalette palette,
     required AppCopy copy,
     bool docked = false,
+    bool compact = true,
   }) {
     final progress = referenceProgress;
     final stats = referenceDownloadBytes;
@@ -535,8 +806,10 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
               style: TextButton.styleFrom(
                 foregroundColor: palette.textSecondary,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
-                minimumSize: const Size(0, 28),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                minimumSize: Size(compact ? 0 : 48, compact ? 28 : 48),
+                tapTargetSize: compact
+                    ? MaterialTapTargetSize.shrinkWrap
+                    : MaterialTapTargetSize.padded,
               ),
               child: Text(
                 copy.localized('取消', 'Cancel'),
@@ -674,14 +947,12 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
             });
           },
         );
-        final pdf =
-            bytes.length >= 5 && String.fromCharCodes(bytes.take(5)) == '%PDF-';
+        final ({DocumentRenderType type, String ext}) detected =
+            _sniffPublishedDocumentType(bytes, pathHint: item.path);
         document = ResolvedDocument(
-          remotePath: 'publication/$revision/$digest.${pdf ? 'pdf' : 'md'}',
+          remotePath: 'publication/$revision/$digest.${detected.ext}',
           verifiedBytes: bytes,
-          renderType: pdf
-              ? DocumentRenderType.pdf
-              : DocumentRenderType.markdown,
+          renderType: detected.type,
           label: item.title ?? item.sourceId,
         );
       } else {
@@ -717,6 +988,8 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           lineStart: citation?.lineStart ?? evidence?.lineStart,
           lineEnd: citation?.lineEnd ?? evidence?.lineEnd,
           quote: citation?.excerptMatch ?? citation?.quote ?? evidence?.excerpt,
+          rects: citation?.rects ?? const <PdfHighlightRect>[],
+          anchorText: citation?.anchorText,
         ),
       );
       setState(_clearReferenceLoading);
@@ -824,6 +1097,76 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       }
     }
   }
+}
+
+({DocumentRenderType type, String ext}) _sniffPublishedDocumentType(
+  List<int> bytes, {
+  String? pathHint,
+}) {
+  if (bytes.length >= 5 &&
+      bytes[0] == 0x25 &&
+      bytes[1] == 0x50 &&
+      bytes[2] == 0x44 &&
+      bytes[3] == 0x46 &&
+      bytes[4] == 0x2D) {
+    return (type: DocumentRenderType.pdf, ext: 'pdf');
+  }
+  if (bytes.length >= 8 &&
+      bytes[0] == 0x89 &&
+      bytes[1] == 0x50 &&
+      bytes[2] == 0x4E &&
+      bytes[3] == 0x47 &&
+      bytes[4] == 0x0D &&
+      bytes[5] == 0x0A &&
+      bytes[6] == 0x1A &&
+      bytes[7] == 0x0A) {
+    return (type: DocumentRenderType.image, ext: 'png');
+  }
+  if (bytes.length >= 3 &&
+      bytes[0] == 0xFF &&
+      bytes[1] == 0xD8 &&
+      bytes[2] == 0xFF) {
+    return (type: DocumentRenderType.image, ext: 'jpg');
+  }
+  if (bytes.length >= 4 &&
+      bytes[0] == 0x47 &&
+      bytes[1] == 0x49 &&
+      bytes[2] == 0x46 &&
+      bytes[3] == 0x38) {
+    return (type: DocumentRenderType.image, ext: 'gif');
+  }
+  if (bytes.length >= 12 &&
+      bytes[0] == 0x52 &&
+      bytes[1] == 0x49 &&
+      bytes[2] == 0x46 &&
+      bytes[3] == 0x46 &&
+      bytes[8] == 0x57 &&
+      bytes[9] == 0x45 &&
+      bytes[10] == 0x42 &&
+      bytes[11] == 0x50) {
+    return (type: DocumentRenderType.image, ext: 'webp');
+  }
+  if (bytes.length >= 2 && bytes[0] == 0x42 && bytes[1] == 0x4D) {
+    return (type: DocumentRenderType.image, ext: 'bmp');
+  }
+  final String head = utf8
+      .decode(bytes.take(256).toList(growable: false), allowMalformed: true)
+      .trimLeft()
+      .toLowerCase();
+  if (head.startsWith('<!doctype html') ||
+      head.startsWith('<html') ||
+      head.startsWith('<head') ||
+      head.startsWith('<body')) {
+    return (type: DocumentRenderType.html, ext: 'html');
+  }
+  final String normalizedHint = (pathHint ?? '').toLowerCase().trim();
+  if (normalizedHint.endsWith('.txt')) {
+    return (type: DocumentRenderType.text, ext: 'txt');
+  }
+  if (normalizedHint.endsWith('.html') || normalizedHint.endsWith('.htm')) {
+    return (type: DocumentRenderType.html, ext: 'html');
+  }
+  return (type: DocumentRenderType.markdown, ext: 'md');
 }
 
 /// Keep the subscription on the live row, including its initially empty

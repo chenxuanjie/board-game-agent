@@ -31,6 +31,7 @@ final class AgUiConversation {
     this.bindTools,
     FlutterSecureStorage? receiptStorage,
     this.streamFinalAnswer = true,
+    this.inlineCitations = true,
   }) : _runner = AgUiToolRunner(
          AgUiClient(
            client: client,
@@ -44,7 +45,9 @@ final class AgUiConversation {
        );
 
   static const streamFinalAnswerCapability = 'stream-final-answer';
+  static const inlineCitationsCapability = 'inline-citations';
   final bool streamFinalAnswer;
+  final bool inlineCitations;
   final AgUiToolRunner _runner;
   final AgentToolDispatcher Function(
     String conversation,
@@ -261,9 +264,10 @@ final class AgUiConversation {
         execute: execute,
         abortTrigger: abortTrigger,
         correlationId: correlationId ?? messageId,
-        capabilities: streamFinalAnswer
-            ? const {streamFinalAnswerCapability}
-            : const {},
+        capabilities: {
+          if (streamFinalAnswer) streamFinalAnswerCapability,
+          if (inlineCitations) inlineCitationsCapability,
+        },
       )) {
         if (aborted || terminalEmitted) return;
         switch (step) {

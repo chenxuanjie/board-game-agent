@@ -57,6 +57,7 @@ class CitationReferenceCard extends StatefulWidget {
     this.onOpenDocument,
     this.openDocumentLabel,
     this.onOpenUrl,
+    this.compact = true,
   });
 
   final RuleCitation citation;
@@ -70,6 +71,7 @@ class CitationReferenceCard extends StatefulWidget {
   final VoidCallback? onOpenDocument;
   final String? openDocumentLabel;
   final ValueChanged<Uri>? onOpenUrl;
+  final bool compact;
 
   @override
   State<CitationReferenceCard> createState() => _CitationReferenceCardState();
@@ -175,8 +177,10 @@ class _CitationReferenceCardState extends State<CitationReferenceCard>
             onPressed: widget.onOpenDocument,
             style: TextButton.styleFrom(
               foregroundColor: palette.textPrimary,
-              minimumSize: const Size(0, 36),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              minimumSize: Size(0, widget.compact ? 36 : 48),
+              tapTargetSize: widget.compact
+                  ? MaterialTapTargetSize.shrinkWrap
+                  : MaterialTapTargetSize.padded,
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
             ),
             child: Row(
@@ -382,9 +386,14 @@ class _CitationReferenceCardState extends State<CitationReferenceCard>
             size: 16,
             color: palette.textSecondary,
           ),
-          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+          constraints: BoxConstraints.tightFor(
+            width: widget.compact ? 32 : 48,
+            height: widget.compact ? 32 : 48,
+          ),
           padding: EdgeInsets.zero,
-          visualDensity: VisualDensity.compact,
+          visualDensity: widget.compact
+              ? VisualDensity.compact
+              : VisualDensity.standard,
           onPressed: () async {
             var ok = true;
             try {
@@ -411,8 +420,10 @@ class _CitationReferenceCardState extends State<CitationReferenceCard>
             style: TextButton.styleFrom(
               foregroundColor: palette.textPrimary,
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              minimumSize: const Size(0, 32),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              minimumSize: Size(0, widget.compact ? 32 : 48),
+              tapTargetSize: widget.compact
+                  ? MaterialTapTargetSize.shrinkWrap
+                  : MaterialTapTargetSize.padded,
             ),
             icon: const Icon(Icons.open_in_new_rounded, size: 15),
             label: Text(
@@ -549,6 +560,9 @@ class _CitationReferencesSheetBodyState
                   IconButton(
                     tooltip: copy.localized('关闭', 'Close'),
                     onPressed: widget.onClose,
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size.square(48),
+                    ),
                     icon: const Icon(Icons.close_rounded),
                   ),
                 ],
@@ -576,6 +590,7 @@ class _CitationReferencesSheetBodyState
                           selected: isTarget,
                           pulseRequest: isTarget ? 1 : 0,
                           disambiguateEdition: disambiguate.contains(i),
+                          compact: false,
                           onOpenDocument:
                               entry.citation.resourceId != null ||
                                   (!isWebRuleCitation(entry.citation) &&

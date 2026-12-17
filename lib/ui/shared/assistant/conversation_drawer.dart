@@ -81,6 +81,7 @@ class ConversationHistoryPanel extends ConsumerStatefulWidget {
 class _ConversationHistoryPanelState
     extends ConsumerState<ConversationHistoryPanel> {
   bool get _creating => ref.read(assistantSessionProvider).creating;
+  bool get _changing => ref.read(assistantSessionProvider).changing;
   String? get _deletingId => ref.read(assistantSessionProvider).deletingId;
   String? _error;
   final _removed = <String, (AiConversation, int)>{};
@@ -145,6 +146,108 @@ class _ConversationHistoryPanelState
           () => _error = copy.localized(
             '删除失败，会话已保留，请重试。',
             'Could not delete. The conversation was kept. Try again.',
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _rename(AiConversation conversation) async {
+    if (_changing) return;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
+    final owner = ref.read(assistantSessionProvider);
+    final controller = TextEditingController(text: conversation.title);
+    final String? updated = await showAppDialog<String>(
+      context: context,
+      animationStyle: AppMotion.menuStyle(context),
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: Text(copy.localized('重命名会话', 'Rename conversation')),
+        content: TextField(
+          key: const ValueKey('assistant-rename-input'),
+          controller: controller,
+          autofocus: true,
+          maxLength: 64,
+          textInputAction: TextInputAction.done,
+          decoration: InputDecoration(
+            hintText: copy.localized('输入会话名称', 'Enter conversation title'),
+          ),
+          onSubmitted: (String value) =>
+              Navigator.of(dialogContext).pop(value.trim()),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(copy.localized('取消', 'Cancel')),
+          ),
+          FilledButton(
+            key: const ValueKey('assistant-confirm-rename'),
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text.trim()),
+            child: Text(copy.localized('保存', 'Save')),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (updated == null || updated.isEmpty || !mounted) return;
+    if (owner != ref.read(assistantSessionProvider)) return;
+    await owner.renameConversation(conversation.id, updated);
+  }
+
+  Future<void> _togglePin(AiConversation conversation) async {
+    if (_changing) return;
+    await ref
+        .read(assistantSessionProvider)
+        .togglePinConversation(conversation.id);
+  }
+
+  Future<void> _clearAll() async {
+    if (_changing) return;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
+    final owner = ref.read(assistantSessionProvider);
+    final version = owner.selectionVersion;
+    final bool? confirmed = await showAppDialog<bool>(
+      context: context,
+      animationStyle: AppMotion.menuStyle(context),
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: Text(copy.localized('清空全部会话？', 'Clear all conversations?')),
+        content: Text(
+          copy.localized(
+            '将删除全部历史会话及其消息，无法撤销。',
+            'Delete all conversation history and messages? This cannot be undone.',
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(copy.localized('取消', 'Cancel')),
+          ),
+          TextButton(
+            key: const ValueKey('assistant-confirm-clear-all'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: TextButton.styleFrom(
+              foregroundColor: AppPalette.of(context).error,
+            ),
+            child: Text(copy.localized('清空全部', 'Clear all')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true ||
+        !mounted ||
+        owner != ref.read(assistantSessionProvider) ||
+        !owner.isCurrent(version)) {
+      return;
+    }
+    setState(() => _error = null);
+    try {
+      await owner.clearAllConversations();
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = copy.localized(
+            '清空失败，部分会话已保留，请重试。',
+            'Could not clear all conversations. Try again.',
           ),
         );
       }
@@ -246,11 +349,15 @@ class _ConversationHistoryPanelState
             emptyLabel: copy.conversationEmpty,
             error: _error,
             creating: _creating,
-            onCreate: _creating || _deletingId != null
+            onCreate: _changing
                 ? null
                 : docked
                 ? widget.onNewConversation
                 : _create,
+            onClearAll: !_changing && conversations.isNotEmpty
+                ? _clearAll
+                : null,
+            searchText: (chat) => chat.messages.map((m) => m.text).join('\n'),
             onDismiss: widget.onClose,
             closeFocusNode: widget.closeFocusNode,
             closeKey:
@@ -272,6 +379,9 @@ class _ConversationHistoryPanelState
             statusColor: configured ? palette.success : palette.textSecondary,
             title: (chat) => chat.title,
             group: (chat) {
+              if (chat.pinned) {
+                return (id: 'pinned', label: copy.localized('置顶', 'Pinned'));
+              }
               if (docked) {
                 if (chat.isGlobal) {
                   return (
@@ -340,7 +450,8 @@ class _ConversationHistoryPanelState
     final Color selectedFill = isDark
         ? palette.surfaceVariant
         : Color.lerp(palette.pageBackground, palette.surfaceVariant, 0.8)!;
-    final disabled = !enabled || (!docked && _creating) || _deletingId != null;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
+    final disabled = !enabled || (!docked && _creating) || _changing;
     final running = ref
         .read(aiRunControllerProvider)
         .isConversationRunning(conversation.id);
@@ -349,29 +460,24 @@ class _ConversationHistoryPanelState
       id: conversation.id,
       title: conversation.title,
       scope: !docked && running
-          ? [
-              ref
-                  .read(appSettingsProvider.notifier)
-                  .copy
-                  .localized('生成中', 'Generating'),
-              ?scope,
-            ].join(' · ')
+          ? [copy.localized('生成中', 'Generating'), ?scope].join(' · ')
           : scope,
       timestamp: conversation.updatedAt,
       active: selected,
       docked: docked,
       isRunning: running,
+      pinned: conversation.pinned,
       deleting: _deletingId == conversation.id,
+      copy: copy.assistantCopy,
       appearance: palette.assistantAppearance,
       selectedBackground: docked ? palette.primaryContainer : selectedFill,
-      deleteLabel: ref
-          .read(appSettingsProvider.notifier)
-          .copy
-          .localized('删除会话', 'Delete conversation'),
-      justNow: ref
-          .read(appSettingsProvider.notifier)
-          .copy
-          .localized('刚刚', 'Now'),
+      deleteLabel: copy.localized('删除会话', 'Delete conversation'),
+      onRename: disabled || conversation.isDraft
+          ? null
+          : () => _rename(conversation),
+      onTogglePin: disabled || conversation.isDraft
+          ? null
+          : () => _togglePin(conversation),
       deleteIcon: docked
           ? null
           : AssistantVectorIcon(

@@ -25,6 +25,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/theme/app_palette.dart';
+import '../../features/assistant/models/ai_run.dart' show AiRunStatus;
 import '../../features/assistant/models/chat_message.dart';
 import '../shared/assistant/ai_run_activity.dart';
 import '../shared/assistant/assistant_context_menu.dart';
@@ -224,6 +225,8 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
                       .isEmpty
                   ? null
                   : () => unawaited(findInConversation()),
+              extraMenuItems: autoReadMenuItems(copy),
+              onExtraMenuSelected: handleExtraConversationMenu,
               onDelete:
                   ref
                               .read(conversationListProvider)
@@ -258,8 +261,12 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
                       messages: messages,
                       scrollController: scrollController,
                       onRetry: retry,
+                      onRetryOrphanedUser: retryOrphanedUser,
+                      onRegenerate: regenerate,
+                      onEdit: editMessage,
                       onQuickPrompt: usePrompt,
-                      onCopy: _copyAssistantAnswer,
+                      onCopy: (text, {bool sanitize = true}) =>
+                          _copyAssistantAnswer(text, sanitize: sanitize),
                       useGlobalMode: useGlobalMode,
                       showMessageTimes: _showMessageTimes,
                       onMessageTap: _showMessageTimesTemporarily,
@@ -350,6 +357,7 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
                       context,
                       palette: palette,
                       copy: copy,
+                      compact: false,
                     ),
                   ),
               ],
@@ -367,11 +375,15 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
                     children: [
                       if (ref.read(voiceControllerProvider).isListening)
                         recordingBanner(context, desktop: false),
+                      ?speechPlaybackBar(context, palette: palette, copy: copy),
                       AssistantComposer(
                         textController: draftController,
                         key: composerKey,
                         useGlobalMode: useGlobalMode,
+                        contextGameTitle: scopedGameTitle,
                         onSend: send,
+                        onArrowUpWhenEmpty: () =>
+                            unawaited(editLastUserMessage()),
                         onMicTap: toggleListening,
                         keyboardVisible:
                             widget.keyboardVisible ??
@@ -394,8 +406,9 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
           ? 'global'
           : 'game:${ref.read(conversationListProvider).assistantGame.id}');
 
-  Future<void> _copyAssistantAnswer(String text) async {
-    final String value = sanitizeAssistantCitationText(text).trim();
+  Future<void> _copyAssistantAnswer(String text, {bool sanitize = true}) async {
+    final String value = (sanitize ? sanitizeAssistantCitationText(text) : text)
+        .trim();
     if (value.isEmpty) {
       return;
     }
@@ -462,6 +475,9 @@ class _MessageList extends ConsumerWidget {
     required this.messages,
     required this.scrollController,
     required this.onRetry,
+    required this.onRetryOrphanedUser,
+    required this.onRegenerate,
+    required this.onEdit,
     required this.onQuickPrompt,
     required this.onCopy,
     required this.useGlobalMode,
@@ -482,8 +498,11 @@ class _MessageList extends ConsumerWidget {
   final List<ChatMessage> messages;
   final ScrollController scrollController;
   final ValueChanged<ChatMessage> onRetry;
+  final ValueChanged<ChatMessage> onRetryOrphanedUser;
+  final ValueChanged<ChatMessage> onRegenerate;
+  final ValueChanged<ChatMessage> onEdit;
   final Future<void> Function(String prompt) onQuickPrompt;
-  final Future<void> Function(String text) onCopy;
+  final Future<void> Function(String text, {bool sanitize}) onCopy;
   final bool useGlobalMode;
   final bool showMessageTimes;
   final VoidCallback onMessageTap;
@@ -551,6 +570,13 @@ class _MessageList extends ConsumerWidget {
         itemCount: messages.length + (showTrailingRun ? 1 : 0),
         itemBuilder: (context, index) {
           if (index == messages.length) {
+            final ChatMessage? orphanedUser =
+                !run.isSending &&
+                    run.runStatus == AiRunStatus.cancelled &&
+                    messages.isNotEmpty &&
+                    messages.last.role == ChatRole.user
+                ? messages.last
+                : null;
             return AiRunActivity(
               events: runEvents,
               isRunning: run.isSending,
@@ -562,6 +588,9 @@ class _MessageList extends ConsumerWidget {
               startedMonotonic: run.startedMonotonic,
               frozenElapsed: run.frozenElapsed,
               hasVisibleBody: false,
+              onRetry: orphanedUser == null
+                  ? null
+                  : () => onRetryOrphanedUser(orphanedUser),
               clock: clock,
               palette: AppPalette.of(context),
               copy: copy,
@@ -642,13 +671,27 @@ class _MessageList extends ConsumerWidget {
                               .read(appSettingsProvider.notifier)
                               .copy
                               .speakAgain,
-                    onCopy:
-                        message.role == ChatRole.assistant &&
-                            !message.isStreaming &&
-                            !message.isFailed
-                        ? () => onCopy(message.text)
+                    onCopy: !message.isStreaming
+                        ? () => onCopy(
+                            message.text,
+                            sanitize: message.role == ChatRole.assistant,
+                          )
                         : null,
-                    copyTooltip: copy.copyAnswer,
+                    copyTooltip: message.role == ChatRole.user
+                        ? copy.localized('复制', 'Copy')
+                        : copy.copyAnswer,
+                    onEdit: message.role == ChatRole.user && !run.isSending
+                        ? () => onEdit(message)
+                        : null,
+                    editTooltip: copy.localized('编辑并重发', 'Edit & resend'),
+                    onRegenerate:
+                        index == messages.length - 1 &&
+                            message.role == ChatRole.assistant &&
+                            message.isComplete &&
+                            !run.isSending
+                        ? () => onRegenerate(message)
+                        : null,
+                    regenerateTooltip: copy.localized('重新生成', 'Regenerate'),
                     onRetry: message.canRetry ? () => onRetry(message) : null,
                     retryTooltip: copy.retry,
                     showTimestamp: showMessageTimes,

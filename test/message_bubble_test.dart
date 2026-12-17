@@ -391,16 +391,24 @@ void main() {
           if (span.text != null && span.text!.isNotEmpty) {
             assistantSpans.add(TextSpan(text: span.text, style: merged));
           }
-          for (final InlineSpan child in span.children ?? const <InlineSpan>[]) {
+          for (final InlineSpan child
+              in span.children ?? const <InlineSpan>[]) {
             collect(child, merged);
           }
         }
       }
 
-      for (final SelectableText st in tester.widgetList<SelectableText>(
-        find.byType(SelectableText),
+      for (final Text textWidget in tester.widgetList<Text>(
+        find.descendant(
+          of: find.byType(SelectionArea),
+          matching: find.byType(Text),
+        ),
       )) {
-        if (st.textSpan != null) collect(st.textSpan!, null);
+        if (textWidget.textSpan != null) {
+          collect(textWidget.textSpan!, textWidget.style);
+        } else if (textWidget.data != null) {
+          collect(TextSpan(text: textWidget.data), textWidget.style);
+        }
       }
       final String combined = assistantSpans.map((s) => s.text).join();
       expect(combined, contains('的攻击牌（Attack）基本效果，以及两个正常回合。通常生效。'));
@@ -518,10 +526,7 @@ void main() {
       expect(detailLocation, contains('EK-2023-24-r4'));
       expect(detailLocation, contains('行动牌 / 攻击牌（Attack）'));
       // Section prefix edition was stripped rather than repeated twice.
-      expect(
-        'EK-2023-24-r4'.allMatches(detailLocation!).length,
-        1,
-      );
+      expect('EK-2023-24-r4'.allMatches(detailLocation!).length, 1);
 
       // Tapping each card triggers its exact original citation index (0, 1, 2).
       await tester.tap(find.textContaining('攻击牌（Attack）'));
@@ -530,22 +535,21 @@ void main() {
       expect(tappedIndices, <int>[0, 1, 2]);
 
       // Colliding shortened editions automatically disambiguate print codes.
-      final Set<int> disambiguate = disambiguatedCitationIndices(
-        const <RuleCitation>[
-          RuleCitation(
-            sourceType: 'rulebook',
-            sourceId: 'r1',
-            rulesetId: '2019-r1',
-            edition: '2019 英文原版（EK-2019-r1）',
-          ),
-          RuleCitation(
-            sourceType: 'rulebook',
-            sourceId: 'r2',
-            rulesetId: '2019-r4',
-            edition: '2019 英文原版（EK-2023-24-r4）',
-          ),
-        ],
-      );
+      final Set<int> disambiguate =
+          disambiguatedCitationIndices(const <RuleCitation>[
+            RuleCitation(
+              sourceType: 'rulebook',
+              sourceId: 'r1',
+              rulesetId: '2019-r1',
+              edition: '2019 英文原版（EK-2019-r1）',
+            ),
+            RuleCitation(
+              sourceType: 'rulebook',
+              sourceId: 'r2',
+              rulesetId: '2019-r4',
+              edition: '2019 英文原版（EK-2023-24-r4）',
+            ),
+          ]);
       expect(disambiguate, <int>{0, 1});
     },
   );

@@ -1,3 +1,76 @@
+/// A normalized highlight rectangle (`0..1`, top-left origin) on a PDF page.
+class PdfHighlightRect {
+  const PdfHighlightRect({
+    required this.page,
+    required this.x0,
+    required this.y0,
+    required this.x1,
+    required this.y1,
+  });
+
+  final int page;
+  final double x0;
+  final double y0;
+  final double x1;
+  final double y1;
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+    'page': page,
+    'x0': x0,
+    'y0': y0,
+    'x1': x1,
+    'y1': y1,
+  };
+
+  static PdfHighlightRect? tryFromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final Object? pageRaw = raw['page'];
+    final Object? x0Raw = raw['x0'];
+    final Object? y0Raw = raw['y0'];
+    final Object? x1Raw = raw['x1'];
+    final Object? y1Raw = raw['y1'];
+    if (pageRaw is! int || pageRaw < 1) return null;
+    if (x0Raw is! num || y0Raw is! num || x1Raw is! num || y1Raw is! num) {
+      return null;
+    }
+    final double x0 = x0Raw.toDouble();
+    final double y0 = y0Raw.toDouble();
+    final double x1 = x1Raw.toDouble();
+    final double y1 = y1Raw.toDouble();
+    if (!x0.isFinite || !y0.isFinite || !x1.isFinite || !y1.isFinite) {
+      return null;
+    }
+    if (x0 < 0 || x1 > 1 || x0 >= x1 || y0 < 0 || y1 > 1 || y0 >= y1) {
+      return null;
+    }
+    return PdfHighlightRect(page: pageRaw, x0: x0, y0: y0, x1: x1, y1: y1);
+  }
+
+  static List<PdfHighlightRect> parseList(Object? raw) {
+    if (raw is! List || raw.isEmpty) return const <PdfHighlightRect>[];
+    final List<PdfHighlightRect> parsed = <PdfHighlightRect>[];
+    for (final Object? item in raw.take(12)) {
+      final PdfHighlightRect? rect = tryFromMap(item);
+      if (rect != null) parsed.add(rect);
+    }
+    return parsed.isEmpty
+        ? const <PdfHighlightRect>[]
+        : List<PdfHighlightRect>.unmodifiable(parsed);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is PdfHighlightRect &&
+      page == other.page &&
+      x0 == other.x0 &&
+      y0 == other.y0 &&
+      x1 == other.x1 &&
+      y1 == other.y1;
+
+  @override
+  int get hashCode => Object.hash(page, x0, y0, x1, y1);
+}
+
 /// A verified citation resolved by the application from a rule source ID.
 class RuleCitation {
   const RuleCitation({
@@ -16,6 +89,8 @@ class RuleCitation {
     this.excerptMatch,
     this.excerptAfter,
     this.excerptFull,
+    this.rects = const <PdfHighlightRect>[],
+    this.anchorText,
     this.fileSha256,
     this.edition,
     this.publicationRevision,
@@ -54,6 +129,8 @@ class RuleCitation {
   final String? excerptMatch;
   final String? excerptAfter;
   final String? excerptFull;
+  final List<PdfHighlightRect> rects;
+  final String? anchorText;
   final String? fileSha256;
   final String? edition;
   final int? publicationRevision;
@@ -92,7 +169,14 @@ class RuleCitation {
     final match = _nonEmptyString(passage['match']);
     final after = _nonEmptyString(passage['after']);
     final full = _nonEmptyString(passage['full']);
-    if (before == null && match == null && after == null && full == null) {
+    final parsedRects = PdfHighlightRect.parseList(passage['rects']);
+    final anchor = _nonEmptyString(passage['anchorText']);
+    if (before == null &&
+        match == null &&
+        after == null &&
+        full == null &&
+        parsedRects.isEmpty &&
+        anchor == null) {
       return this;
     }
     return RuleCitation(
@@ -107,10 +191,12 @@ class RuleCitation {
       lineEnd: lineEnd,
       section: section,
       quote: quote ?? match,
-      excerptBefore: before,
-      excerptMatch: match,
-      excerptAfter: after,
-      excerptFull: full,
+      excerptBefore: before ?? excerptBefore,
+      excerptMatch: match ?? excerptMatch,
+      excerptAfter: after ?? excerptAfter,
+      excerptFull: full ?? excerptFull,
+      rects: parsedRects.isNotEmpty ? parsedRects : rects,
+      anchorText: anchor ?? anchorText,
       fileSha256: fileSha256,
       edition: edition,
       publicationRevision: publicationRevision,
@@ -151,6 +237,9 @@ class RuleCitation {
     if (includeQuote && excerptMatch != null) 'excerptMatch': excerptMatch,
     if (includeQuote && excerptAfter != null) 'excerptAfter': excerptAfter,
     if (includeQuote && excerptFull != null) 'excerptFull': excerptFull,
+    if (includeQuote && rects.isNotEmpty)
+      'rects': rects.map((PdfHighlightRect r) => r.toMap()).toList(),
+    if (includeQuote && anchorText != null) 'anchorText': anchorText,
     if (fileSha256 != null) 'fileSha256': fileSha256,
     if (edition != null) 'edition': edition,
     if (publicationRevision != null) 'publicationRevision': publicationRevision,
@@ -190,6 +279,8 @@ class RuleCitation {
     excerptMatch: _nonEmptyString(map['excerptMatch']),
     excerptAfter: _nonEmptyString(map['excerptAfter']),
     excerptFull: _nonEmptyString(map['excerptFull']),
+    rects: PdfHighlightRect.parseList(map['rects']),
+    anchorText: _nonEmptyString(map['anchorText']),
     fileSha256: map['fileSha256'] as String?,
     edition: map['edition'] as String?,
     publicationRevision: (map['publicationRevision'] as num?)?.toInt(),

@@ -310,6 +310,14 @@ void main() {
         );
         await tester.tap(find.byTooltip('取消'));
         await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('assistant-draft-editor-discard')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('assistant-draft-editor-discard')),
+        );
+        await tester.pumpAndSettle();
         expect(tester.widget<TextField>(field).controller!.text, question);
         expect(tester.takeException(), isNull);
       },

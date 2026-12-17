@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -38,6 +40,17 @@ class _LibraryResourceDocumentScreenState
   }
 
   Future<Object?> _loadContent() async {
+    final List<int>? verified = widget.document.verifiedBytes;
+    if (verified != null) {
+      if (widget.document.renderType == DocumentRenderType.image) {
+        return verified is Uint8List ? verified : Uint8List.fromList(verified);
+      }
+      final String text = utf8.decode(verified, allowMalformed: true);
+      if (widget.document.renderType == DocumentRenderType.html) {
+        return _htmlToText(text);
+      }
+      return text;
+    }
     if (!ref.read(documentResolverProvider).libraryAccessAllowed) return null;
     if (widget.document.renderType == DocumentRenderType.image) {
       // Desktop caches remote images, while bundled fallback images can be
@@ -81,44 +94,55 @@ class _LibraryResourceDocumentScreenState
             );
           }
           if (widget.document.renderType == DocumentRenderType.image) {
-            final String path = snapshot.data! as String;
+            final Object data = snapshot.data!;
+            final Widget image;
+            if (data is Uint8List) {
+              image = Image.memory(
+                data,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => const Text('图片加载失败'),
+              );
+            } else {
+              final String path = data as String;
+              image = path.startsWith('assets/')
+                  ? Image.asset(
+                      path,
+                      fit: BoxFit.contain,
+                      errorBuilder:
+                          (
+                            BuildContext context,
+                            Object error,
+                            StackTrace? stack,
+                          ) => Text('图片加载失败：$error'),
+                    )
+                  : path.startsWith('https://') || path.startsWith('http://')
+                  ? Image.network(
+                      path,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => const Text('图片加载失败'),
+                    )
+                  : path.startsWith('data:')
+                  ? Image.memory(
+                      Uri.parse(path).data!.contentAsBytes(),
+                      fit: BoxFit.contain,
+                    )
+                  : kIsWeb
+                  ? const Text('图片加载失败')
+                  : Image.file(
+                      File(path),
+                      fit: BoxFit.contain,
+                      errorBuilder:
+                          (
+                            BuildContext context,
+                            Object error,
+                            StackTrace? stack,
+                          ) => Text('图片加载失败：$error'),
+                    );
+            }
             return InteractiveViewer(
               minScale: 0.5,
               maxScale: 5,
-              child: Center(
-                child: path.startsWith('assets/')
-                    ? Image.asset(
-                        path,
-                        fit: BoxFit.contain,
-                        errorBuilder:
-                            (
-                              BuildContext context,
-                              Object error,
-                              StackTrace? stack,
-                            ) => Text('图片加载失败：$error'),
-                      )
-                    : path.startsWith('https://') || path.startsWith('http://')
-                    ? Image.network(
-                        path,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, _, _) => const Text('图片加载失败'),
-                      )
-                    : path.startsWith('data:')
-                    ? Image.memory(
-                        Uri.parse(path).data!.contentAsBytes(),
-                        fit: BoxFit.contain,
-                      )
-                    : Image.file(
-                        File(path),
-                        fit: BoxFit.contain,
-                        errorBuilder:
-                            (
-                              BuildContext context,
-                              Object error,
-                              StackTrace? stack,
-                            ) => Text('图片加载失败：$error'),
-                      ),
-              ),
+              child: Center(child: image),
             );
           }
           return ListView(

@@ -338,6 +338,45 @@ class Conversations extends AssistantDomain {
     await write;
   }
 
+  Future<bool> renameConversation(
+    String conversationId,
+    String newTitle,
+  ) async {
+    if (closed || (mutationsBlocked && !await awaitMutation())) return false;
+    final AiConversation? conversation = _conversations[conversationId.trim()];
+    if (conversation == null || conversation.isDraft) return false;
+    final String cleaned = String.fromCharCodes(
+      newTitle.replaceAll(RegExp(r'\s+'), ' ').trim().runes.take(64),
+    );
+    if (cleaned.isEmpty) return false;
+    if (conversation.title == cleaned && conversation.customTitle) return true;
+    conversation.title = cleaned;
+    conversation.customTitle = true;
+    queueConversationSave(conversationId: conversation.id);
+    publish();
+    return true;
+  }
+
+  Future<bool> togglePinConversation(String conversationId) async {
+    if (closed || (mutationsBlocked && !await awaitMutation())) return false;
+    final AiConversation? conversation = _conversations[conversationId.trim()];
+    if (conversation == null || conversation.isDraft) return false;
+    conversation.pinned = !conversation.pinned;
+    queueConversationSave(conversationId: conversation.id);
+    publish();
+    return true;
+  }
+
+  Future<void> clearAllConversations() async {
+    final List<String> ids = conversations
+        .map((AiConversation item) => item.id)
+        .toList(growable: false);
+    for (final String id in ids) {
+      if (closed || mutationsBlocked) break;
+      await deleteConversation(id);
+    }
+  }
+
   /// Opens one unsent workspace per assistant context. Only a submitted user
   /// message turns it into a durable topic.
   Future<String> createConversation({required bool useGlobalMode}) async {
@@ -562,6 +601,7 @@ class Conversations extends AssistantDomain {
         .map((AiConversation conversation) => conversation.copyWith())
         .toList();
     result.sort((AiConversation left, AiConversation right) {
+      if (left.pinned != right.pinned) return left.pinned ? -1 : 1;
       final time = right.updatedAt.compareTo(left.updatedAt);
       return time == 0 ? left.id.compareTo(right.id) : time;
     });
@@ -699,6 +739,7 @@ class Conversations extends AssistantDomain {
     for (final MapEntry<String, AiConversation> entry
         in _conversations.entries.toList()) {
       final AiConversation conversation = entry.value;
+      if (conversation.customTitle) continue;
       if (conversation.id.startsWith('conversation:')) {
         if (!conversation.hasUserMessages) {
           conversation.title = copy.newConversation;
@@ -920,7 +961,8 @@ class Conversations extends AssistantDomain {
     // Replacing the model here would detach an in-flight streaming request
     // from the list that the UI and persistence queue are observing.
     conversation.updatedAt = DateTime.now();
-    if (conversation.id.startsWith('conversation:')) {
+    if (conversation.id.startsWith('conversation:') &&
+        !conversation.customTitle) {
       final question = conversation.messages
           .where((message) => message.role == ChatRole.user)
           .firstOrNull;
@@ -1064,8 +1106,8 @@ class Conversations extends AssistantDomain {
         message.text,
       ).trim();
       final AiRunSummary? summary = message.runSummary;
-      final AiRunSummary? nextSummary = summary != null &&
-              summary.status == AiRunStatus.completed
+      final AiRunSummary? nextSummary =
+          summary != null && summary.status == AiRunStatus.completed
           ? summary.copyWith(status: AiRunStatus.incomplete)
           : summary;
       conversation.messages[i] = message.copyWith(

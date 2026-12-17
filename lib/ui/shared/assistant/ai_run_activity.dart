@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/localization/app_copy.dart';
 import '../../../core/theme/app_motion.dart';
@@ -11,6 +14,7 @@ import '../../../features/assistant/models/rule_citation.dart';
 import '../../../features/assistant/services/citation_text_sanitizer.dart';
 import '../../../features/assistant/state/ai_run_provider.dart';
 import '../../../features/assistant/state/assistant_turn_diagnostics.dart';
+import '../../../features/assistant/state/streaming_reply_provider.dart';
 
 /// Formats elapsed turn duration with tabular-friendly whole seconds.
 ///
@@ -88,11 +92,12 @@ bool shouldShowTrailingRunActivity({
   );
   if (lastAssistantIndex < 0) return true;
   return !_canAttachLegacyRunToIndex(
-    messages: messages,
-    index: lastAssistantIndex,
-    lastAssistantIndex: lastAssistantIndex,
-    run: run,
-  ) && run.isSending;
+        messages: messages,
+        index: lastAssistantIndex,
+        lastAssistantIndex: lastAssistantIndex,
+        run: run,
+      ) &&
+      run.isSending;
 }
 
 /// Builds the [AiRunActivity] attached to a single assistant [message], or null
@@ -116,8 +121,9 @@ Widget? buildMessageRunActivity({
 }) {
   final ChatMessage message = messages[index];
   if (message.role != ChatRole.assistant) return null;
-  final bool targetHasBody =
-      sanitizeAssistantCitationText(message.text).trim().isNotEmpty;
+  final bool targetHasBody = sanitizeAssistantCitationText(
+    message.text,
+  ).trim().isNotEmpty;
   final bool hasRun =
       run.isSending || run.events.isNotEmpty || run.runStatus != null;
   final bool isBoundLiveRun =
@@ -125,28 +131,48 @@ Widget? buildMessageRunActivity({
       run.assistantMessageId != null &&
       run.assistantMessageId == message.id;
 
+  Widget wrapLiveBody(Widget Function(bool hasVisibleBody) build) {
+    if (targetHasBody || !(run.isSending || message.isStreaming)) {
+      return build(targetHasBody);
+    }
+    return Consumer(
+      builder: (BuildContext _, WidgetRef ref, Widget? _) {
+        final bool liveHasBody = ref.watch(
+          streamingReplyProvider(conversationId).select(
+            (ChatMessage? m) =>
+                m != null &&
+                m.id == message.id &&
+                sanitizeAssistantCitationText(m.text).trim().isNotEmpty,
+          ),
+        );
+        return build(liveHasBody);
+      },
+    );
+  }
+
   if (isBoundLiveRun) {
-    return AiRunActivity(
-      key: ValueKey<String>('assistant-run-activity-${message.id}'),
-      events: run.events,
-      isRunning: run.isSending,
-      isStopping: run.isStopping,
-      runStatus: run.runStatus,
-      localTurnId:
-          run.localTurnId ?? '${message.id}#${run.attemptNumber}',
-      startedAt: run.startedAt,
-      completedAt: run.completedAt,
-      startedMonotonic: run.startedMonotonic,
-      frozenElapsed: run.frozenElapsed,
-      hasVisibleBody: targetHasBody,
-      onRetry: onRetry,
-      clock: clock,
-      palette: palette,
-      copy: copy,
-      contextKey: '$conversationId:${message.id}',
-      initialExpanded: expandedForMessage(message.id) ?? run.runExpanded,
-      onExpandedChanged: (bool expanded) =>
-          onExpandedForMessage(message.id, expanded),
+    return wrapLiveBody(
+      (bool liveHasBody) => AiRunActivity(
+        key: ValueKey<String>('assistant-run-activity-${message.id}'),
+        events: run.events,
+        isRunning: run.isSending,
+        isStopping: run.isStopping,
+        runStatus: run.runStatus,
+        localTurnId: run.localTurnId ?? '${message.id}#${run.attemptNumber}',
+        startedAt: run.startedAt,
+        completedAt: run.completedAt,
+        startedMonotonic: run.startedMonotonic,
+        frozenElapsed: run.frozenElapsed,
+        hasVisibleBody: liveHasBody,
+        onRetry: onRetry,
+        clock: clock,
+        palette: palette,
+        copy: copy,
+        contextKey: '$conversationId:${message.id}',
+        initialExpanded: expandedForMessage(message.id) ?? run.runExpanded,
+        onExpandedChanged: (bool expanded) =>
+            onExpandedForMessage(message.id, expanded),
+      ),
     );
   }
 
@@ -183,26 +209,28 @@ Widget? buildMessageRunActivity({
     lastAssistantIndex: lastAssistantIndex,
     run: run,
   )) {
-    return AiRunActivity(
-      key: ValueKey<String>('assistant-run-activity-${message.id}'),
-      events: run.events,
-      isRunning: run.isSending,
-      isStopping: run.isStopping,
-      runStatus: run.runStatus,
-      localTurnId: run.localTurnId ?? message.id,
-      startedAt: run.startedAt,
-      completedAt: run.completedAt,
-      startedMonotonic: run.startedMonotonic,
-      frozenElapsed: run.frozenElapsed,
-      hasVisibleBody: targetHasBody,
-      onRetry: onRetry,
-      clock: clock,
-      palette: palette,
-      copy: copy,
-      contextKey: '$conversationId:${message.id}',
-      initialExpanded: expandedForMessage(message.id) ?? run.runExpanded,
-      onExpandedChanged: (bool expanded) =>
-          onExpandedForMessage(message.id, expanded),
+    return wrapLiveBody(
+      (bool liveHasBody) => AiRunActivity(
+        key: ValueKey<String>('assistant-run-activity-${message.id}'),
+        events: run.events,
+        isRunning: run.isSending,
+        isStopping: run.isStopping,
+        runStatus: run.runStatus,
+        localTurnId: run.localTurnId ?? message.id,
+        startedAt: run.startedAt,
+        completedAt: run.completedAt,
+        startedMonotonic: run.startedMonotonic,
+        frozenElapsed: run.frozenElapsed,
+        hasVisibleBody: liveHasBody,
+        onRetry: onRetry,
+        clock: clock,
+        palette: palette,
+        copy: copy,
+        contextKey: '$conversationId:${message.id}',
+        initialExpanded: expandedForMessage(message.id) ?? run.runExpanded,
+        onExpandedChanged: (bool expanded) =>
+            onExpandedForMessage(message.id, expanded),
+      ),
     );
   }
 
@@ -405,6 +433,10 @@ class _AiRunActivityState extends State<AiRunActivity> {
               summaryLabel: summary.label,
             ).isNotEmpty);
 
+    final bool isCancelledWithoutBody =
+        !isActive &&
+        effectiveStatus == AiRunStatus.cancelled &&
+        !widget.hasVisibleBody;
     return _AiRunActivityView(
       turnIdentity:
           widget.localTurnId ?? (events.isEmpty ? null : events.first.runId),
@@ -417,7 +449,9 @@ class _AiRunActivityState extends State<AiRunActivity> {
       completedDuration: trustworthyCompletedDuration,
       fallbackActiveDuration: _projectedEventDuration,
       hasExpandableContent: hasExpandableContent,
-      onRetry: isMissingBodyTerminal ? widget.onRetry : null,
+      onRetry: (isMissingBodyTerminal || isCancelledWithoutBody)
+          ? widget.onRetry
+          : null,
       palette: palette,
       copy: copy,
       initialExpanded: initialExpanded,
@@ -643,9 +677,9 @@ class _AiRunActivityState extends State<AiRunActivity> {
         final _ActivityStep step = _ActivityStep(
           key: 'connection',
           stageId: 'connection',
-          runningTitle: 'resume',
-          completedTitle: 'resume',
-          failedTitle: _text('resume 失败', 'resume failed'),
+          runningTitle: _text('正在恢复连接', 'Resuming connection'),
+          completedTitle: _text('已恢复连接', 'Connection resumed'),
+          failedTitle: _text('恢复连接失败', 'Resume failed'),
           detail: _text('正在恢复连接', 'Restoring the connection'),
           icon: Icons.refresh_rounded,
         );
@@ -814,9 +848,7 @@ class _AiRunActivityState extends State<AiRunActivity> {
       final String uniqueKey = 'tool:$tool#${++toolOccurrenceCounter}';
       final _ActivityStep step = createStage(tool, customKey: uniqueKey);
       step.status = _ActivityStepStatus.running;
-      openToolsByName
-          .putIfAbsent(tool, () => <_ActivityStep>[])
-          .add(step);
+      openToolsByName.putIfAbsent(tool, () => <_ActivityStep>[]).add(step);
       active = step;
       lastStageKey = step.key;
     }
@@ -839,10 +871,7 @@ class _AiRunActivityState extends State<AiRunActivity> {
           }
           step = existing;
         } else {
-          step = createStage(
-            tool,
-            customKey: 'tool:$tool:$normalizedCallId',
-          );
+          step = createStage(tool, customKey: 'tool:$tool:$normalizedCallId');
           byToolCallId[normalizedCallId] = step;
         }
       } else {
@@ -870,10 +899,7 @@ class _AiRunActivityState extends State<AiRunActivity> {
         _ => _ActivityStepStatus.unknown,
       };
       step.isUnavailableOutcome = rawStatus == 'unavailable';
-      final String safeDetail = _sanitizeStepDetail(
-        event.detail,
-        step.title,
-      );
+      final String safeDetail = _sanitizeStepDetail(event.detail, step.title);
       step.detail = safeDetail;
       step.detailLines = const <String>[];
       lastStageKey = step.key;
@@ -1089,8 +1115,7 @@ class _AiRunActivityState extends State<AiRunActivity> {
             final _ActivityStep? lastStep = lastStageKey == null
                 ? null
                 : byKey[lastStageKey];
-            if (lastStep != null &&
-                !lastStep.key.startsWith('tool:')) {
+            if (lastStep != null && !lastStep.key.startsWith('tool:')) {
               if (lastStep.status != _ActivityStepStatus.warning) {
                 lastStep.status = event.type == AiRunEventType.cancelled
                     ? _ActivityStepStatus.cancelled
@@ -1299,7 +1324,10 @@ class _AiRunActivityState extends State<AiRunActivity> {
         unavailableTitle: _text('规则目录暂不可用', 'Rulebook contents unavailable'),
         failedTitle: _text('未能查看规则目录', 'Could not check rulebook contents'),
         unknownTitle: _text('规则目录状态未知', 'Rulebook contents status unknown'),
-        cancelledTitle: _text('已停止查看规则目录', 'Stopped checking rulebook contents'),
+        cancelledTitle: _text(
+          '已停止查看规则目录',
+          'Stopped checking rulebook contents',
+        ),
         runningDetail: '',
         icon: Icons.toc_rounded,
       ),
@@ -1329,7 +1357,10 @@ class _AiRunActivityState extends State<AiRunActivity> {
         runningTitle: _text('正在联网核实', 'Verifying online'),
         completedTitle: _text('已核实外部资料', 'Verified external sources'),
         emptyTitle: _text('未能核实外部资料', 'Could not verify external sources'),
-        unavailableTitle: _text('未能核实外部资料', 'Could not verify external sources'),
+        unavailableTitle: _text(
+          '未能核实外部资料',
+          'Could not verify external sources',
+        ),
         failedTitle: _text('未能核实外部资料', 'Could not verify external sources'),
         unknownTitle: _text('外部核实状态未知', 'Online verification status unknown'),
         cancelledTitle: _text('已停止联网核实', 'Stopped online verification'),
@@ -1465,6 +1496,10 @@ class _AiRunActivityState extends State<AiRunActivity> {
     AiStageResult? result,
   ) {
     final List<String> lines = <String>[];
+    final Set<String> confirmedLabels = <String>{
+      for (final RuleCitation citation in step.citations)
+        ?_citationLabel(citation),
+    };
     if (step.inspectedSources.isNotEmpty) {
       lines.add(
         _text(
@@ -1472,15 +1507,22 @@ class _AiRunActivityState extends State<AiRunActivity> {
           'Inspected sources: ${step.inspectedSources.length}',
         ),
       );
+      final Set<String> seenInspected = <String>{};
       for (final RuleCitation citation in step.inspectedSources) {
         final String? label = _citationLabel(citation);
-        if (label != null) {
+        if (label != null &&
+            !confirmedLabels.contains(label) &&
+            seenInspected.add(label)) {
           lines.add(_text('资料：$label', 'Source: $label'));
         }
       }
     }
     final List<String> citationLines = <String>[];
+    final Set<String> seenCitations = <String>{};
     for (final RuleCitation citation in step.citations) {
+      final String key =
+          '${_citationKey(citation)}|${citation.quote?.trim() ?? ''}';
+      if (!seenCitations.add(key)) continue;
       citationLines.addAll(_citationLines(citation));
     }
     if (citationLines.isNotEmpty) {
@@ -1494,9 +1536,10 @@ class _AiRunActivityState extends State<AiRunActivity> {
     if (error.isNotEmpty &&
         (status == AiStageStatus.failed ||
             status == AiStageStatus.incomplete)) {
-      lines.add(_text('原因：$error', 'Reason: $error'));
+      final String errorLine = _text('原因：$error', 'Reason: $error');
+      if (!lines.contains(errorLine)) lines.add(errorLine);
     }
-    return lines.toSet().toList(growable: false);
+    return lines;
   }
 
   String _citationSummary(int count, String stageId) {
@@ -1731,7 +1774,15 @@ class _AiRunActivityViewState extends State<_AiRunActivityView> {
         !oldWidget.isHealthyCompleted && widget.isHealthyCompleted;
     if (completedNow) {
       _expanded = false;
-      widget.onExpandedChanged?.call(false);
+      final String? completedTurnId = widget.turnIdentity;
+      final ValueChanged<bool>? callback = widget.onExpandedChanged;
+      if (callback != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !_expanded && widget.turnIdentity == completedTurnId) {
+            callback(false);
+          }
+        });
+      }
     } else if (turnChanged) {
       _expanded = widget.initialExpanded ?? !widget.isHealthyCompleted;
     } else if (widget.initialExpanded != null &&
@@ -1929,6 +1980,9 @@ class _RunSummaryHeader extends StatelessWidget {
       return Align(alignment: Alignment.centerLeft, child: headerButton);
     }
 
+    final bool touch =
+        defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
     return Row(
       children: <Widget>[
         Flexible(child: headerButton),
@@ -1937,9 +1991,11 @@ class _RunSummaryHeader extends StatelessWidget {
           key: const ValueKey<String>('assistant-run-summary-retry'),
           onPressed: onRetry,
           style: TextButton.styleFrom(
-            minimumSize: const Size(0, 36),
+            minimumSize: Size(touch ? 48 : 0, touch ? 48 : 36),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            tapTargetSize: touch
+                ? MaterialTapTargetSize.padded
+                : MaterialTapTargetSize.shrinkWrap,
           ),
           child: Text(copy.retry),
         ),
@@ -2158,9 +2214,7 @@ class _ActivityStep {
     _ActivityStepStatus.failed => failedTitle,
     _ActivityStepStatus.empty => emptyTitle ?? completedTitle,
     _ActivityStepStatus.warning =>
-      isUnavailableOutcome
-          ? (unavailableTitle ?? failedTitle)
-          : completedTitle,
+      isUnavailableOutcome ? (unavailableTitle ?? failedTitle) : completedTitle,
     _ActivityStepStatus.cancelled => cancelledTitle ?? failedTitle,
     _ActivityStepStatus.unknown => unknownTitle ?? completedTitle,
     _ActivityStepStatus.completed => completedTitle,
@@ -2204,9 +2258,20 @@ class _ActivityStepTileState extends State<_ActivityStepTile> {
                 widget.step.status == _ActivityStepStatus.failed));
   }
 
+  static bool _stepHasDetails(_ActivityStep step) {
+    final bool failed = step.status == _ActivityStepStatus.failed;
+    final bool genericDetail =
+        !failed && step.detail.isNotEmpty && step.detail == step.defaultDetail;
+    return genericDetail ||
+        step.detailLines.isNotEmpty ||
+        (step.expandedDetail?.trim().isNotEmpty ?? false);
+  }
+
   @override
   void didUpdateWidget(covariant _ActivityStepTile oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final bool oldHasDetails = _stepHasDetails(oldWidget.step);
+    final bool hasDetails = _stepHasDetails(widget.step);
     final _ActivityStepStatus oldStatus = oldWidget.step.status;
     final _ActivityStepStatus status = widget.step.status;
     final bool statusChanged = oldStatus != status;
@@ -2215,6 +2280,18 @@ class _ActivityStepTileState extends State<_ActivityStepTile> {
     final bool completed = !oldWidget.isRunCompleted && widget.isRunCompleted;
     final bool expandedNow = !oldWidget.forceExpanded && widget.forceExpanded;
     final bool collapsedNow = oldWidget.forceExpanded && !widget.forceExpanded;
+    if (!hasDetails) {
+      _expanded = false;
+      return;
+    }
+    if (!oldHasDetails) {
+      _expanded =
+          widget.forceExpanded ||
+          (widget.isRunning &&
+              (status == _ActivityStepStatus.running ||
+                  status == _ActivityStepStatus.failed));
+      return;
+    }
 
     if (runEnded || completed || collapsedNow) {
       _controller.collapse();
@@ -2252,11 +2329,8 @@ class _ActivityStepTileState extends State<_ActivityStepTile> {
         step.status == _ActivityStepStatus.cancelled;
     final bool unknown = step.status == _ActivityStepStatus.unknown;
     final bool genericDetail =
-        !failed &&
-        step.detail.isNotEmpty &&
-        step.detail == step.defaultDetail;
-    final bool duplicateTitleSubtitle =
-        step.detail.trim() == step.title.trim();
+        !failed && step.detail.isNotEmpty && step.detail == step.defaultDetail;
+    final bool duplicateTitleSubtitle = step.detail.trim() == step.title.trim();
     final bool hasDetails =
         genericDetail ||
         step.detailLines.isNotEmpty ||
@@ -2283,6 +2357,51 @@ class _ActivityStepTileState extends State<_ActivityStepTile> {
     final bool hideSubtitle =
         step.detail.trim().isEmpty || genericDetail || duplicateTitleSubtitle;
 
+    final Widget leading = SizedBox(
+      width: 22,
+      child: Icon(leadingIcon, size: 17, color: accent),
+    );
+    final Widget titleWidget = Text(
+      step.title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: palette.textPrimary,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+    final Widget? subtitleWidget = hideSubtitle
+        ? null
+        : Text(
+            step.detail,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: palette.textSecondary,
+              height: 1.3,
+            ),
+          );
+    if (!hasDetails) {
+      return ListTile(
+        dense: true,
+        visualDensity: VisualDensity.compact,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+        minLeadingWidth: 22,
+        leading: leading,
+        title: titleWidget,
+        subtitle: subtitleWidget,
+        trailing: running
+            ? Padding(
+                padding: const EdgeInsets.only(left: 8, top: 1),
+                child: Text(
+                  widget.isChinese ? '进行中' : 'Running',
+                  style: theme.textTheme.labelSmall?.copyWith(color: accent),
+                ),
+              )
+            : null,
+      );
+    }
+
     return Theme(
       data: theme.copyWith(dividerColor: Colors.transparent),
       child: ExpansionTile(
@@ -2298,30 +2417,9 @@ class _ActivityStepTileState extends State<_ActivityStepTile> {
                     step.status == _ActivityStepStatus.failed)),
         tilePadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
         childrenPadding: const EdgeInsets.fromLTRB(43, 0, 12, 10),
-        leading: SizedBox(
-          width: 22,
-          child: Icon(leadingIcon, size: 17, color: accent),
-        ),
-        title: Text(
-          step.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: palette.textPrimary,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        subtitle: hideSubtitle
-            ? null
-            : Text(
-                step.detail,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: palette.textSecondary,
-                  height: 1.3,
-                ),
-              ),
+        leading: leading,
+        title: titleWidget,
+        subtitle: subtitleWidget,
         trailing: running
             ? Padding(
                 padding: const EdgeInsets.only(left: 8, top: 1),
@@ -2330,30 +2428,24 @@ class _ActivityStepTileState extends State<_ActivityStepTile> {
                   style: theme.textTheme.labelSmall?.copyWith(color: accent),
                 ),
               )
-            : hasDetails
-            ? Icon(
+            : Icon(
                 _expanded
                     ? Icons.keyboard_arrow_up_rounded
                     : Icons.keyboard_arrow_down_rounded,
                 size: 20,
                 color: palette.textSecondary,
-              )
-            : const SizedBox(width: 20),
+              ),
         children: <Widget>[
-          if (hasDetails)
-            _ActivityDetailBox(
-              lines: step.expandedDetail?.trim().isNotEmpty ?? false
-                  ? <String>[
-                      ...step.detailLines,
-                      if (genericDetail) step.detail,
-                      ...step.expandedDetail!.split('\n'),
-                    ]
-                  : <String>[
-                      if (genericDetail) step.detail,
-                      ...step.detailLines,
-                    ],
-              palette: palette,
-            ),
+          _ActivityDetailBox(
+            lines: step.expandedDetail?.trim().isNotEmpty ?? false
+                ? <String>[
+                    ...step.detailLines,
+                    if (genericDetail) step.detail,
+                    ...step.expandedDetail!.split('\n'),
+                  ]
+                : <String>[if (genericDetail) step.detail, ...step.detailLines],
+            palette: palette,
+          ),
         ],
       ),
     );

@@ -188,7 +188,8 @@ class AiRunController extends AssistantDomain {
     _runExpandedByMessage.removeWhere((key, _) {
       final int sep = key.indexOf('|');
       final String convId = sep > 0 ? key.substring(0, sep) : key;
-      return !preserveActiveRuns || _generationStates[convId]?.isSending != true;
+      return !preserveActiveRuns ||
+          _generationStates[convId]?.isSending != true;
     });
     publish();
   }
@@ -228,7 +229,8 @@ class AiRunController extends AssistantDomain {
     final bool isActiveMessage =
         _generationStates[conversationId]?.assistantMessageId == messageId;
     if (_runExpandedByMessage[key] == expanded &&
-        (!isActiveMessage || _runExpandedByContext[conversationId] == expanded)) {
+        (!isActiveMessage ||
+            _runExpandedByContext[conversationId] == expanded)) {
       return;
     }
     _runExpandedByMessage[key] = expanded;
@@ -237,6 +239,7 @@ class AiRunController extends AssistantDomain {
     }
     publish();
   }
+
   bool get isSending => isSendingForContext(useGlobalMode: false);
   bool isSendingForContext({required bool useGlobalMode}) =>
       _generationStateForContext(useGlobalMode: useGlobalMode).isSending;
@@ -440,6 +443,9 @@ class AiRunController extends AssistantDomain {
     String prompt, {
     required bool useGlobalMode,
     String? retryTargetId,
+    String? retryUserId,
+    String? regenerateTargetId,
+    String? editTargetId,
   }) async {
     if (closed || switching || preparingUpdate) {
       return false;
@@ -508,6 +514,8 @@ class AiRunController extends AssistantDomain {
     int? retryEnd;
     String? retryMessageId;
     int? retriedPreviousAttempt;
+    DateTime? originalUserTimestamp;
+    bool rotateThread = false;
     if (retryTargetId != null) {
       final index = messages.indexWhere((m) => m.id == retryTargetId);
       if (index < 0 ||
@@ -523,14 +531,91 @@ class AiRunController extends AssistantDomain {
           messages[index - 1].text.trim() == trimmed) {
         retryStart = index - 1;
         retryMessageId = messages[index - 1].id;
+        originalUserTimestamp = messages[index - 1].timestamp;
+      } else {
+        originalUserTimestamp = messages[index].timestamp;
       }
+    } else if (retryUserId != null) {
+      final index = messages.indexWhere((m) => m.id == retryUserId);
+      if (index < 0 ||
+          index != messages.length - 1 ||
+          messages[index].role != ChatRole.user ||
+          messages[index].text.trim() != trimmed) {
+        return false;
+      }
+      retryStart = index;
+      retryEnd = index + 1;
+      retryMessageId = messages[index].id;
+      originalUserTimestamp = messages[index].timestamp;
+    } else if (regenerateTargetId != null) {
+      final index = messages.indexWhere((m) => m.id == regenerateTargetId);
+      if (index <= 0 ||
+          index != messages.length - 1 ||
+          messages[index].role != ChatRole.assistant ||
+          messages[index].state != ChatMessageState.complete ||
+          messages[index - 1].role != ChatRole.user ||
+          messages[index - 1].text.trim() != trimmed) {
+        return false;
+      }
+      retryStart = index - 1;
+      retryEnd = index + 1;
+      // Always use a fresh messageId and rotate thread so AG-UI does not replay
+      // the cached completed turn for the previous messageId.
+      rotateThread = true;
+    } else if (editTargetId != null) {
+      final index = messages.indexWhere((m) => m.id == editTargetId);
+      if (index < 0 || messages[index].role != ChatRole.user) {
+        return false;
+      }
+      retryStart = index;
+      retryEnd = messages.length;
+      rotateThread = true;
+    }
+
+    final bool isMiddleRetry =
+        retryTargetId != null &&
+        retryStart != null &&
+        retryEnd! < messages.length;
+    final DateTime? previousTimestamp = retryStart != null
+        ? (retryStart > 0 ? messages[retryStart - 1].timestamp : null)
+        : messages.lastOrNull?.timestamp;
+    final DateTime? nextTimestamp = isMiddleRetry
+        ? messages[retryEnd].timestamp
+        : null;
+    final DateTime userTimestamp;
+    final DateTime draftTimestamp;
+    if (isMiddleRetry && nextTimestamp != null) {
+      DateTime candidateUser =
+          originalUserTimestamp ??
+          (previousTimestamp != null
+              ? previousTimestamp.add(const Duration(microseconds: 1))
+              : nextTimestamp.subtract(const Duration(microseconds: 2)));
+      if (previousTimestamp != null &&
+          !candidateUser.isAfter(previousTimestamp)) {
+        candidateUser = previousTimestamp.add(const Duration(microseconds: 1));
+      }
+      if (!candidateUser.isBefore(nextTimestamp)) {
+        candidateUser = previousTimestamp ?? nextTimestamp;
+      }
+      DateTime candidateDraft = candidateUser.add(
+        const Duration(microseconds: 1),
+      );
+      if (!candidateDraft.isBefore(nextTimestamp)) {
+        // Equal timestamp still sorts user before assistant in BoardPersonalStore.
+        candidateDraft = candidateUser;
+      }
+      userTimestamp = candidateUser;
+      draftTimestamp = candidateDraft;
+    } else {
+      userTimestamp = _nextMessageTimestamp(previousTimestamp);
+      draftTimestamp = _nextMessageTimestamp(userTimestamp);
     }
 
     final userMessage = ChatMessage(
       id: retryMessageId ?? '${const Uuid().v4()}-user',
       role: ChatRole.user,
       text: trimmed,
-      timestamp: _nextMessageTimestamp(messages.lastOrNull?.timestamp),
+      timestamp: userTimestamp,
     );
 
     try {
@@ -549,9 +634,31 @@ class AiRunController extends AssistantDomain {
       voice.stopConversationVoice();
     }
 
+    if (rotateThread) {
+      final String previousProviderId = history.providerConversationId(
+        conversationId,
+      );
+      history.records[conversationId]?.rotateAgentThread();
+      if (services.ai is AiConversationContextReset) {
+        unawaited(
+          (services.ai as AiConversationContextReset)
+              .resetConversationContext(
+                conversationId: previousProviderId,
+                game: game,
+                useGlobalMode: useGlobalMode,
+              )
+              .catchError((Object _) {}),
+        );
+      }
+    }
+
     if (retryStart != null) messages.removeRange(retryStart, retryEnd!);
     final firstSubmission = !messages.any((item) => item.role == ChatRole.user);
-    messages.add(userMessage);
+    if (isMiddleRetry) {
+      messages.insert(retryStart, userMessage);
+    } else {
+      messages.add(userMessage);
+    }
     if (firstSubmission && history.selectedConversationId == conversationId) {
       history.queueSelectedConversationSave(conversationId);
     }
@@ -582,10 +689,21 @@ class AiRunController extends AssistantDomain {
       id: draftId,
       role: ChatRole.assistant,
       text: '',
-      timestamp: _nextMessageTimestamp(userMessage.timestamp),
+      timestamp: draftTimestamp,
       state: ChatMessageState.streaming,
     );
-    messages.add(draftMessage);
+    if (isMiddleRetry) {
+      final int insertedUserIndex = messages.indexWhere(
+        (ChatMessage item) => item.id == userMessage.id,
+      );
+      if (insertedUserIndex >= 0) {
+        messages.insert(insertedUserIndex + 1, draftMessage);
+      } else {
+        messages.add(draftMessage);
+      }
+    } else {
+      messages.add(draftMessage);
+    }
     _publishMessages();
     final StreamTextBatcher deltaBatcher = StreamTextBatcher((String delta) {
       if (switching ||
@@ -614,7 +732,7 @@ class AiRunController extends AssistantDomain {
     BoardGameAiAnswer? finalAnswer;
     bool promptCommitted = false;
     ({String text, String messageId, String conversationId, String turnId})?
-        pendingAutoSpeak;
+    pendingAutoSpeak;
     final replyCopy = copy;
     void finishStoppedReply() {
       if (generation.terminalCommitted) return;
@@ -668,6 +786,17 @@ class AiRunController extends AssistantDomain {
       BoardGameAiStreamEvent? terminalEvent;
       AiRunResult? terminalRunResult;
       bool recoveredAnswerReceived = false;
+      final int userHistoryEnd = messages.indexWhere(
+        (ChatMessage item) => item.id == userMessage.id,
+      );
+      final List<ChatMessage> conversationHistory =
+          List<ChatMessage>.unmodifiable(
+            userHistoryEnd >= 0
+                ? messages
+                      .sublist(0, userHistoryEnd + 1)
+                      .where((ChatMessage item) => item.id != draftId)
+                : messages.where((ChatMessage item) => item.id != draftId),
+          );
       await for (final BoardGameAiStreamEvent event in _abortableAiStream(
         services.ai.streamReply(
           prompt: trimmed,
@@ -679,9 +808,7 @@ class AiRunController extends AssistantDomain {
           assetSourceConfigs: connectivity.assetSourceConfigs,
           remoteAssetService: ref.read(remoteAssetServiceProvider),
           conversationId: history.providerConversationId(conversationId),
-          conversationHistory: List<ChatMessage>.unmodifiable(
-            messages.where((ChatMessage item) => item.id != draftId),
-          ),
+          conversationHistory: conversationHistory,
           useCurrentGameKnowledge: useCurrentGameKnowledge,
           abortTrigger: generationAbort,
         ),
@@ -770,7 +897,8 @@ class AiRunController extends AssistantDomain {
         finishStoppedReply();
         diagnostics.recordMessageReplaced(
           localTurnId,
-          bodyLength: (_messageById(messages, draftId)?.text.trim().length ?? 0),
+          bodyLength:
+              (_messageById(messages, draftId)?.text.trim().length ?? 0),
         );
         history.trimConversationMessages(messages);
         history.queueConversationSave(conversationId: conversationId);
@@ -797,8 +925,8 @@ class AiRunController extends AssistantDomain {
             '未收到完整回答，请重试。',
             'Did not receive a complete answer. Try again.',
           );
-          final ChatMessage incompleteMessage =
-              (currentDraft ?? draftMessage).copyWith(
+          final ChatMessage incompleteMessage = (currentDraft ?? draftMessage)
+              .copyWith(
                 text: notice,
                 state: ChatMessageState.incomplete,
                 clearSource: true,
@@ -932,7 +1060,11 @@ class AiRunController extends AssistantDomain {
           state: messageState,
           clearSource: true,
           evidence: const <EvidenceChunk>[],
-          citations: const <RuleCitation>[],
+          citations: _confirmedCitations(
+            generation,
+            runResult: terminalRunResult,
+            existing: (draft ?? draftMessage).citations,
+          ),
           canRetry: true,
           retryPrompt: trimmed,
           runSummary: summary,
@@ -942,10 +1074,7 @@ class AiRunController extends AssistantDomain {
         if (!closed && ref.exists(provider)) {
           ref.read(provider.notifier).replace(failedMessage);
         }
-        diagnostics.recordMessageReplaced(
-          localTurnId,
-          bodyLength: text.length,
-        );
+        diagnostics.recordMessageReplaced(localTurnId, bodyLength: text.length);
         _finishRunPresentation(generation, terminalStatus);
         activityLog.record(
           kind: AppActivityKind.aiFailed,
@@ -979,7 +1108,8 @@ class AiRunController extends AssistantDomain {
         diagnostics.recordTerminalArrived(
           localTurnId,
           status: generation.isStopping ? 'cancelled' : 'incomplete',
-          bodyLength: (_messageById(messages, draftId)?.text.trim().length ?? 0),
+          bodyLength:
+              (_messageById(messages, draftId)?.text.trim().length ?? 0),
           errorCategory: generation.isStopping
               ? 'user_cancelled'
               : 'lifecycle_interrupted',
@@ -987,7 +1117,8 @@ class AiRunController extends AssistantDomain {
         finishStoppedReply();
         diagnostics.recordMessageReplaced(
           localTurnId,
-          bodyLength: (_messageById(messages, draftId)?.text.trim().length ?? 0),
+          bodyLength:
+              (_messageById(messages, draftId)?.text.trim().length ?? 0),
         );
       } else if (!generation.terminalCommitted) {
         generation.terminalCommitted = true;
@@ -1019,13 +1150,18 @@ class AiRunController extends AssistantDomain {
         final String text = partialText.isEmpty
             ? failureNotice
             : '$partialText\n\n$failureNotice';
-        final ChatMessage failedMessage =
-            (currentDraft ?? draftMessage).copyWith(
+        final ChatMessage failedMessage = (currentDraft ?? draftMessage)
+            .copyWith(
               text: text,
               state: ChatMessageState.failed,
               clearSource: true,
               evidence: const <EvidenceChunk>[],
-              citations: const <RuleCitation>[],
+              citations: promptCommitted
+                  ? _confirmedCitations(
+                      generation,
+                      existing: (currentDraft ?? draftMessage).citations,
+                    )
+                  : const <RuleCitation>[],
               canRetry: true,
               retryPrompt: trimmed,
               runSummary: summary,
@@ -1035,10 +1171,7 @@ class AiRunController extends AssistantDomain {
         if (!closed && ref.exists(provider)) {
           ref.read(provider.notifier).replace(failedMessage);
         }
-        diagnostics.recordMessageReplaced(
-          localTurnId,
-          bodyLength: text.length,
-        );
+        diagnostics.recordMessageReplaced(localTurnId, bodyLength: text.length);
         _finishRunPresentation(generation, AiRunStatus.failed);
         activityLog.record(
           kind: AppActivityKind.aiFailed,
@@ -1093,6 +1226,59 @@ class AiRunController extends AssistantDomain {
       message.retryPrompt!,
       useGlobalMode: useGlobalMode,
       retryTargetId: message.id,
+    );
+  }
+
+  Future<bool> retryOrphanedUserMessage(
+    ChatMessage userMessage, {
+    required bool useGlobalMode,
+  }) async {
+    if (userMessage.role != ChatRole.user) return false;
+    return _submitPrompt(
+      userMessage.text,
+      useGlobalMode: useGlobalMode,
+      retryUserId: userMessage.id,
+    );
+  }
+
+  Future<bool> regenerateMessage(
+    ChatMessage assistantMessage, {
+    required bool useGlobalMode,
+  }) async {
+    if (assistantMessage.role != ChatRole.assistant ||
+        assistantMessage.state != ChatMessageState.complete) {
+      return false;
+    }
+    final List<ChatMessage> messages = history.messagesForContext(
+      useGlobalMode: useGlobalMode,
+    );
+    final int index = messages.indexWhere(
+      (ChatMessage m) => m.id == assistantMessage.id,
+    );
+    if (index <= 0 ||
+        index != messages.length - 1 ||
+        messages[index - 1].role != ChatRole.user) {
+      return false;
+    }
+    return _submitPrompt(
+      messages[index - 1].text,
+      useGlobalMode: useGlobalMode,
+      regenerateTargetId: assistantMessage.id,
+    );
+  }
+
+  Future<bool> editAndResendMessage(
+    ChatMessage userMessage,
+    String newPrompt, {
+    required bool useGlobalMode,
+  }) async {
+    if (userMessage.role != ChatRole.user || newPrompt.trim().isEmpty) {
+      return false;
+    }
+    return _submitPrompt(
+      newPrompt,
+      useGlobalMode: useGlobalMode,
+      editTargetId: userMessage.id,
     );
   }
 

@@ -447,15 +447,17 @@ final class AiConfig extends Notifier<AiConfigState> {
         previous.apiKey.trim() != next.apiKey.trim() ||
         previous.model.trim() != next.model.trim() ||
         previous.apiKeyHeader.trim() != next.apiKeyHeader.trim() ||
-        previous.chatPath.trim() != next.chatPath.trim() ||
-        previous.reasoningEffort != next.reasoningEffort ||
-        previous.responseSpeed != next.responseSpeed;
+        previous.chatPath.trim() != next.chatPath.trim();
   }
 
   bool _isSaveableCustomPreset(AiApiConfig config) {
-    return config.providerPreset == AiProviderPreset.custom &&
-        config.normalizedName.isNotEmpty &&
-        !AiApiConfig.isBuiltInProviderName(config.name);
+    if (config.accountService || config.normalizedName.isEmpty) return false;
+    if (config.providerPreset == AiProviderPreset.custom) {
+      return !AiApiConfig.isBuiltInProviderName(config.name);
+    }
+    return (config.providerPreset == AiProviderPreset.openAi ||
+            config.providerPreset == AiProviderPreset.deepSeek) &&
+        config.isConfigured;
   }
 
   List<AiApiConfig> _upsertCustomPreset(

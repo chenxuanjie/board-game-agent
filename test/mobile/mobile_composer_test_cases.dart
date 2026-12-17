@@ -379,7 +379,7 @@ void _registerCompactComposerTests() {
       final height = tester.getSize(box).height;
       expect(
         find.byKey(const ValueKey('desktop-model-selector')),
-        findsNothing,
+        findsOneWidget,
       );
       await tester.tap(find.byKey(const ValueKey('assistant-draft')));
       await tester.pumpWidget(page(300));
@@ -402,7 +402,7 @@ void _registerCompactComposerTests() {
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('desktop-model-selector')),
-        findsNothing,
+        findsOneWidget,
       );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -534,7 +534,7 @@ void _registerCompactComposerTests() {
             expect(tester.getSize(action), const Size(48, 48));
             expect(
               find.byKey(const ValueKey('desktop-model-selector')),
-              findsNothing,
+              findsOneWidget,
             );
             expect(
               find.text(controller.copy.smartSupplementLabel),

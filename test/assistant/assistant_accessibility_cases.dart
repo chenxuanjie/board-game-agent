@@ -172,9 +172,21 @@ void _checkAssistantColors(WidgetTester tester, {required bool history}) {
   for (final (text, surface) in [
     ('下一步', palette.inputSurface),
     ('游戏规则', palette.surfaceVariant),
-    ('已完成的回答', palette.pageBackground),
   ]) {
     final field = fields.singleWhere((item) => item.controller.text == text);
     check(text, field.style.color!, surface);
   }
+  final reply = tester
+      .widgetList<Text>(
+        find.descendant(
+          of: find.byType(SelectionArea),
+          matching: find.byType(Text),
+        ),
+      )
+      .singleWhere(
+        (item) => (item.data ?? item.textSpan?.toPlainText()) == '已完成的回答',
+      );
+  final replyColor =
+      reply.style?.color ?? reply.textSpan?.style?.color ?? palette.textPrimary;
+  check('已完成的回答', replyColor, palette.pageBackground);
 }

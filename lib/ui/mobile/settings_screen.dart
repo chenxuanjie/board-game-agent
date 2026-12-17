@@ -836,12 +836,30 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
       _AiPresetOption(
         id: 'builtin:openai',
         label: copy.aiProviderPresetName(AiProviderPreset.openAi),
-        config: AiApiConfig.defaultOpenAi,
+        config:
+            ref
+                .read(aiConfigProvider.notifier)
+                .customAiPresets
+                .where(
+                  (AiApiConfig item) =>
+                      item.providerPreset == AiProviderPreset.openAi,
+                )
+                .firstOrNull ??
+            AiApiConfig.defaultOpenAi,
       ),
       _AiPresetOption(
         id: 'builtin:deepseek',
         label: copy.aiProviderPresetName(AiProviderPreset.deepSeek),
-        config: AiApiConfig.defaultDeepSeek,
+        config:
+            ref
+                .read(aiConfigProvider.notifier)
+                .customAiPresets
+                .where(
+                  (AiApiConfig item) =>
+                      item.providerPreset == AiProviderPreset.deepSeek,
+                )
+                .firstOrNull ??
+            AiApiConfig.defaultDeepSeek,
       ),
       ...ref
           .read(aiConfigProvider.notifier)

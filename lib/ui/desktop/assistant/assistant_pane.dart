@@ -106,6 +106,17 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
     ref.watch(appLanguageProvider);
     ref.watch(catalogSnapshotProvider);
     ref.watch(selectedGameProvider);
+    ref.listen<GameInfo>(selectedGameProvider, (GameInfo? prev, GameInfo next) {
+      if (prev?.id != next.id &&
+          _preview != null &&
+          _previewGameId != next.id &&
+          mounted) {
+        setState(() {
+          _preview = null;
+          _previewRequest++;
+        });
+      }
+    });
     ref.watch(workspaceIdentityUnavailableProvider);
 
     final conversation = ref
@@ -158,11 +169,6 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
         final pinnedHistory = layout.canDockHistory;
         final showHistory = pinnedHistory && !_historyCollapsed;
         final canPreview = workbench && constraints.maxWidth >= 960;
-        if (_preview != null &&
-            _previewGameId != ref.read(selectedGameProvider).id) {
-          _preview = null;
-          _previewRequest++;
-        }
         final preview =
             canPreview && _previewGameId == ref.read(selectedGameProvider).id
             ? _preview
@@ -190,6 +196,9 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
             ? DesktopAssistantColors.palette(context)
             : AppPalette.of(context);
 
+        final bool isSending = ref
+            .read(aiRunControllerProvider)
+            .isSendingForContext(useGlobalMode: conversation.isGlobal);
         return Theme(
           data: workbench
               ? DesktopAssistantColors.theme(context)
@@ -202,11 +211,30 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                 const SingleActivator(LogicalKeyboardKey.keyN, meta: true):
                     createConversation,
               },
+              if (messages.isNotEmpty) ...{
+                const SingleActivator(
+                  LogicalKeyboardKey.keyF,
+                  control: true,
+                ): () =>
+                    unawaited(findInConversation()),
+                const SingleActivator(
+                  LogicalKeyboardKey.keyF,
+                  meta: true,
+                ): () =>
+                    unawaited(findInConversation()),
+              },
               if (overlay || preview != null)
                 const SingleActivator(LogicalKeyboardKey.escape): () =>
                     _closeInspector(restoreFocus: true)
-              else if (showHistory)
-                _historySearch.escape: _historySearch.closeSearch,
+              else ...{
+                if (showHistory)
+                  _historySearch.escape: _historySearch.closeSearch,
+                if (isSending)
+                  const SingleActivator(LogicalKeyboardKey.escape): () =>
+                      unawaited(
+                        session.cancel(useGlobalMode: conversation.isGlobal),
+                      ),
+              },
             },
             child: Focus(
               autofocus: true,
@@ -407,20 +435,22 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
       workbench ? 22.0 : 16.0,
       (width - (workbench ? 760 : 900)) / 2,
     );
+    final copy = ref.read(appSettingsProvider.notifier).copy;
     final actions = AssistantConversationActions(
       appearance: palette.assistantAppearance,
-      copy: ref.read(appSettingsProvider.notifier).copy.assistantCopy,
+      copy: copy.assistantCopy,
       title: conversation.title,
       creating: session.creating,
       desktop: workbench,
       onCreate: createConversation,
       onFind: hasMessages ? () => unawaited(findInConversation()) : null,
+      extraMenuItems: autoReadMenuItems(copy),
+      onExtraMenuSelected: handleExtraConversationMenu,
       onDelete: session.changing || conversation.isDraft
           ? null
           : () => unawaited(deleteConversation()),
     );
     final headerHeight = assistantDesktopHeaderHeight(context);
-    final copy = ref.read(appSettingsProvider.notifier).copy;
     final scope =
         game?.title ??
         (useGlobalMode
@@ -600,6 +630,13 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                 itemCount: messages.length + (showTrailingRun ? 1 : 0),
                 itemBuilder: (context, index) {
                   if (index == messages.length) {
+                    final ChatMessage? orphanedUser =
+                        !run.isSending &&
+                            run.runStatus == AiRunStatus.cancelled &&
+                            messages.isNotEmpty &&
+                            messages.last.role == ChatRole.user
+                        ? messages.last
+                        : null;
                     return AiRunActivity(
                       events: runEvents,
                       isRunning: run.isSending,
@@ -611,6 +648,9 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                       startedMonotonic: run.startedMonotonic,
                       frozenElapsed: run.frozenElapsed,
                       hasVisibleBody: false,
+                      onRetry: orphanedUser == null
+                          ? null
+                          : () => unawaited(retryOrphanedUser(orphanedUser)),
                       clock: clock,
                       palette: palette,
                       copy: copy,
@@ -686,7 +726,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                                     ),
                                   ),
                             maxWidth: workbench ? 760 : 780,
-                            desktopLayout: true,
+                            desktopLayout: workbench,
                             onSpeak:
                                 message.role == ChatRole.assistant &&
                                     ref
@@ -712,12 +752,32 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                                       .copy
                                       .speakAgain,
                             onCopy: () => _copyAnswer(
-                              sanitizeAssistantCitationText(message.text),
+                              message.role == ChatRole.user
+                                  ? message.text
+                                  : sanitizeAssistantCitationText(message.text),
                             ),
-                            copyTooltip: ref
-                                .read(appSettingsProvider.notifier)
-                                .copy
-                                .copyAnswer,
+                            copyTooltip: message.role == ChatRole.user
+                                ? copy.localized('复制', 'Copy')
+                                : copy.copyAnswer,
+                            onEdit:
+                                message.role == ChatRole.user && !run.isSending
+                                ? () => unawaited(editMessage(message))
+                                : null,
+                            editTooltip: copy.localized(
+                              '编辑并重发',
+                              'Edit & resend',
+                            ),
+                            onRegenerate:
+                                index == messages.length - 1 &&
+                                    message.role == ChatRole.assistant &&
+                                    message.isComplete &&
+                                    !run.isSending
+                                ? () => unawaited(regenerate(message))
+                                : null,
+                            regenerateTooltip: copy.localized(
+                              '重新生成',
+                              'Regenerate',
+                            ),
                             onRetry: message.canRetry
                                 ? () => retry(message)
                                 : null,
@@ -746,6 +806,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
               context,
               palette: palette,
               copy: ref.read(appSettingsProvider.notifier).copy,
+              compact: workbench,
             ),
           ),
         Positioned(
@@ -774,6 +835,17 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
             padding: EdgeInsets.symmetric(horizontal: contentInset),
             child: recordingBanner(context, desktop: true),
           ),
+        if (speechPlaybackBar(
+              context,
+              palette: palette,
+              copy: copy,
+              desktop: workbench,
+            )
+            case final Widget bar)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: contentInset),
+            child: bar,
+          ),
         Padding(
           padding: EdgeInsets.fromLTRB(contentInset, 9, contentInset, 18),
           child: AssistantComposer(
@@ -785,6 +857,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
             textController: draftController,
             useGlobalMode: useGlobalMode,
             onSend: send,
+            onArrowUpWhenEmpty: () => unawaited(editLastUserMessage()),
             onMicTap:
                 workbench && ref.read(voiceControllerProvider).speechAvailable
                 ? toggleListening

@@ -1,7 +1,12 @@
-import '../../../features/assistant/models/rule_document_title.dart';
-import 'assistant_reference.dart';
+import 'dart:async';
+
 import 'package:app_ai_assistant/app_ai_assistant.dart' as shared;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:url_launcher/url_launcher.dart' show LaunchMode, launchUrl;
+
+import '../../../features/assistant/models/rule_document_title.dart';
+import 'assistant_reference.dart';
 
 import '../../../features/assistant/models/answer_source.dart';
 import '../../../features/assistant/models/chat_message.dart';
@@ -26,6 +31,11 @@ class MessageBubble extends StatelessWidget {
     this.copyTooltip = 'Copy',
     this.onRetry,
     this.retryTooltip = 'Retry',
+    this.onRegenerate,
+    this.regenerateTooltip,
+    this.onEdit,
+    this.editTooltip,
+    this.onTapLink,
     required this.copy,
     this.showTimestamp = false,
     this.onTap,
@@ -48,6 +58,11 @@ class MessageBubble extends StatelessWidget {
   final String copyTooltip;
   final VoidCallback? onRetry;
   final String retryTooltip;
+  final VoidCallback? onRegenerate;
+  final String? regenerateTooltip;
+  final VoidCallback? onEdit;
+  final String? editTooltip;
+  final void Function(String text, String? href, String title)? onTapLink;
   final AppCopy copy;
   final bool showTimestamp;
   final VoidCallback? onTap;
@@ -77,12 +92,15 @@ class MessageBubble extends StatelessWidget {
         : (message.isFailed && message.source == AnswerSource.rulebook)
         ? null
         : message.source;
-    final List<RuleCitation> visibleCitations = message.isComplete
+    final List<RuleCitation> visibleCitations =
+        !message.isStreaming &&
+            (message.isComplete || message.citations.isNotEmpty)
         ? message.citations
         : const <RuleCitation>[];
-    final List<EvidenceChunk> visibleEvidence = hideProvenance
-        ? const <EvidenceChunk>[]
-        : message.evidence;
+    final List<EvidenceChunk> visibleEvidence =
+        !message.isStreaming && (!hideProvenance || message.evidence.isNotEmpty)
+        ? message.evidence
+        : const <EvidenceChunk>[];
     final referenceCount = assistantReferenceEntries(
       visibleCitations,
       visibleEvidence,
@@ -98,7 +116,7 @@ class MessageBubble extends StatelessWidget {
         ((!inlineSourceInActions && visibleSource != null) ||
             visibleEvidence.isNotEmpty ||
             visibleCitations.isNotEmpty);
-    return shared.AssistantMessageBubble(
+    final Widget bubble = shared.AssistantMessageBubble(
       message: shared.AssistantMessage(
         id: message.id,
         role: isUser
@@ -117,13 +135,29 @@ class MessageBubble extends StatelessWidget {
       streamingLabel: copy.streaming,
       timeHint: copy.localized('显示消息时间', 'Show message times'),
       onCopy: _canCopy ? onCopy : null,
-      copyTooltip: copyTooltip,
+      copyTooltip: isUser ? copy.localized('复制', 'Copy') : copyTooltip,
       onSpeak: _canSpeak ? onSpeak : null,
       speaking: speaking,
       speakTooltip: speakTooltip,
       onRetry: _canRetry ? onRetry : null,
       retryTooltip: retryTooltip,
-      allowPartialActions: !message.isFailed,
+      onRegenerate: _canRegenerate ? onRegenerate : null,
+      regenerateTooltip:
+          regenerateTooltip ?? copy.localized('重新生成', 'Regenerate'),
+      onEdit: _canEdit ? onEdit : null,
+      editTooltip: editTooltip ?? copy.localized('编辑', 'Edit'),
+      onTapLink:
+          onTapLink ??
+          (_, String? href, _) => unawaited(_openMarkdownLink(context, href)),
+      onCitationTap:
+          !isUser && onReferenceTap != null && visibleCitations.isNotEmpty
+          ? (int index) {
+              if (index >= 0 && index < referenceCount) {
+                onReferenceTap!(index);
+              }
+            }
+          : null,
+      allowPartialActions: true,
       avatar: const _MessageAssistantAvatar(),
       showTimestamp: showTimestamp,
       onTap: onTap,
@@ -158,15 +192,61 @@ class MessageBubble extends StatelessWidget {
           evidence: visibleEvidence,
           citations: visibleCitations,
           onReferenceTap: onReferenceTap,
+          desktopLayout: desktopLayout,
           palette: palette,
           copy: copy,
         ),
       ),
     );
+    final bool tintFailed = !isUser && message.isFailed;
+    final bool tintInterrupted =
+        !isUser &&
+        !message.isFailed &&
+        (message.isIncomplete || (message.isCancelled && !_isStopPlaceholder));
+    if (!tintFailed && !tintInterrupted) return bubble;
+    final Color accent = tintFailed ? palette.error : palette.warning;
+    return Container(
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: tintFailed ? 0.05 : 0.04),
+        border: Border.all(
+          color: accent.withValues(alpha: tintFailed ? 0.26 : 0.22),
+        ),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      child: bubble,
+    );
+  }
+
+  Future<void> _openMarkdownLink(BuildContext context, String? href) async {
+    final Uri? uri = shared.AssistantCitationLink.parse(href);
+    if (uri == null) return;
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // External browser handler may be unavailable.
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(copy.localized('无法打开链接', 'Could not open link')),
+          action: SnackBarAction(
+            label: copy.localized('复制链接', 'Copy link'),
+            onPressed: () => unawaited(
+              Clipboard.setData(ClipboardData(text: uri.toString())),
+            ),
+          ),
+        ),
+      );
   }
 
   String? _interruptedStatusLabel(String displayText) {
     if (message.role != ChatRole.assistant) return null;
+    if (message.isFailed) {
+      return copy.localized('生成失败', 'Generation failed');
+    }
     if (message.isCancelled) {
       final String trimmed = displayText.trim();
       if (trimmed == '已停止生成' || trimmed == 'Generation stopped') {
@@ -188,16 +268,30 @@ class MessageBubble extends StatelessWidget {
         trimmed == 'Generation stopped';
   }
 
-  bool get _hasAssistantAction => _canCopy || _canSpeak || _canRetry;
-
-  bool get _canCopy =>
+  bool get _hasAssistantAction =>
       message.role == ChatRole.assistant &&
+      (_canCopy || _canSpeak || _canRetry || _canRegenerate);
+
+  bool get _canCopy {
+    if (onCopy == null || message.isStreaming || _isStopPlaceholder) {
+      return false;
+    }
+    if (message.role == ChatRole.user) return message.text.trim().isNotEmpty;
+    return message.text.trim().isNotEmpty &&
+        sanitizeAssistantCitationText(message.text).trim().isNotEmpty;
+  }
+
+  bool get _canEdit =>
+      onEdit != null &&
+      message.role == ChatRole.user &&
+      message.text.trim().isNotEmpty;
+
+  bool get _canRegenerate =>
+      onRegenerate != null &&
+      message.role == ChatRole.assistant &&
+      message.isComplete &&
       !message.isStreaming &&
-      !message.isFailed &&
-      !_isStopPlaceholder &&
-      message.text.trim().isNotEmpty &&
-      sanitizeAssistantCitationText(message.text).trim().isNotEmpty &&
-      onCopy != null;
+      !message.canRetry;
 
   bool get _canSpeak =>
       onSpeak != null &&
@@ -259,6 +353,7 @@ class _AssistantReferenceSection extends StatelessWidget {
     required this.evidence,
     required this.citations,
     this.onReferenceTap,
+    this.desktopLayout = false,
     required this.palette,
     required this.copy,
   });
@@ -267,6 +362,7 @@ class _AssistantReferenceSection extends StatelessWidget {
   final List<EvidenceChunk> evidence;
   final List<RuleCitation> citations;
   final ValueChanged<int>? onReferenceTap;
+  final bool desktopLayout;
   final AppPalette palette;
   final AppCopy copy;
 
@@ -286,6 +382,7 @@ class _AssistantReferenceSection extends StatelessWidget {
               citations: entries,
               palette: palette,
               copy: copy,
+              desktopLayout: desktopLayout,
               onCitationTap: onReferenceTap,
             ),
           ],
@@ -300,12 +397,14 @@ class _CitationList extends StatelessWidget {
     required this.citations,
     required this.palette,
     required this.copy,
+    this.desktopLayout = false,
     this.onCitationTap,
   });
 
   final List<({int index, RuleCitation citation})> citations;
   final AppPalette palette;
   final AppCopy copy;
+  final bool desktopLayout;
   final ValueChanged<int>? onCitationTap;
 
   @override
@@ -333,6 +432,7 @@ class _CitationList extends StatelessWidget {
               palette: palette,
               copy: copy,
               disambiguateEdition: disambiguate.contains(i),
+              desktopLayout: desktopLayout,
               onTap: onCitationTap == null
                   ? null
                   : () => onCitationTap!(citations[i].index),
@@ -349,6 +449,7 @@ class _CitationItem extends StatelessWidget {
     required this.palette,
     required this.copy,
     this.disambiguateEdition = false,
+    this.desktopLayout = false,
     this.onTap,
   });
 
@@ -357,6 +458,7 @@ class _CitationItem extends StatelessWidget {
   final AppPalette palette;
   final AppCopy copy;
   final bool disambiguateEdition;
+  final bool desktopLayout;
 
   @override
   Widget build(BuildContext context) {
@@ -364,6 +466,9 @@ class _CitationItem extends StatelessWidget {
         citation.sourceType == 'web' ||
         citation.sourceType == 'web_search' ||
         citation.permalink != null;
+    final bool unavailable =
+        !isWeb && citation.evidenceId != null && citation.resourceId == null;
+    final VoidCallback? effectiveTap = unavailable ? null : onTap;
     final path = citation.path ?? citation.sourceId;
     final rawName = path.replaceAll('\\', '/').split('/').last;
     final title = isWeb
@@ -396,26 +501,47 @@ class _CitationItem extends StatelessWidget {
               (quote == null
                   ? null
                   : String.fromCharCodes(quote.runes.take(60)));
+    final String? displayDetail =
+        detail != null &&
+            detail.trim().isNotEmpty &&
+            detail.toLowerCase() != title.toLowerCase() &&
+            detail.toLowerCase() != rawName.toLowerCase()
+        ? (unavailable
+              ? '$detail · ${copy.localized('原文不可打开', 'Unavailable')}'
+              : detail)
+        : (unavailable ? copy.localized('原文不可打开', 'Unavailable') : null);
+    final Color foreground = unavailable
+        ? palette.textSecondary.withValues(alpha: 0.72)
+        : palette.textPrimary;
+    final Color secondaryForeground = unavailable
+        ? palette.textSecondary.withValues(alpha: 0.65)
+        : palette.textSecondary;
     final item = Container(
       width: double.infinity,
-      padding: onTap != null
+      constraints: BoxConstraints(
+        minHeight: effectiveTap != null && !desktopLayout ? 48 : 0,
+      ),
+      padding: effectiveTap != null
           ? const EdgeInsets.symmetric(horizontal: 11, vertical: 8)
           : const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
       decoration: BoxDecoration(
-        color: palette.primaryContainer.withValues(alpha: 0.14),
+        color: unavailable
+            ? palette.surfaceContainer.withValues(alpha: 0.5)
+            : palette.primaryContainer.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: <Widget>[
           Icon(
             isWeb ? Icons.language_rounded : Icons.menu_book_rounded,
-            size: onTap != null ? 16 : 15,
-            color: palette.primary,
+            size: effectiveTap != null ? 16 : 15,
+            color: unavailable ? secondaryForeground : palette.primary,
           ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
@@ -423,36 +549,41 @@ class _CitationItem extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: palette.textPrimary,
+                    color: foreground,
                     fontSize: onTap != null ? 13.5 : null,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                if (detail != null &&
-                    detail.trim().isNotEmpty &&
-                    detail.toLowerCase() != title.toLowerCase() &&
-                    detail.toLowerCase() != rawName.toLowerCase())
+                if (displayDetail != null)
                   Text(
-                    detail,
+                    displayDetail,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: palette.textSecondary,
+                      color: secondaryForeground,
                       fontSize: onTap != null ? 12.5 : null,
                     ),
                   ),
               ],
             ),
           ),
+          if (effectiveTap != null) ...<Widget>[
+            const SizedBox(width: 6),
+            Icon(
+              isWeb ? Icons.open_in_new_rounded : Icons.chevron_right_rounded,
+              size: isWeb ? 14 : 16,
+              color: palette.textSecondary,
+            ),
+          ],
         ],
       ),
     );
-    return onTap == null
+    return effectiveTap == null
         ? item
         : Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: onTap,
+              onTap: effectiveTap,
               borderRadius: BorderRadius.circular(10),
               child: item,
             ),

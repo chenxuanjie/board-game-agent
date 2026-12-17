@@ -27,11 +27,15 @@ void main() {
     )..addFont(rootBundle.load('assets/fonts/NotoSansSC-Variable.ttf'))).load();
   });
 
-  Finder selectable(String text) => find.byWidgetPredicate(
-    (w) => w is SelectableText && w.textSpan?.toPlainText() == text,
+  Finder selectable(String text) => find.descendant(
+    of: find.byType(SelectionArea),
+    matching: find.byWidgetPredicate(
+      (w) => w is Text && (w.data ?? w.textSpan?.toPlainText()) == text,
+    ),
   );
 
   void expectRules() {
+    expect(find.byType(SelectionArea), findsOneWidget);
     expect(find.byType(Table), findsOneWidget);
     for (final text in ['回合流程', '抽取 2 张牌。', '保留 A', 'Players', 'Gold']) {
       expect(selectable(text), findsOneWidget, reason: text);
@@ -87,8 +91,8 @@ void main() {
         }
       }
 
-      // The final render replaces the stream blocks. Select a single cell
-      // and use Flutter's selection toolbar, independently of full-answer copy.
+      // Select a single cell inside SelectionArea and use Flutter's selection
+      // toolbar, independently of full-answer copy.
       await tester.pumpAndSettle();
       String? copied;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -101,18 +105,10 @@ void main() {
           return null;
         },
       );
-      final field = tester.state<EditableTextState>(
-        find.descendant(
-          of: selectable('Gold'),
-          matching: find.byType(EditableText),
-        ),
-      );
-      final render = field.renderEditable;
-      final caret = render.getLocalRectForCaret(const TextPosition(offset: 1));
-      await tester.longPressAt(render.localToGlobal(caret.center));
+      await tester.ensureVisible(selectable('Gold'));
       await tester.pumpAndSettle();
-      expect(field.textEditingValue.selection.textInside('Gold'), 'Gold');
-      expect(field.mounted, isTrue);
+      await tester.longPress(selectable('Gold'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Copy'));
       await tester.pumpAndSettle();
       expect(copied, 'Gold');

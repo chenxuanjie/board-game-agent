@@ -327,12 +327,26 @@ class _DesktopSettingsPaneState extends ConsumerState<DesktopSettingsPane> {
       _DesktopAiProviderOption(
         id: 'builtin:openai',
         label: copy.aiProviderPresetName(AiProviderPreset.openAi),
-        config: AiApiConfig.defaultOpenAi,
+        config:
+            custom
+                .where(
+                  (AiApiConfig item) =>
+                      item.providerPreset == AiProviderPreset.openAi,
+                )
+                .firstOrNull ??
+            AiApiConfig.defaultOpenAi,
       ),
       _DesktopAiProviderOption(
         id: 'builtin:deepseek',
         label: copy.aiProviderPresetName(AiProviderPreset.deepSeek),
-        config: AiApiConfig.defaultDeepSeek,
+        config:
+            custom
+                .where(
+                  (AiApiConfig item) =>
+                      item.providerPreset == AiProviderPreset.deepSeek,
+                )
+                .firstOrNull ??
+            AiApiConfig.defaultDeepSeek,
       ),
       ...custom
           .where(

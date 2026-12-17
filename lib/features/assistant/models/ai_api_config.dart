@@ -211,7 +211,13 @@ class AiApiConfig {
           continue;
         }
         final AiApiConfig config = AiApiConfig.fromJson(jsonEncode(item));
-        if (config.providerPreset != AiProviderPreset.custom ||
+        final bool isConfiguredBuiltIn =
+            (config.providerPreset == AiProviderPreset.openAi ||
+                config.providerPreset == AiProviderPreset.deepSeek) &&
+            config.isConfigured;
+        if ((config.providerPreset != AiProviderPreset.custom &&
+                !isConfiguredBuiltIn) ||
+            config.accountService ||
             config.normalizedName.isEmpty ||
             !seenNames.add(config.normalizedName)) {
           continue;

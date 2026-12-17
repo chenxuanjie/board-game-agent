@@ -1069,6 +1069,7 @@ void main() {
             ),
           );
           await tester.ensureVisible(turn1Toggle);
+          await tester.pumpAndSettle();
           await tester.tap(turn1Toggle);
           await tester.pumpAndSettle();
           expect(find.text('第一轮命中 2 条规则'), findsOneWidget);

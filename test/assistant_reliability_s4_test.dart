@@ -88,10 +88,7 @@ class _MemoryConversationStore extends ConversationStore {
 }
 
 class _RecordedRequest {
-  _RecordedRequest({
-    required this.prompt,
-    required this.controller,
-  });
+  _RecordedRequest({required this.prompt, required this.controller});
 
   final String prompt;
   final StreamController<BoardGameAiStreamEvent> controller;
@@ -198,7 +195,10 @@ void main() {
           return _streamFrames(<Map<String, Object?>>[
             <String, Object?>{'type': 'RUN_STARTED', ...scope},
             ..._toolFrames('search_game_rules', 's1', 'rule_evidence', {
-              'citations': [_citation('E01', page: 2), _citation('E02', page: 5)],
+              'citations': [
+                _citation('E01', page: 2),
+                _citation('E02', page: 5),
+              ],
             }),
             // Buggy-server pre-confirmation delta must be dropped completely.
             const <String, Object?>{
@@ -285,6 +285,7 @@ void main() {
           client,
           openRankings: (_) async => RankingOpenResult.unavailable,
           streamFinalAnswer: false,
+          inlineCitations: false,
         );
         addTearDown(disabled.close);
         await disabled
@@ -298,8 +299,8 @@ void main() {
             .toList();
 
         expect(seenCaps, const <String?>[
-          'stream-final-answer',
-          'stream-final-answer',
+          'stream-final-answer,inline-citations',
+          'stream-final-answer,inline-citations',
           null,
         ]);
       },
@@ -463,7 +464,14 @@ void main() {
   });
 
   group('S4 Bug 04 · AiRunController draft reconciliation, TTS & history', () {
-    Future<({ProviderContainer container, _ScriptedAiService ai, _RecordingTts tts, _ControlledClock clock})>
+    Future<
+      ({
+        ProviderContainer container,
+        _ScriptedAiService ai,
+        _RecordingTts tts,
+        _ControlledClock clock,
+      })
+    >
     createWorkspace() async {
       final clock = _ControlledClock();
       final ai = _ScriptedAiService();
@@ -523,8 +531,9 @@ void main() {
         expect(draft.citations, isEmpty);
         expect(env.tts.spoken, isEmpty);
         expect(
-          filterModelConversationHistory(midMessages)
-              .any((m) => m.role == ChatRole.assistant),
+          filterModelConversationHistory(
+            midMessages,
+          ).any((m) => m.role == ChatRole.assistant),
           isFalse,
         );
 
@@ -585,7 +594,9 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 50));
         final _RecordedRequest req2 = env.ai.requests.last;
-        req2.controller.add(const BoardGameAiStreamEvent(delta: '版本 A 与版本 B 不一致。'));
+        req2.controller.add(
+          const BoardGameAiStreamEvent(delta: '版本 A 与版本 B 不一致。'),
+        );
         await tester.pump(const Duration(milliseconds: 120));
         env.clock.setSeconds(25);
         req2.controller.add(
@@ -663,8 +674,9 @@ void main() {
         expect(saved.runSummary?.durationMs, 6000);
         expect(env.tts.spoken, isEmpty);
         expect(
-          filterModelConversationHistory(messages)
-              .any((m) => m.role == ChatRole.assistant),
+          filterModelConversationHistory(
+            messages,
+          ).any((m) => m.role == ChatRole.assistant),
           isFalse,
         );
       },

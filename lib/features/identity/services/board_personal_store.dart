@@ -527,6 +527,9 @@ class BoardPersonalStore extends ChangeNotifier {
         }
         Map<String, dynamic>? localLastRun;
         Map<String, dynamic> localMessageMeta = const <String, dynamic>{};
+        bool localPinned = false;
+        bool localCustomTitle = false;
+        String? localAgentThreadVersion;
         if (decodedCheckpoint is Map<String, dynamic> &&
             decodedCheckpoint['_localMetaV2'] == true) {
           if (localRun && decodedCheckpoint['lastRun'] is Map) {
@@ -539,6 +542,13 @@ class BoardPersonalStore extends ChangeNotifier {
               decodedCheckpoint['messages'] as Map,
             );
           }
+          localPinned = decodedCheckpoint['pinned'] == true;
+          localCustomTitle = decodedCheckpoint['customTitle'] == true;
+          final Object? rawThreadVersion =
+              decodedCheckpoint['agentThreadVersion'];
+          if (rawThreadVersion is String && rawThreadVersion.isNotEmpty) {
+            localAgentThreadVersion = rawThreadVersion;
+          }
         } else if (localRun && decodedCheckpoint is Map) {
           localLastRun = Map<String, dynamic>.from(decodedCheckpoint);
         }
@@ -550,6 +560,9 @@ class BoardPersonalStore extends ChangeNotifier {
           'createdAt': c['created_at'],
           'updatedAt': c['modified_at'],
           'opened': c['opened'],
+          if (localPinned) 'pinned': true,
+          if (localCustomTitle) 'customTitle': true,
+          'agentThreadVersion': ?localAgentThreadVersion,
           'lastRun': ?localLastRun,
           'messages': [
             for (final message in orderedMessages)
@@ -726,13 +739,28 @@ class BoardPersonalStore extends ChangeNotifier {
             };
           }
         }
-        if (s['lastRun'] != null || localMeta.isNotEmpty) {
-          final Object payload = localMeta.isEmpty
+        final bool pinned = s['pinned'] == true;
+        final bool customTitle = s['customTitle'] == true;
+        final String? agentThreadVersion =
+            s['agentThreadVersion'] is String &&
+                (s['agentThreadVersion'] as String).isNotEmpty
+            ? s['agentThreadVersion'] as String
+            : null;
+        final bool hasExtraLocalMeta =
+            localMeta.isNotEmpty ||
+            pinned ||
+            customTitle ||
+            agentThreadVersion != null;
+        if (s['lastRun'] != null || hasExtraLocalMeta) {
+          final Object payload = !hasExtraLocalMeta
               ? s['lastRun']!
               : <String, dynamic>{
                   '_localMetaV2': true,
                   if (s['lastRun'] != null) 'lastRun': s['lastRun'],
-                  'messages': localMeta,
+                  if (pinned) 'pinned': true,
+                  if (customTitle) 'customTitle': true,
+                  'agentThreadVersion': ?agentThreadVersion,
+                  if (localMeta.isNotEmpty) 'messages': localMeta,
                 };
           await tx.execute(
             'INSERT OR REPLACE INTO run_checkpoints(id,payload,modified_at) VALUES(?,?,?)',

@@ -1,7 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:app_ai_assistant/app_ai_assistant.dart'
+    show AssistantCitationLink;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart' show LaunchMode, launchUrl;
 
 import '../../../core/theme/app_palette.dart';
 import '../../../features/assistant/services/markdown_rule_sections.dart';
@@ -114,6 +119,31 @@ class _MarkdownDocumentBodyState extends ConsumerState<MarkdownDocumentBody> {
     if (_anchor.currentContext case final context?) {
       Scrollable.ensureVisible(context, alignment: .14);
     }
+  }
+
+  Future<void> _openLink(String? href) async {
+    final Uri? uri = AssistantCitationLink.parse(href);
+    if (uri == null) return;
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // System browser handler may be unavailable.
+    }
+    if (!mounted) return;
+    final copy = ref.read(appSettingsProvider.notifier).copy;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(copy.localized('无法打开链接', 'Could not open link')),
+          action: SnackBarAction(
+            label: copy.localized('复制链接', 'Copy link'),
+            onPressed: () => unawaited(
+              Clipboard.setData(ClipboardData(text: uri.toString())),
+            ),
+          ),
+        ),
+      );
   }
 
   void _parse(String markdown) {
@@ -312,6 +342,8 @@ class _MarkdownDocumentBodyState extends ConsumerState<MarkdownDocumentBody> {
                                           data: section.text,
                                           selectable: true,
                                           styleSheet: styleSheet,
+                                          onTapLink: (_, href, _) =>
+                                              unawaited(_openLink(href)),
                                         ),
                                       ),
                                     )
@@ -319,6 +351,8 @@ class _MarkdownDocumentBodyState extends ConsumerState<MarkdownDocumentBody> {
                                       data: section.text,
                                       selectable: true,
                                       styleSheet: styleSheet,
+                                      onTapLink: (_, href, _) =>
+                                          unawaited(_openLink(href)),
                                     ),
                             ),
                         ],

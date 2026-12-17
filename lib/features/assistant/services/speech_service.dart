@@ -9,11 +9,66 @@ class SpeechService {
   bool _available = false;
   String? _lastError;
   String _lastStatus = 'notListening';
+  ValueChanged<String>? onError;
 
   bool get isAvailable => _available;
   bool get isListening => _speech.isListening;
   String? get lastError => _lastError;
   String get lastStatus => _lastStatus;
+
+  /// Converts raw platform speech error codes (e.g. `error_permission: true`)
+  /// into concise, user-facing copy.
+  static String formatError(String? raw, AppLanguage language) {
+    final bool zh = language == AppLanguage.zhHans;
+    final String value = (raw ?? '').trim().toLowerCase();
+    if (value.isEmpty) {
+      return zh ? '语音识别失败，请重试' : 'Speech recognition failed. Try again.';
+    }
+    if (value.contains('permission') ||
+        value.contains('not_authorized') ||
+        value.contains('denied')) {
+      return zh
+          ? '未获得麦克风或语音识别权限，请在系统设置中开启'
+          : 'Microphone or speech permission denied. Enable it in system settings.';
+    }
+    if (value.contains('no_match') || value.contains('nomatch')) {
+      return zh ? '未听清内容，请再说一次' : 'Could not catch that. Please try again.';
+    }
+    if (value.contains('timeout') && value.contains('network')) {
+      return zh ? '语音识别网络超时，请检查网络后重试' : 'Speech recognition network timed out.';
+    }
+    if (value.contains('speech_timeout') || value.contains('timeout')) {
+      return zh ? '未检测到语音输入' : 'No speech detected.';
+    }
+    if (value.contains('network')) {
+      return zh
+          ? '语音识别需要网络连接，请检查网络'
+          : 'Speech recognition requires a network connection.';
+    }
+    if (value.contains('language')) {
+      return zh
+          ? '当前设备不支持所选语言的离线/在线语音识别'
+          : 'Speech recognition is unavailable for the selected language.';
+    }
+    if (value.contains('busy') || value.contains('recognizer_busy')) {
+      return zh
+          ? '语音识别正忙，请稍后再试'
+          : 'Speech recognizer is busy. Try again shortly.';
+    }
+    if (value.contains('audio') || value.contains('microphone')) {
+      return zh
+          ? '麦克风不可用，请检查录音设备'
+          : 'Microphone unavailable. Check your audio input.';
+    }
+    if (value.contains('listen_failed') ||
+        value.contains('not_available') ||
+        value.contains('unavailable')) {
+      return zh
+          ? '语音识别服务当前不可用'
+          : 'Speech recognition is currently unavailable.';
+    }
+    return zh ? '语音识别失败，请重试' : 'Speech recognition failed. Try again.';
+  }
 
   Future<bool> initialize({VoidCallback? onListeningStopped}) async {
     if (_initialized) {
@@ -25,7 +80,9 @@ class SpeechService {
       _available = await _speech.initialize(
         refresh: true,
         onError: (error) {
-          _lastError = '${error.errorMsg}: ${error.permanent}';
+          final String raw = '${error.errorMsg}: ${error.permanent}';
+          _lastError = raw;
+          onError?.call(raw);
           onListeningStopped?.call();
         },
         onStatus: (String status) {
