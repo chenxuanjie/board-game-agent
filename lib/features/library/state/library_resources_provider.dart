@@ -11,6 +11,7 @@ import '../../games/state/catalog_provider.dart';
 import '../../settings/state/app_settings_provider.dart';
 import '../models/cached_asset.dart';
 import '../models/desktop_library_resource.dart';
+import '../models/resource_language.dart';
 import '../models/game_resource.dart';
 import 'library_source_provider.dart';
 
@@ -325,34 +326,12 @@ class LibraryResources extends Notifier<LibraryResourcesState> {
   }
 
   String _libraryResourceLanguage(String path, {String? explicitCode}) {
-    final String explicit = explicitCode?.trim().toLowerCase() ?? '';
-    if (explicit == 'cn' ||
-        explicit == 'zh' ||
-        explicit == 'zh-cn' ||
-        explicit == 'zh-hans' ||
-        explicit == 'z_hans') {
-      return '中文';
-    }
-    if (explicit == 'en' || explicit == 'en-us' || explicit == 'en-gb') {
-      return '英文';
-    }
-    if (explicit == 'multi' || explicit == 'mixed') {
-      return '多语言';
-    }
-    if (explicit == 'none' || explicit == 'unknown') {
-      return '未标注';
-    }
-
-    final String lower = path.toLowerCase();
-    if (RegExp(r'(^|[_\-.])(zh|cn|z[_-]?hans)([_\-.]|$)').hasMatch(lower) ||
-        lower.contains('/zh/')) {
-      return '中文';
-    }
-    if (RegExp(r'(^|[_\-.])en([_\-.]|$)').hasMatch(lower) ||
-        lower.contains('/en/')) {
-      return '英文';
-    }
-    return '未标注';
+    return resourceLanguageLabel(
+      explicitCode,
+      zh: true,
+      compactUnknown: true,
+      path: path,
+    );
   }
 
   String _libraryResourceTitle(String path, {String? documentType}) {

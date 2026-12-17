@@ -1,6 +1,7 @@
 import '../../../core/localization/app_language.dart';
 import 'game_info.dart';
 import '../../library/models/game_resource.dart';
+import '../../library/models/resource_language.dart';
 
 class GameManifest {
   GameManifest({
@@ -276,7 +277,7 @@ class GameManifest {
         ? preferred
         : candidates
               .where(
-                (resource) => _languageRank(resource.language, localeKey) < 3,
+                (resource) => _languageRank(resource.language, localeKey) < 4,
               )
               .toList();
     _sortResources(selected, localeKey);
@@ -316,24 +317,10 @@ class GameManifest {
     return 2;
   }
 
-  int _languageRank(String language, String localeKey) {
-    final String normalized = language.toLowerCase();
-    final bool wantsChinese = localeKey == 'zhHans';
-    if (wantsChinese) {
-      if (normalized == 'cn' || normalized == 'zh' || normalized == 'zhhans') {
-        return 0;
-      }
-      if (normalized == 'multi') return 1;
-      if (normalized == 'en') return 2;
-      return 3;
-    }
-    if (normalized == 'en') return 0;
-    if (normalized == 'multi') return 1;
-    if (normalized == 'cn' || normalized == 'zh' || normalized == 'zhhans') {
-      return 2;
-    }
-    return 3;
-  }
+  int _languageRank(String language, String localeKey) => resourceLanguageRank(
+    language,
+    preferChinese: localeKey == 'zhHans',
+  );
 
   GameLocaleContent _resolveLocaleContent(String localeKey) {
     return locales[localeKey] ??

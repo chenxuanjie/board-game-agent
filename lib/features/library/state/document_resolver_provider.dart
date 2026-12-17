@@ -10,6 +10,7 @@ import '../models/cached_asset.dart';
 import '../models/desktop_library_resource.dart';
 import '../models/game_resource.dart';
 import '../models/resolved_document.dart';
+import '../models/resource_language.dart';
 import 'library_resources_provider.dart';
 import 'library_source_provider.dart';
 import 'service_connectivity_provider.dart';
@@ -277,23 +278,10 @@ final class DocumentResolver {
     return 2;
   }
 
-  int _documentLanguageRank(String resourceLanguage) {
-    final String normalized = resourceLanguage.toLowerCase();
-    if (language == AppLanguage.zhHans) {
-      if (normalized == 'cn' || normalized == 'zh' || normalized == 'zhhans') {
-        return 0;
-      }
-      if (normalized == 'multi') return 1;
-      if (normalized == 'en') return 2;
-      return 3;
-    }
-    if (normalized == 'en') return 0;
-    if (normalized == 'multi') return 1;
-    if (normalized == 'cn' || normalized == 'zh' || normalized == 'zhhans') {
-      return 2;
-    }
-    return 3;
-  }
+  int _documentLanguageRank(String resourceLanguage) => resourceLanguageRank(
+    resourceLanguage,
+    preferChinese: language == AppLanguage.zhHans,
+  );
 
   Future<ResolvedDocument?> resolveLibraryResource(
     DesktopLibraryResource resource,

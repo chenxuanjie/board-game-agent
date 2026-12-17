@@ -721,11 +721,12 @@ class _LibraryItemTile extends StatelessWidget {
   }
 
   String _languageLabel() {
-    final String language = resource.language.trim();
-    if (language == '中文') return copy.isChinese ? '中文' : 'Chinese';
-    if (language == '英文') return copy.isChinese ? '英文' : 'English';
-    if (language == '多语言') return copy.isChinese ? '多语言' : 'Multilingual';
-    return copy.isChinese ? language : 'Unspecified';
+    return resourceLanguageLabel(
+      resource.language,
+      zh: copy.isChinese,
+      compactUnknown: true,
+      path: resource.remotePath,
+    );
   }
 
   String _formatLabel() {

@@ -14,6 +14,7 @@ import '../../../features/library/state/document_resolver_provider.dart';
 import '../../../features/settings/state/app_settings_provider.dart';
 import 'document_failure_view.dart';
 import 'document_highlight_target.dart';
+import 'markdown_reader_formatter.dart';
 
 class MarkdownDocumentScreen extends ConsumerWidget {
   const MarkdownDocumentScreen({
@@ -339,7 +340,10 @@ class _MarkdownDocumentBodyState extends ConsumerState<MarkdownDocumentBody> {
                                           ),
                                         ),
                                         child: MarkdownBody(
-                                          data: section.text,
+                                          data: formatRuleMarkdownForReader(
+                                            section.text,
+                                            isChinese: copy.isChinese,
+                                          ),
                                           selectable: true,
                                           styleSheet: styleSheet,
                                           onTapLink: (_, href, _) =>
@@ -348,7 +352,10 @@ class _MarkdownDocumentBodyState extends ConsumerState<MarkdownDocumentBody> {
                                       ),
                                     )
                                   : MarkdownBody(
-                                      data: section.text,
+                                      data: formatRuleMarkdownForReader(
+                                        section.text,
+                                        isChinese: copy.isChinese,
+                                      ),
                                       selectable: true,
                                       styleSheet: styleSheet,
                                       onTapLink: (_, href, _) =>

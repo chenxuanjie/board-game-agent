@@ -6,6 +6,7 @@ import '../../features/games/models/game_info.dart';
 import '../../features/games/state/catalog_provider.dart';
 import '../../features/library/models/game_resource.dart';
 import '../../features/library/models/resolved_document.dart';
+import '../../features/library/models/resource_language.dart';
 import '../../features/settings/state/app_settings_provider.dart';
 import '../shared/catalog_empty_state.dart';
 import '../shared/documents/document_viewer_launcher.dart';
@@ -246,12 +247,7 @@ class _RuleMaterial {
   };
 
   String description(bool zh) {
-    final languageLabel = switch (language.toLowerCase()) {
-      'cn' || 'zh' => zh ? '中文' : 'Chinese',
-      'en' => zh ? '英文' : 'English',
-      'de' => zh ? '德文' : 'German',
-      _ => zh ? '未标注语言' : 'Language unspecified',
-    };
+    final languageLabel = resourceLanguageLabel(language, zh: zh, path: path);
     final source = official
         ? (zh ? '官方原件' : 'Official source')
         : (zh ? '整理资料' : 'Prepared material');

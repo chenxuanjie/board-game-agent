@@ -13,6 +13,7 @@ import '../../features/assistant/state/voice_provider.dart';
 import '../../features/games/state/catalog_provider.dart';
 import '../../features/identity/state/account_runtime.dart';
 import '../../features/library/state/document_resolver_provider.dart';
+import '../../features/library/models/resource_language.dart';
 import '../../features/library/state/library_resources_provider.dart';
 import '../../features/library/state/library_source_provider.dart';
 import '../../features/settings/state/app_settings_provider.dart';
