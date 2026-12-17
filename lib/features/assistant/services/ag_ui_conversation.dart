@@ -30,6 +30,7 @@ final class AgUiConversation {
     required this.openRankings,
     this.bindTools,
     FlutterSecureStorage? receiptStorage,
+    this.streamFinalAnswer = true,
   }) : _runner = AgUiToolRunner(
          AgUiClient(
            client: client,
@@ -42,6 +43,8 @@ final class AgUiConversation {
              : _BoardReceipts(receiptStorage),
        );
 
+  static const streamFinalAnswerCapability = 'stream-final-answer';
+  final bool streamFinalAnswer;
   final AgUiToolRunner _runner;
   final AgentToolDispatcher Function(
     String conversation,
@@ -258,6 +261,9 @@ final class AgUiConversation {
         execute: execute,
         abortTrigger: abortTrigger,
         correlationId: correlationId ?? messageId,
+        capabilities: streamFinalAnswer
+            ? const {streamFinalAnswerCapability}
+            : const {},
       )) {
         if (aborted || terminalEmitted) return;
         switch (step) {
@@ -345,7 +351,11 @@ final class AgUiConversation {
             }
             terminalEmitted = true;
             yield activity(AiRunEventType.stageCompleted);
-            yield BoardGameAiStreamEvent(answer: completed, isDone: true);
+            yield BoardGameAiStreamEvent(
+              answer: completed,
+              isDone: true,
+              replaceDraft: true,
+            );
             return;
         }
       }
@@ -381,7 +391,9 @@ final class AgUiConversation {
               : 'The agent request was interrupted. Try again.',
       };
       final AiRunEventType eventType =
-          (code == 'interrupted' || code == 'expired')
+          (code == 'interrupted' ||
+              code == 'expired' ||
+              output.isNotEmpty)
           ? AiRunEventType.incomplete
           : AiRunEventType.failed;
       yield BoardGameAiStreamEvent(
