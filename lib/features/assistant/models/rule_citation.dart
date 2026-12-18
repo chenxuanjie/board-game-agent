@@ -112,6 +112,8 @@ class RuleCitation {
     this.group,
     this.rulesetId,
     this.knowledgeReleaseId,
+    this.documentType,
+    this.faqItemId,
   });
 
   final String sourceType;
@@ -152,6 +154,15 @@ class RuleCitation {
   final String? group;
   final String? rulesetId;
   final String? knowledgeReleaseId;
+  final String? documentType;
+  final String? faqItemId;
+
+  bool get isStructuredFaqCitation =>
+      documentType == 'faq' &&
+      (faqItemId?.trim().isNotEmpty ?? false) &&
+      (resourceId?.trim().isNotEmpty ?? false) &&
+      (fileSha256?.trim().isNotEmpty ?? false) &&
+      publicationRevision != null;
 
   bool get hasExcerpt =>
       (excerptBefore?.trim().isNotEmpty ?? false) ||
@@ -218,6 +229,8 @@ class RuleCitation {
       group: group,
       rulesetId: rulesetId,
       knowledgeReleaseId: knowledgeReleaseId,
+      documentType: documentType,
+      faqItemId: faqItemId,
     );
   }
 
@@ -261,6 +274,8 @@ class RuleCitation {
     if (group != null) 'group': group,
     if (rulesetId != null) 'rulesetId': rulesetId,
     if (knowledgeReleaseId != null) 'knowledgeReleaseId': knowledgeReleaseId,
+    if (documentType != null) 'documentType': documentType,
+    if (faqItemId != null) 'faqItemId': faqItemId,
   };
 
   factory RuleCitation.fromMap(Map<String, dynamic> map) => RuleCitation(
@@ -302,5 +317,7 @@ class RuleCitation {
     group: map['group'] as String?,
     rulesetId: map['rulesetId'] as String?,
     knowledgeReleaseId: map['knowledgeReleaseId'] as String?,
+    documentType: _nonEmptyString(map['documentType']),
+    faqItemId: _nonEmptyString(map['faqItemId']),
   );
 }

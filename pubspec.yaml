@@ -73,9 +73,14 @@ flutter:
     - family: National Day Display
       fonts:
         - asset: assets/fonts/NationalDayDisplay.ttf
+    - family: Faq Display Serif
+      fonts:
+        - asset: assets/fonts/FaqDisplaySerif.ttf
+          weight: 600
   assets:
     - assets/fonts/OFL-NotoSansSC.txt
     - assets/fonts/OFL-NotoSerifSC.txt
+    - assets/fonts/OFL-PlayfairDisplay.txt
     - assets/desktop/national_day/
     - assets/mobile/home/
     - assets/mobile/mine/

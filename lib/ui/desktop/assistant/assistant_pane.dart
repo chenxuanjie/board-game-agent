@@ -1013,28 +1013,38 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
               ),
             ),
             Expanded(
-              child: isPdf
-                  ? PdfDocumentBody(
-                      remotePath: reference.document.remotePath,
-                      verifiedBytes: reference.document.verifiedBytes,
-                      title: reference.title,
-                      initialPage: (reference.target.page ?? 1).clamp(
-                        1,
-                        0x7fffffff,
-                      ),
-                      target: reference.target,
-                      inline: true,
-                      controller: _previewPdfController,
-                      onBack: exitPreview,
-                    )
-                  : MarkdownDocumentBody(
-                      verifiedBytes: reference.document.verifiedBytes,
-                      remotePath: reference.document.remotePath,
-                      title: reference.title,
-                      target: reference.target,
-                      inline: true,
-                      onBack: exitPreview,
-                    ),
+              child: switch (reference.document.renderType) {
+                DocumentRenderType.pdf => PdfDocumentBody(
+                  remotePath: reference.document.remotePath,
+                  verifiedBytes: reference.document.verifiedBytes,
+                  title: reference.title,
+                  initialPage: (reference.target.page ?? 1).clamp(
+                    1,
+                    0x7fffffff,
+                  ),
+                  target: reference.target,
+                  inline: true,
+                  controller: _previewPdfController,
+                  onBack: exitPreview,
+                ),
+                DocumentRenderType.faqJson => StructuredFaqBody(
+                  remotePath: reference.document.remotePath,
+                  verifiedBytes: reference.document.verifiedBytes,
+                  sha256: reference.document.sha256,
+                  title: reference.title,
+                  target: reference.target,
+                  inline: true,
+                  onBack: exitPreview,
+                ),
+                _ => MarkdownDocumentBody(
+                  verifiedBytes: reference.document.verifiedBytes,
+                  remotePath: reference.document.remotePath,
+                  title: reference.title,
+                  target: reference.target,
+                  inline: true,
+                  onBack: exitPreview,
+                ),
+              },
             ),
           ],
         ),

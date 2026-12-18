@@ -663,11 +663,12 @@ class _LibraryItemTile extends StatelessWidget {
                                 : copy.desktopOpenUnavailable,
                           ),
                         ),
-                        PopupMenuItem<_LibraryItemAction>(
-                          value: _LibraryItemAction.download,
-                          enabled: onDownload != null,
-                          child: Text(copy.desktopDownload),
-                        ),
+                        if (!resource.isStructuredFaq)
+                          PopupMenuItem<_LibraryItemAction>(
+                            value: _LibraryItemAction.download,
+                            enabled: onDownload != null,
+                            child: Text(copy.desktopDownload),
+                          ),
                       ],
                   icon: isDownloading
                       ? const SizedBox(
@@ -735,6 +736,8 @@ class _LibraryItemTile extends StatelessWidget {
         return 'Markdown';
       case DesktopLibraryResourceFormat.pdf:
         return 'PDF';
+      case DesktopLibraryResourceFormat.json:
+        return resource.isStructuredFaq ? 'FAQ' : 'JSON';
       case DesktopLibraryResourceFormat.html:
         return 'HTML';
       case DesktopLibraryResourceFormat.text:

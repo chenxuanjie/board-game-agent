@@ -14,8 +14,13 @@ import '../../features/games/services/related_game_recommender.dart';
 import '../../features/games/state/catalog_provider.dart';
 import '../../features/games/state/favorites_provider.dart';
 import '../../features/games/state/gallery_selections_provider.dart';
+import '../../features/library/models/game_resource.dart';
+import '../../features/library/models/resolved_document.dart';
+import '../../features/library/models/structured_faq.dart';
+import '../../features/library/state/structured_faq_provider.dart';
 import '../../features/settings/state/app_settings_provider.dart';
 import '../shared/content_entrance.dart';
+import '../shared/documents/document_viewer_launcher.dart';
 import '../shared/favorite_feedback.dart';
 import '../shared/game_comments.dart';
 import '../shared/hover_horizontal_scrollbar.dart';
@@ -935,19 +940,36 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
   );
 
   Widget _rules() {
+    final Set<String> suppressedLegacyFaqs =
+        GameResource.suppressedLegacyFaqIds(game.resources);
+    final GameResource? structuredFaq = game.resources
+        .where(
+          (resource) =>
+              resource.expansionId == null &&
+              resource.enabled &&
+              resource.isAvailable &&
+              !resource.isInOthersDirectory &&
+              resource.isStructuredFaq &&
+              resource.path.trim().isNotEmpty,
+        )
+        .firstOrNull;
     final available = game.resources
         .where(
           (resource) =>
               resource.expansionId == null &&
               resource.enabled &&
               resource.isAvailable &&
-              resource.isRenderableDocument,
+              !resource.isInOthersDirectory &&
+              resource.isRenderableDocument &&
+              !resource.isStructuredFaq &&
+              !(resource.documentType == 'faq' &&
+                  suppressedLegacyFaqs.contains(resource.id)),
         )
         .toList();
     final labels = available.isEmpty
         ? <String>['暂无可用规则资料']
         : available.map((resource) => resource.fileName).toList();
-    return Column(
+    final Widget rulesColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
@@ -989,6 +1011,324 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
           label: Text('打开规则资料'),
         ),
       ],
+    );
+    if (structuredFaq == null) {
+      return rulesColumn;
+    }
+    final Widget faqCard = _DesktopFaqEntryCard(
+      key: ValueKey<String>('desktop-detail-faq-card-${game.id}'),
+      game: game,
+      resource: structuredFaq,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 680) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [rulesColumn, SizedBox(height: 14), faqCard],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 7, child: rulesColumn),
+            SizedBox(width: 16),
+            Expanded(flex: 5, child: faqCard),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _DesktopFaqEntryCard extends ConsumerStatefulWidget {
+  const _DesktopFaqEntryCard({
+    super.key,
+    required this.game,
+    required this.resource,
+  });
+
+  final GameInfo game;
+  final GameResource resource;
+
+  @override
+  ConsumerState<_DesktopFaqEntryCard> createState() =>
+      _DesktopFaqEntryCardState();
+}
+
+class _DesktopFaqEntryCardState extends ConsumerState<_DesktopFaqEntryCard> {
+  bool _hovered = false;
+
+  Future<void> _openFaq() async {
+    final copy = ref.read(appSettingsProvider.notifier).copy;
+    final String remotePath = widget.resource.assetPathFor(widget.game.slug);
+    if (remotePath.isEmpty) return;
+    await DocumentViewerLauncher.open(
+      context,
+      document: ResolvedDocument(
+        remotePath: remotePath,
+        renderType: DocumentRenderType.faqJson,
+        label: copy.desktopFaq,
+        sha256: widget.resource.sha256,
+      ),
+      title: '${widget.game.title} · ${copy.desktopFaq}',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = ref.read(appSettingsProvider.notifier).copy;
+    final palette = AppPalette.of(context);
+    final bool warm = palette.scheme == ColorSchemeOption.warmwoodStudy;
+    final String remotePath = widget.resource.assetPathFor(widget.game.slug);
+    final AsyncValue<StructuredFaqDocument> faqAsync = ref.watch(
+      structuredFaqProvider((
+        remotePath: remotePath,
+        sha256: widget.resource.sha256,
+      )),
+    );
+    final StructuredFaqDocument? document = faqAsync.asData?.value;
+
+    final Color titleColor = warm ? const Color(0xFF2E1C13) : palette.textPrimary;
+    final Color subtitleColor = warm
+        ? const Color(0xFF9E5434)
+        : palette.primary;
+    final Color bodyColor = warm
+        ? const Color(0xFF5C463A)
+        : palette.textSecondary;
+    final Color borderColor = warm
+        ? const Color(0x3DFF6846)
+        : palette.primary.withValues(alpha: 0.34);
+    final Color accentStart = warm ? const Color(0xFFFF5B45) : palette.primary;
+    final Color accentEnd = warm
+        ? const Color(0xFFFF8E4F)
+        : (Color.lerp(palette.primary, Colors.amberAccent, 0.25) ??
+              palette.primary);
+    final Duration duration = AppMotion.duration(
+      context,
+      const Duration(milliseconds: 220),
+    );
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Semantics(
+        button: true,
+        label: copy.localized('进入官方规则答疑 FAQ 页面', 'Open official rules FAQ'),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: const ValueKey<String>('desktop-detail-faq-entry'),
+            onTap: () => unawaited(_openFaq()),
+            borderRadius: BorderRadius.circular(12),
+            child: AnimatedContainer(
+              duration: duration,
+              curve: Curves.easeOutCubic,
+              transform: Matrix4.translationValues(
+                0,
+                _hovered && !AppMotion.reduced(context) ? -2 : 0,
+                0,
+              ),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: _hovered
+                      ? accentStart.withValues(alpha: 0.55)
+                      : borderColor,
+                ),
+                color: warm ? null : palette.surfaceContainer,
+                gradient: warm
+                    ? const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: <Color>[Color(0xFFFFFAF4), Color(0xFFFFF1E2)],
+                      )
+                    : null,
+                boxShadow: _hovered
+                    ? <BoxShadow>[
+                        BoxShadow(
+                          color: accentStart.withValues(alpha: 0.14),
+                          blurRadius: 14,
+                          offset: const Offset(0, 6),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Text.rich(
+                        TextSpan(
+                          text: 'FAQ',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                            height: 1,
+                            letterSpacing: -0.6,
+                            color: titleColor,
+                          ),
+                          children: <InlineSpan>[
+                            TextSpan(
+                              text: '.',
+                              style: TextStyle(color: accentStart),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          copy.localized('官方规则答疑', 'Official FAQ'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: subtitleColor,
+                          ),
+                        ),
+                      ),
+                      if (document != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: accentStart.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            copy.localized(
+                              '${document.itemCount} 条',
+                              '${document.itemCount}',
+                            ),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: warm ? const Color(0xFFC74725) : accentStart,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    width: 32,
+                    height: 2.5,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      gradient: LinearGradient(
+                        colors: <Color>[accentStart, accentEnd],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  if (document != null)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        for (int i = 0; i < document.items.take(2).length; i++)
+                          Padding(
+                            padding: EdgeInsets.only(bottom: i == 0 ? 6 : 0),
+                            child: Text(
+                              '${i + 1}. ${document.items[i].question}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                height: 1.45,
+                                color: bodyColor,
+                              ),
+                            ),
+                          ),
+                      ],
+                    )
+                  else
+                    Text(
+                      faqAsync.isLoading
+                          ? copy.localized(
+                              '正在加载官方常见判例…',
+                              'Loading official rulings...',
+                            )
+                          : copy.localized(
+                              '查看整理后的官方常见规则判例与原网页出处',
+                              'View official rules FAQ and source links',
+                            ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.5,
+                        color: bodyColor,
+                      ),
+                    ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.only(top: 10),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        top: BorderSide(
+                          color: warm
+                              ? const Color(0x24A76D48)
+                              : palette.outline,
+                        ),
+                      ),
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            copy.localized(
+                              '进入纯 FAQ 浏览页',
+                              'Open FAQ reader',
+                            ),
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: warm
+                                  ? const Color(0xFFD84B28)
+                                  : accentStart,
+                            ),
+                          ),
+                        ),
+                        AnimatedContainer(
+                          duration: duration,
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: _hovered
+                                ? null
+                                : (warm
+                                      ? Colors.white
+                                      : palette.surface),
+                            gradient: _hovered
+                                ? LinearGradient(
+                                    colors: <Color>[accentStart, accentEnd],
+                                  )
+                                : null,
+                          ),
+                          child: Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 15,
+                            color: _hovered ? Colors.white : accentStart,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

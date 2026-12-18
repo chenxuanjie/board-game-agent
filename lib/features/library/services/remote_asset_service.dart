@@ -558,6 +558,26 @@ class RemoteAssetService {
     return file.readAsBytes();
   }
 
+  /// Removes a cached payload for [path] so corrupt or rejected files can be
+  /// re-fetched on retry.
+  Future<void> evictCachedAsset(String path) async {
+    if (!validPath(path)) return;
+    final origin = _currentOrigin();
+    final resource = _catalog?.files[path];
+    if (origin == null || resource == null) return;
+    final key = _objectKey(origin, resource);
+    try {
+      if (browser) {
+        await deleteBrowserAsset(key);
+      } else {
+        final file = await _file(key);
+        if (await file.exists()) await file.delete();
+      }
+    } catch (_) {
+      // Cache cleanup is best-effort.
+    }
+  }
+
   Future<void> _downloadNative(
     String path,
     Uri uri,

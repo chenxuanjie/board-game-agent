@@ -59,7 +59,26 @@ class GameResource {
 
   bool get isMarkdown => format == 'md' || format == 'markdown';
 
-  bool get isRenderableDocument => format == 'pdf' || isMarkdown;
+  bool get isStructuredFaq => documentType == 'faq' && format == 'json';
+
+  bool get isRenderableDocument =>
+      format == 'pdf' || isMarkdown || isStructuredFaq;
+
+  /// Resource IDs of legacy FAQ documents absorbed into an edition's compiled
+  /// structured FAQ (`generated/faq.json`).
+  static Set<String> suppressedLegacyFaqIds(Iterable<GameResource> resources) {
+    final Set<String> ids = <String>{};
+    for (final GameResource resource in resources) {
+      if (resource.expansionId == null &&
+          resource.enabled &&
+          resource.isAvailable &&
+          !resource.isInOthersDirectory &&
+          resource.isStructuredFaq) {
+        ids.addAll(resource.derivedFrom);
+      }
+    }
+    return ids;
+  }
 
   String assetPathFor(String slug) {
     if (isInOthersDirectory) {

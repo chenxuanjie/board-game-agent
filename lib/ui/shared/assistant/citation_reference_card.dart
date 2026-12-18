@@ -14,9 +14,10 @@ import '../../../features/assistant/models/rule_document_title.dart';
 import 'rule_source_location.dart';
 
 bool isWebRuleCitation(RuleCitation citation) =>
-    citation.sourceType == 'web' ||
-    citation.sourceType == 'web_search' ||
-    citation.permalink != null;
+    !citation.isStructuredFaqCitation &&
+    (citation.sourceType == 'web' ||
+        citation.sourceType == 'web_search' ||
+        citation.permalink != null);
 
 String resolveRuleCitationTitle(
   RuleCitation citation,
@@ -592,13 +593,18 @@ class _CitationReferencesSheetBodyState
                           disambiguateEdition: disambiguate.contains(i),
                           compact: false,
                           onOpenDocument:
-                              entry.citation.resourceId != null ||
+                              entry.citation.isStructuredFaqCitation ||
+                                  entry.citation.resourceId != null ||
                                   (!isWebRuleCitation(entry.citation) &&
                                       entry.citation.evidenceId == null)
                               ? () {
                                   widget.onClose();
                                   widget.onOpenReference(entry.index);
                                 }
+                              : null,
+                          openDocumentLabel:
+                              entry.citation.isStructuredFaqCitation
+                              ? copy.localized('查看 FAQ 条目', 'View FAQ entry')
                               : null,
                           onOpenUrl: (_) {
                             widget.onClose();

@@ -332,7 +332,8 @@ class _DesktopRuleSourcesPanelState
     );
     final selected = widget.sourceIndex == index;
     final VoidCallback? onOpenDocument;
-    if (citation.resourceId != null ||
+    if (citation.isStructuredFaqCitation ||
+        citation.resourceId != null ||
         (resource != null &&
             !isWebRuleCitation(citation) &&
             citation.evidenceId == null)) {
@@ -353,6 +354,9 @@ class _DesktopRuleSourcesPanelState
           : 0,
       disambiguateEdition: disambiguateEdition,
       onOpenDocument: onOpenDocument,
+      openDocumentLabel: citation.isStructuredFaqCitation
+          ? copy.localized('查看 FAQ 条目', 'View FAQ entry')
+          : null,
       onOpenUrl: _openUrl,
     );
   }

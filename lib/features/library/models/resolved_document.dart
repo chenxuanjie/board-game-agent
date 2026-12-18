@@ -1,4 +1,4 @@
-enum DocumentRenderType { pdf, markdown, html, text, image }
+enum DocumentRenderType { pdf, markdown, faqJson, html, text, image }
 
 class ResolvedDocument {
   const ResolvedDocument({
@@ -6,10 +6,12 @@ class ResolvedDocument {
     required this.renderType,
     required this.label,
     this.verifiedBytes,
+    this.sha256,
   });
 
   final String remotePath;
   final DocumentRenderType renderType;
   final String label;
   final List<int>? verifiedBytes;
+  final String? sha256;
 }

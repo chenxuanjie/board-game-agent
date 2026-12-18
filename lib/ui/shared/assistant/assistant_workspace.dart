@@ -27,6 +27,7 @@ import '../../../features/assistant/state/conversations_provider.dart';
 import '../../../features/assistant/state/streaming_reply_provider.dart';
 import '../../../features/assistant/state/voice_provider.dart';
 import '../../../features/library/models/resolved_document.dart';
+import '../../../features/library/models/structured_faq.dart';
 import '../../../features/library/state/document_resolver_provider.dart';
 import '../../../features/library/state/library_resources_provider.dart';
 import '../app_modals.dart';
@@ -906,10 +907,14 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       final uri = AssistantCitationLink.parse(
         citation?.permalink ?? citation?.url,
       );
-      if (citation?.permalink != null ||
-          citation?.sourceType == 'web_search' ||
-          citation?.sourceType == 'web' ||
-          (resource == null && uri != null && citation?.resourceId == null)) {
+      final bool structuredFaq = citation?.isStructuredFaqCitation ?? false;
+      if (!structuredFaq &&
+          (citation?.permalink != null ||
+              citation?.sourceType == 'web_search' ||
+              citation?.sourceType == 'web' ||
+              (resource == null &&
+                  uri != null &&
+                  citation?.resourceId == null))) {
         if (uri == null) throw StateError('Invalid source URL');
         await _openReferenceLink(uri, current);
         return;
@@ -947,13 +952,23 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
             });
           },
         );
-        final ({DocumentRenderType type, String ext}) detected =
-            _sniffPublishedDocumentType(bytes, pathHint: item.path);
+        final ({DocumentRenderType type, String ext}) detected = structuredFaq
+            ? (type: DocumentRenderType.faqJson, ext: 'json')
+            : sniffPublishedDocumentType(
+                bytes,
+                pathHint: item.path,
+                documentTypeHint: item.documentType,
+              );
+        if (detected.type == DocumentRenderType.faqJson &&
+            StructuredFaqDocument.tryParseBytes(bytes) == null) {
+          throw const FormatException('invalid_structured_faq');
+        }
         document = ResolvedDocument(
           remotePath: 'publication/$revision/$digest.${detected.ext}',
           verifiedBytes: bytes,
           renderType: detected.type,
           label: item.title ?? item.sourceId,
+          sha256: digest,
         );
       } else {
         if (resource == null || citation?.evidenceId != null) {
@@ -990,6 +1005,7 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           quote: citation?.excerptMatch ?? citation?.quote ?? evidence?.excerpt,
           rects: citation?.rects ?? const <PdfHighlightRect>[],
           anchorText: citation?.anchorText,
+          faqItemId: citation?.faqItemId,
         ),
       );
       setState(_clearReferenceLoading);
@@ -1099,9 +1115,10 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   }
 }
 
-({DocumentRenderType type, String ext}) _sniffPublishedDocumentType(
+({DocumentRenderType type, String ext}) sniffPublishedDocumentType(
   List<int> bytes, {
   String? pathHint,
+  String? documentTypeHint,
 }) {
   if (bytes.length >= 5 &&
       bytes[0] == 0x25 &&
@@ -1149,6 +1166,15 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   if (bytes.length >= 2 && bytes[0] == 0x42 && bytes[1] == 0x4D) {
     return (type: DocumentRenderType.image, ext: 'bmp');
   }
+  final String normalizedDocType = (documentTypeHint ?? '').toLowerCase().trim();
+  final String normalizedHint = (pathHint ?? '').toLowerCase().trim();
+  if (normalizedDocType == 'faq' &&
+      (normalizedHint.endsWith('.json') || looksLikeStructuredFaqJson(bytes))) {
+    return (type: DocumentRenderType.faqJson, ext: 'json');
+  }
+  if (looksLikeStructuredFaqJson(bytes)) {
+    return (type: DocumentRenderType.faqJson, ext: 'json');
+  }
   final String head = utf8
       .decode(bytes.take(256).toList(growable: false), allowMalformed: true)
       .trimLeft()
@@ -1159,7 +1185,6 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       head.startsWith('<body')) {
     return (type: DocumentRenderType.html, ext: 'html');
   }
-  final String normalizedHint = (pathHint ?? '').toLowerCase().trim();
   if (normalizedHint.endsWith('.txt')) {
     return (type: DocumentRenderType.text, ext: 'txt');
   }

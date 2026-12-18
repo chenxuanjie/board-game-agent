@@ -18,3 +18,8 @@ Future<void> writeBrowserAsset(String path, Uint8List bytes) async {
   final cache = await web.window.caches.open(_cacheName).toDart;
   await cache.put(_key(path).toJS, web.Response(bytes.toJS)).toDart;
 }
+
+Future<void> deleteBrowserAsset(String path) async {
+  final cache = await web.window.caches.open(_cacheName).toDart;
+  await cache.delete(_key(path).toJS).toDart;
+}

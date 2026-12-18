@@ -10,7 +10,15 @@ enum DesktopLibraryResourceType {
   other,
 }
 
-enum DesktopLibraryResourceFormat { markdown, pdf, html, text, image, other }
+enum DesktopLibraryResourceFormat {
+  markdown,
+  pdf,
+  json,
+  html,
+  text,
+  image,
+  other,
+}
 
 /// A document shown in the desktop library.
 ///
@@ -30,6 +38,7 @@ class DesktopLibraryResource {
     this.status = 'available',
     this.enabled = true,
     this.sourceClass = 'unknown',
+    this.sha256,
   });
 
   final String id;
@@ -44,6 +53,7 @@ class DesktopLibraryResource {
   final String status;
   final bool enabled;
   final String sourceClass;
+  final String? sha256;
 
   /// Creates a copy while keeping the resource's stable identity by default.
   DesktopLibraryResource copyWith({
@@ -59,6 +69,7 @@ class DesktopLibraryResource {
     String? status,
     bool? enabled,
     String? sourceClass,
+    String? sha256,
   }) {
     return DesktopLibraryResource(
       id: id ?? this.id,
@@ -73,6 +84,7 @@ class DesktopLibraryResource {
       status: status ?? this.status,
       enabled: enabled ?? this.enabled,
       sourceClass: sourceClass ?? this.sourceClass,
+      sha256: sha256 ?? this.sha256,
     );
   }
 
@@ -99,6 +111,8 @@ class DesktopLibraryResource {
         return 'markdown';
       case DesktopLibraryResourceFormat.pdf:
         return 'pdf';
+      case DesktopLibraryResourceFormat.json:
+        return 'json';
       case DesktopLibraryResourceFormat.html:
         return 'html';
       case DesktopLibraryResourceFormat.text:
@@ -124,6 +138,7 @@ class DesktopLibraryResource {
       'status': status,
       'enabled': enabled,
       'sourceClass': sourceClass,
+      if (sha256 != null) 'sha256': sha256,
     };
   }
 
@@ -164,6 +179,7 @@ class DesktopLibraryResource {
       status: stringValue(map['status']) ?? 'available',
       enabled: map['enabled'] is bool ? map['enabled'] as bool : true,
       sourceClass: stringValue(map['sourceClass']) ?? 'unknown',
+      sha256: stringValue(map['sha256']),
     );
   }
 
@@ -203,6 +219,8 @@ class DesktopLibraryResource {
         return DesktopLibraryResourceFormat.markdown;
       case 'pdf':
         return DesktopLibraryResourceFormat.pdf;
+      case 'json':
+        return DesktopLibraryResourceFormat.json;
       case 'html':
       case 'htm':
         return DesktopLibraryResourceFormat.html;
@@ -220,9 +238,14 @@ class DesktopLibraryResource {
     }
   }
 
+  bool get isStructuredFaq =>
+      type == DesktopLibraryResourceType.faq &&
+      format == DesktopLibraryResourceFormat.json;
+
   bool get canOpen =>
       format == DesktopLibraryResourceFormat.markdown ||
       format == DesktopLibraryResourceFormat.pdf ||
+      isStructuredFaq ||
       format == DesktopLibraryResourceFormat.html ||
       format == DesktopLibraryResourceFormat.text ||
       format == DesktopLibraryResourceFormat.image;
@@ -255,6 +278,8 @@ class DesktopLibraryResource {
         return 'Markdown';
       case DesktopLibraryResourceFormat.pdf:
         return 'PDF';
+      case DesktopLibraryResourceFormat.json:
+        return type == DesktopLibraryResourceType.faq ? 'FAQ' : 'JSON';
       case DesktopLibraryResourceFormat.html:
         return 'HTML';
       case DesktopLibraryResourceFormat.text:

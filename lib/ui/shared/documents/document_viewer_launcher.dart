@@ -7,6 +7,7 @@ import 'library_resource_document_screen.dart';
 export 'document_highlight_target.dart';
 import 'markdown_document_screen.dart';
 import 'pdf_document_screen.dart';
+import 'structured_faq_screen.dart';
 
 /// How a full-screen document viewer closed when launched from an inline preview.
 enum DocumentViewerExit { back, collapse }
@@ -42,6 +43,14 @@ abstract final class DocumentViewerLauncher {
                 DocumentRenderType.markdown => MarkdownDocumentScreen(
                   remotePath: document.remotePath,
                   verifiedBytes: document.verifiedBytes,
+                  title: title,
+                  target: target,
+                  onCollapse: onCollapse,
+                ),
+                DocumentRenderType.faqJson => StructuredFaqScreen(
+                  remotePath: document.remotePath,
+                  verifiedBytes: document.verifiedBytes,
+                  sha256: document.sha256,
                   title: title,
                   target: target,
                   onCollapse: onCollapse,

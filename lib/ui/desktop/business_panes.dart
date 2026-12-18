@@ -67,6 +67,7 @@ import '../shared/assistant/sky_scene.dart';
 import '../shared/documents/document_viewer_launcher.dart';
 import '../shared/documents/markdown_document_screen.dart';
 import '../shared/documents/pdf_document_screen.dart';
+import '../shared/documents/structured_faq_screen.dart';
 import 'desktop_responsive.dart';
 
 part 'activity_popup.dart';

@@ -33,18 +33,34 @@ class _MobileRuleMaterialsScreenState
   }
 
   List<_RuleMaterial> _materials(GameInfo game) {
-    final resources = game.resources.where(
-      (resource) =>
-          resource.enabled &&
-          resource.isAvailable &&
-          !resource.isInOthersDirectory &&
-          resource.isRenderableDocument &&
-          const {
-            'rulebook',
-            'how_to_play',
-            'faq',
-          }.contains(resource.documentType),
-    );
+    final Set<String> suppressedLegacyFaqs =
+        GameResource.suppressedLegacyFaqIds(game.resources);
+    final resources = game.resources
+        .where(
+          (resource) =>
+              resource.enabled &&
+              resource.isAvailable &&
+              !resource.isInOthersDirectory &&
+              resource.isRenderableDocument &&
+              const {
+                'rulebook',
+                'how_to_play',
+                'faq',
+              }.contains(resource.documentType) &&
+              !(resource.documentType == 'faq' &&
+                  !resource.isStructuredFaq &&
+                  suppressedLegacyFaqs.contains(resource.id)),
+        )
+        .toList();
+    resources.sort((a, b) {
+      if (a.documentType == 'faq' && b.documentType == 'faq') {
+        final int structured = (a.isStructuredFaq ? 0 : 1).compareTo(
+          b.isStructuredFaq ? 0 : 1,
+        );
+        if (structured != 0) return structured;
+      }
+      return 0;
+    });
     final items = resources
         .map(
           (resource) => _RuleMaterial(
@@ -52,6 +68,8 @@ class _MobileRuleMaterialsScreenState
             type: resource.documentType,
             language: resource.language,
             official: resource.sourceClass == 'official',
+            structuredFaq: resource.isStructuredFaq,
+            sha256: resource.sha256,
           ),
         )
         .where((item) => item.path.isNotEmpty)
@@ -76,6 +94,7 @@ class _MobileRuleMaterialsScreenState
           type: 'faq',
           language: '',
           official: false,
+          structuredFaq: game.faqAssetPath.toLowerCase().endsWith('.json'),
         ),
       );
     }
@@ -185,7 +204,11 @@ class _MobileRuleMaterialsScreenState
                                       'mobile-rule-document-${item.path}',
                                     ),
                                     leading: Icon(
-                                      item.path.toLowerCase().endsWith('.pdf')
+                                      item.structuredFaq
+                                          ? Icons.quiz_outlined
+                                          : item.path
+                                                .toLowerCase()
+                                                .endsWith('.pdf')
                                           ? Icons.picture_as_pdf_outlined
                                           : Icons.article_outlined,
                                     ),
@@ -201,13 +224,15 @@ class _MobileRuleMaterialsScreenState
 
                                       document: ResolvedDocument(
                                         remotePath: item.path,
-                                        renderType:
-                                            item.path.toLowerCase().endsWith(
-                                              '.pdf',
-                                            )
+                                        renderType: item.structuredFaq
+                                            ? DocumentRenderType.faqJson
+                                            : item.path
+                                                  .toLowerCase()
+                                                  .endsWith('.pdf')
                                             ? DocumentRenderType.pdf
                                             : DocumentRenderType.markdown,
                                         label: item.title(copy.isChinese),
+                                        sha256: item.sha256,
                                       ),
                                       title:
                                           '${entry.game.title} · ${item.title(copy.isChinese)}',
@@ -233,12 +258,16 @@ class _RuleMaterial {
     required this.type,
     required this.language,
     required this.official,
+    this.structuredFaq = false,
+    this.sha256,
   });
 
   final String path;
   final String type;
   final String language;
   final bool official;
+  final bool structuredFaq;
+  final String? sha256;
 
   String title(bool zh) => switch (type) {
     'faq' => zh ? '常见问题' : 'FAQ',

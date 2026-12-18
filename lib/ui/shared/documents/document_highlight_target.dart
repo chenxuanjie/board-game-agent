@@ -15,16 +15,23 @@ class DocumentHighlightTarget {
     this.quote,
     this.rects = const <PdfHighlightRect>[],
     this.anchorText,
+    this.faqItemId,
   });
 
   final int? page, lineStart, lineEnd;
-  final String? section, quote, anchorText;
+  final String? section, quote, anchorText, faqItemId;
   final List<PdfHighlightRect> rects;
 
   bool get hasMarkdownAnchor =>
       (lineStart ?? 0) > 0 ||
       section?.trim().isNotEmpty == true ||
       quote?.trim().isNotEmpty == true;
+
+  bool get hasFaqAnchor =>
+      faqItemId?.trim().isNotEmpty == true ||
+      section?.trim().isNotEmpty == true ||
+      quote?.trim().isNotEmpty == true ||
+      anchorText?.trim().isNotEmpty == true;
 
   @override
   bool operator ==(Object other) =>
@@ -35,6 +42,7 @@ class DocumentHighlightTarget {
       lineEnd == other.lineEnd &&
       quote == other.quote &&
       anchorText == other.anchorText &&
+      faqItemId == other.faqItemId &&
       listEquals(rects, other.rects);
 
   @override
@@ -45,6 +53,7 @@ class DocumentHighlightTarget {
     lineEnd,
     quote,
     anchorText,
+    faqItemId,
     Object.hashAll(rects),
   );
 }

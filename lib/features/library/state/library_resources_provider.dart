@@ -208,12 +208,19 @@ class LibraryResources extends Notifier<LibraryResourcesState> {
     final resources = <DesktopLibraryResource>[];
     for (final edition in editions) {
       final game = edition;
+      final Set<String> suppressedLegacyFaqs =
+          GameResource.suppressedLegacyFaqIds(edition.resources);
       for (final resource in edition.resources) {
         if ((!resource.path.startsWith('docs/') &&
                 !resource.isRenderableDocument) ||
             resource.isInOthersDirectory ||
             !resource.enabled ||
             !resource.isAvailable) {
+          continue;
+        }
+        if (resource.documentType == 'faq' &&
+            !resource.isStructuredFaq &&
+            suppressedLegacyFaqs.contains(resource.id)) {
           continue;
         }
         resources.add(
@@ -239,6 +246,7 @@ class LibraryResources extends Notifier<LibraryResourcesState> {
             status: resource.status,
             enabled: resource.enabled,
             sourceClass: resource.sourceClass,
+            sha256: resource.sha256,
           ),
         );
       }
@@ -310,6 +318,8 @@ class LibraryResources extends Notifier<LibraryResourcesState> {
         return DesktopLibraryResourceFormat.markdown;
       case 'pdf':
         return DesktopLibraryResourceFormat.pdf;
+      case 'json':
+        return DesktopLibraryResourceFormat.json;
       case 'html':
       case 'htm':
         return DesktopLibraryResourceFormat.html;

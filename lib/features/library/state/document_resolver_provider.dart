@@ -139,6 +139,11 @@ final class DocumentResolver {
     }
   }
 
+  Future<void> evictCorruptCachedDocument(String remotePath) async {
+    if (remotePath.trim().isEmpty || isOtherStoragePath(remotePath)) return;
+    await source.remote.evictCachedAsset(remotePath);
+  }
+
   Future<String?> loadMarkdownDocument(String remotePath) async {
     return loadLibraryResourceText(remotePath);
   }
@@ -176,19 +181,26 @@ final class DocumentResolver {
   }) async {
     if (!_requireLibraryAccess()) return null;
     final revision = _resources.libraryContentRevision;
-    for (final path in _documentCandidates(game: game, baseName: baseName)) {
+    for (final candidate in _documentCandidates(
+      game: game,
+      baseName: baseName,
+    )) {
       try {
         final cached = await source.remote.ensureCached(
           sources: source.sources,
-          remotePath: path,
+          remotePath: candidate.path,
         );
         if (!_current(revision)) return null;
         if (cached == null) continue;
-        _resources.rememberPath(path, cached.localPath);
+        _resources.rememberPath(candidate.path, cached.localPath);
         return ResolvedDocument(
-          remotePath: path,
-          renderType: _documentRenderTypeForPath(path),
+          remotePath: candidate.path,
+          renderType: _documentRenderTypeForPath(
+            candidate.path,
+            isFaq: baseName == 'faq',
+          ),
           label: fallbackLabel,
+          sha256: candidate.sha256,
         );
       } catch (_) {
         if (!_current(revision)) return null;
@@ -206,9 +218,16 @@ final class DocumentResolver {
     return null;
   }
 
-  DocumentRenderType _documentRenderTypeForPath(String path) {
+  DocumentRenderType _documentRenderTypeForPath(
+    String path, {
+    bool isFaq = false,
+  }) {
     final String normalized = path.toLowerCase();
     if (normalized.endsWith('.pdf')) return DocumentRenderType.pdf;
+    if (normalized.endsWith('.json') &&
+        (isFaq || normalized.endsWith('/faq.json') || normalized == 'faq.json')) {
+      return DocumentRenderType.faqJson;
+    }
     if (normalized.endsWith('.html') || normalized.endsWith('.htm')) {
       return DocumentRenderType.html;
     }
@@ -219,7 +238,7 @@ final class DocumentResolver {
     return DocumentRenderType.markdown;
   }
 
-  List<String> _documentCandidates({
+  List<({String path, String? sha256})> _documentCandidates({
     required GameInfo game,
     required String baseName,
   }) {
@@ -239,6 +258,12 @@ final class DocumentResolver {
         )
         .toList();
     resources.sort((a, b) {
+      if (baseName == 'faq') {
+        final int structured = (a.isStructuredFaq ? 0 : 1).compareTo(
+          b.isStructuredFaq ? 0 : 1,
+        );
+        if (structured != 0) return structured;
+      }
       if (baseName == 'rulebook') {
         final int documentFormat = _documentFormatRank(
           a,
@@ -254,16 +279,19 @@ final class DocumentResolver {
       return a.id.compareTo(b.id);
     });
 
-    final List<String> candidates = resources
-        .map((resource) => resource.assetPathFor(game.slug))
+    final List<({String path, String? sha256})> candidates = resources
+        .map(
+          (resource) =>
+              (path: resource.assetPathFor(game.slug), sha256: resource.sha256),
+        )
         .toList();
     final String fallback = baseName == 'rulebook'
         ? game.rulebookAssetPath
         : game.faqAssetPath;
     if (fallback.trim().isNotEmpty &&
         !isOtherStoragePath(fallback) &&
-        !candidates.contains(fallback)) {
-      candidates.add(fallback);
+        !candidates.any((entry) => entry.path == fallback)) {
+      candidates.add((path: fallback, sha256: null));
     }
     return candidates;
   }
@@ -304,8 +332,12 @@ final class DocumentResolver {
       }
       return ResolvedDocument(
         remotePath: resource.remotePath,
-        renderType: _documentRenderTypeForFormat(resource.format),
+        renderType: _documentRenderTypeForFormat(
+          resource.format,
+          type: resource.type,
+        ),
         label: resource.title,
+        sha256: resource.sha256,
       );
     }
 
@@ -315,17 +347,26 @@ final class DocumentResolver {
     }
     return ResolvedDocument(
       remotePath: resource.remotePath,
-      renderType: _documentRenderTypeForFormat(resource.format),
+      renderType: _documentRenderTypeForFormat(
+        resource.format,
+        type: resource.type,
+      ),
       label: resource.title,
+      sha256: resource.sha256,
     );
   }
 
   DocumentRenderType _documentRenderTypeForFormat(
-    DesktopLibraryResourceFormat format,
-  ) {
+    DesktopLibraryResourceFormat format, {
+    DesktopLibraryResourceType? type,
+  }) {
     switch (format) {
       case DesktopLibraryResourceFormat.pdf:
         return DocumentRenderType.pdf;
+      case DesktopLibraryResourceFormat.json:
+        return type == DesktopLibraryResourceType.faq
+            ? DocumentRenderType.faqJson
+            : DocumentRenderType.text;
       case DesktopLibraryResourceFormat.html:
         return DocumentRenderType.html;
       case DesktopLibraryResourceFormat.text:

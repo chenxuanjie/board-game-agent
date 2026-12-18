@@ -242,6 +242,7 @@ class GameManifest {
     required String localeKey,
     bool preferOfficialPdf = false,
   }) {
+    final bool selectingFaq = documentTypes.contains('faq');
     final List<GameResource> candidates = resources
         .where(
           (resource) =>
@@ -254,7 +255,12 @@ class GameManifest {
               resource.path.trim().isNotEmpty,
         )
         .toList();
-    _sortResources(candidates, localeKey, preferOfficialPdf: preferOfficialPdf);
+    _sortResources(
+      candidates,
+      localeKey,
+      preferOfficialPdf: preferOfficialPdf,
+      preferStructuredFaq: selectingFaq,
+    );
     return candidates.isEmpty ? null : candidates.first;
   }
 
@@ -288,8 +294,15 @@ class GameManifest {
     List<GameResource> values,
     String localeKey, {
     bool preferOfficialPdf = false,
+    bool preferStructuredFaq = false,
   }) {
     values.sort((a, b) {
+      if (preferStructuredFaq) {
+        final int structured = (a.isStructuredFaq ? 0 : 1).compareTo(
+          b.isStructuredFaq ? 0 : 1,
+        );
+        if (structured != 0) return structured;
+      }
       if (preferOfficialPdf) {
         final int documentFormat = _documentFormatRank(
           a,
