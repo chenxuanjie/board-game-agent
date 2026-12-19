@@ -1,6 +1,6 @@
 # 桌游资料采集、外部 FAQ 与图文阅读改造方案
 
-2026-12-19 · 方案版 2.0 · **[P0 已通过](p0/README.md)，P1–P3 未启动**。本文件仅定义改造范围与建议契约，不表示脚本、资料迁移、代码或发布已经完成。入口见[维护者工作流](README.md)。长期开发要求遵循[工程规范](../development-standards.md)。沿用[现有资料版本与缓存机制](../catalog-client.md)及[账号助手协议](../assistant-ag-ui.md)。
+2026-12-19 · 方案版 2.0 · **[P0 已通过](p0/README.md)，[P1 离线验收通过](p1.md)，P2–P3 未启动**。本文件仅定义改造范围与建议契约，不表示脚本、资料迁移、代码或发布已经完成。入口见[维护者工作流](README.md)。长期开发要求遵循[工程规范](../development-standards.md)。沿用[现有资料版本与缓存机制](../catalog-client.md)及[账号助手协议](../assistant-ag-ui.md)。
 
 **全阶段范围**　P0 至 P3 唯一真实游戏为《炸弹猫咪》（exploding-kittens）。缺失场景用隔离合成夹具。仅确有语义复核或真模型评测需求时调用默认 AI 服务 New API 的 Kimi 3.1 Pro（k3.1-pro）。常规采集、编译、校验和组件测试不依赖模型。无可用模型时如实报告，不静默换型。
 
@@ -58,7 +58,7 @@
 
 | 来源 | 推荐入口及搜索方法 |
 |---|---|
-| 出版与地区发行 | [炸弹猫规则目录](https://www.explodingkittens.com/pages/instructions)、[官方 Gameplay](https://exploding-kittens.gorgias.help/en-US/articles/gameplay-55490)、[CMON](https://www.cmon.com/products/modern-art/)、[台湾发行商勘误](https://www.gokids.com.tw/ourArticle/132)。按具体游戏发现同类站点 |
+| 出版与地区发行 | [炸弹猫规则目录](https://www.explodingkittens.com/pages/instructions)、[官方 Gameplay](https://exploding-kittens.gorgias.help/en-US/articles/gameplay-55490)、[Asmodee UK 原版产品页](https://www.asmodee.co.uk/products/ekgorg1-exploding-kittens-original-edition)、[台湾发行商勘误](https://www.gokids.com.tw/ourArticle/132)。按具体游戏发现同类站点 |
 | 版本、附件和裁定 | [BGG](https://boardgamegeek.com/) 分别看 Versions、Expansions、Files、Forums、Images、Videos。保留具体文件页和具体回复链接 |
 | 外部真实问题 | [Board & Card Games Stack Exchange](https://boardgames.stackexchange.com/)、[Reddit](https://www.reddit.com/r/boardgames/)、游戏专属社区。追查回答中引用的原帖与后续修正 |
 | 中文社区 | [巴哈姆特](https://forum.gamer.com.tw/B.php?bsn=60537)、[PTT](https://www.ptt.cc/bbs/BoardGame/index.html)、NGA、贴吧、知乎、B 站。按简繁名称分别查，缺作者或版本仅作线索 |
@@ -289,11 +289,11 @@ site:boardgames.stackexchange.com "<原名>" "<交互动作>"
 
 **交付与门槛**
 
-- [ ] Skill 单测、原件阶段与完整阶段分别校验。只读审查前后工作区无变化，仅原件任务未生成阅读稿或媒体。首次无历史记录不会伪造搜索结果。
-- [ ] 两次相同输入编译的顺序、字节和摘要相同。只改 collection 记录时正式产物不变。重复补图无重复存储和无故换 ID。
-- [ ] 用宽幅 FAQ 配图和无其他主图的样本触发候选回退，封面、主图、Gallery 均无 FAQ 图。原图文字可辨，无裁切。
-- [ ] 同一文档混合四档时仅合格忠实稿可进入裁定候选。缺定位、漏标、错误来源和图片失配有条目级报错。核实失败保留缺口。
-- [ ] 交付真实小样、原文核对结果、生成摘要、失败样本结果和剩余缺口。P2 两端使用同一版本样本。
+- [x] Skill 单测、原件阶段与完整阶段分别校验。只读审查前后工作区无变化，仅原件任务未生成阅读稿或媒体。首次无历史记录不会伪造搜索结果。
+- [x] 两次相同输入编译的顺序、字节和摘要相同。只改 collection 记录时正式产物不变。重复补图无重复存储和无故换 ID。
+- [x] 用宽幅 FAQ 配图和无其他主图的样本触发候选回退，封面、主图、Gallery 均无 FAQ 图。原图文字可辨，无裁切。
+- [x] 同一文档混合四档时仅合格忠实稿可进入裁定候选。缺定位、漏标、错误来源和图片失配有条目级报错。核实失败保留缺口。
+- [x] 交付真实小样、原文核对结果、生成摘要、失败样本结果和剩余缺口。P2 两端使用同一版本样本。
 
 <a id="p2"></a>
 
