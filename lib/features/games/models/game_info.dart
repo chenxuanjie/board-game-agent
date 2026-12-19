@@ -153,17 +153,33 @@ class GameInfo {
 
 class GameExpansion {
   GameExpansion.fromMap(Map row)
-    : id = row['expansion_id'] as String,
+    : display = Map<String, dynamic>.from(row['display'] as Map? ?? {}),
+      year = row['release_year']?.toString() ?? '',
+      id = row['expansion_id'] as String,
       defaultRuleset = row['default_ruleset'] as String?,
       titles = Map<String, String>.from(row['titles'] as Map),
       requires = List<String>.from(row['requires'] as List? ?? []),
       incompatible = List<String>.from(row['incompatible_with'] as List? ?? []),
-      compatible = List<String>.from(row['compatible_rulesets'] as List? ?? []),
+      compatible = row['compatible_rulesets'] == 'all'
+          ? const []
+          : List<String>.from(row['compatible_rulesets'] as List? ?? []),
       status = row['status'] as String? ?? '',
       references = Map<String, dynamic>.from(
         row['incompatibility_refs'] as Map? ?? {},
       );
-  final String id, status;
+  final String id, status, year;
+  final Map<String, dynamic> display;
+  String get score => display['score']?.toString() ?? '';
+  Map locale(bool zh) {
+    final locales = display['locales'] as Map? ?? {};
+    return locales[zh ? 'zhHans' : 'en'] as Map? ??
+        locales['en'] as Map? ??
+        locales['zhHans'] as Map? ??
+        {};
+  }
+
+  String name(bool zh) => locale(zh)['title'] as String? ?? title(zh);
+
   final String? defaultRuleset;
   final Map<String, String> titles;
   final List<String> requires, incompatible, compatible;

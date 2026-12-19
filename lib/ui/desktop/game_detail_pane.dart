@@ -67,12 +67,16 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
       .read(gallerySelectionsProvider.notifier)
       .gameGalleryIndex(game, _galleryPaths());
 
-  static const _tabs = ['游戏介绍', '规则摘要'];
+  List<String> get _tabs => [
+    '游戏介绍',
+    '规则摘要',
+    if (game.expansions.isNotEmpty) 'DLC',
+  ];
 
   @override
   void didUpdateWidget(covariant DesktopGameDetailPane oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.game.id != widget.game.id) {
+    if (oldWidget.game.id != widget.game.id || _tab >= _tabs.length) {
       _tab = 0;
     }
   }
@@ -716,9 +720,7 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
                 const Duration(milliseconds: 250),
               ),
               curve: Curves.easeInOutCubic,
-              alignment: _tab == 0
-                  ? Alignment.centerLeft
-                  : Alignment.centerRight,
+              alignment: Alignment(2 * _tab / (_tabs.length - 1) - 1, 0),
               child: SizedBox(
                 width: constraints.maxWidth / _tabs.length,
                 child: Center(
@@ -777,6 +779,7 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
   Widget _tabBody() => switch (_tab) {
     0 => _introduction(),
     1 => _rules(),
+    2 => GameExpansionDetails(game, onAskAi: widget.onAskAi),
     _ => SizedBox.shrink(),
   };
 
@@ -1002,7 +1005,7 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
           ],
         ),
         SizedBox(height: 12),
-        if (game.expansions.isNotEmpty) GameExpansionDetails(game),
+
         for (final label in labels.take(5))
           Padding(
             padding: EdgeInsets.only(bottom: 6),

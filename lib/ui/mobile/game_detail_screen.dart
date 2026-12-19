@@ -368,8 +368,6 @@ class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
                                 ),
                               ),
                             const SizedBox(height: 14),
-                            if (game.expansions.isNotEmpty)
-                              GameExpansionDetails(game),
                             if (game.heroTagline.trim().isNotEmpty &&
                                 game.heroTagline.trim() != game.summary.trim())
                               Container(
@@ -491,6 +489,14 @@ class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
                               ),
                             ),
                             const SizedBox(height: 16),
+                            if (game.expansions.isNotEmpty) ...[
+                              GameExpansionDetails(
+                                game,
+                                compact: true,
+                                onAskAi: () => _askGame(game),
+                              ),
+                              const SizedBox(height: 16),
+                            ],
                             GamePlayFacts(
                               game: game,
                               copy: copy,
@@ -546,6 +552,13 @@ class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
         ),
       ),
     );
+  }
+
+  void _askGame(GameInfo game) {
+    if (!ref.read(conversationListProvider).openGameAssistant(game.id)) return;
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => AssistantChatScreen()));
   }
 
   Future<void> _openGalleryImage(String path) async {
@@ -627,14 +640,7 @@ class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
       );
       final ai = FilledButton.icon(
         key: const ValueKey('mobile-detail-ask-ai'),
-        onPressed: () {
-          if (!ref.read(conversationListProvider).openGameAssistant(game.id)) {
-            return;
-          }
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => AssistantChatScreen()),
-          );
-        },
+        onPressed: () => _askGame(game),
         icon: const Icon(Icons.smart_toy_rounded, size: 20),
         label: Text(copy.askAiAssistant),
         style: FilledButton.styleFrom(
