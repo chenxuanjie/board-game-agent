@@ -223,7 +223,7 @@ String? formatRuleSourceLocation(
       copy.localized('联网补充', 'Web supplement')
     else if (citation.sourceAuthority == 'official')
       citation.sourceType == 'faq'
-          ? copy.localized('官方 FAQ', 'Official FAQ')
+          ? copy.localized('常见问题', 'FAQ')
           : citation.contentOrigin == 'local_translation'
           ? copy.localized('官方规则（中文整理）', 'Official rules (Chinese summary)')
           : copy.localized('官方原件', 'Official source')

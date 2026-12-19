@@ -225,7 +225,9 @@ final class DocumentResolver {
     final String normalized = path.toLowerCase();
     if (normalized.endsWith('.pdf')) return DocumentRenderType.pdf;
     if (normalized.endsWith('.json') &&
-        (isFaq || normalized.endsWith('/faq.json') || normalized == 'faq.json')) {
+        (isFaq ||
+            normalized.endsWith('/faq.json') ||
+            normalized == 'faq.json')) {
       return DocumentRenderType.faqJson;
     }
     if (normalized.endsWith('.html') || normalized.endsWith('.htm')) {
@@ -288,7 +290,12 @@ final class DocumentResolver {
     final String fallback = baseName == 'rulebook'
         ? game.rulebookAssetPath
         : game.faqAssetPath;
-    if (fallback.trim().isNotEmpty &&
+    if ((baseName != 'faq' ||
+            !RegExp(
+              r'\.(?:md|markdown)$',
+              caseSensitive: false,
+            ).hasMatch(fallback)) &&
+        fallback.trim().isNotEmpty &&
         !isOtherStoragePath(fallback) &&
         !candidates.any((entry) => entry.path == fallback)) {
       candidates.add((path: fallback, sha256: null));

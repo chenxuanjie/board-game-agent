@@ -62,7 +62,9 @@ class GameResource {
   bool get isStructuredFaq => documentType == 'faq' && format == 'json';
 
   bool get isRenderableDocument =>
-      format == 'pdf' || isMarkdown || isStructuredFaq;
+      format == 'pdf' ||
+      (isMarkdown && documentType != 'faq') ||
+      isStructuredFaq;
 
   /// Resource IDs of legacy FAQ documents absorbed into an edition's compiled
   /// structured FAQ (`generated/faq.json`).

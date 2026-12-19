@@ -1,3 +1,4 @@
+import 'game_play_details.dart';
 import '../../library/models/game_resource.dart';
 
 class GameInfo {
@@ -68,6 +69,7 @@ class GameInfo {
     required this.languageRequirement,
     required this.supportedPlayers,
     required this.recommendedPlayer,
+    this.playDetails = const GamePlayDetails(),
     required this.rankBadges,
     required this.rulebookAssetPath,
     required this.faqAssetPath,
@@ -130,6 +132,7 @@ class GameInfo {
   final String languageRequirement;
   final List<int> supportedPlayers;
   final int recommendedPlayer;
+  final GamePlayDetails playDetails;
   final List<String> rankBadges;
   final String rulebookAssetPath;
   final String faqAssetPath;

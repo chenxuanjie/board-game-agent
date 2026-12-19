@@ -1,0 +1,68 @@
+{
+  "schema_version": 2,
+  "game_id": "splendor",
+  "game_slug": "splendor",
+  "game_title": "璀璨宝石",
+  "language": "zh-Hans",
+  "item_count": 2,
+  "items": [
+    {
+      "id": "faq.skip-attack-conditions",
+      "order": 1,
+      "question": "被攻击以后能否使用跳过牌？",
+      "body_markdown": "可以，但需要满足下列条件：\n\n- 必须轮到自己执行回合。\n- **跳过牌**只能结束当前一个回合。\n\n1. 先结算本回合跳过效果。\n2. 再继续执行剩余额外回合。\n\n如果还有剩余的额外回合，仍然需要继续执行。\n\n特殊印次的规则可能存在差异，详情见 官方支持页。",
+      "authority": "official",
+      "content_origin": "original",
+      "ruleset_ids": [
+        "en-2025",
+        "zh-hant-2019"
+      ],
+      "ruleset_labels": [
+        "2025 英文原始版",
+        "2019 台湾繁中原始版"
+      ],
+      "sources": [
+        {
+          "authority": "official",
+          "author_role": "support",
+          "source_id": "test",
+          "permalink": "https://example.org/faq",
+          "title": "Example",
+          "retrieved_at": "2026-01-01"
+        }
+      ],
+      "author_role": "support",
+      "images": [],
+      "content_processing": "faithful",
+      "disputed": false
+    },
+    {
+      "id": "faq.list-only",
+      "order": 2,
+      "question": "宝石上限超过 10 枚时怎么处理？",
+      "body_markdown": "- 回合结束时若持有超过 10 枚指示物，必须立即弃至 10 枚。\n- 黄金（百搭）同样计入 10 枚上限。\n\n弃还的指示物放回公共供应堆。",
+      "authority": "official",
+      "content_origin": "local_summary",
+      "ruleset_ids": [
+        "unknown"
+      ],
+      "ruleset_labels": [
+        "未标印次"
+      ],
+      "sources": [
+        {
+          "authority": "official",
+          "author_role": "support",
+          "source_id": "test",
+          "permalink": "https://example.org/faq",
+          "title": "Example",
+          "retrieved_at": "2026-01-01"
+        }
+      ],
+      "author_role": "support",
+      "images": [],
+      "content_processing": "ai_summary",
+      "disputed": false
+    }
+  ]
+}

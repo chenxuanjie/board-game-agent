@@ -1,3 +1,4 @@
+import '../shared/game_play_facts.dart';
 import '../shared/game_expansion_details.dart';
 import 'dart:async';
 
@@ -172,6 +173,7 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
   }
 
   Widget _hero() {
+    final labels = ref.read(appSettingsProvider.notifier).copy;
     final paths = _galleryPaths();
     final galleryIndex = paths.isEmpty
         ? 0
@@ -326,25 +328,32 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
                                 ),
                                 SizedBox(width: metrics.px(7)),
                                 Text(
-                                  value(game.score),
+                                  GameMetadataText.hasScore(game.score)
+                                      ? game.score
+                                      : labels.localized('暂无评分', 'Not rated'),
                                   style: TextStyle(
                                     color: Colors.white,
                                     fontSize: metrics.font(condensed ? 22 : 26),
                                     fontWeight: FontWeight.w900,
                                   ),
                                 ),
-                                SizedBox(width: metrics.px(10)),
-                                Flexible(
-                                  child: Text(
-                                    '(${value(game.scoreCountLabel)})',
-                                    style: TextStyle(
-                                      color: Color(0xFFD9CEC7),
-                                      fontSize: metrics.font(
-                                        condensed ? 11 : 13,
+                                if (GameMetadataText.showRatingCount(
+                                  game.score,
+                                  game.scoreCountLabel,
+                                )) ...[
+                                  SizedBox(width: metrics.px(10)),
+                                  Flexible(
+                                    child: Text(
+                                      '(${value(game.scoreCountLabel)})',
+                                      style: TextStyle(
+                                        color: Color(0xFFD9CEC7),
+                                        fontSize: metrics.font(
+                                          condensed ? 11 : 13,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
+                                ],
                               ],
                             ),
                             SizedBox(height: metrics.px(condensed ? 12 : 20)),
@@ -362,7 +371,7 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
                                       GameMetadataText.players(
                                         game.playerCount,
                                       ),
-                                      '推荐人数',
+                                      labels.localized('游戏人数', 'Players'),
                                     ),
                                     (
                                       Icons.schedule_rounded,
@@ -459,8 +468,10 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
 
   List<String> _tags() {
     final tags = <String>{...game.keywords};
-    if (game.categoryLine.trim().isNotEmpty) tags.add(game.categoryLine);
-    if (tags.isEmpty) tags.add('-');
+    if (tags.isEmpty && game.categoryLine.trim().isNotEmpty) {
+      tags.add(game.categoryLine);
+    }
+
     return tags.toList();
   }
 
@@ -921,7 +932,10 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
         description: description,
         game: game,
       );
-      final highlights = _Highlights(game: game);
+      final highlights = GamePlayFacts(
+        game: game,
+        copy: ref.read(appSettingsProvider.notifier).copy,
+      );
       if (constraints.maxWidth < 760) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1089,7 +1103,9 @@ class _DesktopFaqEntryCardState extends ConsumerState<_DesktopFaqEntryCard> {
     );
     final StructuredFaqDocument? document = faqAsync.asData?.value;
 
-    final Color titleColor = warm ? const Color(0xFF2E1C13) : palette.textPrimary;
+    final Color titleColor = warm
+        ? const Color(0xFF2E1C13)
+        : palette.textPrimary;
     final Color subtitleColor = warm
         ? const Color(0xFF9E5434)
         : palette.primary;
@@ -1115,7 +1131,7 @@ class _DesktopFaqEntryCardState extends ConsumerState<_DesktopFaqEntryCard> {
       onExit: (_) => setState(() => _hovered = false),
       child: Semantics(
         button: true,
-        label: copy.localized('进入官方规则答疑 FAQ 页面', 'Open official rules FAQ'),
+        label: copy.localized('进入常见问题页面', 'Open FAQ'),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
@@ -1183,7 +1199,7 @@ class _DesktopFaqEntryCardState extends ConsumerState<_DesktopFaqEntryCard> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          copy.localized('官方规则答疑', 'Official FAQ'),
+                          copy.localized('常见问题', 'FAQ'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1211,7 +1227,9 @@ class _DesktopFaqEntryCardState extends ConsumerState<_DesktopFaqEntryCard> {
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
-                              color: warm ? const Color(0xFFC74725) : accentStart,
+                              color: warm
+                                  ? const Color(0xFFC74725)
+                                  : accentStart,
                             ),
                           ),
                         ),
@@ -1257,8 +1275,8 @@ class _DesktopFaqEntryCardState extends ConsumerState<_DesktopFaqEntryCard> {
                               'Loading official rulings...',
                             )
                           : copy.localized(
-                              '查看整理后的官方常见规则判例与原网页出处',
-                              'View official rules FAQ and source links',
+                              '查看常见问题与原网页出处',
+                              'View frequently asked questions and sources',
                             ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -1284,10 +1302,7 @@ class _DesktopFaqEntryCardState extends ConsumerState<_DesktopFaqEntryCard> {
                       children: <Widget>[
                         Expanded(
                           child: Text(
-                            copy.localized(
-                              '进入纯 FAQ 浏览页',
-                              'Open FAQ reader',
-                            ),
+                            copy.localized('查看常见问题', 'Open FAQ reader'),
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
@@ -1305,9 +1320,7 @@ class _DesktopFaqEntryCardState extends ConsumerState<_DesktopFaqEntryCard> {
                             shape: BoxShape.circle,
                             color: _hovered
                                 ? null
-                                : (warm
-                                      ? Colors.white
-                                      : palette.surface),
+                                : (warm ? Colors.white : palette.surface),
                             gradient: _hovered
                                 ? LinearGradient(
                                     colors: <Color>[accentStart, accentEnd],
@@ -1407,106 +1420,6 @@ class _IntroCopy extends ConsumerWidget {
                 ),
               ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Highlights extends StatelessWidget {
-  const _Highlights({required this.game});
-  final GameInfo game;
-  @override
-  Widget build(BuildContext context) {
-    final data = <(IconData, String, String)>[
-      (
-        Icons.casino_outlined,
-        '回合流程',
-        game.roundFlow.isEmpty ? '-' : game.roundFlow.first,
-      ),
-      (
-        Icons.psychology_alt_outlined,
-        '学习难度',
-        desktopContentValue(game.learningDifficulty),
-      ),
-      (
-        Icons.translate_rounded,
-        '语言需求',
-        desktopContentValue(game.languageRequirement),
-      ),
-      (
-        Icons.workspace_premium_outlined,
-        '版本',
-        game.editionLabel?.trim().isNotEmpty == true ? game.editionLabel! : '-',
-      ),
-    ];
-    return Container(
-      padding: EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: desktopTone(context, Color(0xFFF9F5EF), DesktopToneRole.soft),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '游戏亮点',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
-          ),
-          SizedBox(height: 10),
-          GridView.count(
-            shrinkWrap: true,
-            physics: NeverScrollableScrollPhysics(),
-            crossAxisCount: 2,
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: 2.25,
-            children: [
-              for (final item in data)
-                Container(
-                  padding: EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: desktopColors(context).line),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        item.$1,
-                        size: 19,
-                        color: desktopColors(context).orange,
-                      ),
-                      SizedBox(width: 7),
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              item.$2,
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            Text(
-                              item.$3,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 9,
-                                color: desktopColors(context).secondaryText,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
           ),
         ],
       ),

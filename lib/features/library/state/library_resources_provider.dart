@@ -215,7 +215,8 @@ class LibraryResources extends Notifier<LibraryResourcesState> {
                 !resource.isRenderableDocument) ||
             resource.isInOthersDirectory ||
             !resource.enabled ||
-            !resource.isAvailable) {
+            !resource.isAvailable ||
+            (resource.documentType == 'faq' && resource.isMarkdown)) {
           continue;
         }
         if (resource.documentType == 'faq' &&
@@ -357,7 +358,7 @@ class LibraryResources extends Notifier<LibraryResourcesState> {
       case DesktopLibraryResourceType.rulebook:
         return '规则书';
       case DesktopLibraryResourceType.faq:
-        return 'FAQ';
+        return '常见问题';
       case DesktopLibraryResourceType.assetIndex:
         return '资料索引';
       case DesktopLibraryResourceType.reference:
@@ -498,7 +499,7 @@ class LibraryResources extends Notifier<LibraryResourcesState> {
       case DesktopLibraryResourceType.rulebook:
         return isChinese ? '规则书' : 'Rulebook';
       case DesktopLibraryResourceType.faq:
-        return 'FAQ';
+        return isChinese ? '常见问题' : 'FAQ';
       case DesktopLibraryResourceType.assetIndex:
         return isChinese ? '资料索引' : 'Asset index';
       case DesktopLibraryResourceType.reference:

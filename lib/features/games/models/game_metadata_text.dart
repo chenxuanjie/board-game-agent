@@ -1,6 +1,16 @@
 /// Consistent, compact display of the catalog's localized player and time data.
 /// It never estimates a new value: both ends of a recorded range stay visible.
 class GameMetadataText {
+  static bool hasScore(String score) =>
+      (double.tryParse(score.trim()) ?? 0) > 0;
+  static bool showRatingCount(String score, String value) {
+    if (!hasScore(score) || !RegExp(r'[1-9]').hasMatch(value)) return false;
+    return RegExp(
+      r'^\d[\d,.]*(?:\s*(?:万|亿|[kKmM]))?\s*(?:人打分|人评分|评分人数|ratings?|votes?)$',
+      caseSensitive: false,
+    ).hasMatch(value.trim());
+  }
+
   const GameMetadataText._();
 
   static String players(String value) {

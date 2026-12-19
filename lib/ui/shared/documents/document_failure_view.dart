@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/localization/app_copy.dart';
 import '../../../core/theme/app_palette.dart';
 
-enum DocumentFailureKind { load, render }
+enum DocumentFailureKind { load, render, empty }
 
 class DocumentFailureView extends StatelessWidget {
   const DocumentFailureView({
@@ -25,7 +25,9 @@ class DocumentFailureView extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppPalette palette = AppPalette.of(context);
     final bool renderFailed = kind == DocumentFailureKind.render;
-    final String message = renderFailed
+    final String message = kind == DocumentFailureKind.empty
+        ? copy.localized('暂无常见问题', 'No FAQ entries available')
+        : renderFailed
         ? copy.documentRenderFailed(title)
         : copy.documentLoadFailed(title);
     return Center(

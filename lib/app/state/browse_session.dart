@@ -108,7 +108,7 @@ class LibraryBrowseState {
       if (duration != null) {
         final values =
             RegExp(r'\d+')
-                .allMatches('${game.playTime} ${game.perPlayerTime}')
+                .allMatches(game.playTime)
                 .map((m) => int.parse(m.group(0)!))
                 .toList()
               ..sort();

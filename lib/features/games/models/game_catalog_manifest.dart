@@ -1,3 +1,4 @@
+import 'game_play_details.dart';
 import '../../../core/localization/app_language.dart';
 import 'game_info.dart';
 import '../../library/models/game_resource.dart';
@@ -19,6 +20,7 @@ class GameManifest {
     required this.score,
     required this.supportedPlayers,
     required this.recommendedPlayer,
+    this.playDetails = const GamePlayDetails(),
     required this.rulebookPaths,
     required this.faqPaths,
     required this.knowledgePaths,
@@ -42,6 +44,7 @@ class GameManifest {
   final String score;
   final List<int> supportedPlayers;
   final int recommendedPlayer;
+  final GamePlayDetails playDetails;
   final Map<String, String> rulebookPaths;
   final Map<String, String> faqPaths;
   final Map<String, List<String>> knowledgePaths;
@@ -124,6 +127,7 @@ class GameManifest {
       score: json['external_score_text'] as String,
       supportedPlayers: _intList(json['supported_players']),
       recommendedPlayer: json['recommended_player'] as int,
+      playDetails: GamePlayDetails.fromCatalog(json),
       rulebookPaths: documents('rulebook'),
       faqPaths: documents('faq'),
       knowledgePaths: {
@@ -218,6 +222,7 @@ class GameManifest {
       languageRequirement: content.languageRequirement,
       supportedPlayers: supportedPlayers,
       recommendedPlayer: recommendedPlayer,
+      playDetails: playDetails,
       rankBadges: content.rankBadges,
       rulebookAssetPath: rulebookPath,
       faqAssetPath: faqPath,
@@ -330,10 +335,8 @@ class GameManifest {
     return 2;
   }
 
-  int _languageRank(String language, String localeKey) => resourceLanguageRank(
-    language,
-    preferChinese: localeKey == 'zhHans',
-  );
+  int _languageRank(String language, String localeKey) =>
+      resourceLanguageRank(language, preferChinese: localeKey == 'zhHans');
 
   GameLocaleContent _resolveLocaleContent(String localeKey) {
     return locales[localeKey] ??
