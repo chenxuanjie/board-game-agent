@@ -68,6 +68,7 @@ APK、Windows 和 Web 共用程序版本与后台发布批次机制。确定语�
 
 ## 代码与专项文档
 
+- [桌游资料采集与补充工作流（规划）](docs/board-game-collection/README.md) · [Skill、资料库、后端与前端分阶段改造方案](docs/board-game-collection/plan.md)
 - 结构与长期规则：[开发规范与标准](docs/development-standards.md)
 - 账号、个人业务与公共业务：[业务接入记录](docs/service-business.md)
 - 资料版本、文件和离线边界：[SQL 资料客户端](docs/catalog-client.md)

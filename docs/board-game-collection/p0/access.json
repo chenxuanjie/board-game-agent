@@ -1,0 +1,74 @@
+[
+  {
+    "case": "official_reference",
+    "read": true,
+    "ai": true,
+    "processing": "faithful",
+    "authority": "official",
+    "only_official": true,
+    "expected": "reference"
+  },
+  {
+    "case": "community_excluded",
+    "read": true,
+    "ai": true,
+    "processing": "faithful",
+    "authority": "community",
+    "only_official": true,
+    "expected": "reader_only"
+  },
+  {
+    "case": "community_reference",
+    "read": true,
+    "ai": true,
+    "processing": "faithful",
+    "authority": "community",
+    "only_official": false,
+    "expected": "reference"
+  },
+  {
+    "case": "ai_edited",
+    "read": true,
+    "ai": true,
+    "processing": "ai_edited",
+    "authority": "official",
+    "only_official": false,
+    "expected": "reader_only"
+  },
+  {
+    "case": "ai_summary",
+    "read": true,
+    "ai": true,
+    "processing": "ai_summary",
+    "authority": "official",
+    "only_official": false,
+    "expected": "reader_only"
+  },
+  {
+    "case": "ai_synthesis",
+    "read": true,
+    "ai": true,
+    "processing": "ai_synthesis",
+    "authority": "official",
+    "only_official": false,
+    "expected": "reader_only"
+  },
+  {
+    "case": "no_ai_permission",
+    "read": true,
+    "ai": false,
+    "processing": "faithful",
+    "authority": "official",
+    "only_official": false,
+    "expected": "reader_only"
+  },
+  {
+    "case": "archive_only",
+    "read": false,
+    "ai": false,
+    "processing": "faithful",
+    "authority": "official",
+    "only_official": false,
+    "expected": "excluded"
+  }
+]
