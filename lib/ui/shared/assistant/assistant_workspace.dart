@@ -959,9 +959,11 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
                 pathHint: item.path,
                 documentTypeHint: item.documentType,
               );
-        if (detected.type == DocumentRenderType.faqJson &&
-            StructuredFaqDocument.tryParseBytes(bytes) == null) {
-          throw const FormatException('invalid_structured_faq');
+        if (detected.type == DocumentRenderType.faqJson) {
+          final faq = StructuredFaqDocument.tryParseBytes(bytes);
+          if (faq == null || item.resourceId != '${faq.gameId}:derived:faq') {
+            throw const FormatException('invalid_structured_faq');
+          }
         }
         document = ResolvedDocument(
           remotePath: 'publication/$revision/$digest.${detected.ext}',
@@ -1166,7 +1168,9 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   if (bytes.length >= 2 && bytes[0] == 0x42 && bytes[1] == 0x4D) {
     return (type: DocumentRenderType.image, ext: 'bmp');
   }
-  final String normalizedDocType = (documentTypeHint ?? '').toLowerCase().trim();
+  final String normalizedDocType = (documentTypeHint ?? '')
+      .toLowerCase()
+      .trim();
   final String normalizedHint = (pathHint ?? '').toLowerCase().trim();
   if (normalizedDocType == 'faq' &&
       (normalizedHint.endsWith('.json') || looksLikeStructuredFaqJson(bytes))) {

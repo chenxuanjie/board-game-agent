@@ -86,7 +86,11 @@ class _MobileRuleMaterialsScreenState
         ),
       );
     }
-    if (game.faqAssetPath.trim().isNotEmpty &&
+    if (!RegExp(
+          r'\.(md|markdown)$',
+          caseSensitive: false,
+        ).hasMatch(game.faqAssetPath) &&
+        game.faqAssetPath.trim().isNotEmpty &&
         !isOtherStoragePath(game.faqAssetPath)) {
       items.add(
         _RuleMaterial(
@@ -206,9 +210,9 @@ class _MobileRuleMaterialsScreenState
                                     leading: Icon(
                                       item.structuredFaq
                                           ? Icons.quiz_outlined
-                                          : item.path
-                                                .toLowerCase()
-                                                .endsWith('.pdf')
+                                          : item.path.toLowerCase().endsWith(
+                                              '.pdf',
+                                            )
                                           ? Icons.picture_as_pdf_outlined
                                           : Icons.article_outlined,
                                     ),
@@ -226,9 +230,9 @@ class _MobileRuleMaterialsScreenState
                                         remotePath: item.path,
                                         renderType: item.structuredFaq
                                             ? DocumentRenderType.faqJson
-                                            : item.path
-                                                  .toLowerCase()
-                                                  .endsWith('.pdf')
+                                            : item.path.toLowerCase().endsWith(
+                                                '.pdf',
+                                              )
                                             ? DocumentRenderType.pdf
                                             : DocumentRenderType.markdown,
                                         label: item.title(copy.isChinese),

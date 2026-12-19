@@ -1089,7 +1089,9 @@ class _DesktopFaqEntryCardState extends ConsumerState<_DesktopFaqEntryCard> {
     );
     final StructuredFaqDocument? document = faqAsync.asData?.value;
 
-    final Color titleColor = warm ? const Color(0xFF2E1C13) : palette.textPrimary;
+    final Color titleColor = warm
+        ? const Color(0xFF2E1C13)
+        : palette.textPrimary;
     final Color subtitleColor = warm
         ? const Color(0xFF9E5434)
         : palette.primary;
@@ -1115,7 +1117,7 @@ class _DesktopFaqEntryCardState extends ConsumerState<_DesktopFaqEntryCard> {
       onExit: (_) => setState(() => _hovered = false),
       child: Semantics(
         button: true,
-        label: copy.localized('进入官方规则答疑 FAQ 页面', 'Open official rules FAQ'),
+        label: copy.localized('进入常见问题页面', 'Open FAQ'),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
@@ -1183,7 +1185,7 @@ class _DesktopFaqEntryCardState extends ConsumerState<_DesktopFaqEntryCard> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          copy.localized('官方规则答疑', 'Official FAQ'),
+                          copy.localized('常见问题', 'FAQ'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1211,7 +1213,9 @@ class _DesktopFaqEntryCardState extends ConsumerState<_DesktopFaqEntryCard> {
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
-                              color: warm ? const Color(0xFFC74725) : accentStart,
+                              color: warm
+                                  ? const Color(0xFFC74725)
+                                  : accentStart,
                             ),
                           ),
                         ),
@@ -1257,8 +1261,8 @@ class _DesktopFaqEntryCardState extends ConsumerState<_DesktopFaqEntryCard> {
                               'Loading official rulings...',
                             )
                           : copy.localized(
-                              '查看整理后的官方常见规则判例与原网页出处',
-                              'View official rules FAQ and source links',
+                              '查看常见问题与原网页出处',
+                              'View frequently asked questions and sources',
                             ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -1284,10 +1288,7 @@ class _DesktopFaqEntryCardState extends ConsumerState<_DesktopFaqEntryCard> {
                       children: <Widget>[
                         Expanded(
                           child: Text(
-                            copy.localized(
-                              '进入纯 FAQ 浏览页',
-                              'Open FAQ reader',
-                            ),
+                            copy.localized('查看常见问题', 'Open FAQ reader'),
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
@@ -1305,9 +1306,7 @@ class _DesktopFaqEntryCardState extends ConsumerState<_DesktopFaqEntryCard> {
                             shape: BoxShape.circle,
                             color: _hovered
                                 ? null
-                                : (warm
-                                      ? Colors.white
-                                      : palette.surface),
+                                : (warm ? Colors.white : palette.surface),
                             gradient: _hovered
                                 ? LinearGradient(
                                     colors: <Color>[accentStart, accentEnd],

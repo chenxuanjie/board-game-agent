@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:crypto/crypto.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,7 +9,7 @@ import 'library_resources_provider.dart';
 
 typedef StructuredFaqCacheKey = ({String remotePath, String? sha256});
 
-enum StructuredFaqLoadError { unavailable, invalidFormat }
+enum StructuredFaqLoadError { unavailable, empty, invalidFormat }
 
 class StructuredFaqLoadException implements Exception {
   const StructuredFaqLoadException(this.kind);
@@ -85,34 +86,41 @@ final class StructuredFaqRepository {
       if (running != null) return running;
     }
 
-    final Future<StructuredFaqDocument> future = _fetchAndParse(key);
+    late final Future<StructuredFaqDocument> future;
+    future = _fetchAndParse(key, () => identical(_inFlight[key], future));
     _inFlight[key] = future;
-    future.whenComplete(() {
+    return future.whenComplete(() {
       if (identical(_inFlight[key], future)) {
         _inFlight.remove(key);
       }
     });
-    return future;
   }
 
   Future<StructuredFaqDocument> _fetchAndParse(
     StructuredFaqCacheKey key,
+    bool Function() isCurrent,
   ) async {
     final List<int>? bytes = await _resolver.loadDocumentBytes(key.remotePath);
-    if (_disposed) {
+    if (_disposed || !isCurrent()) {
       throw const StructuredFaqLoadException(
         StructuredFaqLoadError.unavailable,
       );
     }
-    if (bytes == null || bytes.isEmpty) {
+    if (bytes == null) {
       throw const StructuredFaqLoadException(
         StructuredFaqLoadError.unavailable,
       );
     }
-    final StructuredFaqDocument? parsed = StructuredFaqDocument.tryParseBytes(
-      bytes,
-    );
-    if (parsed == null) {
+    if (bytes.isEmpty) {
+      throw const StructuredFaqLoadException(StructuredFaqLoadError.empty);
+    }
+    final StructuredFaqDocument? parsed =
+        key.sha256 != null && sha256.convert(bytes).toString() != key.sha256
+        ? null
+        : StructuredFaqDocument.tryParseBytes(bytes);
+    if (parsed == null ||
+        (key.remotePath.startsWith('assets/games/') &&
+            !key.remotePath.startsWith('assets/games/${parsed.gameSlug}/'))) {
       _parsed.remove(key);
       await _resolver.evictCorruptCachedDocument(key.remotePath);
       throw const StructuredFaqLoadException(

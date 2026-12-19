@@ -13,6 +13,7 @@ import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../core/theme/color_scheme_option.dart';
 import '../../../features/library/models/structured_faq.dart';
+import '../../../features/library/state/document_resolver_provider.dart';
 import '../../../features/library/state/structured_faq_provider.dart';
 import '../../../features/settings/state/app_settings_provider.dart';
 import 'document_failure_view.dart';
@@ -182,7 +183,9 @@ class _StructuredFaqBodyState extends ConsumerState<StructuredFaqBody>
         setState(() {
           _loading = false;
           _document = null;
-          _failureKind = DocumentFailureKind.render;
+          _failureKind = bytes.isEmpty
+              ? DocumentFailureKind.empty
+              : DocumentFailureKind.render;
         });
         return;
       }
@@ -209,7 +212,9 @@ class _StructuredFaqBodyState extends ConsumerState<StructuredFaqBody>
       setState(() {
         _loading = false;
         _document = null;
-        _failureKind = error.kind == StructuredFaqLoadError.invalidFormat
+        _failureKind = error.kind == StructuredFaqLoadError.empty
+            ? DocumentFailureKind.empty
+            : error.kind == StructuredFaqLoadError.invalidFormat
             ? DocumentFailureKind.render
             : DocumentFailureKind.load;
       });
@@ -223,8 +228,17 @@ class _StructuredFaqBodyState extends ConsumerState<StructuredFaqBody>
     }
   }
 
+  int? _publication;
   void _onDocumentReady(StructuredFaqDocument document) {
     setState(() {
+      _publication = widget.verifiedBytes != null
+          ? int.tryParse(
+              RegExp(
+                    r'^publication/(\d+)/',
+                  ).firstMatch(widget.remotePath)?.group(1) ??
+                  '',
+            )
+          : ref.read(documentResolverProvider).source.remote.catalog?.revision;
       _document = document;
       _loading = false;
       _failureKind = null;
@@ -708,10 +722,10 @@ class _StructuredFaqBodyState extends ConsumerState<StructuredFaqBody>
     required bool reducedMotion,
   }) {
     final bool isOpen = _openIndex == index;
-    final bool dimmed =
-        _openIndex != null && !isOpen && _hoveredIndex != index;
+    final bool dimmed = _openIndex != null && !isOpen && _hoveredIndex != index;
 
     final Widget capsule = _FaqCapsuleCard(
+      revision: _publication,
       key: _keyForIndex(index),
       cardKey: ValueKey<String>('structured-faq-item-${item.id}'),
       item: item,
@@ -1305,7 +1319,9 @@ class _StaggeredCapsuleEntrance extends StatelessWidget {
 }
 
 class _FaqCapsuleCard extends StatefulWidget {
+  final int? revision;
   const _FaqCapsuleCard({
+    required this.revision,
     super.key,
     required this.cardKey,
     required this.item,
@@ -1795,12 +1811,11 @@ class _FaqCapsuleCardState extends State<_FaqCapsuleCard>
                     offset: Offset(0, (1.0 - contentT) * 8.0),
                     child: FaqMarkdownBody(
                       markdown: widget.item.bodyMarkdown,
-                      leadColor: visual.inkPrimary,
+                      images: widget.item.images,
+                      revision: widget.revision,
+                      zh: zh,
                       bodyColor: visual.inkBody,
-                      accentColor: visual.accentStart,
-                      accentGradientEnd: visual.accentEnd,
                       codeBackground: visual.chipBg,
-                      onOpenUrl: widget.onOpenUrl,
                     ),
                   ),
                 ),
@@ -1812,7 +1827,13 @@ class _FaqCapsuleCardState extends State<_FaqCapsuleCard>
                       offset: Offset(0, (1.0 - metaT) * 8.0),
                       child: _FaqProvenanceFooter(
                         authorityLabel: authorityLabel,
-                        editionLabels: editionLabels,
+                        editionLabels: [
+                          ...editionLabels,
+                          ...widget.item.badges(zh),
+                          if (widget.item.sources.length == 1 &&
+                              widget.item.sources.first.author != null)
+                            widget.item.sources.first.author!,
+                        ],
                         sources: widget.item.sources,
                         copy: widget.copy,
                         visual: visual,
@@ -1847,7 +1868,11 @@ class _ThinArrowPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
 
-    canvas.drawLine(Offset(3.25 * sx, 8.0 * sy), Offset(12.75 * sx, 8.0 * sy), paint);
+    canvas.drawLine(
+      Offset(3.25 * sx, 8.0 * sy),
+      Offset(12.75 * sx, 8.0 * sy),
+      paint,
+    );
     final Path head = Path()
       ..moveTo(8.75 * sx, 3.75 * sy)
       ..lineTo(13.0 * sx, 8.0 * sy)
@@ -1876,7 +1901,11 @@ class _DiagonalExternalArrowPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
 
-    canvas.drawLine(Offset(3.5 * sx, 8.5 * sy), Offset(8.5 * sx, 3.5 * sy), paint);
+    canvas.drawLine(
+      Offset(3.5 * sx, 8.5 * sy),
+      Offset(8.5 * sx, 3.5 * sy),
+      paint,
+    );
     final Path head = Path()
       ..moveTo(4.25 * sx, 3.5 * sy)
       ..lineTo(8.5 * sx, 3.5 * sy)
@@ -1986,7 +2015,7 @@ class _FaqProvenanceFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     final String singleSourceLabel = copy.localized(
       '查看原网页',
-      'Official page',
+      'View original page',
     );
     return Container(
       padding: const EdgeInsets.only(top: 12),
@@ -2045,23 +2074,53 @@ class _FaqProvenanceFooter extends StatelessWidget {
               ],
             ),
           if (sources.isNotEmpty)
-            Wrap(
-              spacing: 12,
-              runSpacing: 6,
-              children: <Widget>[
-                for (int i = 0; i < sources.length; i++)
-                  _FaqSourceLink(
-                    key: ValueKey<String>(
-                      'structured-faq-source-${sources[i].sourceId}',
-                    ),
-                    label: sources.length == 1
-                        ? singleSourceLabel
-                        : sources[i].title,
-                    visual: visual,
-                    reducedMotion: reducedMotion,
-                    onTap: () => onOpenUrl(sources[i].permalink),
-                  ),
-              ],
+            _FaqSourceLink(
+              key: ValueKey('structured-faq-source-${sources.first.sourceId}'),
+              label: singleSourceLabel,
+              visual: visual,
+              reducedMotion: reducedMotion,
+              onTap: () async {
+                final selected = sources.length == 1
+                    ? sources.single
+                    : await showDialog<StructuredFaqSource>(
+                        context: context,
+                        builder: (context) => SimpleDialog(
+                          title: Text(singleSourceLabel),
+                          children: [
+                            for (final source in sources)
+                              SimpleDialogOption(
+                                onPressed: () =>
+                                    Navigator.of(context).pop(source),
+                                child: Text(
+                                  [
+                                    source.author ?? source.title,
+                                    switch (source.role) {
+                                      'designer' => copy.localized(
+                                        '设计师',
+                                        'Designer',
+                                      ),
+                                      'publisher' => copy.localized(
+                                        '发行方',
+                                        'Publisher',
+                                      ),
+                                      'support' => copy.localized(
+                                        '官方支持',
+                                        'Support',
+                                      ),
+                                      _ => copy.localized('社区', 'Community'),
+                                    },
+                                    ?source.postedAt,
+                                    ?source.postId,
+                                  ].join(' · '),
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                if (context.mounted && selected != null) {
+                  onOpenUrl(selected.permalink);
+                }
+              },
             ),
         ],
       ),
@@ -2251,11 +2310,7 @@ class _FaqVisualPalette {
             spreadRadius: -3,
             offset: Offset(0, 6),
           ),
-          BoxShadow(
-            color: Color(0x21FF6B4A),
-            blurRadius: 0,
-            spreadRadius: 4,
-          ),
+          BoxShadow(color: Color(0x21FF6B4A), blurRadius: 0, spreadRadius: 4),
         ],
         backShadows: <BoxShadow>[
           BoxShadow(
