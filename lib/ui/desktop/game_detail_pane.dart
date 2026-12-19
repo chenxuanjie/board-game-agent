@@ -1,3 +1,4 @@
+import '../shared/game_play_facts.dart';
 import '../shared/game_expansion_details.dart';
 import 'dart:async';
 
@@ -172,6 +173,7 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
   }
 
   Widget _hero() {
+    final labels = ref.read(appSettingsProvider.notifier).copy;
     final paths = _galleryPaths();
     final galleryIndex = paths.isEmpty
         ? 0
@@ -326,25 +328,32 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
                                 ),
                                 SizedBox(width: metrics.px(7)),
                                 Text(
-                                  value(game.score),
+                                  GameMetadataText.hasScore(game.score)
+                                      ? game.score
+                                      : labels.localized('暂无评分', 'Not rated'),
                                   style: TextStyle(
                                     color: Colors.white,
                                     fontSize: metrics.font(condensed ? 22 : 26),
                                     fontWeight: FontWeight.w900,
                                   ),
                                 ),
-                                SizedBox(width: metrics.px(10)),
-                                Flexible(
-                                  child: Text(
-                                    '(${value(game.scoreCountLabel)})',
-                                    style: TextStyle(
-                                      color: Color(0xFFD9CEC7),
-                                      fontSize: metrics.font(
-                                        condensed ? 11 : 13,
+                                if (GameMetadataText.showRatingCount(
+                                  game.score,
+                                  game.scoreCountLabel,
+                                )) ...[
+                                  SizedBox(width: metrics.px(10)),
+                                  Flexible(
+                                    child: Text(
+                                      '(${value(game.scoreCountLabel)})',
+                                      style: TextStyle(
+                                        color: Color(0xFFD9CEC7),
+                                        fontSize: metrics.font(
+                                          condensed ? 11 : 13,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
+                                ],
                               ],
                             ),
                             SizedBox(height: metrics.px(condensed ? 12 : 20)),
@@ -362,7 +371,7 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
                                       GameMetadataText.players(
                                         game.playerCount,
                                       ),
-                                      '推荐人数',
+                                      labels.localized('游戏人数', 'Players'),
                                     ),
                                     (
                                       Icons.schedule_rounded,
@@ -459,8 +468,10 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
 
   List<String> _tags() {
     final tags = <String>{...game.keywords};
-    if (game.categoryLine.trim().isNotEmpty) tags.add(game.categoryLine);
-    if (tags.isEmpty) tags.add('-');
+    if (tags.isEmpty && game.categoryLine.trim().isNotEmpty) {
+      tags.add(game.categoryLine);
+    }
+
     return tags.toList();
   }
 
@@ -921,7 +932,10 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
         description: description,
         game: game,
       );
-      final highlights = _Highlights(game: game);
+      final highlights = GamePlayFacts(
+        game: game,
+        copy: ref.read(appSettingsProvider.notifier).copy,
+      );
       if (constraints.maxWidth < 760) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1406,106 +1420,6 @@ class _IntroCopy extends ConsumerWidget {
                 ),
               ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Highlights extends StatelessWidget {
-  const _Highlights({required this.game});
-  final GameInfo game;
-  @override
-  Widget build(BuildContext context) {
-    final data = <(IconData, String, String)>[
-      (
-        Icons.casino_outlined,
-        '回合流程',
-        game.roundFlow.isEmpty ? '-' : game.roundFlow.first,
-      ),
-      (
-        Icons.psychology_alt_outlined,
-        '学习难度',
-        desktopContentValue(game.learningDifficulty),
-      ),
-      (
-        Icons.translate_rounded,
-        '语言需求',
-        desktopContentValue(game.languageRequirement),
-      ),
-      (
-        Icons.workspace_premium_outlined,
-        '版本',
-        game.editionLabel?.trim().isNotEmpty == true ? game.editionLabel! : '-',
-      ),
-    ];
-    return Container(
-      padding: EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: desktopTone(context, Color(0xFFF9F5EF), DesktopToneRole.soft),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '游戏亮点',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
-          ),
-          SizedBox(height: 10),
-          GridView.count(
-            shrinkWrap: true,
-            physics: NeverScrollableScrollPhysics(),
-            crossAxisCount: 2,
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: 2.25,
-            children: [
-              for (final item in data)
-                Container(
-                  padding: EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: desktopColors(context).line),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        item.$1,
-                        size: 19,
-                        color: desktopColors(context).orange,
-                      ),
-                      SizedBox(width: 7),
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              item.$2,
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            Text(
-                              item.$3,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 9,
-                                color: desktopColors(context).secondaryText,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
           ),
         ],
       ),

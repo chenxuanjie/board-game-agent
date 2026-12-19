@@ -1,3 +1,4 @@
+import '../shared/game_play_facts.dart';
 import '../shared/game_expansion_details.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -93,11 +94,13 @@ class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
       ...game.galleryAssetPaths,
     }.toList();
     if (gallery.isEmpty) gallery.add('');
-    final tags = game.categoryLine
-        .split(RegExp(r'[/／,，·]'))
-        .map((value) => value.trim())
-        .where((value) => value.isNotEmpty)
-        .toList();
+    final tags = game.keywords.isNotEmpty
+        ? game.keywords.take(6).toList()
+        : game.categoryLine
+              .split(RegExp(r'[/／,，·]'))
+              .map((value) => value.trim())
+              .where((value) => value.isNotEmpty)
+              .toList();
     final summary = game.summary.trim().isEmpty ? '-' : game.summary;
 
     return Scaffold(
@@ -337,7 +340,9 @@ class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
                                   color: ContentCardStyle.ratingColor,
                                 ),
                                 Text(
-                                  game.score.trim().isEmpty ? '-' : game.score,
+                                  GameMetadataText.hasScore(game.score)
+                                      ? game.score
+                                      : copy.localized('暂无评分', 'Not rated'),
                                   style: TextStyle(
                                     fontSize: 24,
                                     fontWeight: FontWeight.w700,
@@ -346,7 +351,10 @@ class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
                                 ),
                               ],
                             ),
-                            if (_isRatingCountLabel(game.scoreCountLabel))
+                            if (GameMetadataText.showRatingCount(
+                              game.score,
+                              game.scoreCountLabel,
+                            ))
                               Align(
                                 alignment: Alignment.centerRight,
                                 child: Text(
@@ -359,20 +367,6 @@ class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
                                   ),
                                 ),
                               ),
-                            const SizedBox(height: 5),
-                            Text(
-                              game.categoryLine.trim().isEmpty
-                                  ? (game.releaseYear.isEmpty
-                                        ? '-'
-                                        : game.releaseYear)
-                                  : game.categoryLine,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: AppPalette.of(context).textSecondary,
-                              ),
-                            ),
                             const SizedBox(height: 14),
                             if (game.expansions.isNotEmpty)
                               GameExpansionDetails(game),
@@ -495,6 +489,12 @@ class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
                                   ),
                                 ],
                               ),
+                            ),
+                            const SizedBox(height: 16),
+                            GamePlayFacts(
+                              game: game,
+                              copy: copy,
+                              showCredits: true,
                             ),
                             const SizedBox(height: 16),
                             _relatedGames(game),
@@ -878,13 +878,6 @@ class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
         setState(() => _openingRulebook = false);
       }
     }
-  }
-
-  bool _isRatingCountLabel(String value) {
-    return RegExp(
-      r'^\d[\d,.]*(?:\s*(?:万|亿|[kKmM]))?\s*(?:人打分|人评分|评分人数|ratings?|votes?)$',
-      caseSensitive: false,
-    ).hasMatch(value.trim());
   }
 
   void _documentUnavailable(String title) {
