@@ -1,5 +1,6 @@
 """Smoke-test actual Web images against isolated fixtures, never the user's NAS."""
 import argparse
+import gzip
 import hashlib
 import http.client
 import json
@@ -101,6 +102,18 @@ def verify(web_image, ai_image, output, ai_input_digest=None, expected_version=N
                     check("isolation " + path, response.headers.get("Cross-Origin-Opener-Policy") == "same-origin" and response.headers.get("Cross-Origin-Embedder-Policy") == "require-corp")
                     if path.endswith(".wasm"):
                         check("WASM MIME", response.headers.get_content_type() == "application/wasm")
+            for path in ("/main.dart.js", "/powersync/sqlite3.wasm", "/canvaskit/canvaskit.wasm"):
+                with request(path, headers={"Accept-Encoding": "identity"}) as response:
+                    original = response.read()
+                    original_etag = response.headers.get("ETag")
+                    check("identity asset " + path, response.headers.get("Content-Encoding") is None)
+                with request(path, headers={"Accept-Encoding": "gzip"}) as response:
+                    compressed = response.read()
+                    check("gzip asset " + path, response.headers.get("Content-Encoding") == "gzip"
+                          and "accept-encoding" in response.headers.get("Vary", "").lower()
+                          and len(compressed) < len(original) and gzip.decompress(compressed) == original)
+                    check("gzip asset validator " + path,
+                          response.headers.get("ETag", "").removeprefix("W/") == original_etag)
             if expected_version is not None:
                 version, build = expected_version.split("+", 1)
                 with request("/version.json") as response:
@@ -146,8 +159,9 @@ def verify(web_image, ai_image, output, ai_input_digest=None, expected_version=N
             with request("/api/v1/apps/board_game_agent/pdf", method="HEAD") as response:
                 check("PDF HEAD", response.status == 200 and response.read() == b"")
             start = time.monotonic()
-            with request("/api/v1/apps/board_game_agent/stream") as response:
-                check("SSE is not buffered", response.readline() == b"data: first\n" and time.monotonic() - start < .8)
+            with request("/api/v1/apps/board_game_agent/stream", headers={"Accept-Encoding": "gzip"}) as response:
+                check("SSE is not buffered or compressed", response.headers.get("Content-Encoding") is None
+                      and response.readline() == b"data: first\n" and time.monotonic() - start < .8)
                 response.read()
             connection = http.client.HTTPConnection("127.0.0.1", int(port), timeout=5)
             try:

@@ -104,6 +104,8 @@ pwsh -NoProfile -File $entry docker -Project C:/Study/MyCode/MyProject/board-gam
 
 Nginx 使用构建时生成的 SHA-256 ETag 映射，支持强/弱 ETag、列表及通配符重验证；映射独立存放在站点目录之外。静态资源不使用统一时间戳推导的旧 ETag 或 If-Modified-Since 判断，避免同大小内容更新仍命中旧缓存。API 的 ETag、Range、SSE 和 WebSocket 转发保持原契约。构建步骤只复制 Flutter 编译所需输入，运行配置或资源分层脚本变化不应单独触发 Flutter 重编译。
 
+静态入口和文件使用 gzip，压缩不小于 1 KiB 的 HTML、JavaScript、CSS、JSON、Wasm、XML 和 SVG 等资源，并返回 `Vary: Accept-Encoding`。API 代理及内部资料文件路径继续按原协议传输。镜像冒烟检查同时请求 identity 和 gzip 资源，比较解压后的字节内容、传输大小和 ETag。
+
 镜像分层减少后续更新所需的压缩层下载量，不代表首次下载大小同比缩小。首次从旧的单一网页层切换，需要获取新的资源层；此后通常只需下载变化的组。删除本地缓存、更新图片/字体/引擎或更换架构时，下载量相应增加，不能承诺每个版本固定下载量。
 
 使用相同架构和压缩设置导出两次真实构建的 OCI 归档，再运行：
