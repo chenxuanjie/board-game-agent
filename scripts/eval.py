@@ -156,7 +156,7 @@ def summarize(rows, questions):
     return failed
 
 
-def judge(provider, case, answer, passages):
+def judge(provider, model, case, answer, passages):
     import httpx
 
     payload = build_judge_payload(case, answer, passages)
@@ -165,7 +165,7 @@ def judge(provider, case, answer, passages):
             provider.base_url + "/responses",
             headers={"Authorization": "Bearer " + provider.key},
             json={
-                "model": provider.model,
+                "model": model,
                 "store": False,
                 "stream": True,
                 "reasoning": {"effort": "low"},
@@ -198,6 +198,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--level", choices=["l1", "l2", "l3", "all"], required=True)
     parser.add_argument("--game")
+    parser.add_argument("--model", help="Explicit agent and judge model ID for live L3")
     parser.add_argument(
         "--summarize",
         nargs="+",
@@ -292,12 +293,14 @@ def main(argv=None):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from sqlalchemy.engine import make_url
-    from test_board_rule_l2 import _test_publication
+    from app_data_service.ai.provider import is_valid_model_id
     from wsl_port_relay import database_transport
 
     path = "/v1/apps/board_game_agent/ai/agent"
     provider = ProviderSettings.from_env()
-    assert provider.key
+    model = args.model
+    if not provider.configured or not model or not is_valid_model_id(model):
+        parser.error("Live L3 requires a configured provider and explicit --model")
 
     def evaluate(client, item):
         game, case = item
@@ -315,6 +318,7 @@ def main(argv=None):
                     ],
                     "options": {
                         "edition_id": game,
+                        "model": model,
                         "answer_mode": case.get("mode", "official_only"),
                         **case.get("context", {}),
                     },
@@ -428,7 +432,7 @@ def main(argv=None):
                 issues=issues,
                 edition_revision=state.get("publicationRevision"),
                 mode=case.get("mode", "official_only"),
-                model=provider.model,
+                model=model,
                 query=case["query"],
                 expected=case.get("expected_verdict", case.get("expected_resolution")),
                 missing_chunks=sorted(
@@ -452,6 +456,7 @@ def main(argv=None):
                 result.update(
                     judge(
                         provider,
+                        model,
                         case,
                         state["text"],
                         {
@@ -484,9 +489,10 @@ def main(argv=None):
         TemporaryDirectory(prefix="board-rag-live-") as directory,
     ):
         store = Path(directory)
-        plan = _test_publication(
-            plan_library(library, [args.game] if args.game else None)
-        )
+        # Preserve the actual publication policy, including reader-only FAQ items.
+        plan = plan_library(library, [args.game] if args.game else None)
+        if plan.errors:
+            raise ValueError("invalid L3 library")
         cases = [
             (game["id"], case)
             for game in plan.rows[catalog_models.editions.name]
