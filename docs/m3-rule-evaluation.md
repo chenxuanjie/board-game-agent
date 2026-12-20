@@ -50,3 +50,15 @@
 ## 复现和权限
 
 用后台开发环境设置既有资料库和编译器路径，执行 `python scripts/eval.py --level l1 --backend <后台工作树>`。支持单独选择 `l2`、`l3`、`all` 和 `--game`。L3 测试发布须显式传入 `--allow-test-corpus`。离线合并使用 `--level l3 --game <id> --summarize <首轮日志> <重试日志>`，不调用模型。本次全量复测逐题实答与判分依据留在后台被忽略的 `.local/full-l3-final.jsonl` 与 `.local/full-l3-final-retry.jsonl`，未写入仓库。
+
+## 不配置 API Key：Dot 规则回答复验
+
+这是独立的评测模式，不替代上文的 live L3。它使用本机隔离 PostgreSQL 和真实规则检索；由 Dot 作答及语义判分，代码按原 L3 门槛和引用字段汇总。不验证 App/AG-UI、会话持久化、断线恢复、外部模型或联网检索链路；不能把通过该模式写成正式 L3 通过。正式导入校验没有放宽，资料包未通过编译时应先修复，不要改来源或开放权限来凑分。
+
+所有命令用相同的 `--level l3 --backend <后端工作树> --game <ID>`，正常情况下 `BOARD_L2_LIBRARY` 指向已经用后端工具预编译的 v2 资料包。输出路径必须是未存在的文件，绝对路径最易使用。无须设置任何模型提供商或 `--model`。
+
+1. `--dot-questions <questions.json>` 只导出题目、已有对局上下文和题目摘要，不包含期望答案。需要测试“排除／仅询问／比较扩展”时，可让 Dot 先读它并输出 `{"questions_digest":"…","cases":[{"game":"7-wonders-duel","id":"…","options":{"intent":"inquiry","query_expansion_ids":["pantheon"]}}]}`。规划是可选的，不自动从答题断言注入意图。
+2. `--allow-test-corpus --dot-export <evidence.json> [--dot-plan <plan.json>]` 按保留的权限加载隔离资料，导出真实检索证据、引用候选、资料摘要、隔离库发布版本和证据摘要，不联网调用模型。
+3. 将证据包交给回答者，收回 `{"evidence_digest":"…","cases":[{"game":"…","id":"…","answer":"…","status":"resolved","citations":["E01"]}]}`。每题必须有一条，引用须为该题实际返回的 evidenceId。拒答请用 `incompatible`、`clarify` 或 `insufficient`，不要伪造证据。
+4. `--dot-judgment-input <evidence.json> <answers.json> <judge-input.json>` 将答案和语义断言交给判卷者，最好与回答者独立。判卷仅按语义给 pass/fail/review 和简短理由，证据由脚本校验。判卷输出格式：`{"evidence_digest":"…","answers_digest":"…","cases":[{"game":"…","id":"…","result":"pass","reason":"…"}]}`，只包含判卷包中的题。
+5. `--dot-grade <evidence.json> <answers.json> <judgment.json>` 输出带 `dot_only` 标签的逐题 JSONL 和真实评分汇总。缺题、重复题、陌生引用 ID 和摘要不匹配都会拒绝。摘要用于绑定同次评测文件，不是签名；证据包应由本地脚本生成，不手工改写。原来的 `--model` 真模型评测路径不变；不要用 `--summarize` 将 Dot JSONL 混入正式 L3 报告。

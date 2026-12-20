@@ -211,6 +211,19 @@ def main(argv=None):
     parser.add_argument("--workers", type=int, choices=range(1, 5), default=2)
     parser.add_argument("--backend", type=Path, required=True)
     parser.add_argument("--allow-test-corpus", action="store_true")
+    dot = parser.add_mutually_exclusive_group()
+    dot.add_argument("--dot-questions", type=Path, metavar="OUT")
+    dot.add_argument("--dot-export", type=Path, metavar="OUT")
+    dot.add_argument(
+        "--dot-judgment-input",
+        nargs=3,
+        type=Path,
+        metavar=("EVIDENCE", "ANSWERS", "OUT"),
+    )
+    dot.add_argument(
+        "--dot-grade", nargs=3, type=Path, metavar=("EVIDENCE", "ANSWERS", "JUDGMENT")
+    )
+    parser.add_argument("--dot-plan", type=Path, metavar="PLAN")
     args = parser.parse_args(argv)
     retry_ids = None
     if args.retry:
@@ -223,10 +236,114 @@ def main(argv=None):
         if not retry_ids:
             parser.error("No execution failures in retry input")
     report_paths = [p.resolve() for p in args.summarize or []]
+    if any(
+        (args.dot_questions, args.dot_export, args.dot_judgment_input, args.dot_grade)
+    ):
+        for name in ("dot_questions", "dot_export", "dot_plan"):
+            if path := getattr(args, name):
+                setattr(args, name, path.resolve())
+        for name in ("dot_judgment_input", "dot_grade"):
+            if paths := getattr(args, name):
+                setattr(args, name, [path.resolve() for path in paths])
     root = args.backend.resolve()
     os.chdir(root)
     sys.path[:0] = [str(root / folder) for folder in ("src", "tests", "tools")]
     library = os.environ["BOARD_L2_LIBRARY"]
+    dot_enabled = any(
+        (
+            args.dot_questions,
+            args.dot_export,
+            args.dot_judgment_input,
+            args.dot_grade,
+        )
+    )
+    if args.dot_plan and not args.dot_export:
+        parser.error("--dot-plan requires --dot-export")
+    if dot_enabled:
+        if args.level != "l3" or args.model or args.retry or args.summarize:
+            parser.error(
+                "Dot evaluation requires --level l3 without --model/--retry/--summarize"
+            )
+        from eval_dot import (
+            PROFILE,
+            bound_answers,
+            bound_packet,
+            collect,
+            grade,
+            judgment_input,
+            plans,
+            question_packet,
+            questions,
+            read,
+            write,
+        )
+
+        try:
+            base = Path(library)
+            cases = questions(base, args.game)
+            if args.dot_questions:
+                write(args.dot_questions, question_packet(cases))
+            elif args.dot_export:
+                if not args.allow_test_corpus:
+                    parser.error("Dot export requires --allow-test-corpus")
+                write(
+                    args.dot_export, collect(base, cases, plans(args.dot_plan, cases))
+                )
+            else:
+                evidence_path, answers_path, third = (
+                    args.dot_judgment_input or args.dot_grade
+                )
+                fingerprint, evidence = bound_packet(evidence_path, cases)
+                answers_digest, answers = bound_answers(
+                    answers_path, fingerprint, evidence
+                )
+                if args.dot_judgment_input:
+                    write(
+                        third,
+                        judgment_input(
+                            cases,
+                            evidence,
+                            answers,
+                            fingerprint,
+                            answers_digest,
+                            build_judge_payload,
+                        ),
+                    )
+                else:
+                    rows = grade(
+                        cases,
+                        evidence,
+                        answers,
+                        read(third),
+                        fingerprint,
+                        answers_digest,
+                    )
+                    print(
+                        json.dumps(
+                            {
+                                "profile": PROFILE,
+                                "live_l3": False,
+                                "evidence_digest": fingerprint,
+                                "answers_digest": answers_digest,
+                                "not_exercised": [
+                                    "AG-UI",
+                                    "model_provider",
+                                    "checkpoint_recovery",
+                                    "session_state_persistence",
+                                    "web_search",
+                                ],
+                            }
+                        )
+                    )
+                    for row in rows:
+                        print(json.dumps(row))
+                    questions_for_summary = [
+                        (key[0], case) for key, case in cases.items()
+                    ]
+                    sys.exit(int(summarize(rows, questions_for_summary)))
+        except (KeyError, TypeError, ValueError, OSError) as error:
+            parser.error(str(error))
+        return
     if args.level in ("l1", "all"):
         subprocess.run(
             [
@@ -266,6 +383,10 @@ def main(argv=None):
         ]
         if not questions:
             parser.error("No cases found")
+        if any(row.get("profile") == "dot_only" for row in reports):
+            parser.error(
+                "Use --dot-grade for Dot evidence reports; do not merge them into live L3"
+            )
         sys.exit(int(summarize(reports, questions)))
 
     if not args.allow_test_corpus:
@@ -274,7 +395,7 @@ def main(argv=None):
     from contextlib import contextmanager
     from tempfile import TemporaryDirectory
 
-    from app_data_service.ai.provider import ProviderSettings
+    from app_data_service.ai.provider import ProviderSettings, is_valid_model_id
     from app_data_service.cli import local_config
     from app_data_service.dependencies import (
         RequestScope,
@@ -293,7 +414,6 @@ def main(argv=None):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from sqlalchemy.engine import make_url
-    from app_data_service.ai.provider import is_valid_model_id
     from wsl_port_relay import database_transport
 
     path = "/v1/apps/board_game_agent/ai/agent"
