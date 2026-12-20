@@ -11,6 +11,7 @@ import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../features/assistant/models/rule_citation.dart';
 import '../../../features/assistant/models/rule_document_title.dart';
+import 'assistant_reference.dart';
 import 'rule_source_location.dart';
 
 bool isWebRuleCitation(RuleCitation citation) =>
@@ -55,6 +56,7 @@ class CitationReferenceCard extends StatefulWidget {
     this.selected = false,
     this.pulseRequest = 0,
     this.disambiguateEdition = false,
+    this.mergedPages,
     this.onOpenDocument,
     this.openDocumentLabel,
     this.onOpenUrl,
@@ -69,6 +71,7 @@ class CitationReferenceCard extends StatefulWidget {
   final bool selected;
   final int pulseRequest;
   final bool disambiguateEdition;
+  final String? mergedPages;
   final VoidCallback? onOpenDocument;
   final String? openDocumentLabel;
   final ValueChanged<Uri>? onOpenUrl;
@@ -129,14 +132,18 @@ class _CitationReferenceCardState extends State<CitationReferenceCard>
     final Uri? publicUri = AssistantCitationLink.parse(
       citation.permalink ?? citation.url,
     );
-    final String? meta = formatRuleSourceLocation(
+    final String? individualMeta = formatRuleSourceLocation(
       citation,
       copy,
       title: widget.title,
       compact: true,
       disambiguateEdition: widget.disambiguateEdition,
-      includePage: true,
+      includePage: widget.mergedPages == null,
+      includePassageLocation: widget.mergedPages == null,
     );
+    final String? meta = widget.mergedPages == null
+        ? individualMeta
+        : [?individualMeta, widget.mergedPages!].join(' · ');
     final bool hasPassage =
         citation.hasExcerpt || (citation.quote?.trim().isNotEmpty ?? false);
     final String openLabel =
@@ -521,10 +528,11 @@ class _CitationReferencesSheetBodyState
   Widget build(BuildContext context) {
     final AppPalette palette = widget.palette;
     final AppCopy copy = widget.copy;
-    final List<({int index, RuleCitation citation})> references =
-        widget.references;
+    final groups = groupAssistantReferenceEntries(widget.references);
     final Set<int> disambiguate = disambiguatedCitationIndices(
-      references.map((entry) => entry.citation).toList(growable: false),
+      groups
+          .map((group) => group.entryFor(widget.initialIndex).citation)
+          .toList(growable: false),
     );
     return DraggableScrollableSheet(
       expand: false,
@@ -575,17 +583,22 @@ class _CitationReferencesSheetBodyState
                 controller: scrollController,
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
                 children: <Widget>[
-                  for (int i = 0; i < references.length; i++)
+                  for (int i = 0; i < groups.length; i++)
                     Builder(
                       builder: (BuildContext _) {
-                        final entry = references[i];
-                        final bool isTarget =
-                            widget.initialIndex == entry.index;
+                        final group = groups[i];
+                        final entry = group.entryFor(widget.initialIndex);
+                        final bool isTarget = group.containsIndex(
+                          widget.initialIndex,
+                        );
                         return CitationReferenceCard(
                           key: isTarget ? _targetKey : null,
                           cardKey: ValueKey('sheet-rule-source-${entry.index}'),
                           citation: entry.citation,
-                          title: widget.resolveTitle(entry.citation),
+                          title:
+                              group.title(copy) ??
+                              widget.resolveTitle(entry.citation),
+                          mergedPages: group.pageLabel(copy),
                           palette: palette,
                           copy: copy,
                           selected: isTarget,

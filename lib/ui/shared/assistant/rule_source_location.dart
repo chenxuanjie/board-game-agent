@@ -182,6 +182,7 @@ String? formatRuleSourceLocation(
   bool compact = false,
   bool disambiguateEdition = false,
   bool includePage = true,
+  bool includePassageLocation = true,
 }) {
   final int? page = citation.page;
   final int? first = citation.lineStart;
@@ -245,11 +246,14 @@ String? formatRuleSourceLocation(
       date.split('T').first,
     if (includePage && page != null)
       copy.localized('第 $pages 页', 'Page $pages'),
-    if (first != null)
+    if (includePassageLocation && first != null)
       last == null || last == first
           ? copy.localized('第 $first 行', 'Line $first')
           : copy.localized('第 $first–$last 行', 'Lines $first–$last'),
-    if (cleanedSection != null && cleanedSection.isNotEmpty) cleanedSection,
+    if (includePassageLocation &&
+        cleanedSection != null &&
+        cleanedSection.isNotEmpty)
+      cleanedSection,
   ];
   return parts.isEmpty ? null : parts.join(' · ');
 }

@@ -435,7 +435,7 @@ void main() {
   );
 
   testWidgets(
-    'Bug 13 citation cards preserve all 3 distinct sources, deduplicate title/edition, and keep 未标印次',
+    'citation cards merge repeated PDF pages but preserve other sources and 未标印次',
     (WidgetTester tester) async {
       final List<int> tappedIndices = <int>[];
       final List<RuleCitation> citations = <RuleCitation>[
@@ -505,16 +505,17 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // All 3 citations remain distinct (same page, different sections NOT merged).
-      expect(find.text('Exploding Kittens 英文官方规则书'), findsNWidgets(2));
+      // Same PDF and page are represented by one card; the community source
+      // remains independent, and both raw rule citations remain unchanged.
+      expect(find.text('Exploding Kittens 英文官方规则书'), findsOneWidget);
+      expect(find.textContaining('第 2 页'), findsOneWidget);
       expect(find.text('BGG 攻击牌叠加讨论'), findsOneWidget);
-      expect(find.textContaining('攻击牌（Attack）'), findsOneWidget);
-      expect(find.textContaining('跳过牌（Skip）'), findsOneWidget);
+      expect(citations[1].section, contains('跳过牌（Skip）'));
       // Unknown edition scope MUST keep 未标印次.
       expect(find.textContaining('未标印次'), findsOneWidget);
       // Compact card omits verbose print code when not colliding, and strips duplicate edition prefix.
       expect(find.textContaining('EK-2023-24-r4'), findsNothing);
-      expect(find.textContaining('2019 英文原版'), findsNWidgets(2));
+      expect(find.textContaining('2019 英文原版'), findsOneWidget);
 
       // Detail view preserves full printing code.
       final String? detailLocation = formatRuleSourceLocation(
@@ -528,11 +529,11 @@ void main() {
       // Section prefix edition was stripped rather than repeated twice.
       expect('EK-2023-24-r4'.allMatches(detailLocation!).length, 1);
 
-      // Tapping each card triggers its exact original citation index (0, 1, 2).
-      await tester.tap(find.textContaining('攻击牌（Attack）'));
-      await tester.tap(find.textContaining('跳过牌（Skip）'));
+      // The merged card opens its representative original; the unrelated
+      // community citation retains its real index rather than the row index.
+      await tester.tap(find.text('Exploding Kittens 英文官方规则书'));
       await tester.tap(find.text('BGG 攻击牌叠加讨论'));
-      expect(tappedIndices, <int>[0, 1, 2]);
+      expect(tappedIndices, <int>[0, 2]);
 
       // Colliding shortened editions automatically disambiguate print codes.
       final Set<int> disambiguate =

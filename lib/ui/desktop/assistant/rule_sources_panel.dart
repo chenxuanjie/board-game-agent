@@ -150,9 +150,8 @@ class _DesktopRuleSourcesPanelState
               .toList();
     final citations = widget.message?.citations ?? const <RuleCitation>[];
     final evidence = widget.message?.evidence;
-    final references = assistantReferenceEntries(
-      citations,
-      evidence ?? const [],
+    final references = groupAssistantReferenceEntries(
+      assistantReferenceEntries(citations, evidence ?? const []),
     );
 
     return AssistantReferenceFrame(
@@ -242,7 +241,10 @@ class _DesktopRuleSourcesPanelState
                       builder: (BuildContext context) {
                         final disambiguate = disambiguatedCitationIndices(
                           references
-                              .map((entry) => entry.citation)
+                              .map(
+                                (group) =>
+                                    group.entryFor(widget.sourceIndex).citation,
+                              )
                               .toList(growable: false),
                         );
                         return Column(
@@ -251,8 +253,7 @@ class _DesktopRuleSourcesPanelState
                             for (int i = 0; i < references.length; i++)
                               _citationCard(
                                 context,
-                                references[i].citation,
-                                references[i].index,
+                                references[i],
                                 resources,
                                 disambiguateEdition: disambiguate.contains(i),
                               ),
@@ -311,25 +312,29 @@ class _DesktopRuleSourcesPanelState
 
   Widget _citationCard(
     BuildContext context,
-    RuleCitation citation,
-    int index,
+    AssistantReferenceGroup group,
     List<DesktopLibraryResource> resources, {
     required bool disambiguateEdition,
   }) {
     final copy = ref.read(appSettingsProvider.notifier).copy;
     final palette = AppPalette.of(context);
+    final entry = group.entryFor(widget.sourceIndex);
+    final citation = entry.citation;
+    final index = entry.index;
     final rawPath = citation.path?.trim().replaceAll('\\', '/');
     final resource = findAssistantReferenceResource(
       resources,
       path: rawPath,
       sourceId: citation.resourceId ?? citation.sourceId,
     );
-    final title = resolveRuleCitationTitle(
-      citation,
-      copy,
-      fallbackPath: rawPath ?? resource?.remotePath,
-      resourceTitle: resource?.title,
-    );
+    final title =
+        group.title(copy) ??
+        resolveRuleCitationTitle(
+          citation,
+          copy,
+          fallbackPath: rawPath ?? resource?.remotePath,
+          resourceTitle: resource?.title,
+        );
     final selected = widget.sourceIndex == index;
     final VoidCallback? onOpenDocument;
     if (citation.isStructuredFaqCitation ||
@@ -346,6 +351,7 @@ class _DesktopRuleSourcesPanelState
       cardKey: ValueKey('desktop-rule-source-$index'),
       citation: citation,
       title: title,
+      mergedPages: group.pageLabel(copy),
       palette: palette,
       copy: copy,
       selected: selected,

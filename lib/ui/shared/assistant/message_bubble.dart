@@ -101,9 +101,8 @@ class MessageBubble extends StatelessWidget {
         !message.isStreaming && (!hideProvenance || message.evidence.isNotEmpty)
         ? message.evidence
         : const <EvidenceChunk>[];
-    final referenceCount = assistantReferenceEntries(
-      visibleCitations,
-      visibleEvidence,
+    final referenceCount = groupAssistantReferenceEntries(
+      assistantReferenceEntries(visibleCitations, visibleEvidence),
     ).length;
     final String? interruptedStatusLabel = _interruptedStatusLabel(displayText);
     final bool inlineSourceInActions =
@@ -409,8 +408,11 @@ class _CitationList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final groups = groupAssistantReferenceEntries(citations);
     final Set<int> disambiguate = disambiguatedCitationIndices(
-      citations.map((entry) => entry.citation).toList(growable: false),
+      groups
+          .map((group) => group.entryFor(null).citation)
+          .toList(growable: false),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -424,18 +426,20 @@ class _CitationList extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        for (int i = 0; i < citations.length; i++)
+        for (int i = 0; i < groups.length; i++)
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
             child: _CitationItem(
-              citation: citations[i].citation,
+              citation: groups[i].entryFor(null).citation,
+              mergedPages: groups[i].pageLabel(copy),
+              documentTitle: groups[i].title(copy),
               palette: palette,
               copy: copy,
               disambiguateEdition: disambiguate.contains(i),
               desktopLayout: desktopLayout,
               onTap: onCitationTap == null
                   ? null
-                  : () => onCitationTap!(citations[i].index),
+                  : () => onCitationTap!(groups[i].entryFor(null).index),
             ),
           ),
       ],
@@ -446,6 +450,8 @@ class _CitationList extends StatelessWidget {
 class _CitationItem extends StatelessWidget {
   const _CitationItem({
     required this.citation,
+    this.mergedPages,
+    this.documentTitle,
     required this.palette,
     required this.copy,
     this.disambiguateEdition = false,
@@ -454,6 +460,8 @@ class _CitationItem extends StatelessWidget {
   });
 
   final RuleCitation citation;
+  final String? mergedPages;
+  final String? documentTitle;
   final VoidCallback? onTap;
   final AppPalette palette;
   final AppCopy copy;
@@ -471,13 +479,15 @@ class _CitationItem extends StatelessWidget {
     final VoidCallback? effectiveTap = unavailable ? null : onTap;
     final path = citation.path ?? citation.sourceId;
     final rawName = path.replaceAll('\\', '/').split('/').last;
-    final title = isWeb
-        ? citation.title ?? copy.localized('联网网页', 'Web page')
-        : ruleDocumentTitle(
-            path,
-            title: citation.title,
-            language: copy.language,
-          );
+    final title =
+        documentTitle ??
+        (isWeb
+            ? citation.title ?? copy.localized('联网网页', 'Web page')
+            : ruleDocumentTitle(
+                path,
+                title: citation.title,
+                language: copy.language,
+              ));
     final quote = citation.quote?.trim().replaceAll(RegExp(r'\s+'), ' ');
     final bool hasStructuredRuleMetadata =
         citation.evidenceId != null ||
@@ -487,7 +497,7 @@ class _CitationItem extends StatelessWidget {
         citation.rulesetLabel != null ||
         citation.author != null ||
         (citation.section?.trim().isNotEmpty ?? false);
-    final detail = isWeb && !hasStructuredRuleMetadata
+    final baseDetail = isWeb && !hasStructuredRuleMetadata
         ? shared.AssistantCitationLink.parse(
             citation.permalink ?? citation.url,
           )?.host
@@ -497,10 +507,15 @@ class _CitationItem extends StatelessWidget {
                 title: title,
                 compact: true,
                 disambiguateEdition: disambiguateEdition,
+                includePage: mergedPages == null,
+                includePassageLocation: mergedPages == null,
               ) ??
-              (quote == null
+              (quote == null || mergedPages != null
                   ? null
                   : String.fromCharCodes(quote.runes.take(60)));
+    final detail = mergedPages == null
+        ? baseDetail
+        : [?baseDetail, mergedPages!].join(' · ');
     final String? displayDetail =
         detail != null &&
             detail.trim().isNotEmpty &&
