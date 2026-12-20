@@ -103,7 +103,7 @@ class StructuredFaqSource {
     if (raw is! Map) return null;
     if (!_fields(
           raw,
-          'source_id title permalink authority author_role retrieved_at author posted_at post_id question_url',
+          'source_id title permalink authority author_role retrieved_at author posted_at post_id question_url page_start page_end',
         ) ||
         !_id(raw['source_id']) ||
         !_date(raw['retrieved_at']) ||
@@ -117,6 +117,18 @@ class StructuredFaqSource {
     final String authority = raw['authority'] as String;
     if (sourceId == null || title == null || permalink == null) {
       return null;
+    }
+    if (raw.containsKey('page_start') || raw.containsKey('page_end')) {
+      final start = raw['page_start'];
+      final end = raw['page_end'];
+      if (authority != 'official' ||
+          start is! int ||
+          end is! int ||
+          start < 1 ||
+          end < start ||
+          permalink.fragment != 'page=$start') {
+        return null;
+      }
     }
     final post = _optionalString(raw['post_id']);
     final question = parseSafeHttpsUri(_optionalString(raw['question_url']));
@@ -216,11 +228,15 @@ class StructuredFaqItem {
         _ => zh ? '规则 FAQ' : 'Rule FAQ',
       };
 
-  static StructuredFaqItem? tryFromMap(Object? raw, String game) {
+  static StructuredFaqItem? tryFromMap(
+    Object? raw,
+    String game, {
+    String? expansionId,
+  }) {
     if (raw is! Map) return null;
     if (!_fields(
           raw,
-          'id order question body_markdown authority author_role content_origin content_processing disputed ruleset_ids ruleset_labels sources images',
+          'id order question body_markdown authority author_role content_origin content_processing disputed ruleset_ids ruleset_labels sources images expansion_id requires_expansion_ids',
         ) ||
         !_id(raw['id']) ||
         raw['disputed'] is! bool ||
@@ -231,6 +247,16 @@ class StructuredFaqItem {
           'ai_summary',
           'ai_synthesis',
         ].contains(raw['content_processing'])) {
+      return null;
+    }
+    final requiredIds = raw['requires_expansion_ids'];
+    if (raw['expansion_id'] != expansionId ||
+        (expansionId == null
+            ? requiredIds != null
+            : requiredIds is! List ||
+                  !requiredIds.every(_id) ||
+                  !requiredIds.contains(expansionId) ||
+                  requiredIds.toSet().length != requiredIds.length)) {
       return null;
     }
     final String? id = _requiredString(raw['id']);
@@ -498,10 +524,17 @@ class StructuredFaqDocument {
     if (decoded is! Map ||
         !_fields(
           decoded,
-          'schema_version game_id game_slug game_title language item_count items',
+          'schema_version game_id game_slug game_title language item_count items expansion_id expansion_title',
         ) ||
         !_id(decoded['game_id']) ||
         decoded['language'] != 'zh-Hans') {
+      return null;
+    }
+    final expansion = decoded['expansion_id'];
+    final expansionTitle = _requiredString(decoded['expansion_title']);
+    if (expansion != null
+        ? !_id(expansion) || expansionTitle == null
+        : decoded.containsKey('expansion_title')) {
       return null;
     }
     final Object? schemaRaw = decoded['schema_version'];
@@ -531,6 +564,7 @@ class StructuredFaqDocument {
       final StructuredFaqItem? parsed = StructuredFaqItem.tryFromMap(
         entry,
         gameId,
+        expansionId: expansion as String?,
       );
       if (parsed == null ||
           parsed.order != items.length + 1 ||
@@ -551,7 +585,7 @@ class StructuredFaqDocument {
       schemaVersion: schemaRaw,
       gameId: gameId,
       gameSlug: gameSlug,
-      gameTitle: gameTitle,
+      gameTitle: expansionTitle ?? gameTitle,
       gameSubtitle: _optionalString(decoded['game_subtitle']),
       language: language,
       itemCount: countRaw,

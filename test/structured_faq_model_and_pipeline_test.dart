@@ -49,6 +49,25 @@ void main() {
       expect(reader.items.single.badges(true), isEmpty);
       expect(reader.items.single.contentOrigin, 'local_translation');
     });
+    test('expansion FAQ validates scope and PDF source pages', () {
+      final data = jsonDecode(_readFixture('p2-reader.json')) as Map;
+      data['expansion_id'] = 'addon';
+      data['expansion_title'] = '扩展';
+      final item = data['items'][0] as Map;
+      item['expansion_id'] = 'addon';
+      item['requires_expansion_ids'] = ['addon'];
+      final source = item['sources'][0] as Map;
+      source['permalink'] = 'https://example.org/rules.pdf#page=16';
+      source['page_start'] = source['page_end'] = 16;
+      StructuredFaqDocument? parse() =>
+          StructuredFaqDocument.tryParseJson(jsonEncode(data));
+      expect(parse()?.gameTitle, '扩展');
+      source['page_end'] = 15;
+      expect(parse(), isNull);
+      source['page_end'] = 16;
+      item['expansion_id'] = 'other';
+      expect(parse(), isNull);
+    });
     test('parses exploding-kittens v2 fixture accurately', () {
       final StructuredFaqDocument? doc = StructuredFaqDocument.tryParseJson(
         _readFixture('exploding-kittens.v2.json'),
