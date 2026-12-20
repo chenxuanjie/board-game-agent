@@ -119,3 +119,7 @@ python scripts/compare-image-layers.py previous.oci.tar updated.oci.tar --output
 GHCR 包需要目标 NAS 有读取权限。首次发布后核对包可见性；若保持私有，先在 NAS 配置有读取权限的 GHCR 登录。更新原 Web 项目并保留自己的项目名，不删除旧资料或数据库卷。旧 Python 账号容器不属于新 Compose，确认新链路后才按用户授权清理遗留容器。
 
 本机默认预览使用 `http://127.0.0.1:8083`；`8084` 留给本机 HTTPS。NAS 反代和证书由部署者配置，源码或 CI 成功不代表 NAS 已部署。
+
+## 停止与更新
+
+Web 用 SIGQUIT 让 Nginx worker 最多等待 45 秒，AI 用 SIGTERM 并让 Uvicorn 等待请求最多 45 秒。Compose 为每个服务保留 60 秒。首次替换旧容器时显式指定 60 秒停止超时，避免旧的 10 秒默认值。仅保存配置不会更新现有容器。替换后核对容器停止参数、健康接口和 Docker 事件。

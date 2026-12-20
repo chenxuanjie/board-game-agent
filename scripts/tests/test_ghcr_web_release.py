@@ -175,6 +175,13 @@ class GhcrWebTests(unittest.TestCase):
         services = document["services"]
         self.assertEqual(set(services), {"board-game-agent", "web-ai"})
         self.assertNotIn("ports", services["web-ai"])
+        for service in services.values():
+            self.assertEqual(service["stop_grace_period"], "60s")
+        self.assertEqual(services["board-game-agent"]["stop_signal"], "SIGQUIT")
+        self.assertEqual(services["web-ai"]["stop_signal"], "SIGTERM")
+        self.assertEqual(services["web-ai"]["environment"]["UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN"], "45")
+        main = (ROOT / "packaging/docker/nginx-main.conf").read_text()
+        self.assertIn("worker_shutdown_timeout 45s;", main)
         self.assertEqual(services["board-game-agent"]["environment"]["APP_SERVICE_UPSTREAM"],
                          "http://192.168.1.55:18280")
         nginx = (ROOT / "packaging/docker/nginx.conf").read_text()

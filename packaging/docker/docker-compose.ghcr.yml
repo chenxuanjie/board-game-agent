@@ -10,6 +10,8 @@ services:
     platform: linux/amd64
     pull_policy: always
     restart: unless-stopped
+    stop_signal: SIGQUIT
+    stop_grace_period: 60s
     read_only: true
     cap_drop: &id001
     - ALL
@@ -34,12 +36,15 @@ services:
     platform: linux/amd64
     pull_policy: always
     restart: unless-stopped
+    stop_signal: SIGTERM
+    stop_grace_period: 60s
     read_only: true
     cap_drop: *id001
     security_opt: *id002
     logging: *id003
     image: ghcr.io/chenxuanjie/board-game-agent-web-ai:nas
     environment:
+      UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN: "45"
       WEB_PUBLIC_ORIGIN: https://cznas.pp.ua:8084
       AI_ALLOWED_ORIGINS: https://api.openai.com,https://api.deepseek.com,https://www.loomex.lol,https://loomex.lol
     tmpfs:
