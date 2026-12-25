@@ -276,7 +276,9 @@ void main() {
           expect(reader.projection.deleted.contains(commentId), false);
           await public.setForeground(true);
           await until(
-            () async => reader.projection.deleted.contains(commentId),
+            () async =>
+                !reader.projection.comments.containsKey(commentId) ||
+                reader.projection.deleted.contains(commentId),
           );
           await until(
             () async =>

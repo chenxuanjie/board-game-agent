@@ -47,6 +47,10 @@ dependencies:
   webdav_settings:
     path: ../apps/app-foundation/packages/webdav_settings
   window_manager: ^0.5.2
+  emoji_picker_flutter: ^4.5.4
+  easy_image_viewer: ^1.5.1
+  readmore: ^3.0.0
+  image_picker: ^1.2.4
 
 dependency_overrides:
   # Reuse the app-foundation Windows SAPI implementation.

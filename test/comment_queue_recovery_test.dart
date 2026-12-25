@@ -18,6 +18,66 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test(
+    'manual retry requires the matching durable draft and rolls back on storage failure',
+    () async {
+      final store = FailingPreferencesStore()..install();
+      final fixture = QueueFixture();
+      final service = fixture.service();
+      await service.publish(
+        game: 'cabo',
+        text: '保留',
+        operationId: parentId,
+        optimisticRow: false,
+      );
+      await service.saveDraft('cabo', null, {'id': childId, 'text': '另外的草稿'});
+      await service.deferPublish(parentId, 'cabo', null);
+      expect(service.pendingIds, {parentId});
+      expect((await service.readDraft('cabo', null))!['id'], childId);
+      final draft = {
+        'id': parentId,
+        'text': '保留',
+        'attempted': true,
+        'media': [],
+      };
+      store.reject = (key) => key.contains('.draft.');
+      await expectLater(
+        service.saveDraft('cabo', null, draft),
+        throwsStateError,
+      );
+      await service.deferPublish(parentId, 'cabo', null);
+      expect(service.pendingIds, {parentId});
+      store.reject = (_) => false;
+      await service.drain();
+      store.reject = (key) => key.endsWith('.alice');
+      await expectLater(
+        service.deferPublish(parentId, 'cabo', null),
+        throwsStateError,
+      );
+      expect(service.pendingIds, {parentId});
+      store.reject = (_) => false;
+      await service.deferPublish(parentId, 'cabo', null);
+      expect(service.pending, isFalse);
+      await (await SharedPreferences.getInstance()).reload();
+      expect(await service.readDraft('cabo', null), draft);
+    },
+  );
+
+  test('late acknowledgement leaves a different draft untouched', () async {
+    final fixture = QueueFixture();
+    final service = fixture.service();
+    await service.publish(
+      game: 'cabo',
+      text: '已发送',
+      operationId: parentId,
+      optimisticRow: false,
+    );
+    await service.saveDraft('cabo', null, {'id': childId, 'text': '新草稿'});
+    await service.synchronize();
+    expect(service.pending, isFalse);
+    expect((await service.readDraft('cabo', null))!['text'], '新草稿');
+  });
+
+  test(
     'permanent parent rejection persists and independent comments proceed across restart',
     () async {
       final fixture = QueueFixture();

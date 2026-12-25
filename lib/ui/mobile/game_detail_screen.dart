@@ -505,23 +505,26 @@ class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
                             const SizedBox(height: 16),
                             _relatedGames(game),
                             const SizedBox(height: 16),
-                            Container(
+                            Padding(
                               key: const ValueKey(
                                 'mobile-game-comments-section',
                               ),
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(16),
-                              decoration: BoxDecoration(
-                                color: AppPalette.of(context).surface,
-                                borderRadius: BorderRadius.circular(
-                                  UiTokens.groupRadius,
-                                ),
-                              ),
-                              child: GameCommentsPanel(
-                                key: ValueKey('comments-${game.slug}'),
-                                gameSlug: game.slug,
-                                gameTitle: game.title,
-                                preview: true,
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Divider(
+                                    height: 24,
+                                    color: AppPalette.of(
+                                      context,
+                                    ).outline.withValues(alpha: 0.32),
+                                  ),
+                                  GameCommentsPanel(
+                                    key: ValueKey('comments-${game.slug}'),
+                                    gameSlug: game.slug,
+                                    gameTitle: game.title,
+                                  ),
+                                ],
                               ),
                             ),
                           ],
