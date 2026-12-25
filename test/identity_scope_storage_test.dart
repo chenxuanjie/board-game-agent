@@ -24,6 +24,7 @@ import 'package:board_game_agent/features/games/models/recent_game_record.dart';
 import 'package:board_game_agent/features/games/services/game_vote_service.dart';
 import 'package:board_game_agent/features/games/services/remote_game_vote_store.dart';
 import 'package:board_game_agent/features/identity/services/board_personal_store.dart';
+import 'package:board_game_agent/features/community/state/comment_inbox.dart';
 import 'package:board_game_agent/features/library/models/asset_source_config.dart';
 import 'package:board_game_agent/features/library/services/remote_asset_service.dart';
 import 'package:board_game_agent/features/settings/services/preferences_service.dart';
@@ -946,6 +947,50 @@ void main() {
       await send;
       expect(ai.calls, 1);
       await app.prepareForAppUpdate();
+    },
+  );
+
+  test(
+    'PowerSync inbox tracks reads and is detached when the account changes',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('board-inbox-');
+      final db = PowerSyncDatabase(
+        schema: boardPersonalSchema,
+        path: '${directory.path}/inbox.sqlite',
+      );
+      await db.initialize();
+      final store = BoardPersonalStore(database: db, datasetId: 'inbox-user');
+      addTearDown(() async {
+        await store.close();
+        await directory.delete(recursive: true);
+      });
+      final app = await _app();
+      await app.workspaceTransition.switchIdentityScope(
+        'inbox-user',
+        personalStore: store,
+      );
+      final received = Completer<void>(), read = Completer<void>();
+      final watch = app.listen(commentInboxProvider, (_, snapshot) {
+        final rows = snapshot.value;
+        if (rows == null || rows.isEmpty) return;
+        if (rows.single.unread && !received.isCompleted) received.complete();
+        if (!rows.single.unread && !read.isCompleted) read.complete();
+      });
+      addTearDown(watch.close);
+      await db.execute(
+        '''INSERT INTO community_notifications
+      (id,comment_id,game_slug,kind,actor_name,excerpt,created_at)
+      VALUES ('n','comment','cabo','mention','小明','你好','2026-12-25T01:00:00Z')''',
+      );
+      await received.future.timeout(const Duration(seconds: 5));
+      expect(app.read(unreadCommentCountProvider), 1);
+      await db.execute(
+        "UPDATE community_notifications SET read_at='2026-12-25T02:00:00Z' WHERE id='n'",
+      );
+      await read.future.timeout(const Duration(seconds: 5));
+      expect(app.read(unreadCommentCountProvider), 0);
+      await app.workspaceTransition.switchIdentityScope('other');
+      expect(app.read(commentInboxProvider).value, isEmpty);
     },
   );
 

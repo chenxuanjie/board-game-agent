@@ -1,3 +1,4 @@
+import '../../features/activities/state/activities_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -818,6 +819,7 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
   }
 
   Widget _services(AppCopy copy) {
+    final count = ref.watch(unreadActivityCountProvider);
     final entries = <(IconData, String, String, VoidCallback)>[
       (
         Icons.notifications_rounded,
@@ -864,10 +866,14 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
                 ),
                 child: Row(
                   children: [
-                    Icon(
-                      entries[index].$1,
-                      size: 22,
-                      color: AppPalette.of(context).primary,
+                    Badge.count(
+                      count: count,
+                      isLabelVisible: index == 0 && count > 0,
+                      child: Icon(
+                        entries[index].$1,
+                        size: 22,
+                        color: AppPalette.of(context).primary,
+                      ),
                     ),
                     const SizedBox(width: 13),
                     Expanded(

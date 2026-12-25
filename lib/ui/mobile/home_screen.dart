@@ -1,3 +1,4 @@
+import '../shared/comments/interaction_panel.dart';
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
@@ -283,33 +284,36 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  if (activities.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 30),
-                      child: Center(
-                        child: Text(copy.localized('暂无消息', 'No notifications')),
-                      ),
-                    )
-                  else
-                    Flexible(
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        itemCount: activities.length,
-                        itemBuilder: (_, index) => ListTile(
-                          title: Text(activities[index].title),
-                          subtitle: Text(activities[index].message),
-                          trailing: _activityHasAction(activities[index])
-                              ? const Icon(Icons.chevron_right_rounded)
-                              : null,
-                          onTap: _activityHasAction(activities[index])
-                              ? () {
-                                  selected = activities[index];
-                                  Navigator.of(sheetContext).pop();
-                                }
-                              : null,
-                        ),
-                      ),
+                  Flexible(
+                    child: InteractionPanel(
+                      system: activities.isEmpty
+                          ? Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 30),
+                              child: Center(
+                                child: Text(
+                                  copy.localized('暂无消息', 'No notifications'),
+                                ),
+                              ),
+                            )
+                          : ListView.builder(
+                              shrinkWrap: true,
+                              itemCount: activities.length,
+                              itemBuilder: (_, index) => ListTile(
+                                title: Text(activities[index].title),
+                                subtitle: Text(activities[index].message),
+                                trailing: _activityHasAction(activities[index])
+                                    ? const Icon(Icons.chevron_right_rounded)
+                                    : null,
+                                onTap: _activityHasAction(activities[index])
+                                    ? () {
+                                        selected = activities[index];
+                                        Navigator.of(sheetContext).pop();
+                                      }
+                                    : null,
+                              ),
+                            ),
                     ),
+                  ),
                 ],
               ),
             ),

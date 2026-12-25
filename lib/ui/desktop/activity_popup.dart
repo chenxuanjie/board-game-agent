@@ -124,40 +124,53 @@ class DesktopActivityPopupState extends ConsumerState<DesktopActivityPopup> {
                           ],
                         ),
                         Divider(height: 16, color: palette.outline),
-                        if (activities.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            child: Text(
-                              copy.activityEmpty,
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(color: palette.textSecondary),
-                            ),
-                          )
-                        else
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxHeight: listMaxHeight,
-                            ),
-                            child: ListView.separated(
-                              shrinkWrap: true,
-                              padding: EdgeInsets.zero,
-                              itemCount: activities.length,
-                              separatorBuilder:
-                                  (BuildContext context, int index) => Divider(
-                                    height: 1,
-                                    color: palette.outline,
-                                  ),
-                              itemBuilder: (BuildContext context, int index) =>
-                                  _DesktopActivityTile(
-                                    activity: activities[index],
-                                    compact: false,
+                        Flexible(
+                          child: InteractionPanel(
+                            system: activities.isEmpty
+                                ? Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 12,
+                                    ),
+                                    child: Text(
+                                      copy.activityEmpty,
+                                      textAlign: TextAlign.center,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium
+                                          ?.copyWith(
+                                            color: palette.textSecondary,
+                                          ),
+                                    ),
+                                  )
+                                : ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxHeight: listMaxHeight,
+                                    ),
+                                    child: ListView.separated(
+                                      shrinkWrap: true,
+                                      padding: EdgeInsets.zero,
+                                      itemCount: activities.length,
+                                      separatorBuilder:
+                                          (BuildContext context, int index) =>
+                                              Divider(
+                                                height: 1,
+                                                color: palette.outline,
+                                              ),
+                                      itemBuilder:
+                                          (BuildContext context, int index) =>
+                                              _DesktopActivityTile(
+                                                activity: activities[index],
+                                                compact: false,
 
-                                    onTap: () =>
-                                        widget.onActivityTap(activities[index]),
+                                                onTap: () =>
+                                                    widget.onActivityTap(
+                                                      activities[index],
+                                                    ),
+                                              ),
+                                    ),
                                   ),
-                            ),
                           ),
+                        ),
                       ],
                     ),
                   ),

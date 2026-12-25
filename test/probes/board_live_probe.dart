@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:app_client/app_client.dart';
+import 'package:board_game_agent/features/community/models/game_comment.dart';
 import 'package:board_game_agent/features/identity/services/board_personal_store.dart';
 import 'package:board_game_agent/features/community/services/board_public_sync.dart';
 import 'package:board_game_agent/features/community/services/game_comments_service.dart';
@@ -266,6 +267,58 @@ void main() {
             voter.projection.forGame('live-public', {}).single.likedByMe,
             true,
           );
+          Future<List<Map<String, dynamic>>> inbox(BoardPersonalStore store) =>
+              store.database.getAll('SELECT * FROM community_notifications');
+          expect(await inbox(a), isEmpty);
+          await author.setPublicNickname('小雪');
+          final player =
+              ((await voter.players(game: 'live-public'))['items'] as List)
+                  .single;
+          expect(player['author_id'], author.uid);
+          final reply = await voter.publish(
+            game: 'live-public',
+            parent: commentId,
+            text: '😀 @小雪',
+            mentions: [CommentMention(author.uid, '小雪', 2)],
+          );
+          await voter.synchronize();
+          await until(
+            () async =>
+                (await inbox(a)).isNotEmpty && (await inbox(b)).isNotEmpty,
+          );
+          expect(await inbox(other), isEmpty);
+          final received = (await inbox(a)).single;
+          expect(received['comment_id'], reply);
+          expect(received['kind'], 'reply');
+          expect(received['read_at'], isNull);
+          final context = await author.locate('live-public', reply);
+          expect(context.last.mentions.single.authorId, author.uid);
+          await author.markRead([received['id'] as String]);
+          await until(() async => (await inbox(b)).single['read_at'] != null);
+          await voter.delete(
+            GameComment(
+              operation: context.last,
+              deleted: false,
+              likes: 0,
+              likedByMe: false,
+              pending: false,
+            ),
+          );
+          await until(
+            () async => (await inbox(a)).isEmpty && (await inbox(b)).isEmpty,
+          );
+          // Leave one private mention for the public-scope check after Flutter exits.
+          await voter.publish(
+            game: 'inbox-test',
+            text: '@小雪',
+            mentions: [CommentMention(author.uid, '小雪', 0)],
+          );
+          await voter.synchronize();
+          await until(() async => (await inbox(b)).isNotEmpty);
+          expect((await inbox(b)).single['kind'], 'mention');
+          expect(await inbox(other), isEmpty);
+          // ignore: avoid_print
+          print('BOARD_INTERACTIONS_SYNC_PASSED');
           await public.setForeground(false);
           await author.delete(
             author.projection.forGame('live-public', {}).single,

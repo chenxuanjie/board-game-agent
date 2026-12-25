@@ -16,6 +16,7 @@ import '../community/community_emoji_font.dart';
 import '../community/community_emoji_picker.dart';
 import '../community/community_media_uploader.dart';
 import 'comment_action_feedback.dart';
+import 'comment_mentions.dart';
 
 /// Bilibili-inspired lightweight comment composer:
 /// - Desktop / narrow Web (>= 560px): two-stage inline composer (compact idle
@@ -57,7 +58,7 @@ class CommentComposer extends StatefulWidget {
 }
 
 class _CommentComposerState extends State<CommentComposer> {
-  final _text = TextEditingController();
+  final _text = MentionController();
   final _focusNode = FocusNode();
   late final CommunityMediaUploadController _uploader =
       CommunityMediaUploadController(
@@ -70,7 +71,10 @@ class _CommentComposerState extends State<CommentComposer> {
   bool _isSpoiler = false;
   bool _ratingOpen = false;
   late bool _emojiOpen = widget.initialOpenEmoji;
-  bool _ready = false, _sending = false, _sentSuccess = false, _enqueued = false;
+  bool _ready = false,
+      _sending = false,
+      _sentSuccess = false,
+      _enqueued = false;
   bool _attempted = false;
   bool _finishing = false;
   bool _loadingDraft = false, _asRoot = false, _recovered = false;
@@ -276,7 +280,10 @@ class _CommentComposerState extends State<CommentComposer> {
       );
       if (!mounted) return;
       if (draft != null) {
-        _text.text = draft['text'] as String? ?? '';
+        _text.restore(
+          draft['text'] as String? ?? '',
+          CommentMention.parse(draft['mentions']),
+        );
         _id = draft['id'] as String? ?? GameCommentsService.newId();
         _rating = (draft['rating'] as num?)?.toInt();
         _isSpoiler = draft['isSpoiler'] == true;
@@ -317,6 +324,7 @@ class _CommentComposerState extends State<CommentComposer> {
       widget.service.saveDraft(widget.game, widget.reply?.id, {
         'id': _id,
         'text': _text.text,
+        'mentions': [for (final m in _text.mentions) m.toJson()],
         'rating': _rating,
         'media': [for (final item in _uploader.uploadedMedia) item.toJson()],
         'isSpoiler': _isSpoiler,
@@ -330,6 +338,19 @@ class _CommentComposerState extends State<CommentComposer> {
     if (!_attempted) return;
     _attempted = false;
     _id = GameCommentsService.newId();
+  }
+
+  void _textChanged(String _) {
+    _edited();
+    unawaited(
+      _text.pick(
+        context,
+        widget.service,
+        widget.game,
+        widget.inlineRootId ?? widget.reply?.operation.root ?? widget.reply?.id,
+        _edited,
+      ),
+    );
   }
 
   void _edited() {
@@ -390,6 +411,7 @@ class _CommentComposerState extends State<CommentComposer> {
       await widget.service.publish(
         game: widget.game,
         text: _text.text,
+        mentions: _text.trimmed,
         rating: _isRootPublish ? _rating : null,
         parent: _asRoot ? null : widget.reply?.id,
         media: uploaded,
@@ -518,10 +540,9 @@ class _CommentComposerState extends State<CommentComposer> {
   }) {
     final palette = AppPalette.of(context);
     final busyOrDone = _sending || _sentSuccess;
-    final canTap = !busyOrDone &&
-        (needsAction
-            ? (_ready && widget.service.canWrite)
-            : _canSubmit);
+    final canTap =
+        !busyOrDone &&
+        (needsAction ? (_ready && widget.service.canWrite) : _canSubmit);
     return FilledButton(
       key: const ValueKey('comment-send'),
       onPressed: canTap ? (needsAction ? _recoverIssue : _send) : null,
@@ -566,11 +587,7 @@ class _CommentComposerState extends State<CommentComposer> {
     );
   }
 
-  Widget _spoilerToggle(
-    BuildContext context,
-    bool editable, {
-    String? label,
-  }) {
+  Widget _spoilerToggle(BuildContext context, bool editable, {String? label}) {
     return _MinimalIconAction(
       key: const ValueKey('comment-spoiler-toggle'),
       icon: CommentMinimalIconKind.spoiler,
@@ -825,7 +842,7 @@ class _CommentComposerState extends State<CommentComposer> {
                                     setState(() => _expanded = true);
                                   }
                                 },
-                                onChanged: (_) => _edited(),
+                                onChanged: _textChanged,
                                 minLines: expanded ? 3 : 1,
                                 maxLines: expanded ? 6 : 1,
                                 maxLength: 1000,
@@ -1126,7 +1143,7 @@ class _CommentComposerState extends State<CommentComposer> {
                 onTap: () {
                   if (_emojiOpen) setState(() => _emojiOpen = false);
                 },
-                onChanged: (_) => _edited(),
+                onChanged: _textChanged,
                 minLines: 2,
                 maxLines: 5,
                 maxLength: 1000,
@@ -1428,7 +1445,7 @@ class _CommentComposerState extends State<CommentComposer> {
                     onSubmitted: (_) {
                       if (canSend) unawaited(_send());
                     },
-                    onChanged: (_) => _edited(),
+                    onChanged: _textChanged,
                     buildCounter:
                         (
                           _, {

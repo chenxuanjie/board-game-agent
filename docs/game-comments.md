@@ -1,5 +1,15 @@
 # 桌游评论
 
+## 评论互动第一阶段
+
+登录后从消息面板的「桌友发现」设置公开昵称，默认关闭。开启后其他已登录桌友可在输入 `@` 时搜索该昵称。新评论使用公开昵称，关闭发现后退出候选名单，历史评论和提及保留发布时的名字。仅直接回复和从候选中选中的提及触发站内提醒，不通知自己。同一条回复同时提及被回复者时仅发一条。
+
+- 目录接口为 `GET /v1/apps/board_game_agent/community/players`。返回当前用户自己的发现设置及最多 50 位匹配的其他桌友，优先同楼、同游戏。用 `POST /community/players/me` 保存，空昵称关闭发现。以下相对路径使用同一应用前缀。
+- 发布和编辑沿用 `/community/commands`。每条至多 5 个 `mentions`，字段为 `author_id`、`nickname` 和 `start`。位置从去除首尾空白的正文开头按 Unicode 码点从零计数，指向 `@`。普通文本不反查昵称。编辑仅对新增对象提醒，删除评论撤销关联消息，剧透不显示预览。
+- 互动提醒经个人 PowerSync 流同步，系统动态仍在本机保存。点击提醒通过 `GET /community/comments/{game}/locate/{comment_id}` 打开主楼、直接父回复与目标上下文，不改动原列表排序或游标。定位成功后或用户点击全部已读时，按已知 ID 分批请求 `POST /community/notifications/read`，每批不超过 500 条。已读超过 90 天的记录在下次收到新提醒时清理。
+- 发布顺序为后台迁移 `0032_comment_interactions`、更新 PowerSync 规则、更新客户端。安卓后台推送未接入。以下文件接口为历史版本记录。
+
+
 桌面详情页在“相关游戏”之后显示独立评论区；App 同样在“相关游戏”之后显示评论预览，完整列表与回复分别进入共用页面，底部提供写评论/回复入口。`GameCommentsPanel`、`GameCommentsPage` 共用模型、状态和操作，沿用项目主题。2026-10-17 源码新增 Web 同源适配：游客读取真实公开评论，宽屏与窄屏均显示“登录后评论”入口；登录后使用既有账号发布、回复、点赞或删除自己的评论。原生端访问条件保持原样；见 [Web 账号](web-account.md)。
 
 当时的 Web 公开文件适配器实现了旧版公开文件接口，复用事件投影、排序、评分、待发送日志和重试。账号网关新增 `/api/comments/entries` 与 `/api/comments/file`；读取来自只读挂载 `COMMENTS_ROOT=/data/comments`，对应宿主目录 `/volume2/friend/apps/board_game_agent_comments/public/v1`，仅允许 `u<UID>/d<设备ID>.json` 并核对文件所有者。写入必须有有效站点会话，重新验证 DSM UID，检查路径/快照/事件均归属于该 UID，再使用该账号的 FileStation 会话上传（`create_parents=false`），回读核对。仅明确缺失时可受控创建自己的 UID 目录（`force_parent=false`），不创建公共根或修改权限；容器挂载保持只读。游客服务为只读且按游客作用域缓存，登录/退出切换会销毁旧服务并取消请求，不会发送游客草稿。当前仅完成源码及替身回归，未更新已交付 TAR、未向真实 NAS 写入测试评论。

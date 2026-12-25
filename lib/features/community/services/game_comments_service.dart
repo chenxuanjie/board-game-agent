@@ -37,6 +37,65 @@ final class GameCommentsService extends ChangeNotifier {
   final String Function() displayName;
   final Future<String> Function()? token;
 
+  Future<Map<String, dynamic>> _community(
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
+    _check();
+    if (token == null || (body != null && !canWrite)) throw StateError('请先登录');
+    final access = await token!();
+    _check();
+    final result = await client.request(
+      '/v1/community/$path',
+      get: body == null,
+      token: access,
+      body: body,
+    );
+    _check();
+    return result;
+  }
+
+  Future<Map<String, dynamic>> players({
+    String game = '',
+    String root = '',
+    String query = '',
+  }) => _community(
+    Uri(
+      path: 'players',
+      queryParameters: {'game': game, 'root': root, 'q': query},
+    ).toString(),
+  );
+
+  Future<void> setPublicNickname(String nickname) async {
+    await _community('players/me', body: {'nickname': nickname.trim()});
+  }
+
+  Future<void> markRead(List<String> ids) async {
+    for (var i = 0; i < ids.length; i += 500) {
+      await _community(
+        'notifications/read',
+        body: {'ids': ids.skip(i).take(500).toList()},
+      );
+    }
+  }
+
+  Future<List<CommentOperation>> locate(String game, String id) async {
+    if (!CommentOperation.gamePattern.hasMatch(game) ||
+        !CommentOperation.idPattern.hasMatch(id)) {
+      throw StateError('评论地址无效');
+    }
+    final data = await _community('comments/$game/locate/$id');
+    final rows = [data['root'], ...data['replies'] as List];
+    if (!rows.any((r) => r['id'] == id && r['deleted'] != true)) {
+      throw StateError('评论已删除');
+    }
+    return [
+      for (final r in rows)
+        if (r['deleted'] != true)
+          CommentOperation.fromJson(r as Map<String, dynamic>),
+    ];
+  }
+
   bool get readOnly => token == null;
   bool get canWrite =>
       !readOnly && !_disposed && isActive() && writesBlocked?.call() != true;
@@ -61,7 +120,15 @@ final class GameCommentsService extends ChangeNotifier {
   final _withdrawn = <String>{};
   final _optimistic = <String, Map<String, dynamic>>{};
   final _optimisticEdits =
-      <String, ({String text, bool isSpoiler, DateTime editedAt})>{};
+      <
+        String,
+        ({
+          String text,
+          List<CommentMention> mentions,
+          bool isSpoiler,
+          DateTime editedAt,
+        })
+      >{};
   final _votes = <String, CommentVote>{};
 
   Future<void>? _ready, _sync;
@@ -261,6 +328,7 @@ final class GameCommentsService extends ChangeNotifier {
   String? _permanentCode(Map<String, dynamic> command, AppClientFailure error) {
     final action = command['action'];
     final permanent = switch ((action, error.status, error.code)) {
+      (_, 422, 'comment_mention_invalid') => true,
       ('publish', 409, 'comment_parent_unavailable') => true,
       ('publish', 409, 'comment_media_unavailable') => true,
       ('publish', 409 || 422, 'comment_rejected') => true,
@@ -327,6 +395,7 @@ final class GameCommentsService extends ChangeNotifier {
         merged[entry.key] = {
           ...row,
           'text': entry.value.text,
+          'mentions': [for (final m in entry.value.mentions) m.toJson()],
           'is_spoiler': entry.value.isSpoiler,
           'edited_at': entry.value.editedAt.toIso8601String(),
         };
@@ -349,6 +418,7 @@ final class GameCommentsService extends ChangeNotifier {
           at: op.at,
           author: op.author,
           text: edit.text,
+          mentions: edit.mentions,
           root: op.root,
           replyTo: op.replyTo,
           rating: op.rating,
@@ -890,6 +960,7 @@ final class GameCommentsService extends ChangeNotifier {
   Future<String> publish({
     required String game,
     required String text,
+    List<CommentMention> mentions = const [],
     int? rating,
     String? parent,
     List<CommentMedia> media = const [],
@@ -916,6 +987,8 @@ final class GameCommentsService extends ChangeNotifier {
         'game_slug': game,
         'comment_id': id,
         'body': text.trim(),
+        if (mentions.isNotEmpty)
+          'mentions': [for (final m in mentions) m.toJson()],
         'rating': rating,
         'parent_id': parent,
         if (media.isNotEmpty) 'media_ids': [for (final item in media) item.id],
@@ -932,6 +1005,8 @@ final class GameCommentsService extends ChangeNotifier {
         'game_slug': game,
         'author': displayName(),
         'text': text.trim(),
+        if (mentions.isNotEmpty)
+          'mentions': [for (final m in mentions) m.toJson()],
         'created_at': DateTime.now().toUtc().toIso8601String(),
         'parent_id': parent,
         'root_id': root == null ? null : root.root ?? root.id,
@@ -951,6 +1026,7 @@ final class GameCommentsService extends ChangeNotifier {
   Future<void> edit({
     required GameComment comment,
     required String text,
+    List<CommentMention> mentions = const [],
     bool? isSpoiler,
     String? operationId,
   }) async {
@@ -968,6 +1044,7 @@ final class GameCommentsService extends ChangeNotifier {
     final previousEdit = _optimisticEdits[comment.id];
     _optimisticEdits[comment.id] = (
       text: trimmed,
+      mentions: mentions,
       isSpoiler: nextSpoiler,
       editedAt: DateTime.now().toUtc(),
     );
@@ -979,6 +1056,8 @@ final class GameCommentsService extends ChangeNotifier {
         'game_slug': comment.operation.game,
         'comment_id': comment.id,
         'body': trimmed,
+        if (mentions.isNotEmpty)
+          'mentions': [for (final m in mentions) m.toJson()],
         'is_spoiler': nextSpoiler,
       });
       await synchronize();
@@ -1366,6 +1445,7 @@ final class GameCommentsService extends ChangeNotifier {
         final value = jsonEncode({
           'id': newId(),
           'text': command['body'],
+          'mentions': command['mentions'],
           'rating': command['rating'],
           'media': [for (final item in retainedMedia) item.toJson()],
           'isSpoiler': command['is_spoiler'] == true,

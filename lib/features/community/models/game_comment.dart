@@ -206,6 +206,7 @@ final class CommentCommandIssue {
   final bool isSpoiler;
   String get message => switch (code) {
     'comment_parent_unavailable' => '原评论已不可回复，内容已保留',
+    'comment_mention_invalid' => '桌友已改名或关闭发现，请重新选择提及对象',
     'comment_rejected' => '评论未获接受，内容已保留',
     'comment_deleted' || 'comment_unavailable' => '评论已不可用，操作未执行',
     'comment_not_owned' => '无法修改或删除这条评论',
@@ -219,6 +220,34 @@ final class CommentCommandIssue {
 }
 
 /// Public comment DTO. The server establishes authorship using app pseudonyms.
+/// Offsets count Unicode code points in the trimmed body (also Python's indexing).
+final class CommentMention {
+  const CommentMention(this.authorId, this.nickname, this.start);
+  final String authorId, nickname;
+  final int start;
+  String get token => '@$nickname';
+  int get end => start + token.runes.length;
+  CommentMention shift(int delta) =>
+      CommentMention(authorId, nickname, start + delta);
+  Map<String, dynamic> toJson() => {
+    'author_id': authorId,
+    'nickname': nickname,
+    'start': start,
+  };
+  static List<CommentMention> parse(Object? raw) => [
+    for (final m in raw is List ? raw : const [])
+      if (m is Map &&
+          m['author_id'] is String &&
+          m['nickname'] is String &&
+          m['start'] is int)
+        CommentMention(
+          m['author_id'] as String,
+          m['nickname'] as String,
+          m['start'] as int,
+        ),
+  ];
+}
+
 final class CommentOperation {
   const CommentOperation({
     required this.id,
@@ -227,6 +256,7 @@ final class CommentOperation {
     required this.at,
     this.author = '',
     this.text = '',
+    this.mentions = const [],
     this.root,
     this.replyTo,
     this.rating,
@@ -237,6 +267,7 @@ final class CommentOperation {
     this.parentAuthor,
   });
   final String id, uid, game, author, text;
+  final List<CommentMention> mentions;
   final DateTime at;
   final String? root, replyTo, parentAuthor;
   final int? rating;
@@ -257,6 +288,7 @@ final class CommentOperation {
     at: DateTime.parse(r['created_at'] as String),
     author: r['author'] as String? ?? '',
     text: r['text'] as String? ?? '',
+    mentions: CommentMention.parse(r['mentions']),
     root: r['root_id'] as String?,
     replyTo: r['parent_id'] as String?,
     rating: (r['rating'] as num?)?.toInt(),
