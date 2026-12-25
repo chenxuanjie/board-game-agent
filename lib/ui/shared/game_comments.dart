@@ -14,7 +14,12 @@ import '../../features/identity/state/account_runtime.dart';
 import 'account_screen.dart';
 import 'app_failure_notice.dart';
 import 'app_modals.dart';
-import 'favorite_feedback.dart';
+import 'comments/comment_card.dart';
+import 'comments/comment_composer.dart';
+import 'comments/comment_filter_bar.dart';
+import 'comments/rating_summary_header.dart';
+import 'community/community_media_grid.dart';
+import 'community/community_media_uploader.dart';
 
 /// Both platforms share comment state and actions; only entry/composition vary.
 class GameCommentsPanel extends ConsumerWidget {
@@ -23,15 +28,23 @@ class GameCommentsPanel extends ConsumerWidget {
     required this.gameSlug,
     required this.gameTitle,
     this.preview = false,
+    this.showMobileInlineTrigger = true,
     this.rootId,
     this.service,
     this.recentCommentId,
+    this.imagePicker,
+    this.thumbBuilder,
   });
+
   final String gameSlug, gameTitle;
   final bool preview;
+  final bool showMobileInlineTrigger;
   final String? rootId;
   final GameCommentsService? service;
   final String? recentCommentId;
+  final CommunityImagePicker? imagePicker;
+  final CommunityThumbBuilder? thumbBuilder;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final account = ref.watch(accountStatusProvider)?.actions;
@@ -67,22 +80,26 @@ class _CommentBody extends ConsumerStatefulWidget {
     required this.source,
     this.publicRows,
   });
+
   final GameCommentsPanel panel;
   final GameCommentsService? source;
   final List<GameComment>? publicRows;
+
   @override
   ConsumerState<_CommentBody> createState() => _GameCommentsPanelState();
 }
 
 class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
   GameCommentsService? get _service => widget.source;
-  bool _latest = false;
   bool _refreshRequested = false;
-  int _limit = 20;
   String? _freshId;
-  final Set<String> _liking = {};
-  final Map<String, String> _likeErrors = {};
+  String? _replyingRootId;
+  GameComment? _replyTarget;
+  final Set<String> _voting = {};
+  final Map<String, String> _voteErrors = {};
   int _actionEpoch = 0;
+  ScrollPosition? _scrollPosition;
+
   @override
   void initState() {
     super.initState();
@@ -90,11 +107,51 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
     _subscribe();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = Scrollable.maybeOf(context)?.position;
+    if (!identical(_scrollPosition, next)) {
+      _scrollPosition?.removeListener(_onScroll);
+      _scrollPosition = next;
+      _scrollPosition?.addListener(_onScroll);
+    }
+  }
+
+  void _onScroll() {
+    final pos = _scrollPosition;
+    final service = _service;
+    if (pos == null ||
+        service == null ||
+        !pos.hasPixels ||
+        !pos.hasContentDimensions ||
+        widget.panel.preview ||
+        widget.panel.rootId != null) {
+      return;
+    }
+    final game = widget.panel.gameSlug;
+    if (pos.extentAfter < 180 &&
+        service.hasMoreFor(game) &&
+        !service.loadingMoreFor(game) &&
+        !service.loading) {
+      unawaited(service.loadMore(game));
+    }
+  }
+
   void _subscribe() {
     // Explicitly injected services run standalone, outside the app container.
     widget.panel.service?.watchGame(widget.panel.gameSlug);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_service?.synchronize());
+      if (!mounted) return;
+      final service = _service;
+      if (service == null) return;
+      if (widget.panel.rootId != null) {
+        unawaited(
+          service.loadReplies(widget.panel.gameSlug, widget.panel.rootId!),
+        );
+      } else {
+        unawaited(service.synchronize());
+      }
     });
   }
 
@@ -105,11 +162,12 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
     final next = widget.panel;
     if (old.gameSlug != next.gameSlug || old.rootId != next.rootId) {
       ++_actionEpoch;
-      _liking.clear();
-      _likeErrors.clear();
+      _voting.clear();
+      _voteErrors.clear();
       _refreshRequested = false;
-      _limit = 20;
       _freshId = null;
+      _replyingRootId = null;
+      _replyTarget = null;
     }
     if (old.gameSlug != next.gameSlug) {
       old.service?.unwatchGame(old.gameSlug);
@@ -123,7 +181,7 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
   void _changed() {
     final service = _service;
     if (service != null && !service.loading && service.error == null) {
-      _likeErrors.removeWhere((id, _) => !service.likePending(id));
+      _voteErrors.removeWhere((id, _) => !service.votePending(id));
     }
     if (mounted) setState(() {});
   }
@@ -133,7 +191,11 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
     if (service == null || service.loading) return;
     setState(() => _refreshRequested = true);
     try {
-      await service.synchronize();
+      if (widget.panel.rootId != null) {
+        await service.loadReplies(widget.panel.gameSlug, widget.panel.rootId!);
+      } else {
+        await service.synchronize();
+      }
     } finally {
       if (mounted && identical(service, _service)) {
         setState(() => _refreshRequested = false);
@@ -143,6 +205,8 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
 
   @override
   void dispose() {
+    _scrollPosition?.removeListener(_onScroll);
+    _scrollPosition = null;
     _service?.removeListener(_changed);
     widget.panel.service?.unwatchGame(widget.panel.gameSlug);
     super.dispose();
@@ -164,75 +228,88 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
     }
   }
 
-  Future<void> _like(GameComment comment) async {
-    if (_likeBusy(comment.id)) return;
-    if (!_liking.add(comment.id)) return;
+  bool _voteBusy(String id) =>
+      _voting.contains(id) || _service?.voteInFlight(id) == true;
+
+  Future<void> _vote(GameComment comment, CommentVote desired) async {
+    if (_voteBusy(comment.id)) return;
+    if (!_voting.add(comment.id)) return;
     final service = _service!;
     final epoch = _actionEpoch;
-    setState(() => _likeErrors.remove(comment.id));
+    setState(() => _voteErrors.remove(comment.id));
     try {
-      await service.toggleLike(comment);
+      await service.vote(comment, desired);
       if (service.issues.any(
-        (issue) => issue.action == 'like' && issue.commentId == comment.id,
+        (issue) =>
+            (issue.action == 'vote' || issue.action == 'like') &&
+            issue.commentId == comment.id,
       )) {
-        // The retained issue card owns permanent failures; do not tell the
-        // user to retry their network for a deleted or unavailable comment.
         return;
       }
       if (mounted &&
           identical(service, _service) &&
           epoch == _actionEpoch &&
           service.canWrite &&
-          service.likePending(comment.id)) {
+          service.votePending(comment.id)) {
         final reason = service.error;
-        _likeErrors[comment.id] =
+        _voteErrors[comment.id] =
             reason != null && ['登录', '权限', '目录', '数据'].any(reason.contains)
             ? reason
-            : comment.likedByMe
-            ? '取消点赞未完成，请检查网络后重试'
-            : '点赞未完成，请检查网络后重试';
-        showAppFailureNotice(context, _likeErrors[comment.id]!);
+            : '操作未完成，请检查网络后重试';
+        showAppFailureNotice(context, _voteErrors[comment.id]!);
       } else if (mounted &&
           epoch == _actionEpoch &&
           identical(service, _service) &&
           service.error != null) {
-        // Acknowledged likes remain successful if the later list refresh fails.
-        _likeErrors[comment.id] = service.error!;
+        _voteErrors[comment.id] = service.error!;
       }
     } catch (failure) {
       if (mounted &&
           epoch == _actionEpoch &&
           identical(service, _service) &&
           service.canWrite) {
-        _likeErrors[comment.id] = failure is StateError
+        _voteErrors[comment.id] = failure is StateError
             ? failure.message.toString()
-            : '点赞失败，请检查网络后重试';
-        showAppFailureNotice(context, _likeErrors[comment.id]!);
+            : '操作失败，请检查网络后重试';
+        showAppFailureNotice(context, _voteErrors[comment.id]!);
       }
     } finally {
       if (mounted && epoch == _actionEpoch && identical(service, _service)) {
-        setState(() => _liking.remove(comment.id));
+        setState(() => _voting.remove(comment.id));
       }
     }
   }
 
-  bool _likeBusy(String id) =>
-      _liking.contains(id) || _service?.likeInFlight(id) == true;
+  Future<void> _editComment(
+    GameComment comment,
+    String text,
+    bool isSpoiler,
+  ) async {
+    final service = _service;
+    if (service == null || !service.canWrite) return;
+    await service.edit(comment: comment, text: text, isSpoiler: isSpoiler);
+  }
 
-  void _openReplies(GameComment comment) {
+  void _openAllComments([String? rootId]) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => GameCommentsPage(
           gameSlug: widget.panel.gameSlug,
           gameTitle: widget.panel.gameTitle,
-          rootId: comment.operation.root ?? comment.id,
+          rootId: rootId,
           service: widget.panel.service,
+          imagePicker: widget.panel.imagePicker,
+          thumbBuilder: widget.panel.thumbBuilder,
         ),
       ),
     );
   }
 
-  Future<void> _compose([GameComment? reply]) async {
+  Future<void> _compose([
+    GameComment? reply,
+    bool openEmoji = false,
+    bool pickPhoto = false,
+  ]) async {
     final service = _service;
     if (service == null || !service.canWrite) return;
     await showAppBottomSheet<void>(
@@ -241,17 +318,22 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
       useSafeArea: true,
       builder: (context) => Padding(
         padding: EdgeInsets.fromLTRB(
-          16,
-          16,
-          16,
-          MediaQuery.viewInsetsOf(context).bottom + 16,
+          14,
+          12,
+          14,
+          MediaQuery.viewInsetsOf(context).bottom + 10,
         ),
         child: SingleChildScrollView(
-          child: _CommentComposer(
+          child: CommentComposer(
             key: ValueKey('${service.scope}|${reply?.id ?? 'root'}'),
             service: service,
             game: widget.panel.gameSlug,
+            gameTitle: widget.panel.gameTitle,
             reply: reply,
+            mobileSheet: true,
+            initialOpenEmoji: openEmoji,
+            initialPickPhoto: pickPhoto,
+            imagePicker: widget.panel.imagePicker,
             onSent: (id) {
               if (mounted) setState(() => _freshId = id);
               Navigator.of(context).pop();
@@ -268,7 +350,11 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('删除评论？'),
-        content: const Text('已有回复会保留。当前有效评分随这条评论取消。'),
+        content: Text(
+          comment.operation.root == null
+              ? '已有回复会保留骨架；评论正文、配图与评分将同时取消。'
+              : '删除后这条回复将不再显示。',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -407,6 +493,45 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
     );
   }
 
+  void _selectRatingBucket(int minScore, int maxScore) {
+    final service = _service;
+    if (service == null) return;
+    _freshId = null;
+    final current = service.queryFor(widget.panel.gameSlug);
+    final same = current.ratingMin == minScore && current.ratingMax == maxScore;
+    final next = same
+        ? current.copyWith(clearRatingBucket: true)
+        : current.copyWith(
+            filter: CommentFilter.all,
+            ratingMin: minScore,
+            ratingMax: maxScore,
+          );
+    unawaited(service.setQuery(widget.panel.gameSlug, next));
+  }
+
+  void _clearRatingBucket() {
+    final service = _service;
+    if (service == null) return;
+    _freshId = null;
+    final current = service.queryFor(widget.panel.gameSlug);
+    if (!current.hasRatingBucket) return;
+    unawaited(
+      service.setQuery(
+        widget.panel.gameSlug,
+        current.copyWith(clearRatingBucket: true),
+      ),
+    );
+  }
+
+  String _time(DateTime date) {
+    final elapsed = DateTime.now().toUtc().difference(date);
+    if (elapsed.inMinutes < 1) return '刚刚';
+    if (elapsed.inHours < 1) return '${elapsed.inMinutes} 分钟前';
+    if (elapsed.inDays < 1) return '${elapsed.inHours} 小时前';
+    final local = date.toLocal();
+    return '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(accountStatusProvider);
@@ -456,123 +581,72 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
         ),
       );
     }
-    final projection = service.projection;
+
+    final game = widget.panel.gameSlug;
+    final query = service.queryFor(game);
+    final ratings = service.ratingsFor(game);
     final issues = service.issues;
     final rejectedPublishes = {
       for (final issue in issues)
         if (issue.action == 'publish') issue.commentId,
     };
-    final publicRows = widget.publicRows;
-    final comments =
-        (service.readOnly && publicRows != null && !_latest
-                ? publicRows
-                : projection.forGame(
-                    widget.panel.gameSlug,
-                    service.pendingIds,
-                    latest: _latest,
-                  ))
-            .where((comment) => !rejectedPublishes.contains(comment.id))
-            .toList();
-    final roots = comments.where((c) => c.operation.root == null).toList();
-    final fresh = roots.where((c) => c.id == _freshId).firstOrNull;
-    if (fresh != null) {
-      roots.remove(fresh);
-      roots.insert(0, fresh);
+
+    final roots = service.feedComments(game);
+    if (_freshId != null) {
+      final fresh = roots.where((c) => c.id == _freshId).firstOrNull;
+      if (fresh != null) {
+        roots.remove(fresh);
+        roots.insert(0, fresh);
+      }
     }
-    final root =
+    final liveRootCount = service.totalCountFor(game) > 0
+        ? service.totalCountFor(game)
+        : roots.where((c) => !c.deleted).length;
+
+    final focusedRoot =
         widget.panel.rootId == null ||
             rejectedPublishes.contains(widget.panel.rootId)
         ? null
-        : projection.comments[widget.panel.rootId];
-    final replies =
-        comments
-            .where(
-              (c) =>
-                  c.operation.root == widget.panel.rootId &&
-                  widget.panel.rootId != null,
-            )
-            .toList()
-          ..sort((a, b) => a.operation.at.compareTo(b.operation.at));
-    final mobile = MediaQuery.sizeOf(context).width < 760;
-    final visible = widget.panel.rootId == null ? roots : replies;
-    final displayed = visible.take(widget.panel.preview ? 3 : _limit).toList();
+        : roots.where((c) => c.id == widget.panel.rootId).firstOrNull ??
+              (() {
+                final op = service.projection.comments[widget.panel.rootId];
+                if (op == null) return null;
+                return service.applyOptimistic(
+                  GameComment(
+                    operation: op,
+                    deleted: service.projection.deleted.contains(op.id),
+                    likes: 0,
+                    likedByMe: false,
+                    pending: service.pendingIds.contains(op.id),
+                  ),
+                );
+              })();
+
+    final mobile = MediaQuery.sizeOf(context).width < 560;
+    final hasOwnRoot =
+        widget.panel.rootId == null && service.hasOwnRootComment(game);
+    final hasRootIssue = issues.any(
+      (issue) =>
+          issue.game == game &&
+          issue.action == 'publish' &&
+          issue.parent == null,
+    );
+    final showRootComposer = !hasOwnRoot || hasRootIssue;
+    final visible = widget.panel.rootId == null ? roots : [?focusedRoot];
+    final displayed = widget.panel.preview ? visible.take(3).toList() : visible;
     final showSkeleton =
         service.loading && (visible.isEmpty || _refreshRequested);
-    if (widget.panel.rootId != null) {
-      final freshReply = visible.where((c) => c.id == _freshId).firstOrNull;
-      if (freshReply != null && !displayed.contains(freshReply)) {
-        displayed.add(freshReply);
-        displayed.sort((a, b) => a.operation.at.compareTo(b.operation.at));
-      }
-    }
-    return Column(
+
+    final content = Column(
       key: const ValueKey('game-comments-panel'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 4,
-          children: [
-            Text(
-              widget.panel.rootId == null
-                  ? '评论 ${roots.where((c) => !c.deleted).length}'
-                  : '回复 ${replies.where((c) => !c.deleted).length}',
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-            ),
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (widget.panel.rootId == null && !widget.panel.preview) ...[
-                  TextButton(
-                    onPressed: () => setState(() {
-                      _latest = false;
-                      _limit = 20;
-                      _freshId = null;
-                    }),
-                    child: Text(
-                      '热门',
-                      style: TextStyle(
-                        color: _latest
-                            ? palette.textSecondary
-                            : palette.primary,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => setState(() {
-                      _latest = true;
-                      _limit = 20;
-                      _freshId = null;
-                    }),
-                    child: Text(
-                      '最新',
-                      style: TextStyle(
-                        color: _latest
-                            ? palette.primary
-                            : palette.textSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-                IconButton(
-                  tooltip: service.loading ? '正在刷新评论' : '刷新评论',
-                  onPressed: service.loading ? null : _refreshComments,
-                  icon: const Icon(Icons.refresh_rounded),
-                ),
-              ],
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        for (final issue in issues.where(
-          (issue) => issue.game == widget.panel.gameSlug,
-        ))
+        for (final issue in issues.where((issue) => issue.game == game))
           _issueCard(issue, service),
         if (service.error != null &&
-            !service.onlyLikesPending &&
-            (_likeErrors.isEmpty || comments.any((c) => c.pending)))
+            !service.pending &&
+            !service.onlyVotesPending &&
+            (_voteErrors.isEmpty || roots.any((c) => c.pending)))
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Wrap(
@@ -587,51 +661,131 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
               ],
             ),
           ),
+        if (widget.panel.rootId == null &&
+            (ratings.count > 0 || query.hasRatingBucket)) ...[
+          RatingSummaryHeader(
+            ratings: ratings,
+            selectedMin: query.ratingMin,
+            selectedMax: query.ratingMax,
+            onSelectBucket: widget.panel.preview ? null : _selectRatingBucket,
+            onClearBucket: widget.panel.preview ? null : _clearRatingBucket,
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (widget.panel.preview || widget.panel.rootId != null)
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              Text(
+                widget.panel.rootId == null ? '评论 $liveRootCount' : '评论详情与回复',
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              IconButton(
+                tooltip: service.loading ? '正在刷新评论' : '刷新评论',
+                onPressed: service.loading ? null : _refreshComments,
+                icon: const Icon(Icons.refresh_rounded),
+              ),
+            ],
+          ),
         if (service.readOnly && !widget.panel.preview)
-          TextButton.icon(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const AccountScreen()),
+          Container(
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            decoration: BoxDecoration(
+              color: palette.surfaceContainer,
+              borderRadius: BorderRadius.circular(12),
             ),
-            icon: const Icon(Icons.login_rounded),
-            label: const Text('登录后评论'),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                Text(
+                  '登录后即可给《${widget.panel.gameTitle}》打分、发图文评论、参与楼中楼讨论。',
+                  style: TextStyle(fontSize: 13, color: palette.textSecondary),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: palette.primary,
+                    foregroundColor: Colors.white,
+                    shape: const StadiumBorder(),
+                    minimumSize: const Size(84, 32),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 6,
+                    ),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    elevation: 0,
+                  ),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AccountScreen(),
+                    ),
+                  ),
+                  child: const Text(
+                    '登录后评论',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         if (!service.readOnly &&
             !mobile &&
             !widget.panel.preview &&
-            (widget.panel.rootId == null ||
-                root != null && !projection.deleted.contains(root.id)))
-          _CommentComposer(
-            key: ValueKey(
-              '${service.scope}|${widget.panel.gameSlug}|${widget.panel.rootId}',
-            ),
+            widget.panel.rootId == null &&
+            showRootComposer)
+          CommentComposer(
+            key: ValueKey('${service.scope}|$game|root'),
             service: service,
-            game: widget.panel.gameSlug,
-            reply: root == null
-                ? null
-                : comments.where((c) => c.id == root.id).firstOrNull,
+            game: game,
+            gameTitle: widget.panel.gameTitle,
+            imagePicker: widget.panel.imagePicker,
             onSent: (id) => setState(() => _freshId = id),
           ),
-        if (root != null) ...[
-          _tile(
-            GameComment(
-              operation: root,
-              deleted: projection.deleted.contains(root.id),
-              likes:
-                  comments.where((c) => c.id == root.id).firstOrNull?.likes ??
-                  0,
-              likedByMe:
-                  comments
-                      .where((c) => c.id == root.id)
-                      .firstOrNull
-                      ?.likedByMe ??
-                  false,
-              pending: service.pendingIds.contains(root.id),
-            ),
-            comments,
-            rootContext: true,
+        if (!service.readOnly &&
+            mobile &&
+            !widget.panel.preview &&
+            widget.panel.rootId == null &&
+            widget.panel.showMobileInlineTrigger &&
+            showRootComposer)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: _mobilePillTrigger(context, service),
           ),
-          const Divider(height: 24),
-        ],
+        if (!widget.panel.preview && widget.panel.rootId == null) ...[
+          CommentFilterBar(
+            query: query,
+            totalCount: liveRootCount,
+            loading: service.loading,
+            onQueryChanged: (next) {
+              _freshId = null;
+              unawaited(service.setQuery(game, next));
+            },
+            onRefresh: _refreshComments,
+          ),
+          if (service.loading && visible.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: const LinearProgressIndicator(minHeight: 2),
+              ),
+            ),
+          const SizedBox(height: 2),
+        ] else
+          const SizedBox(height: 6),
         if (palette.scheme == ColorSchemeOption.warmwoodStudy)
           AnimatedSwitcher(
             duration: AppMotion.duration(
@@ -651,58 +805,73 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
                 : _commentList(
                     visible,
                     displayed,
-                    comments,
                     key: const ValueKey('comments-loaded'),
                   ),
           )
         else
-          _commentList(visible, displayed, comments),
+          _commentList(visible, displayed),
         if (widget.panel.preview &&
             (palette.scheme != ColorSchemeOption.warmwoodStudy ||
-                visible.length > displayed.length))
-          TextButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => GameCommentsPage(
-                  gameSlug: widget.panel.gameSlug,
-                  gameTitle: widget.panel.gameTitle,
-                  service: widget.panel.service,
+                visible.length > displayed.length ||
+                service.hasMoreFor(game)))
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: TextButton(
+              onPressed: () => _openAllComments(),
+              child: const Text('查看全部评论'),
+            ),
+          ),
+        if (!widget.panel.preview &&
+            widget.panel.rootId == null &&
+            service.hasMoreFor(game))
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Center(
+              child: TextButton(
+                key: const ValueKey('comments-load-more'),
+                onPressed: service.loadingMoreFor(game)
+                    ? null
+                    : () => unawaited(service.loadMore(game)),
+                child: Text(
+                  service.loadingMoreFor(game) ? '正在加载更多评论…' : '加载更多评论',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: palette.textSecondary,
+                  ),
                 ),
               ),
             ),
-            child: const Text('查看全部评论'),
           ),
-        if (!widget.panel.preview && visible.length > _limit)
-          TextButton(
-            onPressed: () => setState(() => _limit += 20),
-            child: const Text('加载更多'),
-          ),
-        if (widget.panel.preview)
-          OutlinedButton.icon(
-            onPressed: service.canWrite
-                ? () => _compose()
-                : service.readOnly
-                ? () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const AccountScreen(),
-                    ),
-                  )
-                : null,
-            icon: const Icon(Icons.edit_outlined),
-            label: Text(service.readOnly ? '登录后评论' : '写评论'),
+        if (widget.panel.preview && (service.readOnly || showRootComposer))
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: _mobilePillTrigger(context, service),
           ),
       ],
     );
+
+    if (!mobile && !widget.panel.preview) {
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 840),
+          child: content,
+        ),
+      );
+    }
+    return content;
   }
 
   Widget _commentList(
     List<GameComment> visible,
-    List<GameComment> displayed,
-    List<GameComment> comments, {
+    List<GameComment> displayed, {
     Key? key,
   }) {
     final palette = AppPalette.of(context);
     final service = _service!;
+    final query = service.queryFor(widget.panel.gameSlug);
+    final filteredEmpty =
+        query.filter != CommentFilter.all || query.hasRatingBucket;
+
     return Column(
       key: key,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -712,298 +881,161 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
                 service.error == null ||
                 service.loading))
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 28),
-            child: Text(
-              service.loading
-                  ? '正在加载评论…'
-                  : widget.panel.rootId == null
-                  ? '还没有评论，聊聊你的桌游体验吧'
-                  : '还没有回复',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: palette.textSecondary),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 34),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.forum_outlined,
+                  size: 24,
+                  color: palette.textSecondary.withValues(alpha: 0.65),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  service.loading
+                      ? '正在加载评论…'
+                      : filteredEmpty
+                      ? '当前筛选条件下暂无评论'
+                      : widget.panel.rootId == null
+                      ? '还没有评论，聊聊你的桌游体验吧'
+                      : '还没有回复',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ],
             ),
           ),
-        for (final comment in displayed) ...[
-          _tile(comment, comments),
-          Divider(height: 24, color: palette.outline.withValues(alpha: .25)),
-        ],
+        for (var i = 0; i < displayed.length; i++)
+          CommentCard(
+            service: service,
+            gameSlug: widget.panel.gameSlug,
+            comment: displayed[i],
+            preview: widget.panel.preview,
+            replyTarget: _replyingRootId == displayed[i].id
+                ? _replyTarget
+                : null,
+            onStartReply: (target) {
+              if (widget.panel.preview) {
+                unawaited(_compose(target));
+                return;
+              }
+              setState(() {
+                _replyingRootId = displayed[i].id;
+                _replyTarget = target;
+              });
+            },
+            onCloseReply: () {
+              setState(() {
+                _replyingRootId = null;
+                _replyTarget = null;
+              });
+            },
+            onVote: _vote,
+            onDelete: _delete,
+            onEditSaved: _editComment,
+            formatTime: _time,
+            imagePicker: widget.panel.imagePicker,
+            thumbBuilder: widget.panel.thumbBuilder,
+            onOpenAllReplies: () => _openAllComments(displayed[i].id),
+          ),
       ],
     );
   }
 
-  Widget _tile(
-    GameComment comment,
-    List<GameComment> all, {
-    bool rootContext = false,
-  }) {
-    final palette = AppPalette.of(context), service = _service!;
-    final liked = service.optimisticLike(comment.id) ?? comment.likedByMe;
-    final likes = comment.likes + (liked ? 1 : 0) - (comment.likedByMe ? 1 : 0);
-    final op = comment.operation;
-    final parent = all.where((v) => v.id == op.replyTo).firstOrNull;
-    final replies =
-        all.where((c) => c.operation.root == comment.id && !c.deleted).toList()
-          ..sort((a, b) => a.operation.at.compareTo(b.operation.at));
+  Widget _mobilePillTrigger(BuildContext context, GameCommentsService service) {
+    final palette = AppPalette.of(context);
+    final rawName = service.displayName().trim();
+    final initial = rawName.isEmpty
+        ? '我'
+        : rawName.characters.first.toUpperCase();
     return Row(
-      key: ValueKey('comment-${comment.id}'),
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        CircleAvatar(
-          radius: 18,
-          backgroundColor: palette.secondaryContainer,
-          foregroundColor: palette.onSecondaryContainer,
-          child: const Icon(Icons.person_outline_rounded, size: 22),
-        ),
-        const SizedBox(width: 12),
+        if (!service.readOnly) ...[
+          CircleAvatar(
+            radius: 16,
+            backgroundColor: palette.primary,
+            foregroundColor: Colors.white,
+            child: Text(
+              initial,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+        ],
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Wrap(
-                spacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    comment.deleted ? '已删除' : op.author,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                  if (!comment.deleted && op.rating != null)
-                    Text(
-                      '${op.rating} 分',
-                      style: TextStyle(color: palette.primary, fontSize: 12),
-                    ),
-                  if (comment.pending)
-                    Text(
-                      service.issues.any((issue) => issue.id == comment.id)
-                          ? '待处理'
-                          : service.error == null
-                          ? '发送中'
-                          : '待重试',
-                      style: TextStyle(color: palette.warning, fontSize: 12),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              if (parent != null && !comment.deleted && op.replyTo != op.root)
-                Text(
-                  '回复 ${parent.deleted ? '已删除评论' : parent.operation.author}',
-                  style: TextStyle(color: palette.primary, fontSize: 12),
-                ),
-              SelectableText(
-                comment.deleted ? '评论已删除' : op.text,
-                style: TextStyle(
-                  color: comment.deleted
-                      ? palette.textSecondary
-                      : palette.textPrimary,
-                  height: 1.5,
-                ),
-              ),
-              if (!comment.deleted)
-                Wrap(
-                  spacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+          child: Material(
+            color: palette.surfaceContainer,
+            shape: const StadiumBorder(),
+            child: InkWell(
+              key: const ValueKey('mobile-inline-comment-trigger'),
+              customBorder: const StadiumBorder(),
+              onTap: service.canWrite
+                  ? () => unawaited(_compose())
+                  : service.readOnly
+                  ? () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const AccountScreen(),
+                      ),
+                    )
+                  : null,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 40),
+                padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+                child: Row(
                   children: [
-                    Text(
-                      _time(op.at),
-                      style: TextStyle(
-                        color: palette.textSecondary,
-                        fontSize: 12,
+                    Expanded(
+                      child: Text(
+                        service.readOnly ? '登录后即可评分与评论…' : '写一条评论或评分…',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: palette.textSecondary.withValues(alpha: 0.85),
+                        ),
                       ),
                     ),
-                    TextButton.icon(
-                      key: ValueKey('comment-like-${comment.id}'),
-                      onPressed: service.canWrite ? () => _like(comment) : null,
-                      icon: FavoriteFeedbackIcon(
-                        selected: liked,
-                        size: 16,
-                        motion166: true,
-                        selectedIcon: Icons.thumb_up_alt_rounded,
-                        unselectedIcon: Icons.thumb_up_alt_outlined,
-                      ),
-                      label: palette.scheme == ColorSchemeOption.warmwoodStudy
-                          ? _LikeCount(value: likes, selected: liked)
-                          : Text('$likes'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: liked
-                            ? palette.primary
-                            : palette.textSecondary,
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: service.canWrite
-                          ? () => _compose(comment)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: service.canWrite
+                          ? () => unawaited(_compose(null, true))
                           : null,
-                      child: const Text('回复'),
-                    ),
-                    if (op.uid == service.uid)
-                      PopupMenuButton<String>(
-                        popUpAnimationStyle: AppMotion.menuStyle(context),
-                        tooltip: '更多操作',
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(
-                            value: 'delete',
-                            child: Text('删除'),
-                          ),
-                        ],
-                        onSelected: (_) => _delete(comment),
-                        icon: const Icon(Icons.more_horiz_rounded, size: 18),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(
+                          Icons.sentiment_satisfied_alt_rounded,
+                          size: 18,
+                          color: palette.textSecondary,
+                        ),
                       ),
+                    ),
+                    const SizedBox(width: 4),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: service.canWrite
+                          ? () => unawaited(_compose(null, false, true))
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(
+                          Icons.image_outlined,
+                          size: 18,
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
-              if (!rootContext &&
-                  widget.panel.rootId == null &&
-                  replies.isNotEmpty)
-                Material(
-                  color: palette.surfaceContainer.withValues(alpha: .6),
-                  borderRadius: BorderRadius.circular(8),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => _openReplies(comment),
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (final reply in replies.take(2))
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: Text(
-                                '${reply.operation.author}：${reply.operation.text}',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: palette.textSecondary,
-                                  height: 1.4,
-                                ),
-                              ),
-                            ),
-                          Text(
-                            '共 ${replies.length} 条回复，点击查看',
-                            style: TextStyle(
-                              color: palette.primary,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+              ),
+            ),
           ),
         ),
       ],
-    );
-  }
-
-  String _time(DateTime date) {
-    final elapsed = DateTime.now().toUtc().difference(date);
-    if (elapsed.inMinutes < 1) return '刚刚';
-    if (elapsed.inHours < 1) return '${elapsed.inMinutes} 分钟前';
-    if (elapsed.inDays < 1) return '${elapsed.inHours} 小时前';
-    final local = date.toLocal();
-    return '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
-  }
-}
-
-class _LikeCount extends StatefulWidget {
-  const _LikeCount({required this.value, required this.selected});
-  final int value;
-  final bool selected;
-  @override
-  State<_LikeCount> createState() => _LikeCountState();
-}
-
-class _LikeCountState extends State<_LikeCount>
-    with SingleTickerProviderStateMixin {
-  late int previous = widget.value;
-  late bool previousSelected = widget.selected;
-  late final AnimationController motion = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 350),
-    value: 1,
-  );
-  @override
-  void didUpdateWidget(covariant _LikeCount oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.value != widget.value ||
-        oldWidget.selected != widget.selected) {
-      previous = oldWidget.value;
-      previousSelected = oldWidget.selected;
-      if (AppMotion.reduced(context)) {
-        motion.value = 1;
-      } else {
-        motion.forward(from: 0);
-      }
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (AppMotion.reduced(context)) motion.value = 1;
-  }
-
-  @override
-  void dispose() {
-    motion.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    final defaultStyle = DefaultTextStyle.of(context).style;
-    Color color(bool selected) =>
-        selected ? palette.primary : palette.textSecondary;
-    return Semantics(
-      label: '${widget.value}',
-      child: ExcludeSemantics(
-        child: AnimatedBuilder(
-          animation: motion,
-          builder: (context, _) {
-            final f = Curves.easeOutCubic.transform(
-              ((motion.value * .35 - .05) / .3).clamp(0.0, 1.0),
-            );
-            final direction = widget.selected ? -1.0 : 1.0;
-            return ClipRect(
-              child: Stack(
-                alignment: Alignment.centerLeft,
-                children: [
-                  Opacity(
-                    opacity: 0,
-                    child: Text(
-                      '${widget.value > previous ? widget.value : previous}',
-                      style: defaultStyle,
-                    ),
-                  ),
-                  Transform.translate(
-                    offset: Offset(0, 26 * f * direction),
-                    child: Text(
-                      '$previous',
-                      style: defaultStyle.copyWith(
-                        color: color(previousSelected),
-                      ),
-                    ),
-                  ),
-                  Transform.translate(
-                    offset: Offset(0, 26 * (f - 1) * direction),
-                    child: Text(
-                      '${widget.value}',
-                      style: defaultStyle.copyWith(
-                        color: color(widget.selected),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
     );
   }
 }
@@ -1141,10 +1173,16 @@ class GameCommentsPage extends ConsumerStatefulWidget {
     required this.gameTitle,
     this.rootId,
     this.service,
+    this.imagePicker,
+    this.thumbBuilder,
   });
+
   final String gameSlug, gameTitle;
   final String? rootId;
   final GameCommentsService? service;
+  final CommunityImagePicker? imagePicker;
+  final CommunityThumbBuilder? thumbBuilder;
+
   @override
   ConsumerState<GameCommentsPage> createState() => _GameCommentsPageState();
 }
@@ -1152,33 +1190,32 @@ class GameCommentsPage extends ConsumerStatefulWidget {
 class _GameCommentsPageState extends ConsumerState<GameCommentsPage> {
   String? _freshId;
   final _scroll = ScrollController();
+
   @override
   void dispose() {
     _scroll.dispose();
     super.dispose();
   }
 
-  String get gameSlug => widget.gameSlug;
-  String get gameTitle => widget.gameTitle;
-  String? get rootId => widget.rootId;
-  GameCommentsService? get service => widget.service;
   @override
   Widget build(BuildContext context) {
     ref.watch(accountStatusProvider);
-
+    final palette = AppPalette.of(context);
     final active =
-        service ??
+        widget.service ??
         ref.read(accountStatusProvider)?.actions.commentController.service;
-    final replyTarget = rootId == null
+    final replyTarget = widget.rootId == null
         ? null
         : active?.projection
-              .forGame(gameSlug, active.pendingIds)
-              .where((c) => c.id == rootId && !c.deleted)
+              .forGame(widget.gameSlug, active.pendingIds)
+              .where((c) => c.id == widget.rootId && !c.deleted)
               .firstOrNull;
+    final mobile = MediaQuery.sizeOf(context).width < 560;
+
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          rootId == null ? '评论 · $gameTitle' : '回复',
+          widget.rootId == null ? '评论 · ${widget.gameTitle}' : '回复',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
@@ -1187,501 +1224,150 @@ class _GameCommentsPageState extends ConsumerState<GameCommentsPage> {
         controller: _scroll,
         padding: const EdgeInsets.all(16),
         child: GameCommentsPanel(
-          gameSlug: gameSlug,
-          gameTitle: gameTitle,
-          rootId: rootId,
-          service: service,
+          gameSlug: widget.gameSlug,
+          gameTitle: widget.gameTitle,
+          showMobileInlineTrigger: false,
+          rootId: widget.rootId,
+          service: widget.service,
           recentCommentId: _freshId,
+          imagePicker: widget.imagePicker,
+          thumbBuilder: widget.thumbBuilder,
         ),
       ),
-      bottomNavigationBar: MediaQuery.sizeOf(context).width >= 760
+      bottomNavigationBar: !mobile || active == null
           ? null
-          : SafeArea(
-              minimum: const EdgeInsets.all(12),
-              child: FilledButton.icon(
-                icon: const Icon(Icons.edit_outlined),
-                label: Text(
-                  active?.readOnly == true
-                      ? '登录后评论'
-                      : rootId == null
-                      ? '写评论'
-                      : '写回复',
-                ),
-                onPressed: active?.readOnly == true
-                    ? () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const AccountScreen(),
-                        ),
-                      )
-                    : active?.canWrite != true ||
-                          rootId != null && replyTarget == null
-                    ? null
-                    : () => showAppBottomSheet<void>(
-                        context: context,
-                        isScrollControlled: true,
-                        useSafeArea: true,
-                        builder: (context) => Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            16,
-                            16,
-                            16,
-                            MediaQuery.viewInsetsOf(context).bottom + 16,
-                          ),
-                          child: SingleChildScrollView(
-                            child: _CommentComposer(
-                              service: active!,
-                              game: gameSlug,
-                              reply: replyTarget,
-                              onSent: (id) {
-                                if (mounted) setState(() => _freshId = id);
-                                Navigator.of(context).pop();
-                                WidgetsBinding.instance.addPostFrameCallback((
-                                  _,
-                                ) {
-                                  if (!mounted || !_scroll.hasClients) return;
-                                  final offset = rootId == null
-                                      ? 0.0
-                                      : _scroll.position.maxScrollExtent;
-                                  if (AppMotion.reduced(this.context)) {
-                                    _scroll.jumpTo(offset);
-                                  } else {
-                                    _scroll.animateTo(
-                                      offset,
-                                      duration: AppMotion.scroll,
-                                      curve: AppMotion.curve,
-                                    );
-                                  }
-                                });
-                              },
+          : ListenableBuilder(
+              listenable: active,
+              builder: (context, _) {
+                final hasOwnRoot =
+                    widget.rootId == null &&
+                    active.hasOwnRootComment(widget.gameSlug);
+                if (hasOwnRoot) return const SizedBox.shrink();
+                return Container(
+                  decoration: BoxDecoration(
+                    color: palette.surface,
+                    border: Border(
+                      top: BorderSide(
+                        color: palette.outline.withValues(alpha: 0.4),
+                      ),
+                    ),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    minimum: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                    child: InkWell(
+                      key: const ValueKey('mobile-comment-sticky-trigger'),
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: active.readOnly
+                          ? () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const AccountScreen(),
+                              ),
+                            )
+                          : !active.canWrite ||
+                                (widget.rootId != null && replyTarget == null)
+                          ? null
+                          : () => showAppBottomSheet<void>(
+                              context: context,
+                              isScrollControlled: true,
+                              useSafeArea: true,
+                              builder: (context) => Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  14,
+                                  12,
+                                  14,
+                                  MediaQuery.viewInsetsOf(context).bottom + 10,
+                                ),
+                                child: SingleChildScrollView(
+                                  child: CommentComposer(
+                                    service: active,
+                                    game: widget.gameSlug,
+                                    gameTitle: widget.gameTitle,
+                                    reply: replyTarget,
+                                    mobileSheet: true,
+                                    imagePicker: widget.imagePicker,
+                                    onSent: (id) {
+                                      if (mounted) {
+                                        setState(() => _freshId = id);
+                                      }
+                                      Navigator.of(context).pop();
+                                      WidgetsBinding.instance
+                                          .addPostFrameCallback((_) {
+                                            if (!mounted ||
+                                                !_scroll.hasClients) {
+                                              return;
+                                            }
+                                            final offset = widget.rootId == null
+                                                ? 0.0
+                                                : _scroll
+                                                      .position
+                                                      .maxScrollExtent;
+                                            if (AppMotion.reduced(
+                                              this.context,
+                                            )) {
+                                              _scroll.jumpTo(offset);
+                                            } else {
+                                              _scroll.animateTo(
+                                                offset,
+                                                duration: AppMotion.scroll,
+                                                curve: AppMotion.curve,
+                                              );
+                                            }
+                                          });
+                                    },
+                                  ),
+                                ),
+                              ),
                             ),
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.surfaceContainer,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: palette.outline.withValues(alpha: 0.5),
                           ),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                active.readOnly
+                                    ? '登录后即可评分与评论…'
+                                    : widget.rootId == null
+                                    ? '写一条评论或评分…'
+                                    : '写一条回复…',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  color: palette.textSecondary,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.sentiment_satisfied_alt_rounded,
+                              size: 20,
+                              color: palette.textSecondary,
+                            ),
+                            const SizedBox(width: 10),
+                            Icon(
+                              Icons.image_outlined,
+                              size: 20,
+                              color: palette.textSecondary,
+                            ),
+                          ],
                         ),
                       ),
-              ),
-            ),
-    );
-  }
-}
-
-class _CommentComposer extends StatefulWidget {
-  const _CommentComposer({
-    super.key,
-    required this.service,
-    required this.game,
-    this.reply,
-    required this.onSent,
-  });
-  final GameCommentsService service;
-  final String game;
-  final GameComment? reply;
-  final ValueChanged<String> onSent;
-  @override
-  State<_CommentComposer> createState() => _CommentComposerState();
-}
-
-class _CommentComposerState extends State<_CommentComposer> {
-  final _text = TextEditingController();
-  String _id = GameCommentsService.newId();
-  int? _rating;
-  bool _ready = false, _sending = false, _enqueued = false;
-  bool _finishing = false;
-  bool _loadingDraft = false, _asRoot = false, _recovered = false;
-  String? _error;
-  @override
-  void initState() {
-    super.initState();
-    widget.service.addListener(_confirmed);
-    unawaited(_load());
-  }
-
-  void _confirmed() {
-    if (mounted &&
-        _ready &&
-        _enqueued &&
-        !_sending &&
-        widget.service.wasWithdrawn(_id)) {
-      unawaited(_load());
-      return;
-    }
-    if (mounted &&
-        _ready &&
-        _enqueued &&
-        !_sending &&
-        !_finishing &&
-        !widget.service.pendingIds.contains(_id) &&
-        widget.service.projection.comments.containsKey(_id)) {
-      unawaited(
-        _finishSent().catchError((Object _) {
-          if (mounted) setState(() => _error = '评论已发送，草稿清理未完成，请重试');
-        }),
-      );
-    }
-  }
-
-  Future<void> _finishSent() async {
-    if (_finishing) return;
-    _finishing = true;
-    try {
-      final sent = _id;
-      await widget.service.saveDraft(widget.game, widget.reply?.id, null);
-      if (!mounted) return;
-      setState(() {
-        _text.clear();
-        _rating = null;
-        _id = GameCommentsService.newId();
-        _enqueued = false;
-        _error = null;
-      });
-      if (AppPalette.of(context).scheme == ColorSchemeOption.warmwoodStudy) {
-        ScaffoldMessenger.maybeOf(context)
-          ?..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(
-                widget.reply == null || _asRoot ? '评论已发布' : '回复已发布',
-              ),
-              behavior: SnackBarBehavior.floating,
-              duration: const Duration(seconds: 3),
-            ),
-          );
-      }
-      widget.onSent(sent);
-    } finally {
-      _finishing = false;
-    }
-  }
-
-  Future<void> _load() async {
-    if (_loadingDraft) return;
-    _loadingDraft = true;
-    try {
-      final draft = await widget.service.readDraft(
-        widget.game,
-        widget.reply?.id,
-      );
-      if (!mounted) return;
-      if (draft != null) {
-        _text.text = draft['text'] as String;
-        _id = draft['id'] as String;
-        _rating = draft['rating'] as int?;
-        _asRoot = draft['asRoot'] as bool? ?? false;
-        _recovered = draft['recovered'] as bool? ?? false;
-        _enqueued = draft['enqueued'] as bool? ?? false;
-        _enqueued = _enqueued || widget.service.pendingIds.contains(_id);
-      }
-      setState(() => _ready = true);
-      _confirmed();
-    } catch (_) {
-      if (mounted) setState(() => _error = '草稿读取未完成，请重试');
-    } finally {
-      _loadingDraft = false;
-    }
-  }
-
-  Future<void> _persist() =>
-      widget.service.saveDraft(widget.game, widget.reply?.id, {
-        'id': _id,
-        'text': _text.text,
-        'rating': _rating,
-        'enqueued': _enqueued,
-        'asRoot': _asRoot,
-        'recovered': _recovered,
-      });
-  void _edited() {
-    if (mounted) setState(() => _error = null);
-    unawaited(
-      _persist().catchError((Object _) {
-        if (mounted) setState(() => _error = '草稿未保存，请重试');
-      }),
-    );
-  }
-
-  Future<void> _send() async {
-    if (!_ready || _sending || _text.text.trim().isEmpty) return;
-    setState(() {
-      _sending = true;
-      _error = null;
-    });
-    try {
-      await _persist();
-      await widget.service.publish(
-        game: widget.game,
-        text: _text.text,
-        rating: _rating,
-        parent: _asRoot ? null : widget.reply?.id,
-        operationId: _id,
-      );
-      _enqueued = true;
-      await _persist();
-      await widget.service.synchronize();
-      if (!mounted) return;
-      if (widget.service.pendingIds.contains(_id)) {
-        final issue = widget.service.issues
-            .where((issue) => issue.id == _id)
-            .firstOrNull;
-        setState(
-          () => _error = issue?.message ?? widget.service.error ?? '发送未完成，请重试',
-        );
-        return;
-      }
-      await _finishSent();
-    } catch (failure) {
-      if (mounted) {
-        setState(
-          () => _error = failure is StateError
-              ? failure.message.toString()
-              : '发送未完成，请重试',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
-  }
-
-  Future<void> _recoverIssue() async {
-    if (_sending || !_ready || !widget.service.canWrite) return;
-    setState(() {
-      _sending = true;
-      _error = null;
-    });
-    try {
-      await widget.service.withdrawRejected(_id, asRoot: widget.reply != null);
-      await _load();
-    } catch (failure) {
-      if (mounted) {
-        setState(
-          () => _error = failure is StateError
-              ? failure.message.toString()
-              : '草稿恢复未完成，请重试',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.service.removeListener(_confirmed);
-    _text.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (widget.reply != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              _asRoot ? '改发为新评论' : '回复 ${widget.reply!.operation.author}',
-            ),
-          ),
-        if (widget.reply != null && _recovered && !_enqueued)
-          CheckboxListTile(
-            value: _asRoot,
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            title: const Text('作为新评论发布'),
-            onChanged: !_ready || _sending
-                ? null
-                : (value) {
-                    setState(() => _asRoot = value!);
-                    _edited();
-                  },
-          ),
-        TextField(
-          key: const ValueKey('comment-input'),
-          controller: _text,
-          enabled: _ready && !_sending && !_enqueued,
-          onChanged: (_) => _edited(),
-          minLines: 2,
-          maxLines: 6,
-          maxLength: 1000,
-          decoration: InputDecoration(
-            hintText: widget.reply == null ? '聊聊你的桌游体验…' : '写下你的回复…',
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        _actions(),
-        if (_error != null)
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  _error!,
-                  style: TextStyle(color: AppPalette.of(context).error),
-                ),
-              ),
-              if (!_ready)
-                TextButton(onPressed: _load, child: const Text('重试')),
-            ],
-          ),
-      ],
-    ),
-  );
-
-  Widget _actions() => LayoutBuilder(
-    builder: (context, constraints) {
-      final needsAction = widget.service.issues.any((issue) => issue.id == _id);
-      final send = FilledButton.icon(
-        key: const ValueKey('comment-send'),
-        onPressed:
-            _sending ||
-                !_ready ||
-                !widget.service.canWrite ||
-                _text.text.trim().isEmpty
-            ? null
-            : needsAction
-            ? _recoverIssue
-            : _send,
-        icon: _sending
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : Icon(
-                needsAction ? Icons.edit_outlined : Icons.send_rounded,
-                size: 18,
-              ),
-        label: Text(
-          needsAction
-              ? '修改'
-              : _enqueued
-              ? '重试发送'
-              : '发布',
-        ),
-      );
-      if (widget.reply != null) {
-        return Align(alignment: Alignment.centerRight, child: send);
-      }
-      final stars = _CommentStarRating(
-        value: _rating,
-        onChanged: !_ready || _sending || _enqueued
-            ? null
-            : (value) {
-                setState(() => _rating = value);
-                _edited();
+                    ),
+                  ),
+                );
               },
-      );
-      if (constraints.maxWidth >= 360 &&
-          MediaQuery.textScalerOf(context).scale(14) <= 18) {
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [stars, send],
-        );
-      }
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          stars,
-          const SizedBox(height: 8),
-          Align(alignment: Alignment.centerRight, child: send),
-        ],
-      );
-    },
-  );
-}
-
-/// Five stars represent ten integer points. Each half is selectable; selecting
-/// the current point again clears the optional rating. No separate menu/label.
-class _CommentStarRating extends StatelessWidget {
-  const _CommentStarRating({required this.value, required this.onChanged});
-  final int? value;
-  final ValueChanged<int?>? onChanged;
-  void _step(int delta) {
-    final next = ((value ?? 0) + delta).clamp(0, 10);
-    onChanged?.call(next == 0 ? null : next);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    return Semantics(
-      label: '桌游评分',
-      value: value == null ? '未评分' : '$value 分',
-      increasedValue: '${((value ?? 0) + 1).clamp(0, 10)} 分',
-      decreasedValue: (value ?? 0) <= 1 ? '未评分' : '${value! - 1} 分',
-      slider: true,
-      enabled: onChanged != null,
-      onIncrease: onChanged == null ? null : () => _step(1),
-      onDecrease: onChanged == null ? null : () => _step(-1),
-      child: Focus(
-        canRequestFocus: onChanged != null,
-        onKeyEvent: (_, event) {
-          if (onChanged == null || event is! KeyDownEvent) {
-            return KeyEventResult.ignored;
-          }
-          final key = event.logicalKey;
-          if (key == LogicalKeyboardKey.arrowRight ||
-              key == LogicalKeyboardKey.arrowUp) {
-            _step(1);
-            return KeyEventResult.handled;
-          }
-          if (key == LogicalKeyboardKey.arrowLeft ||
-              key == LogicalKeyboardKey.arrowDown) {
-            _step(-1);
-            return KeyEventResult.handled;
-          }
-          if (key == LogicalKeyboardKey.delete ||
-              key == LogicalKeyboardKey.backspace) {
-            onChanged!(null);
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: Row(
-          key: const ValueKey('comment-rating'),
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var index = 0; index < 5; index++)
-              _star(context, index, palette.warning, palette.outline),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _star(BuildContext context, int index, Color selected, Color empty) {
-    const size = 44.0;
-    final full = (index + 1) * 2;
-    final filled = (value ?? 0) - index * 2;
-    var chosen = full;
-    return Tooltip(
-      message: '${full - 1}–$full 分，再点取消',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: ValueKey('comment-rating-star-${index + 1}'),
-          borderRadius: BorderRadius.circular(size / 2),
-          onTapDown: onChanged == null
-              ? null
-              : (details) => chosen = details.localPosition.dx < size / 2
-                    ? full - 1
-                    : full,
-          onTap: onChanged == null
-              ? null
-              : () => onChanged!(value == chosen ? null : chosen),
-          child: SizedBox(
-            width: size,
-            height: size,
-            child: Icon(
-              filled >= 2
-                  ? Icons.star_rounded
-                  : filled == 1
-                  ? Icons.star_half_rounded
-                  : Icons.star_border_rounded,
-              size: 28,
-              color: filled > 0 ? selected : empty,
-              semanticLabel: '$full 分',
             ),
-          ),
-        ),
-      ),
     );
   }
 }

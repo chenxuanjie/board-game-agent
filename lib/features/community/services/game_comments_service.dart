@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'package:app_client/app_client.dart';
 import 'package:app_identity/app_identity.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../models/game_comment.dart';
+import 'community_media_service.dart';
 
 /// Public reads and authenticated, durable idempotent commands are independent.
 /// Each instance is pinned to its service/account; late work cannot cross it.
@@ -19,33 +21,49 @@ final class GameCommentsService extends ChangeNotifier {
     this.onPublicRows,
     this.token,
     this.uid = '',
-  });
+    http.Client Function()? mediaHttpClientFactory,
+  }) : media = CommunityMediaService(
+         client: client,
+         token: token,
+         httpClientFactory: mediaHttpClientFactory,
+       );
+
   final AppJsonClient client;
+  final CommunityMediaService media;
   final String scope, uid;
   final bool Function() isActive;
   final bool Function()? writesBlocked;
   final void Function(String)? onPublicRows;
-  List<GameComment> publicComments(String slug) => List.unmodifiable(
-    CommentProjection(
-      _rows.values
-          .where((row) => row['game_slug'] == slug)
-          .map((row) => {...row, 'liked_by_me': false}),
-    ).forGame(slug, const {}),
-  );
   final String Function() displayName;
   final Future<String> Function()? token;
+
   bool get readOnly => token == null;
   bool get canWrite =>
       !readOnly && !_disposed && isActive() && writesBlocked?.call() != true;
+
   final _games = <String>{};
   final _watchCounts = <String, int>{};
   final _requestedGames = <String>{};
   final _rows = <String, Map<String, dynamic>>{};
+  final _rootOrder = <String, List<String>>{};
+  final _nextCursors = <String, String?>{};
+  final _totalCounts = <String, int>{};
+  final _serverSupportsV2 = <String, bool>{};
+  final _myRootCommentIds = <String, String?>{};
+  final _ratings = <String, CommentRatingSummary>{};
+  final _queries = <String, CommentQuery>{};
+  final _expandWindow = <String>{};
+  final _loadingMore = <String, bool>{};
+  final _replyThreads = <String, ReplyThreadState>{};
+
   final _commands = <Map<String, dynamic>>[];
   final _rejections = <String, String>{};
   final _withdrawn = <String>{};
   final _optimistic = <String, Map<String, dynamic>>{};
-  final _likes = <String, bool>{};
+  final _optimisticEdits =
+      <String, ({String text, bool isSpoiler, DateTime editedAt})>{};
+  final _votes = <String, CommentVote>{};
+
   Future<void>? _ready, _sync;
   Future<void>? _writes;
   final _pendingDrafts = <String, String?>{};
@@ -55,9 +73,114 @@ final class GameCommentsService extends ChangeNotifier {
   String? error;
   Timer? _retry;
   int _attempts = 0;
+
   String get _key => 'board.community.api.v1.$scope';
   bool get pending => _commands.isNotEmpty;
   bool wasWithdrawn(String id) => _withdrawn.contains(id);
+
+  CommentQuery queryFor(String game) => _queries[game] ?? const CommentQuery();
+  String? nextCursorFor(String game) => _nextCursors[game];
+  bool hasMoreFor(String game) => _nextCursors[game] != null;
+  bool loadingMoreFor(String game) => _loadingMore[game] == true;
+  int totalCountFor(String game) {
+    if (_serverSupportsV2[game] == true) {
+      return _totalCounts[game] ?? 0;
+    }
+    return feedComments(game).where((c) => !c.deleted).length;
+  }
+
+  /// True when the signed-in user already has a confirmed live root comment for
+  /// [game], independent of active sort/filter selection. Never counts unconfirmed
+  /// optimistic rows so an in-flight composer is never unmounted before sync settles.
+  bool hasOwnRootComment(String game) {
+    if (!canWrite || uid.isEmpty) return false;
+    if (_myRootCommentIds.containsKey(game)) {
+      final id = _myRootCommentIds[game];
+      if (id == null) return false;
+      final deleting = _commands.any(
+        (c) => c['action'] == 'delete' && c['comment_id'] == id,
+      );
+      return !deleting;
+    }
+    for (final row in _rows.values) {
+      if (row['game_slug'] == game &&
+          row['root_id'] == null &&
+          row['author_id'] == uid &&
+          row['deleted'] != true) {
+        final deleting = _commands.any(
+          (c) => c['action'] == 'delete' && c['comment_id'] == row['id'],
+        );
+        if (!deleting) return true;
+      }
+    }
+    return false;
+  }
+
+  static bool _matchesQuery(GameComment item, CommentQuery query) {
+    final filtered = query.filter != CommentFilter.all || query.hasRatingBucket;
+    if (!filtered) return true;
+    if (item.deleted) return false;
+    switch (query.filter) {
+      case CommentFilter.all:
+        break;
+      case CommentFilter.photos:
+        if (item.operation.media.isEmpty) return false;
+      case CommentFilter.high:
+        final rating = item.operation.rating;
+        if (rating == null || rating < 8) return false;
+      case CommentFilter.low:
+        final rating = item.operation.rating;
+        if (rating == null || rating > 6) return false;
+    }
+    if (query.ratingMin != null) {
+      final rating = item.operation.rating;
+      if (rating == null || rating < query.ratingMin!) return false;
+    }
+    if (query.ratingMax != null) {
+      final rating = item.operation.rating;
+      if (rating == null || rating > query.ratingMax!) return false;
+    }
+    return true;
+  }
+
+  CommentRatingSummary ratingsFor(String game) {
+    final server = _ratings[game];
+    if (server != null) return server;
+    // Fallback for test fixtures that omit the `ratings` summary object.
+    final dist = <int, int>{for (var i = 1; i <= 10; i++) i: 0};
+    var count = 0;
+    var sum = 0;
+    for (final row in _rows.values) {
+      if (row['game_slug'] != game ||
+          row['deleted'] == true ||
+          row['root_id'] != null) {
+        continue;
+      }
+      final rating = (row['rating'] as num?)?.toInt();
+      if (rating != null && rating >= 1 && rating <= 10) {
+        dist[rating] = (dist[rating] ?? 0) + 1;
+        count++;
+        sum += rating;
+      }
+    }
+    return CommentRatingSummary(
+      count: count,
+      average: count == 0 ? null : sum / count,
+      distribution: Map.unmodifiable(dist),
+    );
+  }
+
+  ReplyThreadState replyThreadFor(String rootId) =>
+      _replyThreads[rootId] ?? ReplyThreadState(rootId: rootId);
+
+  List<GameComment> publicComments(String slug) => List.unmodifiable(
+    CommentProjection(
+      _rows.values
+          .where((row) => row['game_slug'] == slug)
+          .map((row) => {...row, 'liked_by_me': false, 'my_vote': 0}),
+    ).forGame(slug, const {}),
+  );
+
   List<CommentCommandIssue> get issues {
     final codes = _blockedCodes();
     return [
@@ -70,8 +193,19 @@ final class GameCommentsService extends ChangeNotifier {
             action: command['action'] as String,
             text: command['body'] as String? ?? '',
             parent: command['parent_id'] as String?,
+            isSpoiler: command['is_spoiler'] == true,
+            media: _optimisticMediaFor(command['comment_id'] as String),
             code: code,
           ),
+    ];
+  }
+
+  List<CommentMedia> _optimisticMediaFor(String commentId) {
+    final raw = _optimistic[commentId]?['media'];
+    if (raw is! List) return const [];
+    return [
+      for (final item in raw.whereType<Map<String, dynamic>>())
+        CommentMedia.fromJson(item),
     ];
   }
 
@@ -128,9 +262,23 @@ final class GameCommentsService extends ChangeNotifier {
     final action = command['action'];
     final permanent = switch ((action, error.status, error.code)) {
       ('publish', 409, 'comment_parent_unavailable') => true,
+      ('publish', 409, 'comment_media_unavailable') => true,
       ('publish', 409 || 422, 'comment_rejected') => true,
-      ('delete' || 'like', 404, 'comment_unavailable') => true,
-      ('like', 409, 'comment_deleted') => true,
+      ('publish', 422, 'comment_rating_not_allowed') => true,
+      ('edit', 404, 'comment_unavailable') => true,
+      ('edit', 403, 'comment_not_owned') => true,
+      ('edit', 409, 'comment_deleted') => true,
+      (
+        'edit',
+        422,
+        'comment_rating_locked' ||
+            'comment_media_locked' ||
+            'comment_edit_invalid' ||
+            'comment_rejected',
+      ) =>
+        true,
+      ('delete' || 'vote' || 'like', 404, 'comment_unavailable') => true,
+      ('vote' || 'like', 409, 'comment_deleted') => true,
       ('delete', 403, 'comment_not_owned') => true,
       _ => false,
     };
@@ -141,16 +289,233 @@ final class GameCommentsService extends ChangeNotifier {
     for (final c in _commands)
       if (c['action'] == 'publish') c['comment_id'] as String,
   };
-  bool get onlyLikesPending =>
-      pending && _commands.every((c) => c['action'] == 'like');
-  bool likePending(String id) =>
-      _commands.any((c) => c['action'] == 'like' && c['comment_id'] == id);
-  bool? optimisticLike(String id) => _likes[id];
-  bool likeInFlight(String id) => loading && likePending(id);
-  CommentProjection get projection =>
-      CommentProjection({..._rows, ..._optimistic}.values);
+
+  bool get onlyVotesPending =>
+      pending &&
+      _commands.every((c) => c['action'] == 'vote' || c['action'] == 'like');
+  bool get onlyLikesPending => onlyVotesPending;
+
+  bool votePending(String id) => _commands.any(
+    (c) =>
+        (c['action'] == 'vote' || c['action'] == 'like') &&
+        c['comment_id'] == id,
+  );
+  bool likePending(String id) => votePending(id);
+
+  CommentVote? optimisticVote(String id) => _votes[id];
+  bool? optimisticLike(String id) => switch (_votes[id]) {
+    CommentVote.like => true,
+    CommentVote.dislike || CommentVote.none => false,
+    null => null,
+  };
+
+  bool voteInFlight(String id) => loading && votePending(id);
+  bool likeInFlight(String id) => voteInFlight(id);
+
+  CommentProjection get projection {
+    final merged = <String, Map<String, dynamic>>{
+      ..._rows,
+      for (final entry in _optimistic.entries)
+        if (entry.value['hidden'] != true) entry.key: entry.value,
+    };
+    for (final entry in _optimisticEdits.entries) {
+      final row = merged[entry.key];
+      if (row != null) {
+        merged[entry.key] = {
+          ...row,
+          'text': entry.value.text,
+          'is_spoiler': entry.value.isSpoiler,
+          'edited_at': entry.value.editedAt.toIso8601String(),
+        };
+      }
+    }
+    return CommentProjection(merged.values);
+  }
+
+  /// Applies local optimistic edit & vote overlays to a single comment.
+  GameComment applyOptimistic(GameComment comment) {
+    var current = comment;
+    final edit = _optimisticEdits[comment.id];
+    if (edit != null && !current.deleted) {
+      final op = current.operation;
+      current = current.copyWith(
+        operation: CommentOperation(
+          id: op.id,
+          uid: op.uid,
+          game: op.game,
+          at: op.at,
+          author: op.author,
+          text: edit.text,
+          root: op.root,
+          replyTo: op.replyTo,
+          rating: op.rating,
+          editedAt: edit.editedAt,
+          isSpoiler: edit.isSpoiler,
+          pinnedAt: op.pinnedAt,
+          media: op.media,
+          parentAuthor: op.parentAuthor,
+        ),
+      );
+    }
+    final vote = _votes[comment.id];
+    if (vote != null && !current.deleted) {
+      final oldLiked = current.myVote == CommentVote.like ? 1 : 0;
+      final newLiked = vote == CommentVote.like ? 1 : 0;
+      current = current.copyWith(
+        likes: (current.likes + newLiked - oldLiked).clamp(0, 1 << 30),
+        myVote: vote,
+        likedByMe: vote == CommentVote.like,
+      );
+    }
+    if (current.previewReplies.isNotEmpty) {
+      current = current.copyWith(
+        previewReplies: [
+          for (final reply in current.previewReplies) applyOptimistic(reply),
+        ],
+      );
+    }
+    return current;
+  }
+
+  /// Server-ordered root comments for [game] merged with local pending roots.
+  List<GameComment> feedComments(String game) {
+    final rejectedPublishes = {
+      for (final issue in issues)
+        if (issue.action == 'publish') issue.commentId,
+    };
+    final query = queryFor(game);
+    final proj = projection;
+    final all = proj.forGame(
+      game,
+      pendingIds,
+      latest: query.sort == CommentSort.latest,
+    );
+    final byId = {for (final c in all) c.id: c};
+    final ordered = <GameComment>[];
+    final seen = <String>{};
+
+    // Include optimistic pending root comments at the top when they match the active filter.
+    for (final row in _optimistic.values) {
+      if (row['hidden'] == true) continue;
+      if (row['game_slug'] != game || row['root_id'] != null) continue;
+      final id = row['id'] as String;
+      if (rejectedPublishes.contains(id) || seen.contains(id)) continue;
+      final item = byId[id];
+      if (item != null) {
+        final resolved = applyOptimistic(item);
+        if (_matchesQuery(resolved, query)) {
+          ordered.add(resolved);
+          seen.add(id);
+        }
+      }
+    }
+
+    final serverOrder = _rootOrder[game];
+    final serverFiltered = _serverSupportsV2[game] == true;
+    if (serverOrder != null && serverFiltered) {
+      for (final id in serverOrder) {
+        if (seen.contains(id) || rejectedPublishes.contains(id)) continue;
+        final item = byId[id];
+        if (item != null) {
+          final resolved = applyOptimistic(item);
+          if (_matchesQuery(resolved, query)) {
+            ordered.add(resolved);
+            seen.add(id);
+          }
+        }
+      }
+    } else {
+      final fallback = <GameComment>[];
+      for (final item in all) {
+        if (item.operation.root != null ||
+            seen.contains(item.id) ||
+            rejectedPublishes.contains(item.id)) {
+          continue;
+        }
+        final resolved = applyOptimistic(item);
+        if (_matchesQuery(resolved, query)) {
+          fallback.add(resolved);
+          seen.add(item.id);
+        }
+      }
+      fallback.sort((a, b) {
+        if (a.operation.isPinned != b.operation.isPinned) {
+          return a.operation.isPinned ? -1 : 1;
+        }
+        if (query.sort == CommentSort.hot && a.likes != b.likes) {
+          return b.likes.compareTo(a.likes);
+        }
+        final at = b.operation.at.compareTo(a.operation.at);
+        return at != 0 ? at : b.id.compareTo(a.id);
+      });
+      ordered.addAll(fallback);
+    }
+    return ordered;
+  }
+
+  /// Replies for [rootId], combining loaded/preview replies and pending local replies.
+  List<GameComment> repliesFor(String game, String rootId) {
+    final rejectedPublishes = {
+      for (final issue in issues)
+        if (issue.action == 'publish') issue.commentId,
+    };
+    final thread = _replyThreads[rootId];
+    final byId = <String, GameComment>{};
+
+    if (thread != null && thread.replies.isNotEmpty) {
+      for (final reply in thread.replies) {
+        if (!reply.deleted) byId[reply.id] = applyOptimistic(reply);
+      }
+    } else {
+      final rootRow = _rows[rootId];
+      if (rootRow != null && rootRow['preview_replies'] is List) {
+        for (final raw
+            in (rootRow['preview_replies'] as List)
+                .whereType<Map<String, dynamic>>()) {
+          final op = CommentOperation.fromJson(raw);
+          if (raw['deleted'] == true) continue;
+          final vote = CommentVote.fromValue(
+            raw['my_vote'],
+            legacyLiked: raw['liked_by_me'] == true,
+          );
+          byId[op.id] = applyOptimistic(
+            GameComment(
+              operation: op,
+              deleted: false,
+              likes: (raw['likes'] as num?)?.toInt() ?? 0,
+              likedByMe: vote == CommentVote.like,
+              myVote: vote,
+              pending: pendingIds.contains(op.id),
+            ),
+          );
+        }
+      }
+    }
+
+    // Merge flat replies (from legacy tests or local optimistic queue).
+    final proj = projection;
+    for (final item in proj.forGame(game, pendingIds, latest: true)) {
+      if (item.operation.root != rootId ||
+          item.deleted ||
+          rejectedPublishes.contains(item.id)) {
+        continue;
+      }
+      if (!byId.containsKey(item.id) || item.pending) {
+        byId[item.id] = applyOptimistic(item);
+      }
+    }
+
+    final list = byId.values.toList()
+      ..sort((a, b) {
+        final cmp = a.operation.at.compareTo(b.operation.at);
+        return cmp != 0 ? cmp : a.id.compareTo(b.id);
+      });
+    return list;
+  }
+
   static String newId([String prefix = 'c']) =>
       '$prefix${const Uuid().v4().replaceAll('-', '')}';
+
   void watchGame(String slug) {
     if (!CommentOperation.gamePattern.hasMatch(slug)) return;
     _watchCounts[slug] = (_watchCounts[slug] ?? 0) + 1;
@@ -172,6 +537,231 @@ final class GameCommentsService extends ChangeNotifier {
 
   Set<String> get watchedGames => Set.unmodifiable(_watchCounts.keys);
 
+  Future<void> setQuery(String game, CommentQuery query) {
+    if (_queries[game] == query && _rootOrder.containsKey(game)) {
+      return Future.value();
+    }
+    _expandWindow.remove(game);
+    _queries[game] = query;
+    _nextCursors.remove(game);
+    _notify();
+    _games.add(game);
+    _requestedGames.add(game);
+    return _startSync();
+  }
+
+  // Replace a visible range only after every page is available.
+  Future<Map<String, dynamic>> _readWindow(
+    String game,
+    int count, {
+    String? rootId,
+    CommentQuery? query,
+    String? cursor,
+  }) async {
+    final field = rootId == null ? 'comments' : 'replies';
+    final base = '/v1/community/comments/$game';
+    final rows = <String, Map<String, dynamic>>{};
+    final seen = <String>{};
+    late Map<String, dynamic> response;
+    do {
+      final limit = (count - rows.length).clamp(20, rootId == null ? 100 : 50);
+      final params =
+          query?.toQueryString(limit: limit, cursor: cursor) ??
+          Uri(queryParameters: {'limit': '$limit', 'cursor': ?cursor}).query;
+      final path = rootId == null ? base : '$base/$rootId/replies';
+      response = await client.request(
+        '$path?$params',
+        get: true,
+        token: token == null ? null : await token!(),
+      );
+      _check();
+      final page = (response[field] as List).cast<Map<String, dynamic>>();
+      for (final row in page) {
+        rows[row['id'] as String] = row;
+      }
+      cursor = response['next_cursor'] as String?;
+      if (cursor != null && (page.isEmpty || !seen.add(cursor))) {
+        throw StateError('评论分页无效');
+      }
+    } while (rows.length < count && cursor != null);
+    return {...response, field: rows.values.toList()};
+  }
+
+  Future<Map<String, dynamic>> _refreshRoots(
+    String game,
+    CommentQuery query,
+    int count,
+  ) async {
+    try {
+      return await _readWindow(game, count, query: query);
+    } on AppClientFailure catch (e) {
+      if (e.code != 'comment_page_changed') rethrow;
+      return _readWindow(game, count, query: query);
+    }
+  }
+
+  Future<void> loadMore(String game) async {
+    final cursor = _nextCursors[game];
+    if (_disposed ||
+        !isActive() ||
+        cursor == null ||
+        _loadingMore[game] == true) {
+      return;
+    }
+    final expectedQuery = queryFor(game);
+    _loadingMore[game] = true;
+    _notify();
+    try {
+      final response = await client.request(
+        '/v1/community/comments/$game?${expectedQuery.toQueryString(cursor: cursor)}',
+        get: true,
+        token: token == null ? null : await token!(),
+      );
+      _check();
+      if (queryFor(game) != expectedQuery || cursor != _nextCursors[game]) {
+        return;
+      }
+      final incoming = (response['comments'] as List)
+          .cast<Map<String, dynamic>>();
+      final order = _rootOrder.putIfAbsent(game, () => <String>[]);
+      for (final row in incoming) {
+        final id = row['id'] as String;
+        _rows[id] = row;
+        if (!order.contains(id)) order.add(id);
+        for (final reply
+            in (row['preview_replies'] as List? ?? const [])
+                .whereType<Map<String, dynamic>>()) {
+          _rows[reply['id'] as String] = reply;
+        }
+      }
+      _nextCursors[game] = response['next_cursor'] as String?;
+      if (response['total_count'] is num) {
+        _totalCounts[game] = (response['total_count'] as num).toInt();
+      }
+      if (response['ratings'] is Map<String, dynamic>) {
+        _ratings[game] = CommentRatingSummary.fromJson(
+          response['ratings'] as Map<String, dynamic>,
+        );
+      }
+      onPublicRows?.call(game);
+    } catch (e) {
+      if (!_disposed && isActive() && queryFor(game) == expectedQuery) {
+        if (e is AppClientFailure && e.code == 'comment_page_changed') {
+          _requestedGames.add(game);
+          _expandWindow.add(game);
+          await _startSync();
+          return;
+        }
+        error = '加载更多评论失败，请重试';
+      }
+    } finally {
+      _loadingMore[game] = false;
+      _notify();
+    }
+  }
+
+  Future<void> loadReplies(
+    String game,
+    String rootId, {
+    bool more = false,
+  }) async {
+    if (_disposed || !isActive()) return;
+    final current = replyThreadFor(rootId);
+    if (current.loading) return;
+    if (more && current.nextCursor == null) return;
+    final cursor = more ? current.nextCursor : null;
+    _replyThreads[rootId] = ReplyThreadState(
+      rootId: rootId,
+      replies: current.replies,
+      totalCount: current.totalCount,
+      nextCursor: current.nextCursor,
+      expanded: true,
+      loading: true,
+    );
+    _notify();
+    try {
+      final response = await _readWindow(
+        game,
+        more ? 0 : current.replies.length,
+        rootId: rootId,
+        cursor: cursor,
+      );
+      if (!replyThreadFor(rootId).loading) return;
+      final incomingRows = (response['replies'] as List)
+          .cast<Map<String, dynamic>>();
+      for (final row in incomingRows) {
+        _rows[row['id'] as String] = row;
+      }
+      if (response['root'] is Map<String, dynamic>) {
+        final rootMap = response['root'] as Map<String, dynamic>;
+        final existingRoot = _rows[rootId];
+        _rows[rootId] = {
+          if (existingRoot != null) ...existingRoot,
+          ...rootMap,
+          if (existingRoot?['preview_replies'] != null)
+            'preview_replies': existingRoot!['preview_replies'],
+        };
+      }
+      final existingList = more ? current.replies : <GameComment>[];
+      final byId = <String, GameComment>{
+        for (final item in existingList) item.id: item,
+      };
+      for (final row in incomingRows) {
+        final op = CommentOperation.fromJson(row);
+        final vote = CommentVote.fromValue(
+          row['my_vote'],
+          legacyLiked: row['liked_by_me'] == true,
+        );
+        byId[op.id] = GameComment(
+          operation: op,
+          deleted: row['deleted'] == true,
+          likes: (row['likes'] as num?)?.toInt() ?? 0,
+          likedByMe: vote == CommentVote.like,
+          myVote: vote,
+          pending: pendingIds.contains(op.id),
+        );
+      }
+      final sorted = byId.values.toList()
+        ..sort((a, b) {
+          final cmp = a.operation.at.compareTo(b.operation.at);
+          return cmp != 0 ? cmp : a.id.compareTo(b.id);
+        });
+      _replyThreads[rootId] = ReplyThreadState(
+        rootId: rootId,
+        replies: sorted,
+        totalCount: (response['total_count'] as num?)?.toInt() ?? sorted.length,
+        nextCursor: response['next_cursor'] as String?,
+        expanded: true,
+      );
+    } catch (_) {
+      if (!_disposed && isActive() && replyThreadFor(rootId).loading) {
+        _replyThreads[rootId] = ReplyThreadState(
+          rootId: rootId,
+          replies: current.replies,
+          totalCount: current.totalCount,
+          nextCursor: current.nextCursor,
+          expanded: true,
+          error: '回复加载失败，请重试',
+        );
+      }
+    } finally {
+      _notify();
+    }
+  }
+
+  void collapseReplies(String rootId) {
+    final current = _replyThreads[rootId];
+    if (current == null || !current.expanded) return;
+    _replyThreads[rootId] = ReplyThreadState(
+      rootId: rootId,
+      replies: current.replies,
+      totalCount: current.totalCount,
+      nextCursor: current.nextCursor,
+      expanded: false,
+    );
+    _notify();
+  }
+
   Future<void> refreshGames(Iterable<String> changed) {
     _requestedGames.addAll(changed.where(_watchCounts.containsKey));
     return _requestedGames.isEmpty ? Future.value() : _startSync();
@@ -190,7 +780,20 @@ final class GameCommentsService extends ChangeNotifier {
     final raw = _prefs!.getString(_key);
     if (raw == null) return;
     final data = jsonDecode(raw) as Map<String, dynamic>;
-    _commands.addAll((data['commands'] as List).cast<Map<String, dynamic>>());
+    final loadedCommands = (data['commands'] as List)
+        .cast<Map<String, dynamic>>();
+    for (final cmd in loadedCommands) {
+      // Migrate any legacy pre-v2 offline `like` command to v2 `vote`.
+      if (cmd['action'] == 'like') {
+        final migrated = Map<String, dynamic>.of(cmd);
+        final active = migrated.remove('active') == true;
+        migrated['action'] = 'vote';
+        migrated['vote'] = active ? 1 : 0;
+        _commands.add(migrated);
+      } else {
+        _commands.add(cmd);
+      }
+    }
     _rejections.addAll(
       (data['rejections'] as Map? ?? {}).cast<String, String>(),
     );
@@ -199,6 +802,7 @@ final class GameCommentsService extends ChangeNotifier {
       _optimistic[r['id'] as String] = r;
     }
   })();
+
   Future<void> _local(Future<void> Function() work) {
     final next = (_writes ?? Future<void>.value()).then((_) async {
       if (_disposed) throw StateError('评论服务已关闭');
@@ -235,12 +839,16 @@ final class GameCommentsService extends ChangeNotifier {
   }) async {
     await initialize();
     await _local(() async {
-      if (writesBlocked?.call() == true) throw StateError('正在准备安装更新，请稍后重试');
+      if (writesBlocked?.call() == true) {
+        throw StateError('正在准备安装更新，请稍后重试');
+      }
       if (!canWrite) throw StateError('请先登录');
       if (stillAllowed?.call() == false) throw StateError('操作已取消');
       final old = _commands.where((c) => c['id'] == command['id']).firstOrNull;
       if (old != null) {
-        if (jsonEncode(old) != jsonEncode(command)) throw StateError('请先重试原内容');
+        if (jsonEncode(old) != jsonEncode(command)) {
+          throw StateError('请先重试原内容');
+        }
         return;
       }
       if (stillAllowed != null && command['action'] == 'publish') {
@@ -269,17 +877,23 @@ final class GameCommentsService extends ChangeNotifier {
     required String text,
     int? rating,
     String? parent,
+    List<CommentMedia> media = const [],
+    bool isSpoiler = false,
     String? operationId,
     bool Function()? stillAllowed,
+    bool optimisticRow = true,
+    String? draftParent,
   }) async {
     final id = operationId ?? newId();
     if (!CommentOperation.gamePattern.hasMatch(game) ||
         !CommentOperation.idPattern.hasMatch(id) ||
-        !validText(text) ||
-        (rating != null && (rating < 1 || rating > 10))) {
+        !validContent(text: text, mediaCount: media.length) ||
+        (rating != null && (rating < 1 || rating > 10)) ||
+        (parent != null && rating != null)) {
       throw StateError('评论内容无效');
     }
     final root = parent == null ? null : projection.comments[parent];
+    final parentAuthor = root == null || root.root == null ? null : root.author;
     await _enqueue(
       {
         'id': id,
@@ -289,9 +903,15 @@ final class GameCommentsService extends ChangeNotifier {
         'body': text.trim(),
         'rating': rating,
         'parent_id': parent,
+        if (media.isNotEmpty) 'media_ids': [for (final item in media) item.id],
+        if (isSpoiler) 'is_spoiler': true,
       },
       stillAllowed: stillAllowed,
       optimistic: {
+        if (!optimisticRow) ...{
+          'hidden': true,
+          'draft_parent': draftParent ?? parent,
+        },
         'id': id,
         'author_id': uid,
         'game_slug': game,
@@ -300,17 +920,84 @@ final class GameCommentsService extends ChangeNotifier {
         'created_at': DateTime.now().toUtc().toIso8601String(),
         'parent_id': parent,
         'root_id': root == null ? null : root.root ?? root.id,
+        'parent_author': parentAuthor,
         'rating': rating,
+        'is_spoiler': isSpoiler,
+        'media': [for (final item in media) item.toJson()],
         'deleted': false,
         'likes': 0,
+        'my_vote': 0,
         'liked_by_me': false,
       },
     );
     return id;
   }
 
+  Future<void> edit({
+    required GameComment comment,
+    required String text,
+    bool? isSpoiler,
+    String? operationId,
+  }) async {
+    if (comment.operation.uid != uid) throw StateError('只能编辑自己的评论');
+    if (comment.deleted) throw StateError('已删除的评论无法编辑');
+    final trimmed = text.trim();
+    if (!validContent(
+      text: trimmed,
+      mediaCount: comment.operation.media.length,
+    )) {
+      throw StateError('评论内容无效');
+    }
+    final nextSpoiler = isSpoiler ?? comment.operation.isSpoiler;
+    final commandId = operationId ?? const Uuid().v4();
+    final previousEdit = _optimisticEdits[comment.id];
+    _optimisticEdits[comment.id] = (
+      text: trimmed,
+      isSpoiler: nextSpoiler,
+      editedAt: DateTime.now().toUtc(),
+    );
+    _notify();
+    try {
+      await _enqueue({
+        'id': commandId,
+        'action': 'edit',
+        'game_slug': comment.operation.game,
+        'comment_id': comment.id,
+        'body': trimmed,
+        'is_spoiler': nextSpoiler,
+      });
+      await synchronize();
+      if (issues.any((issue) => issue.id == commandId)) {
+        if (previousEdit == null) {
+          _optimisticEdits.remove(comment.id);
+        } else {
+          _optimisticEdits[comment.id] = previousEdit;
+        }
+        _notify();
+      } else if (!_commands.any((c) => c['id'] == commandId)) {
+        _optimisticEdits.remove(comment.id);
+        _notify();
+      }
+    } catch (_) {
+      if (previousEdit == null) {
+        _optimisticEdits.remove(comment.id);
+      } else {
+        _optimisticEdits[comment.id] = previousEdit;
+      }
+      _notify();
+      rethrow;
+    }
+  }
+
   static bool validText(String text) =>
       text.trim().isNotEmpty && !text.contains('\u0000') && text.length <= 1000;
+
+  static bool validContent({required String text, int mediaCount = 0}) =>
+      !text.contains('\u0000') &&
+      text.length <= 1000 &&
+      mediaCount >= 0 &&
+      mediaCount <= CommunityMediaService.maxPhotosPerMessage &&
+      (text.trim().isNotEmpty || mediaCount > 0);
 
   Future<void> delete(
     GameComment comment, {
@@ -328,23 +1015,50 @@ final class GameCommentsService extends ChangeNotifier {
     if (waitForSync) await synchronize();
   }
 
-  Future<void> toggleLike(GameComment comment) async {
-    if (likeInFlight(comment.id)) return;
-    final desired = !(_likes[comment.id] ?? comment.likedByMe);
-    _likes[comment.id] = desired;
+  Future<void> vote(GameComment comment, CommentVote desired) async {
+    if (voteInFlight(comment.id)) return;
+    final previous = _votes[comment.id];
+    _votes[comment.id] = desired;
+    _notify();
     try {
       await _enqueue({
         'id': const Uuid().v4(),
-        'action': 'like',
+        'action': 'vote',
         'game_slug': comment.operation.game,
         'comment_id': comment.id,
-        'active': desired,
+        'vote': desired.value,
       });
       await synchronize();
+    } catch (_) {
+      if (previous == null) {
+        _votes.remove(comment.id);
+      } else {
+        _votes[comment.id] = previous;
+      }
+      _notify();
+      rethrow;
     } finally {
-      _likes.remove(comment.id);
+      if (!votePending(comment.id)) {
+        _votes.remove(comment.id);
+      }
       _notify();
     }
+  }
+
+  Future<void> toggleLike(GameComment comment) {
+    final current = _votes[comment.id] ?? comment.myVote;
+    return vote(
+      comment,
+      current == CommentVote.like ? CommentVote.none : CommentVote.like,
+    );
+  }
+
+  Future<void> toggleDislike(GameComment comment) {
+    final current = _votes[comment.id] ?? comment.myVote;
+    return vote(
+      comment,
+      current == CommentVote.dislike ? CommentVote.none : CommentVote.dislike,
+    );
   }
 
   Future<void> synchronize() {
@@ -356,8 +1070,6 @@ final class GameCommentsService extends ChangeNotifier {
     if (_disposed) return Future.value();
     return _sync ??=
         (() async {
-          // Drain changes received during a read as a fresh follow-up snapshot.
-          // Keep one in-flight request set, bounded even for a continuously busy feed.
           for (var pass = 0; pass < 8; pass++) {
             final games = Set<String>.of(_requestedGames);
             _requestedGames.clear();
@@ -391,6 +1103,7 @@ final class GameCommentsService extends ChangeNotifier {
     try {
       await initialize();
       _check();
+      final touchedRoots = <(String, String)>{};
       for (var n = 0; n < 100 && _commands.isNotEmpty; n++) {
         final command = _nextCommand();
         if (command == null) break;
@@ -423,8 +1136,35 @@ final class GameCommentsService extends ChangeNotifier {
             response['status'] != 'applied') {
           throw StateError('Invalid acknowledgement');
         }
+        final game = command['game_slug'] as String;
+        final targetId = command['comment_id'] as String;
+        final existingRoot =
+            _rows[targetId]?['root_id'] as String? ??
+            _optimistic[targetId]?['root_id'] as String?;
+        if (existingRoot != null &&
+            _replyThreads[existingRoot]?.expanded == true) {
+          touchedRoots.add((game, existingRoot));
+        }
         await _local(() async {
           _check();
+          // A sheet may have closed before the acknowledgement arrived.
+          // Only remove the exact draft this publish was created from.
+          final local = _optimistic[targetId];
+          if (command['action'] == 'publish' && local?['hidden'] == true) {
+            final key = _draft(game, local!['draft_parent'] as String?);
+            final raw = _pendingDrafts.containsKey(key)
+                ? _pendingDrafts[key]
+                : _prefs!.getString(key);
+            if (raw != null &&
+                _matchesDraft(
+                  jsonDecode(raw) as Map,
+                  command,
+                  local['draft_parent'] as String?,
+                )) {
+              _pendingDrafts[key] = null;
+              await _saveDraftValue(key, null);
+            }
+          }
           final index = _commands.indexOf(command);
           _commands.removeAt(index);
           try {
@@ -435,31 +1175,82 @@ final class GameCommentsService extends ChangeNotifier {
           }
         });
       }
+
       for (final game in games) {
+        final query = queryFor(game);
+        final oldOrder = _rootOrder[game];
+        final previousLength = oldOrder?.length ?? 0;
+        final count = previousLength + (_expandWindow.remove(game) ? 20 : 0);
+        final response = await _refreshRoots(game, query, count);
+        if (query != queryFor(game)) continue;
+        if ((oldOrder?.length ?? 0) != previousLength) {
+          _requestedGames.add(game);
+          continue;
+        }
+        final incoming = (response['comments'] as List)
+            .cast<Map<String, dynamic>>();
         final next = <String, Map<String, dynamic>>{};
-        String? cursor;
-        for (var page = 0; page < 100; page++) {
-          final response = await client.request(
-            '/v1/community/comments/$game?limit=200${cursor == null ? '' : '&cursor=${Uri.encodeQueryComponent(cursor)}'}',
-            get: true,
-            token: token == null ? null : await token!(),
-          );
-          _check();
-          for (final r
-              in (response['comments'] as List).cast<Map<String, dynamic>>()) {
-            next[r['id'] as String] = r;
+        final order = <String>[];
+        for (final r in incoming) {
+          final id = r['id'] as String;
+          next[id] = r;
+          if (r['root_id'] == null) order.add(id);
+          final previews = r['preview_replies'];
+          if (previews is List) {
+            for (final reply in previews.whereType<Map<String, dynamic>>()) {
+              next[reply['id'] as String] = reply;
+            }
           }
-          cursor = response['next_cursor'] as String?;
-          if (cursor == null) break;
-          if (page == 99) throw StateError('评论数量超过单次刷新上限');
         }
         _rows.removeWhere((_, r) => r['game_slug'] == game);
         _rows.addAll(next);
+        _rootOrder[game] = order;
+        _nextCursors[game] = response['next_cursor'] as String?;
+        final isV2 = response['total_count'] is num;
+        _serverSupportsV2[game] = isV2;
+        if (isV2) {
+          _totalCounts[game] = (response['total_count'] as num).toInt();
+        } else {
+          _totalCounts.remove(game);
+        }
+        if (response.containsKey('my_root_comment_id')) {
+          _myRootCommentIds[game] = response['my_root_comment_id'] as String?;
+        } else if (query.filter == CommentFilter.all &&
+            !query.hasRatingBucket) {
+          final own = incoming
+              .where(
+                (r) =>
+                    r['root_id'] == null &&
+                    r['deleted'] != true &&
+                    r['author_id'] == uid,
+              )
+              .firstOrNull;
+          _myRootCommentIds[game] = own?['id'] as String?;
+        }
+        if (response['ratings'] is Map<String, dynamic>) {
+          _ratings[game] = CommentRatingSummary.fromJson(
+            response['ratings'] as Map<String, dynamic>,
+          );
+        } else {
+          _ratings.remove(game);
+        }
         onPublicRows?.call(game);
         _optimistic.removeWhere(
           (id, r) => r['game_slug'] == game && !pendingIds.contains(id),
         );
+        // Gently refresh already-expanded reply threads for this game.
+        for (final entry in _replyThreads.entries.toList()) {
+          if (entry.value.expanded && _rows[entry.key]?['game_slug'] == game) {
+            touchedRoots.add((game, entry.key));
+          }
+        }
       }
+
+      for (final (game, rootId) in touchedRoots) {
+        if (_disposed || !isActive()) break;
+        if (replyThreadFor(rootId).expanded) await loadReplies(game, rootId);
+      }
+
       await _local(_save);
       _games.removeWhere(
         (game) =>
@@ -532,13 +1323,19 @@ final class GameCommentsService extends ChangeNotifier {
             draft['id'] != id &&
             draft['withdraws'] != id &&
             ((draft['text'] as String? ?? '').isNotEmpty ||
-                draft['rating'] != null)) {
+                draft['rating'] != null ||
+                (draft['media'] as List? ?? const []).isNotEmpty)) {
           throw StateError('已有其他草稿，请先保存或处理后再修改这条内容');
         }
+        final retainedMedia = _optimisticMediaFor(
+          command['comment_id'] as String,
+        );
         final value = jsonEncode({
           'id': newId(),
           'text': command['body'],
           'rating': command['rating'],
+          'media': [for (final item in retainedMedia) item.toJson()],
+          'isSpoiler': command['is_spoiler'] == true,
           'enqueued': false,
           'asRoot': asRoot,
           'recovered': true,
@@ -590,8 +1387,63 @@ final class GameCommentsService extends ChangeNotifier {
     });
   }
 
+  bool _matchesDraft(Map draft, Map<String, dynamic> command, String? parent) =>
+      draft['id'] == command['id'] &&
+      draft['attempted'] == true &&
+      draft['text']?.toString().trim() == command['body'] &&
+      draft['rating'] == command['rating'] &&
+      (draft['asRoot'] == true ? null : parent) == command['parent_id'] &&
+      (draft['isSpoiler'] == true) == (command['is_spoiler'] == true) &&
+      listEquals([
+        for (final item in draft['media'] as List? ?? const []) item['id'],
+      ], command['media_ids'] as List? ?? const []);
+
+  // Only hand a standalone manual retry back to its matching durable draft.
+  Future<void> deferPublish(String id, String game, String? parent) async {
+    await initialize();
+    await _local(() async {
+      _check();
+      if (loading || _blockedCodes().containsKey(id)) return;
+      final index = _commands.indexWhere(
+        (c) =>
+            c['id'] == id && c['action'] == 'publish' && c['game_slug'] == game,
+      );
+      if (index < 0 ||
+          _commands.any(
+            (c) =>
+                c['parent_id'] == id ||
+                (c['comment_id'] == id && c['id'] != id),
+          )) {
+        return;
+      }
+      final key = _draft(game, parent);
+      if (_pendingDrafts.containsKey(key)) return;
+      final raw = _prefs!.getString(key);
+      if (raw == null) return;
+      final draft = jsonDecode(raw) as Map;
+      final command = _commands[index];
+      if (!_matchesDraft(draft, command, parent)) return;
+      _commands.removeAt(index);
+      final optimistic = _optimistic.remove(id);
+      try {
+        await _save();
+      } catch (_) {
+        _commands.insert(index, command);
+        if (optimistic != null) _optimistic[id] = optimistic;
+        rethrow;
+      }
+      if (_commands.isEmpty) {
+        _retry?.cancel();
+        _attempts = 0;
+        error = null;
+      }
+      _notify();
+    });
+  }
+
   String _draft(String game, String? parent) =>
       '$_key.draft.$game.${parent ?? 'root'}';
+
   Future<Map<String, dynamic>?> readDraft(String game, String? parent) async {
     await initialize();
     _check();
@@ -611,8 +1463,6 @@ final class GameCommentsService extends ChangeNotifier {
     _check();
     if (writesBlocked?.call() == true) throw StateError('正在准备安装更新，请稍后重试');
     final key = _draft(game, parent);
-    // Freeze accepted input before queueing; retain it through failed writes
-    // and identity invalidation. Only this instance's namespace is retried.
     final value = draft == null ? null : jsonEncode(draft);
     _pendingDrafts[key] = value;
     await _local(() => _saveDraftValue(key, value));
@@ -647,6 +1497,7 @@ final class GameCommentsService extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     _retry?.cancel();
+    media.dispose();
     super.dispose();
   }
 }
