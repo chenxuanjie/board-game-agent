@@ -234,6 +234,19 @@ class GameManifest {
       summary: content.summary,
       mentorPitch: content.mentorPitch,
       playTime: content.playTime,
+      browseFacts: GameBrowseFacts.parse(
+        times: locales.values.map((l) => l.playTime),
+        difficulties: [
+          for (final l in locales.values) ...[
+            l.complexity,
+            l.learningDifficulty,
+          ],
+        ],
+        categories: [
+          ...browseCategories,
+          for (final l in locales.values) ...[l.categoryLine, ...l.keywords],
+        ],
+      ),
       playerCount: content.playerCount,
       complexity: content.complexity,
       roundFlow: content.roundFlow,

@@ -1207,7 +1207,7 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
       final game = context.controller.games.first;
       final poster = find.byKey(ValueKey<String>('desktop-poster-${game.id}'));
       expect(poster, findsOneWidget);
-      await tester.tap(poster);
+      await tester.tap(_desktopCardAction(poster));
       await tester.pumpAndSettle();
       expect(find.byType(DesktopGameDetailPane), findsOneWidget);
       expect(

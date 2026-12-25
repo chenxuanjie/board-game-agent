@@ -78,10 +78,7 @@ class LibraryBrowseState {
               : game.browseCategories.contains(categories[category]))) {
         return false;
       }
-      final text =
-          '${game.title} ${game.subtitle} ${game.categoryLine} '
-          '${game.aliases.join(' ')} ${game.designers.join(' ')} ${game.keywords.join(' ')}';
-      if (needle.isNotEmpty && !text.toLowerCase().contains(needle)) {
+      if (needle.isNotEmpty && !game.searchText.contains(needle)) {
         return false;
       }
       if (player != null &&
@@ -90,47 +87,29 @@ class LibraryBrowseState {
               : game.supportedPlayers.contains(int.tryParse(player!)))) {
         return false;
       }
-      if (types.isNotEmpty && !types.any(text.contains)) return false;
-      if (minScore != null && (double.tryParse(game.score) ?? -1) < minScore!) {
+      final facts = game.browseFacts;
+      if (types.isNotEmpty && !types.any(facts.types.contains)) return false;
+      if (minScore != null && (game.numericScore ?? -1) < minScore!) {
         return false;
       }
-      if (weight != null) {
-        final value = '${game.complexity} ${game.learningDifficulty}';
-        if (!(switch (weight) {
-          '入门' => value.contains('入门') || value.contains('简单'),
-          '轻度' => value.contains('轻'),
-          '重度' => value.contains('重') || value.contains('困难'),
-          _ => value.contains('中'),
-        })) {
-          return false;
-        }
-      }
+      if (weight != null && !facts.weights.contains(weight)) return false;
       if (duration != null) {
-        final values =
-            RegExp(r'\d+')
-                .allMatches(game.playTime)
-                .map((m) => int.parse(m.group(0)!))
-                .toList()
-              ..sort();
-        if (values.isEmpty ||
-            !(switch (duration) {
-              '<30' => values.first < 30,
-              '30-60' => values.last >= 30 && values.first <= 60,
-              '60-120' => values.last >= 60 && values.first <= 120,
-              '>120' => values.last > 120,
-              _ => true,
-            })) {
-          return false;
-        }
+        final time = facts.minutes;
+        if (time == null) return false;
+        return switch (duration) {
+          '<30' => time.min < 30,
+          '30-60' => time.max >= 30 && time.min <= 60,
+          '60-120' => time.max >= 60 && time.min <= 120,
+          '>120' => time.max > 120,
+          _ => true,
+        };
       }
       return true;
     }).toList();
     if (sort == 'name') result.sort((a, b) => a.title.compareTo(b.title));
     if (sort == 'score') {
       result.sort(
-        (a, b) => (double.tryParse(b.score) ?? -1).compareTo(
-          double.tryParse(a.score) ?? -1,
-        ),
+        (a, b) => (b.numericScore ?? -1).compareTo(a.numericScore ?? -1),
       );
     }
     return result;

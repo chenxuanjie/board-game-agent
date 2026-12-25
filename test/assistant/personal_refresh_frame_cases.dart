@@ -53,12 +53,16 @@ void _personalRefreshFrameTests() {
 
         expect(controller.personalDataIdle, isTrue);
         late Future<bool> reload;
+        late Future<bool> search;
+        var finished = false;
         await tester.runAsync(() async {
           store.holdRead();
           reload = controller.reloadServicePersonalState();
           await store.entered!.future.timeout(const Duration(seconds: 2));
+          search = controller.searches.recordSearch('回读期间的搜索').whenComplete(() {
+            finished = true;
+          });
         });
-        expect(await controller.searches.recordSearch('不得覆盖回读快照'), isFalse);
 
         void expectStableFrame() {
           expect(controller.isSwitchingIdentityScope, isFalse);
@@ -80,8 +84,12 @@ void _personalRefreshFrameTests() {
           expectStableFrame();
         }
         final refreshed = await tester.runAsync(() async {
+          expect(finished, isFalse);
           store.release!.complete();
-          return reload;
+          final ok = await reload;
+          expect(await search, isTrue);
+          expect(controller.searches.items.first.query, '回读期间的搜索');
+          return ok;
         });
         expect(refreshed, isTrue);
         await tester.pump(const Duration(milliseconds: 16));

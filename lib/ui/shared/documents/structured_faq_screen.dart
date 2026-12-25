@@ -32,6 +32,7 @@ class StructuredFaqScreen extends ConsumerWidget {
     required this.remotePath,
     required this.title,
     this.verifiedBytes,
+    this.verifiedFaq,
     this.sha256,
     this.target,
     this.onCollapse,
@@ -40,6 +41,7 @@ class StructuredFaqScreen extends ConsumerWidget {
   final String remotePath;
   final String title;
   final List<int>? verifiedBytes;
+  final StructuredFaqDocument? verifiedFaq;
   final String? sha256;
   final DocumentHighlightTarget? target;
   final VoidCallback? onCollapse;
@@ -57,6 +59,7 @@ class StructuredFaqScreen extends ConsumerWidget {
           remotePath: remotePath,
           title: title,
           verifiedBytes: verifiedBytes,
+          verifiedFaq: verifiedFaq,
           sha256: sha256,
           target: target,
           inline: false,
@@ -76,6 +79,7 @@ class StructuredFaqBody extends ConsumerStatefulWidget {
     required this.remotePath,
     required this.title,
     this.verifiedBytes,
+    this.verifiedFaq,
     this.sha256,
     this.target,
     this.inline = false,
@@ -86,6 +90,7 @@ class StructuredFaqBody extends ConsumerStatefulWidget {
   final String remotePath;
   final String title;
   final List<int>? verifiedBytes;
+  final StructuredFaqDocument? verifiedFaq;
   final String? sha256;
   final DocumentHighlightTarget? target;
   final bool inline;
@@ -135,7 +140,8 @@ class _StructuredFaqBodyState extends ConsumerState<StructuredFaqBody>
     final bool sourceChanged =
         oldWidget.remotePath != widget.remotePath ||
         oldWidget.sha256 != widget.sha256 ||
-        !identical(oldWidget.verifiedBytes, widget.verifiedBytes);
+        !identical(oldWidget.verifiedBytes, widget.verifiedBytes) ||
+        !identical(oldWidget.verifiedFaq, widget.verifiedFaq);
     if (sourceChanged) {
       _openIndex = null;
       _hoveredIndex = null;
@@ -175,9 +181,8 @@ class _StructuredFaqBodyState extends ConsumerState<StructuredFaqBody>
 
     final List<int>? bytes = widget.verifiedBytes;
     if (bytes != null) {
-      final StructuredFaqDocument? parsed = StructuredFaqDocument.tryParseBytes(
-        bytes,
-      );
+      final StructuredFaqDocument? parsed =
+          widget.verifiedFaq ?? StructuredFaqDocument.tryParseBytes(bytes);
       if (!mounted || generation != _loadGeneration) return;
       if (parsed == null) {
         setState(() {

@@ -687,3 +687,6 @@ class _FakeAiService implements AiService {
   @override
   void dispose() {}
 }
+
+Finder _desktopCardAction(Finder content) =>
+    find.ancestor(of: content, matching: find.byType(InkWell)).first;

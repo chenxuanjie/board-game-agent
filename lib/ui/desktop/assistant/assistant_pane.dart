@@ -1029,6 +1029,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                 ),
                 DocumentRenderType.faqJson => StructuredFaqBody(
                   remotePath: reference.document.remotePath,
+                  verifiedFaq: reference.document.verifiedFaq,
                   verifiedBytes: reference.document.verifiedBytes,
                   sha256: reference.document.sha256,
                   title: reference.title,

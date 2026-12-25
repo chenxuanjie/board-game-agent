@@ -404,6 +404,7 @@ class _ExpansionPageState extends State<_ExpansionPage> {
                                   title: r.isStructuredFaq ? 'FAQ' : r.fileName,
                                   document: ResolvedDocument(
                                     remotePath: r.assetPathFor(d.game.slug),
+                                    sha256: r.sha256,
                                     renderType: r.isStructuredFaq
                                         ? DocumentRenderType.faqJson
                                         : r.isMarkdown

@@ -509,15 +509,6 @@ class _ProbeRemote extends RemoteAssetService {
       checkedAt: DateTime.now(),
     );
   }
-
-  @override
-  Future<String?> fetchRemoteText({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-  }) async {
-    if (remotePath == 'assets/catalog.json') resourceEvents.add('index');
-    return null;
-  }
 }
 
 class _Ai extends Fake implements AiService {

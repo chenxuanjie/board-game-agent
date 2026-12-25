@@ -9,66 +9,7 @@ import '../../library/services/remote_asset_service.dart';
 
 /// Loads and ranks the game’s published Markdown knowledge.
 class RuleKnowledgeRetriever {
-  const RuleKnowledgeRetriever({
-    this.maxCharsPerAsset = 6000,
-    this.maxCharsTotal = 24000,
-  });
-
-  final int maxCharsPerAsset;
-  final int maxCharsTotal;
-
-  Future<List<EvidenceChunk>> retrieve({
-    required GameInfo game,
-    required List<AssetSourceConfig> assetSourceConfigs,
-    required RemoteAssetService remoteAssetService,
-  }) async {
-    if (!remoteAssetService.accessAllowed) return const <EvidenceChunk>[];
-    final List<EvidenceChunk> chunks = <EvidenceChunk>[];
-    int totalChars = 0;
-
-    for (final String remotePath in game.knowledgeAssetPaths) {
-      if (!remotePath.endsWith('.md') || isOtherStoragePath(remotePath)) {
-        continue;
-      }
-
-      try {
-        String? content = await remoteAssetService.loadTextFromAny(
-          sources: assetSourceConfigs,
-          remotePaths: <String>[remotePath],
-        );
-        if (content == null) {
-          continue;
-        }
-        if (!remoteAssetService.accessAllowed) return const <EvidenceChunk>[];
-
-        content = _normalizeContent(content);
-        if (content.isEmpty) {
-          continue;
-        }
-
-        final int remaining = maxCharsTotal - totalChars;
-        if (remaining <= 0) {
-          break;
-        }
-
-        if (content.length > maxCharsPerAsset) {
-          content =
-              '${content.substring(0, maxCharsPerAsset)}\n\n[Truncated for prompt length]';
-        }
-        if (content.length > remaining) {
-          content = content.substring(0, remaining);
-        }
-
-        chunks.add(EvidenceChunk(sourcePath: remotePath, content: content));
-        totalChars += content.length;
-      } catch (_) {
-        // A missing or unreadable knowledge file should not block other files.
-        continue;
-      }
-    }
-
-    return List<EvidenceChunk>.unmodifiable(chunks);
-  }
+  const RuleKnowledgeRetriever();
 
   Future<List<EvidenceChunk>> retrieveForQuery({
     required GameInfo game,
@@ -300,13 +241,5 @@ class RuleKnowledgeRetriever {
     }
 
     return buffer.toString().trim();
-  }
-
-  String _normalizeContent(String input) {
-    return input
-        .replaceAll('\r\n', '\n')
-        .replaceAll('\r', '\n')
-        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
-        .trim();
   }
 }

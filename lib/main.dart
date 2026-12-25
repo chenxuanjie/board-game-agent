@@ -15,7 +15,7 @@ import 'core/theme/color_scheme_option.dart';
 import 'features/assistant/services/account_ai_http_client.dart';
 import 'features/assistant/services/ag_ui_conversation.dart';
 import 'features/assistant/services/ai_run_telemetry.dart';
-import 'features/assistant/services/app_agent_tools.dart';
+import 'app/app_agent_tools.dart';
 import 'features/assistant/services/board_game_ai_service.dart';
 import 'features/assistant/services/realtime_voice_service.dart';
 import 'features/assistant/services/responses_compaction_store.dart';

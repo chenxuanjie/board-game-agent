@@ -18,6 +18,48 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test(
+    'a bounded upload pass schedules the rest without a new notification',
+    () async {
+      final fixture = QueueFixture();
+      final service = fixture.service();
+      for (var i = 0; i < 201; i++) {
+        await service.publish(game: 'cabo', text: '$i');
+      }
+      await service.synchronize();
+      expect(service.pending, isFalse);
+      expect(fixture.sent.map((c) => c['id']).toSet(), hasLength(201));
+      expect(fixture.sent, hasLength(201));
+    },
+  );
+
+  test(
+    'retry initialization after malformed storage without partial commands',
+    () async {
+      final prefs = await SharedPreferences.getInstance();
+      const key = 'board.community.api.v1.alice';
+      await prefs.setString(
+        key,
+        jsonEncode({
+          'commands': [command(parentId)],
+          'optimistic': [{}],
+        }),
+      );
+      final service = QueueFixture().service();
+      await expectLater(service.initialize(), throwsA(isA<TypeError>()));
+      expect(service.pending, isFalse);
+      await prefs.setString(
+        key,
+        jsonEncode({
+          'commands': [command(childId)],
+          'optimistic': [],
+        }),
+      );
+      await service.initialize();
+      expect(service.pendingIds, {childId});
+    },
+  );
+
+  test(
     'manual retry requires the matching durable draft and rolls back on storage failure',
     () async {
       final store = FailingPreferencesStore()..install();

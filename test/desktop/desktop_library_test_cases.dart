@@ -157,7 +157,11 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
     await _mount(tester, context.controller, const Size(1440, 800));
     await _navigate(tester, '游戏库');
     final game = context.controller.games.first;
-    await tester.tap(find.byKey(ValueKey<String>('desktop-poster-${game.id}')));
+    await tester.tap(
+      _desktopCardAction(
+        find.byKey(ValueKey<String>('desktop-poster-${game.id}')),
+      ),
+    );
     await tester.pumpAndSettle();
 
     final button = find.byKey(
@@ -218,7 +222,9 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
             );
             await tester.pumpAndSettle();
             await tester.tap(
-              find.byKey(ValueKey<String>('desktop-poster-${game.id}')),
+              _desktopCardAction(
+                find.byKey(ValueKey<String>('desktop-poster-${game.id}')),
+              ),
             );
             await tester.pumpAndSettle();
           } else {
@@ -364,7 +370,7 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
         : context.controller.games.first;
     final poster = find.byKey(ValueKey<String>('desktop-poster-${game.id}'));
     expect(poster, findsOneWidget);
-    await tester.tap(poster);
+    await tester.tap(_desktopCardAction(poster));
     await tester.pumpAndSettle();
     expect(find.byType(DesktopGameDetailPane), findsOneWidget);
     expect(context.controller.selectedGame.id, game.id);
@@ -693,7 +699,7 @@ void _registerDesktopLibraryTests(_DesktopWorkspaceTestContext context) {
       await mouse.moveTo(Offset.zero);
       await tester.pump();
       expect(bottomPreview, findsNothing);
-      await tester.tap(poster);
+      await tester.tap(_desktopCardAction(poster));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey<String>('desktop-game-detail')),

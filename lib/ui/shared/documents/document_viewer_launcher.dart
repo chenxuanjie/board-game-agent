@@ -49,6 +49,7 @@ abstract final class DocumentViewerLauncher {
                 ),
                 DocumentRenderType.faqJson => StructuredFaqScreen(
                   remotePath: document.remotePath,
+                  verifiedFaq: document.verifiedFaq,
                   verifiedBytes: document.verifiedBytes,
                   sha256: document.sha256,
                   title: title,

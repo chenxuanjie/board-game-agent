@@ -93,6 +93,17 @@ void main() {
       );
     },
   );
+  test(
+    'forced resource refresh joins the update coordinator even during a local refresh',
+    () async {
+      fixture.put('cabo', title: 'forced', bump: true);
+      final local = controller.resources.refreshLibraryResources();
+      final forced = controller.resources.refreshLibraryResources(force: true);
+      await Future.wait([local, forced]);
+      expect(controller.games.single.title, 'forced');
+      expect(controller.updates.lastLibraryUpdate, isNotNull);
+    },
+  );
   test('new publication arriving during a check is not lost', () async {
     fixture.gate = Completer<void>();
     final first = controller.updates.checkForLibraryUpdatesQuick(

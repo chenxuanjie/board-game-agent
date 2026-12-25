@@ -34,7 +34,7 @@ SSE 解析通过公共助手的 `AgUiClient` 调用锁定的 `openai_dart`，中
 ### 阶段 1 · 从请求到恢复
 
 1. 桌游 [AgUiConversation](../lib/features/assistant/services/ag_ui_conversation.dart) 将桌游会话映射为稳定的线程 ID，按回答模式声明允许的工具。[小车与桌游共用的入口](#protocol-entry)检查响应类型、接收超时、4 MiB 流量上限、运行与线程标识及终止事件。
-2. 桌游客户端工具只在运行明确中断时执行。公共 `AgUiToolRunner` 要求本轮已登记的调用 ID、允许的工具名和未消费的中断 ID。公共 `AgentToolDispatcher` 负责参数校验、执行时授权和同一运行内的调用去重。[桌游工具绑定](../lib/features/assistant/services/app_agent_tools.dart)提供业务回调，规则检索、证据和写入确认留在应用。
+2. 桌游客户端工具只在运行明确中断时执行。公共 `AgUiToolRunner` 要求本轮已登记的调用 ID、允许的工具名和未消费的中断 ID。公共 `AgentToolDispatcher` 负责参数校验、执行时授权和同一运行内的调用去重。[桌游工具绑定](../lib/app/app_agent_tools.dart)提供业务回调，规则检索、证据和写入确认留在应用。
 3. 工具完成后先写入原有的 `board_agent_receipt.<线程哈希>`，再发布工具完成事件并发送 `resume`。恢复时按消息与中断匹配回执，缺少匹配回执则回复取消。已完成的回答直接恢复。外部写入与本地回执保存不在同一事务内，不能仅凭客户端保证跨崩溃的严格一次执行。
 4. 小车账号使用原有的 `AgUiRunControl` 查询运行并恢复文本。自定义服务用公共 `chatCompletionsAsAgUi` 转换事件，只向模型发送提示词和聊天内容。小车凭据、账号与设备上下文由应用管理。
 

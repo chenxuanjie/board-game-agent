@@ -807,7 +807,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       await _navigate(tester, '游戏库');
       final game = context.controller.games.first;
       final poster = find.byKey(ValueKey('desktop-poster-${game.id}'));
-      await tester.tap(poster);
+      await tester.tap(_desktopCardAction(poster));
       await tester.pump();
       await tester.pump();
       expect(find.byType(GameCoverFlight), findsOneWidget);
@@ -817,7 +817,7 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
       expect(find.byType(GameCoverFlight), findsNothing);
       await _navigate(tester, '首页');
       await _navigate(tester, '游戏库');
-      await tester.tap(poster);
+      await tester.tap(_desktopCardAction(poster));
       await tester.pump();
       await tester.pump();
       await tester.tap(

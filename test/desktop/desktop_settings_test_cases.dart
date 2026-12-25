@@ -130,7 +130,7 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
           'desktop-settings-theme-${ColorSchemeOption.spatialCinema.code}',
         ),
       );
-      await tester.tap(spatialTheme);
+      await tester.tap(_desktopCardAction(spatialTheme));
       await tester.pumpAndSettle();
       expect(context.preferences._colorScheme, ColorSchemeOption.spatialCinema);
 
@@ -139,7 +139,7 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
           'desktop-settings-theme-${ColorSchemeOption.warmwoodStudy.code}',
         ),
       );
-      await tester.tap(warmwoodTheme);
+      await tester.tap(_desktopCardAction(warmwoodTheme));
       await tester.pumpAndSettle();
       expect(context.controller.colorScheme, ColorSchemeOption.warmwoodStudy);
       expect(context.preferences._colorScheme, ColorSchemeOption.warmwoodStudy);

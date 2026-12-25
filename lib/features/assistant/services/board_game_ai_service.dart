@@ -160,92 +160,20 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
         useCurrentGameKnowledge: useCurrentGameKnowledge,
       );
     }
-    if (answerMode == AiAnswerMode.smartSupplement) {
-      final BoardGameQuestionRoutingDecision routing =
-          await _resolveLegacyQuestionRoute(
-            prompt: prompt,
-            language: language,
-            game: game,
-            config: config,
-            useGlobalMode: useGlobalMode,
-            useCurrentGameKnowledge: useCurrentGameKnowledge,
-          );
-      if (routing.route == BoardGameQuestionRoute.general) {
-        return _answerGeneralConversation(
-          language: language,
-          game: game,
-          config: config,
-          conversation: _buildConversationMessages(conversationHistory, prompt),
-        );
-      }
-    }
-    final List<EvidenceChunk> evidence = await _knowledgeRetriever
-        .retrieveForQuery(
-          game: game,
-          query: prompt,
-          assetSourceConfigs: assetSourceConfigs,
-          remoteAssetService: remoteAssetService,
-        );
-    final String knowledgeContext = _knowledgeRetriever.formatForPrompt(
-      evidence,
-      numberEvidence: true,
-    );
-    final List<AiMessage> conversation = _buildConversationMessages(
-      conversationHistory,
-      prompt,
-    );
-
-    debugPrint(
-      '[ai] generateReply game=${game.slug} global=$useGlobalMode mode=${answerMode.code} evidence=${evidence.length} knowledgeChars=${knowledgeContext.length}',
-    );
-
-    if (evidence.isEmpty) {
-      debugPrint('[ai] no local knowledge loaded for ${game.slug}');
-      if (answerMode == AiAnswerMode.libraryAll) {
-        return _unknownAnswer(language);
-      }
-      return _answerDirectlyWithGameContext(
-        language: language,
-        game: game,
-        config: config,
-        useGlobalMode: useGlobalMode,
-        knowledgeContext: '',
-        evidence: const <EvidenceChunk>[],
-        conversation: conversation,
-      );
-    }
-
-    final BoardGameAiAnswer knowledgeAnswer = await _answerFromKnowledgeOnly(
+    final result = await _chatReply(
+      prompt: prompt,
       language: language,
       game: game,
-      config: config,
-      knowledgeContext: knowledgeContext,
-      evidence: evidence,
-      conversation: conversation,
-    );
-
-    if (knowledgeAnswer.source == AnswerSource.rulebook) {
-      debugPrint('[ai] answered from local knowledge for ${game.slug}');
-      return knowledgeAnswer;
-    }
-
-    debugPrint('[ai] local knowledge insufficient for ${game.slug}');
-    if (answerMode == AiAnswerMode.libraryAll) {
-      return knowledgeAnswer;
-    }
-
-    return _answerDirectlyWithGameContext(
-      language: language,
-      game: game,
-      config: config,
+      answerMode: answerMode,
       useGlobalMode: useGlobalMode,
-      knowledgeContext: _knowledgeRetriever.formatForPrompt(
-        evidence,
-        maxChars: _maxKnowledgeCharsForDirectFallback,
-      ),
-      evidence: evidence,
-      conversation: conversation,
-    );
+      config: config,
+      assetSourceConfigs: assetSourceConfigs,
+      remoteAssetService: remoteAssetService,
+      conversationHistory: conversationHistory,
+      useCurrentGameKnowledge: useCurrentGameKnowledge,
+      streaming: false,
+    ).last;
+    return result.answer ?? (throw StateError('No final chat answer'));
   }
 
   @override
@@ -320,6 +248,36 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
       );
       return;
     }
+    yield* _chatReply(
+      prompt: prompt,
+      language: language,
+      game: game,
+      answerMode: answerMode,
+      useGlobalMode: useGlobalMode,
+      config: config,
+      assetSourceConfigs: assetSourceConfigs,
+      remoteAssetService: remoteAssetService,
+      conversationHistory: conversationHistory,
+      useCurrentGameKnowledge: useCurrentGameKnowledge,
+      streaming: true,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  Stream<BoardGameAiStreamEvent> _chatReply({
+    required String prompt,
+    required AppLanguage language,
+    required GameInfo game,
+    required AiAnswerMode answerMode,
+    required bool useGlobalMode,
+    required AiApiConfig config,
+    required List<AssetSourceConfig> assetSourceConfigs,
+    required RemoteAssetService remoteAssetService,
+    required List<ChatMessage> conversationHistory,
+    required bool useCurrentGameKnowledge,
+    required bool streaming,
+    Future<void>? abortTrigger,
+  }) async* {
     if (answerMode == AiAnswerMode.smartSupplement) {
       final BoardGameQuestionRoutingDecision localRouting = _questionRouter
           .decide(
@@ -343,6 +301,7 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
           );
       if (routing.route == BoardGameQuestionRoute.general) {
         yield* _streamGeneralConversation(
+          streaming: streaming,
           language: language,
           game: game,
           config: config,
@@ -387,7 +346,8 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
       final StringBuffer rawKnowledge = StringBuffer();
       String emittedKnowledgeAnswer = '';
 
-      await for (final AiStreamEvent event in _aiClient.stream(
+      await for (final AiStreamEvent event in _chatEvents(
+        streaming,
         AiRequest(
           endpoint: _endpointFor(config),
           messages: <AiMessage>[
@@ -398,7 +358,7 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
             config,
             temperature: 0.1,
             topP: 0.95,
-            maxCompletionTokens: 3200,
+            maxCompletionTokens: streaming ? 3200 : 900,
             frequencyPenalty: 0,
             presencePenalty: 0,
           ),
@@ -451,6 +411,7 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
     }
 
     yield* _streamDirectAnswer(
+      streaming: streaming,
       language: language,
       game: game,
       config: config,
@@ -548,124 +509,20 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
     );
   }
 
-  Future<BoardGameAiAnswer> _answerFromKnowledgeOnly({
-    required AppLanguage language,
-    required GameInfo game,
-    required AiApiConfig config,
-    required String knowledgeContext,
-    required List<EvidenceChunk> evidence,
-    required List<AiMessage> conversation,
-  }) async {
-    final String systemPrompt = _promptBuilder.buildKnowledgeOnlySystemPrompt(
-      language: language,
-      game: game,
-      knowledgeContext: knowledgeContext,
-    );
-    final String raw = await _complete(
-      config: config,
-      systemPrompt: systemPrompt,
-      conversation: conversation,
-      options: _generationOptions(
-        config,
-        temperature: 0.1,
-        topP: 0.95,
-        maxCompletionTokens: 900,
-        frequencyPenalty: 0,
-        presencePenalty: 0,
-      ),
-    );
-    final BoardGameAiAnswer parsed = _answerParser.parse(
-      raw,
-      language: language,
-      availableEvidence: evidence,
-    );
-    debugPrint(
-      '[ai] knowledge pass source=${parsed.source.code} evidence=${parsed.evidence.length} answerLen=${parsed.text.length} game=${game.slug}',
-    );
-    return parsed;
-  }
-
-  Future<BoardGameAiAnswer> _answerDirectlyWithGameContext({
-    required AppLanguage language,
-    required GameInfo game,
-    required AiApiConfig config,
-    required bool useGlobalMode,
-    required String knowledgeContext,
-    required List<EvidenceChunk> evidence,
-    required List<AiMessage> conversation,
-  }) async {
-    debugPrint('[ai] using direct fallback for ${game.slug}');
-    final String systemPrompt = _promptBuilder.buildDirectFallbackSystemPrompt(
-      language: language,
-      game: game,
-      useGlobalMode: useGlobalMode,
-      knowledgeContext: knowledgeContext,
-    );
-    final String answer = await _complete(
-      config: config,
-      systemPrompt: systemPrompt,
-      conversation: conversation,
-      options: _generationOptions(
-        config,
-        temperature: 0.7,
-        topP: 0.95,
-        maxCompletionTokens: 1024,
-        frequencyPenalty: 0,
-        presencePenalty: 0,
-      ),
-    );
-    return BoardGameAiAnswer(
-      text: answer.trim(),
-      source: AnswerSource.generalAdvice,
-      evidence: evidence,
-    );
-  }
-
-  Future<BoardGameAiAnswer> _answerGeneralConversation({
-    required AppLanguage language,
-    required GameInfo game,
-    required AiApiConfig config,
-    required List<AiMessage> conversation,
-  }) async {
-    final String answer = await _complete(
-      config: config,
-      systemPrompt: _promptBuilder.buildGeneralConversationSystemPrompt(
-        language: language,
-        game: game,
-      ),
-      conversation: conversation,
-      options: _generationOptions(
-        config,
-        temperature: 0.7,
-        topP: 0.95,
-        maxCompletionTokens: 1024,
-        frequencyPenalty: 0,
-        presencePenalty: 0,
-      ),
-    );
-    return BoardGameAiAnswer(
-      text: answer.trim(),
-      source: AnswerSource.generalAdvice,
-    );
-  }
-
-  Future<String> _complete({
-    required AiApiConfig config,
-    required String systemPrompt,
-    required List<AiMessage> conversation,
-    required AiGenerationOptions options,
-  }) async {
-    final AiResponse response = await _aiClient.complete(
-      AiRequest(
-        endpoint: _endpointFor(config),
-        messages: <AiMessage>[AiMessage.system(systemPrompt), ...conversation],
-        options: options,
-      ),
-    );
-    return response.text;
+  Stream<AiStreamEvent> _chatEvents(
+    bool streaming,
+    AiRequest request, {
+    Future<void>? abortTrigger,
+  }) async* {
+    if (streaming) {
+      yield* _aiClient.stream(request, abortTrigger: abortTrigger);
+    } else {
+      yield AiStreamEvent(delta: (await _aiClient.complete(request)).text);
+    }
   }
 
   Stream<BoardGameAiStreamEvent> _streamDirectAnswer({
+    required bool streaming,
     required AppLanguage language,
     required GameInfo game,
     required AiApiConfig config,
@@ -682,7 +539,8 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
       knowledgeContext: knowledgeContext,
     );
     final StringBuffer answerText = StringBuffer();
-    await for (final AiStreamEvent event in _aiClient.stream(
+    await for (final AiStreamEvent event in _chatEvents(
+      streaming,
       AiRequest(
         endpoint: _endpointFor(config),
         messages: <AiMessage>[AiMessage.system(systemPrompt), ...conversation],
@@ -719,6 +577,7 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
   }
 
   Stream<BoardGameAiStreamEvent> _streamGeneralConversation({
+    required bool streaming,
     required AppLanguage language,
     required GameInfo game,
     required AiApiConfig config,
@@ -728,7 +587,8 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
     final String systemPrompt = _promptBuilder
         .buildGeneralConversationSystemPrompt(language: language, game: game);
     final StringBuffer answerText = StringBuffer();
-    await for (final AiStreamEvent event in _aiClient.stream(
+    await for (final AiStreamEvent event in _chatEvents(
+      streaming,
       AiRequest(
         endpoint: _endpointFor(config),
         messages: <AiMessage>[AiMessage.system(systemPrompt), ...conversation],

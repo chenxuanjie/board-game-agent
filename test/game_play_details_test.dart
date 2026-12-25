@@ -1,3 +1,4 @@
+import 'package:board_game_agent/app/state/browse_session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:board_game_agent/core/localization/app_copy.dart';
@@ -17,6 +18,31 @@ void main() {
       'zhHans': {'title': '炸弹猫咪', 'learningDifficulty': '2/10'},
       'en': {'title': 'Exploding Kittens'},
     },
+  });
+  test('filters use the same taxonomy and minutes in either language', () {
+    final data = edition();
+    data['categories'] = ['strategy'];
+    (data['locales']['en'] as Map<String, dynamic>).addAll(<String, String>{
+      'play_time': '1 hour 30 minutes',
+      'complexity': 'Heavy',
+      'title': 'Card',
+    });
+    final manifest = GameManifest.fromCatalog(data);
+    for (final language in AppLanguage.values) {
+      final game = manifest.toGameInfo(language);
+      final browse = LibraryBrowseState()
+        ..duration = '60-120'
+        ..weight = '重度'
+        ..types.add('策略');
+      expect(browse.filter([game]), [game]);
+      browse.types
+        ..clear()
+        ..add('卡牌');
+      expect(browse.filter([game]), isEmpty);
+      browse.types.clear();
+      browse.duration = '<30';
+      expect(browse.filter([game]), isEmpty);
+    }
   });
   test('legacy single recommendation and optional counts', () {
     final info = GameManifest.fromCatalog(

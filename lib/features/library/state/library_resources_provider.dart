@@ -14,6 +14,7 @@ import '../models/desktop_library_resource.dart';
 import '../models/resource_language.dart';
 import '../models/game_resource.dart';
 import 'library_source_provider.dart';
+import 'library_updates_provider.dart';
 
 typedef LibraryResourcesState = ({
   List<DesktopLibraryResource> items,
@@ -34,6 +35,7 @@ class LibraryResources extends Notifier<LibraryResourcesState> {
   late LibrarySource _source;
   final _resolvedAssetPaths = <String, String>{};
   Future<void>? _refresh;
+  bool _forceRequested = false;
   int _prefetch = 0;
   int _contentRevision = 0;
   AppLanguage get _language => ref.read(appLanguageProvider);
@@ -56,9 +58,16 @@ class LibraryResources extends Notifier<LibraryResourcesState> {
     _source = ref.watch(librarySourceProvider);
     ref.onDispose(() {
       _refresh = null;
+      _forceRequested = false;
       _prefetch++;
       _contentRevision++;
       _resolvedAssetPaths.clear();
+    });
+    ref.listen(catalogProvider.select((state) => state.publishedRevision), (
+      before,
+      after,
+    ) {
+      if (before != null && before != after) invalidateContent();
     });
     ref.listen(
       catalogProvider.select((state) => state.games),
@@ -135,6 +144,7 @@ class LibraryResources extends Notifier<LibraryResourcesState> {
   /// Refreshes metadata only. Offline failures leave the last usable rows visible.
   Future<void> refreshLibraryResources({bool force = false}) {
     if (!_source.remote.accessAllowed) return Future.value();
+    _forceRequested |= force;
     if (_refresh != null) return _refresh!;
     final source = _source;
     final record = ref.read(libraryActivityProvider)();
@@ -148,16 +158,20 @@ class LibraryResources extends Notifier<LibraryResourcesState> {
           await catalog.restore();
           if (!currentSource()) return;
         }
-        final changed = force && await source.remote.refreshCatalog();
-        if (!currentSource()) return;
-        if (changed) invalidateContent();
-        if (changed ||
-            catalog.gameCatalogLoadState == LibraryLoadState.idle ||
-            catalog.gameCatalogLoadState == LibraryLoadState.loading ||
-            (force && catalog.gameCatalogFailed)) {
+        if (!_forceRequested &&
+            (catalog.gameCatalogLoadState == LibraryLoadState.idle ||
+                catalog.gameCatalogLoadState == LibraryLoadState.loading)) {
           await catalog.reloadGames();
         }
         if (!currentSource()) return;
+        if (_forceRequested) {
+          final updates = ref.read(libraryUpdatesProvider.notifier);
+          await updates.checkForLibraryUpdates();
+          if (!currentSource()) return;
+          if (updates.libraryUpdateError case final error?) {
+            throw StateError(error);
+          }
+        }
         if (catalog.gameCatalogFailed) throw StateError('资料目录暂不可用');
       } catch (failure) {
         if (!currentSource()) return;
@@ -173,6 +187,7 @@ class LibraryResources extends Notifier<LibraryResourcesState> {
       } finally {
         if (currentSource()) {
           _refresh = null;
+          _forceRequested = false;
           state = (
             items: state.items,
             phase: error != null
@@ -449,15 +464,44 @@ class LibraryResources extends Notifier<LibraryResourcesState> {
     if (fileName.isEmpty) {
       return null;
     }
-    final File destination = File(
-      '${directory.path}${Platform.pathSeparator}$fileName',
-    );
-    if (source.absolute.path.toLowerCase() ==
-        destination.absolute.path.toLowerCase()) {
-      return destination.path;
+    // Copy into a private staging directory on the destination volume.
+    // Reserve the final name exclusively even when two exports race.
+    final stage = await directory.createTemp('.board-export-');
+    final temp = File('${stage.path}${Platform.pathSeparator}content');
+    try {
+      await source.copy(temp.path);
+      final extension = _fileExtension(fileName);
+      final stem = fileName.substring(0, fileName.length - extension.length);
+      for (var i = 1; i <= 1000; i++) {
+        if (!current(revision)) return null;
+        final name = i == 1 ? fileName : '$stem ($i)$extension';
+        final destination = File(
+          '${directory.path}${Platform.pathSeparator}$name',
+        );
+        try {
+          await destination.create(exclusive: true);
+        } on PathExistsException {
+          continue;
+        }
+        try {
+          if (!current(revision)) {
+            await destination.delete();
+            return null;
+          }
+          await temp.rename(destination.path);
+          return destination.path;
+        } catch (_) {
+          if (await destination.exists() && await destination.length() == 0) {
+            await destination.delete();
+          }
+          rethrow;
+        }
+      }
+      throw const FileSystemException('No available export name');
+    } finally {
+      if (await temp.exists()) await temp.delete();
+      await stage.delete();
     }
-    await source.copy(destination.path);
-    return destination.path;
   }
 
   String _safeDownloadFileName(String fileName) {
@@ -469,7 +513,7 @@ class LibraryResources extends Notifier<LibraryResourcesState> {
   }
 
   /// Builds the user-facing download name from the same localized metadata
-  /// shown in the desktop library card instead of exposing the WebDAV stem.
+  /// shown in the desktop library card without exposing the storage path.
   ///
   /// The resource list may have been loaded before the user switched language,
   /// so the current [GameInfo] is resolved by slug at download time. This

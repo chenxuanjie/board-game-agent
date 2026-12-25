@@ -165,20 +165,23 @@ void main() {
           child: MaterialApp(
             theme: AppTheme.buildTheme(controller.palette),
             home: Scaffold(
-              body: SingleChildScrollView(child: GameExpansionDetails(game)),
+              body: SingleChildScrollView(
+                child: GameExpansionDetails(game, compact: width < 760),
+              ),
             ),
           ),
         ),
       );
-      await tester.tap(find.byType(ExpansionTile));
+      await tester.tap(find.byKey(const ValueKey('dlc-a')));
       await tester.pumpAndSettle();
       expect(find.text('extra.pdf'), findsOneWidget);
       expect(find.text('extra.md'), findsOneWidget);
       expect(
         tester
             .widgetList<DesktopResolvedImage>(find.byType(DesktopResolvedImage))
-            .map((w) => w.assetPath),
-        ['assets/games/game/cover.jpg', 'assets/games/game/gallery.jpg'],
+            .map((w) => w.assetPath)
+            .toSet(),
+        {'assets/games/game/cover.jpg', 'assets/games/game/gallery.jpg'},
       );
       expect(tester.takeException(), isNull);
     });

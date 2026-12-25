@@ -802,20 +802,7 @@ class _FilterPopupEntryState extends State<_FilterPopupEntry> {
   @override
   Widget build(BuildContext context) {
     widget.lifetime.capture(context);
-    const typeOptions = [
-      '策略',
-      '家庭',
-      '聚会',
-      '合作',
-      '对抗',
-      '卡牌',
-      '推理',
-      '骰子',
-      '建造',
-      '经济',
-      '冒险',
-      '主题',
-    ];
+    final typeOptions = GameBrowseFacts.typeOptions;
     return SizedBox(
       width: 372,
       height: 758,

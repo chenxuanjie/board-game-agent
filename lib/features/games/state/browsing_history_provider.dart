@@ -57,10 +57,18 @@ abstract class _History<T> extends PersonalProjection<List<T>> {
     };
   }
 
-  Future<bool> replace(Iterable<T> items) {
-    if (!allowed) return Future.value(false);
+  Future<bool> replace(Iterable<T> Function() items) async {
+    if (!allowed) {
+      final epoch = scope.epoch;
+      if (!await coordinator.awaitMutationsAllowed(epoch) ||
+          !ref.mounted ||
+          scope.epoch != epoch ||
+          !allowed) {
+        return false;
+      }
+    }
     final revision = ++_revision;
-    final next = List<T>.unmodifiable(items);
+    final next = List<T>.unmodifiable(items());
     final prefs = preferences;
     state = next;
     final result = (_tail ?? Future<void>.value()).then((_) async {
@@ -94,7 +102,7 @@ final class SearchHistory extends _History<SearchHistoryRecord> {
     final query = value.trim();
     if (query.isEmpty) return Future.value(false);
     return replace(
-      [
+      () => [
         SearchHistoryRecord(query: query, searchedAt: DateTime.now().toUtc()),
         ...state.where((r) => r.normalizedQuery != query.toLowerCase()),
       ].take(PreferencesService.recentSearchesLimit),
@@ -104,10 +112,10 @@ final class SearchHistory extends _History<SearchHistoryRecord> {
   Future<bool> removeSearch(String query) {
     final key = query.trim().toLowerCase();
     if (key.isEmpty) return Future.value(false);
-    return replace(state.where((r) => r.normalizedQuery != key));
+    return replace(() => state.where((r) => r.normalizedQuery != key));
   }
 
-  Future<bool> clearSearchHistory() => replace(const []);
+  Future<bool> clearSearchHistory() => replace(() => const []);
 }
 
 final class RecentGames extends _History<RecentGameRecord> {
@@ -136,7 +144,7 @@ final class RecentGames extends _History<RecentGameRecord> {
     final slug = game.slug.trim();
     if (slug.isEmpty) return Future.value(false);
     return replace(
-      [
+      () => [
         RecentGameRecord(gameSlug: slug, viewedAt: DateTime.now().toUtc()),
         ...state.where((r) => r.normalizedGameSlug != slug.toLowerCase()),
       ].take(PreferencesService.recentGamesLimit),
@@ -146,10 +154,10 @@ final class RecentGames extends _History<RecentGameRecord> {
   Future<bool> removeRecentlyViewed(GameInfo game) {
     final key = game.slug.trim().toLowerCase();
     if (key.isEmpty) return Future.value(false);
-    return replace(state.where((r) => r.normalizedGameSlug != key));
+    return replace(() => state.where((r) => r.normalizedGameSlug != key));
   }
 
-  Future<bool> clearRecentlyViewed() => replace(const []);
+  Future<bool> clearRecentlyViewed() => replace(() => const []);
 }
 
 final class DailyRecommendations extends PersonalProjection<DailySlate> {

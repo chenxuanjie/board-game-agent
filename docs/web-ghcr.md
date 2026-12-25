@@ -79,6 +79,7 @@ python scripts/ghcr_web_release.py snapshot
 - **模式**：统一为 `publish-nas`（默认）和 `build`（仅构建验证不推送）。除手动选 `build` 外，其余触发统一共享 `web-images-nas` 并发组，避免并发覆盖。
 - **执行流程**：先检出并执行 `python3 scripts/ghcr_web_release.py restore` 在隔离目录恢复公共库快照 → 登录 GHCR（兼容公开与私有包）→ 检查已发布的 `board-game-agent-web-ai:nas` 的 `io.board-game-agent.build-inputs` 摘要决定是否复用 AI 代理 → 宿主机 `flutter-action` 校验并编译 `build/web` → 使用轻量 `Dockerfile` 分层打包并执行 `scripts/verify-ghcr-web.py` 容器冒烟验收 → `publish-nas` 模式下直接推送 `board-game-agent:nas`（及变更时的 `board-game-agent-web-ai:nas`）并核对远端 manifest 摘要。
 - **GHCR 标签**：统一只保留 `:nas` 渠道标签，不推送 `branch-*` 等临时标签；不可变 `@sha256:...` 摘要记录在 Actions `web-ghcr-deployment` 附件的 `release.json` 和固定摘要 `docker-compose.yml` 中供追溯与回退。
+- Actions 在推送前记录两个渠道的原摘要，推送后逐个核对注册表，交付文件生成后再次核对。中途失败时仅回退仍指向本轮已确认摘要的渠道。首次发布没有原摘要、推送回执丢失、外部并发写入或自动回退失败时，查看附件中的 `channel-state.json`，按其中的原摘要与注册表现状核对并恢复。工作流被强制停止时也要核对两个渠道。跨镜像标签无法保证同时生效，需要版本一致的部署继续使用成功批次的固定摘要 Compose。
 
 ### 路径二：本机直接打包推送（支持未提交改动）
 

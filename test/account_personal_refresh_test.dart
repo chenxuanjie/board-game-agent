@@ -10,7 +10,7 @@ import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/core/models/app_activity.dart';
 import 'package:board_game_agent/features/activities/state/activities_provider.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
-import 'package:board_game_agent/features/assistant/services/app_agent_tools.dart';
+import 'package:board_game_agent/app/app_agent_tools.dart';
 import 'package:board_game_agent/features/assistant/services/conversation_store.dart';
 import 'package:board_game_agent/features/community/services/board_public_sync.dart';
 import 'package:board_game_agent/features/community/state/game_comments_provider.dart';

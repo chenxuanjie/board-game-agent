@@ -413,6 +413,27 @@ void main() {
     },
   );
   test(
+    'replacement budget counts only the final catalog and preserves it on overflow',
+    () async {
+      void update(int size) {
+        for (var i = 0; i < 10; i++) {
+          fixture.put('group$i', bump: true);
+          fixture.editions['group$i']!['extra'] = 'x' * size;
+        }
+      }
+
+      update(950000);
+      await service.loadCatalog();
+      update(950000);
+      expect(await service.refreshCatalog(), isTrue);
+      final accepted = service.catalog;
+      expect(accepted!.revision, fixture.revision);
+      update(1800000);
+      await expectLater(service.refreshCatalog(), throwsFormatException);
+      expect(service.catalog, same(accepted));
+    },
+  );
+  test(
     'unchanged revision performs one lightweight read without probing files or editions',
     () async {
       await service.loadCatalog();

@@ -83,10 +83,18 @@ class GameInfo {
     required this.playTime,
     required this.playerCount,
     required this.complexity,
+    GameBrowseFacts? browseFacts,
     required this.roundFlow,
     required this.assistantSkills,
     required this.quickPrompts,
-  }) : aliases = List<String>.unmodifiable(aliases ?? const <String>[]),
+  }) : browseFacts =
+           browseFacts ??
+           GameBrowseFacts.parse(
+             times: [playTime],
+             difficulties: [complexity, learningDifficulty],
+             categories: [...?browseCategories, categoryLine, ...?keywords],
+           ),
+       aliases = List<String>.unmodifiable(aliases ?? const <String>[]),
        designers = List<String>.unmodifiable(designers ?? const <String>[]),
        publishers = List<String>.unmodifiable(publishers ?? const <String>[]),
        keywords = List<String>.unmodifiable(keywords ?? const <String>[]),
@@ -106,6 +114,16 @@ class GameInfo {
          resources ?? const <GameResource>[],
        );
 
+  final GameBrowseFacts browseFacts;
+  late final double? numericScore = double.tryParse(score);
+  late final String searchText = [
+    title,
+    subtitle,
+    categoryLine,
+    ...aliases,
+    ...designers,
+    ...keywords,
+  ].join(' ').toLowerCase();
   final String id;
   final String slug;
   final String title;
@@ -186,4 +204,79 @@ class GameExpansion {
   final Map<String, dynamic> references;
   String title(bool zh) =>
       titles[zh ? 'zhHans' : 'en'] ?? titles.values.firstOrNull ?? id;
+}
+
+/// Derived once per edition from all available translations. Free-text
+/// searches may match authors and titles, category filters must not.
+final class GameBrowseFacts {
+  GameBrowseFacts._(this.minutes, this.weights, this.types);
+  final ({double min, double max})? minutes;
+  final Set<String> weights;
+  final Set<String> types;
+
+  static const _types = {
+    '策略': 'strategy',
+    '家庭': 'family',
+    '聚会': 'party',
+    '合作': 'cooperative',
+    '对抗': 'competitive',
+    '卡牌': 'card',
+    '推理': 'deduction',
+    '骰子': 'dice',
+    '建造': 'building',
+    '经济': 'economic',
+    '冒险': 'adventure',
+    '主题': 'thematic',
+  };
+  static Iterable<String> get typeOptions => _types.keys;
+  static final _levels = {
+    '入门': RegExp(r'入门|简单|\b(beginner|easy|introductory)\b'),
+    '轻度': RegExp(r'轻|\blight\b'),
+    '中度': RegExp(r'中|\b(medium|moderate)\b'),
+    '重度': RegExp(r'重|困难|\b(heavy|hard|difficult)\b'),
+  };
+  factory GameBrowseFacts.parse({
+    required Iterable<String> times,
+    required Iterable<String> difficulties,
+    required Iterable<String> categories,
+  }) {
+    final difficulty = difficulties.join(' ').toLowerCase();
+    final taxonomy = categories.join(' ').toLowerCase();
+    final words = taxonomy.split(RegExp('[^a-z]+')).toSet();
+    return GameBrowseFacts._(
+      times.map(_minutes).nonNulls.firstOrNull,
+      Set.unmodifiable(
+        _levels.keys.where((key) => _levels[key]!.hasMatch(difficulty)),
+      ),
+      Set.unmodifiable(
+        _types.keys.where(
+          (key) => taxonomy.contains(key) || words.contains(_types[key]),
+        ),
+      ),
+    );
+  }
+
+  static final _time = RegExp(
+    r'(\d+(?:\.\d+)?)\s*(小时|小時|hours?|hrs?|h|分钟|分|min(?:utes?)?|m)?'
+    r'(?:\s*[-–—~～至到]\s*(\d+(?:\.\d+)?)\s*(小时|小時|hours?|hrs?|h|分钟|分|min(?:utes?)?|m)?)?',
+  );
+  static final _extraMinutes = RegExp(r'^\s*(\d+)\s*(?:分钟|分|min(?:utes?)?|m)');
+  static ({double min, double max})? _minutes(String text) {
+    final value = text.toLowerCase();
+    final match = _time.firstMatch(value);
+    if (match == null) return null;
+    bool hours(String? unit) =>
+        unit != null && (unit.startsWith('h') || unit.startsWith('小'));
+    final firstUnit = match[2] ?? match[4];
+    var a = double.parse(match[1]!) * (hours(firstUnit) ? 60 : 1);
+    if (match[3] == null && hours(firstUnit)) {
+      final extra = _extraMinutes.firstMatch(value.substring(match.end));
+      if (extra != null) a += double.parse(extra[1]!);
+    }
+    final b = match[3] == null
+        ? a
+        : double.parse(match[3]!) * (hours(match[4] ?? firstUnit) ? 60 : 1);
+    if (!a.isFinite || !b.isFinite || a <= 0 || b <= 0) return null;
+    return a <= b ? (min: a, max: b) : (min: b, max: a);
+  }
 }

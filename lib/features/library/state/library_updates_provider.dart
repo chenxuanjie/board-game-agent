@@ -7,7 +7,6 @@ import '../../games/state/catalog_provider.dart';
 import '../../settings/state/app_settings_provider.dart';
 import '../models/remote_library_update.dart';
 import 'library_source_provider.dart';
-import 'library_resources_provider.dart';
 
 typedef LibraryUpdatesState = ({
   RemoteLibraryUpdate? last,
@@ -86,7 +85,11 @@ final class LibraryUpdates extends Notifier<LibraryUpdatesState> {
       );
       return Future.value();
     }
-    if (complete && !_checkingFull) _fullRequested = true;
+    // A user check must read the latest revision even if it joins a
+    // startup check using an earlier connectivity probe.
+    if (complete && (!_checkingFull || knownRevision == null)) {
+      _fullRequested = true;
+    }
     if (knownRevision != null && knownRevision > (_requestedRevision ?? -1)) {
       _requestedRevision = knownRevision;
     }
@@ -141,8 +144,6 @@ final class LibraryUpdates extends Notifier<LibraryUpdatesState> {
               source.remote.catalog?.revision ||
           catalog.gameCatalogFailed ||
           catalog.gameCatalogLoadState == LibraryLoadState.idle) {
-        final resources = ref.read(libraryResourcesProvider.notifier);
-        if (changed) resources.invalidateContent();
         await catalog.reloadGames();
         if (!_current(source)) return;
         final next = source.remote.catalog;

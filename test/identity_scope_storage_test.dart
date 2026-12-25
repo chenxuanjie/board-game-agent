@@ -1492,13 +1492,7 @@ class _Speech extends SpeechService {
   }
 }
 
-class _NoNetwork extends EmptyAssetCache {
-  @override
-  Future<String?> fetchRemoteText({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-  }) async => null;
-}
+class _NoNetwork extends EmptyAssetCache {}
 
 class _HeldConversationStore extends ConversationStore {
   final started = Completer<void>();

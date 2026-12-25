@@ -1,3 +1,4 @@
+import 'package:board_game_agent/app/state/workspace_lifecycle.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:app_client/app_client.dart';
@@ -19,6 +20,29 @@ void main() {
         applicationId: 'board_game_agent',
         client: MockClient(handler),
       );
+  test(
+    'independent comment drafts survive personal projection reload',
+    () async {
+      final api = client((_) async => http.Response('{}', 200));
+      addTearDown(api.close);
+      final c = createTestProviderContainer();
+      final controller = c.read(commentsControllerProvider.notifier);
+      controller.bind(
+        client: api,
+        scope: 'demo',
+        userId: 'a',
+        token: () async => 't',
+        active: () => true,
+        displayName: () => 'a',
+      );
+      final service = controller.service!;
+      await service.saveDraft('cabo', null, {'text': 'old'});
+      final reload = c.read(workspaceLifecycleProvider.notifier).reloadIfIdle();
+      await service.saveDraft('cabo', null, {'text': 'new'});
+      expect(await reload, isTrue);
+      expect((await service.readDraft('cabo', null))!['text'], 'new');
+    },
+  );
   test(
     'public game feed excludes account likes, drafts and optimistic comments',
     () async {

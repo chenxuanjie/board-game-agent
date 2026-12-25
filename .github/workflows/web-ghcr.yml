@@ -153,26 +153,7 @@ jobs:
           AI_BUILD_IMAGE: ${{ steps.meta.outputs.aiBuildImage }}
           AI_CHANNEL_IMAGE: ${{ steps.meta.outputs.aiChannelImage }}
           BUILD_AI: ${{ steps.relay.outputs.build }}
-        run: |
-          set -euo pipefail
-          docker tag "$WEB_BUILD_IMAGE" "$WEB_CHANNEL_IMAGE"
-          docker push "$WEB_CHANNEL_IMAGE"
-          web_digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$WEB_CHANNEL_IMAGE")
-          test -n "$web_digest"
-          if [ "$BUILD_AI" = "true" ]; then
-            docker tag "$AI_BUILD_IMAGE" "$AI_CHANNEL_IMAGE"
-            docker push "$AI_CHANNEL_IMAGE"
-          fi
-          ai_digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$AI_CHANNEL_IMAGE")
-          test -n "$ai_digest"
-          extra=()
-          if [ "$BUILD_AI" != "true" ]; then extra+=(--reuse-ai); fi
-          python3 scripts/write-ghcr-delivery.py --mode publish-nas \
-            --web-image "$WEB_CHANNEL_IMAGE" --ai-image "$AI_CHANNEL_IMAGE" \
-            --web-digest "$web_digest" --ai-digest "$ai_digest" \
-            --output release/ghcr "${extra[@]}"
-          printf 'Published Web: `%s@%s`\nPublished AI relay: `%s@%s`\n' \
-            "${WEB_CHANNEL_IMAGE%:*}" "$web_digest" "${AI_CHANNEL_IMAGE%:*}" "$ai_digest" >> "$GITHUB_STEP_SUMMARY"
+        run: python3 scripts/publish_nas_channels.py
 
       - name: Record build-only verification
         if: env.DELIVERY_MODE == 'build'

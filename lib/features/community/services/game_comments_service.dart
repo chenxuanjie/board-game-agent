@@ -312,7 +312,10 @@ final class GameCommentsService extends ChangeNotifier {
   bool voteInFlight(String id) => loading && votePending(id);
   bool likeInFlight(String id) => voteInFlight(id);
 
-  CommentProjection get projection {
+  CommentProjection? _projection;
+  CommentProjection get projection => _projection ??= _buildProjection();
+
+  CommentProjection _buildProjection() {
     final merged = <String, Map<String, dynamic>>{
       ..._rows,
       for (final entry in _optimistic.entries)
@@ -385,11 +388,7 @@ final class GameCommentsService extends ChangeNotifier {
     };
     final query = queryFor(game);
     final proj = projection;
-    final all = proj.forGame(
-      game,
-      pendingIds,
-      latest: query.sort == CommentSort.latest,
-    );
+    final all = proj.forGame(game, pendingIds, sort: false);
     final byId = {for (final c in all) c.id: c};
     final ordered = <GameComment>[];
     final seen = <String>{};
@@ -494,7 +493,7 @@ final class GameCommentsService extends ChangeNotifier {
 
     // Merge flat replies (from legacy tests or local optimistic queue).
     final proj = projection;
-    for (final item in proj.forGame(game, pendingIds, latest: true)) {
+    for (final item in proj.replies(game, rootId, pendingIds)) {
       if (item.operation.root != rootId ||
           item.deleted ||
           rejectedPublishes.contains(item.id)) {
@@ -772,13 +771,20 @@ final class GameCommentsService extends ChangeNotifier {
   }
 
   void _notify() {
+    _projection = null;
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> initialize() => _ready ??= (() async {
+  Future<void> initialize() =>
+      _ready ??= _restoreQueue().catchError((Object error, StackTrace stack) {
+        _ready = null;
+        Error.throwWithStackTrace(error, stack);
+      });
+  Future<void> _restoreQueue() async {
     _prefs = await SharedPreferences.getInstance();
     final raw = _prefs!.getString(_key);
     if (raw == null) return;
+    final commands = <Map<String, dynamic>>[];
     final data = jsonDecode(raw) as Map<String, dynamic>;
     final loadedCommands = (data['commands'] as List)
         .cast<Map<String, dynamic>>();
@@ -789,19 +795,27 @@ final class GameCommentsService extends ChangeNotifier {
         final active = migrated.remove('active') == true;
         migrated['action'] = 'vote';
         migrated['vote'] = active ? 1 : 0;
-        _commands.add(migrated);
+        commands.add(migrated);
       } else {
-        _commands.add(cmd);
+        commands.add(cmd);
       }
     }
-    _rejections.addAll(
-      (data['rejections'] as Map? ?? {}).cast<String, String>(),
+    final rejections = Map<String, String>.from(
+      data['rejections'] as Map? ?? {},
     );
-    _games.addAll(_commands.map((command) => command['game_slug'] as String));
-    for (final r in (data['optimistic'] as List).cast<Map<String, dynamic>>()) {
-      _optimistic[r['id'] as String] = r;
-    }
-  })();
+    final games = commands
+        .map((command) => command['game_slug'] as String)
+        .toSet();
+    final optimistic = {
+      for (final r in (data['optimistic'] as List).cast<Map<String, dynamic>>())
+        r['id'] as String: r,
+    };
+    _commands.addAll(commands);
+    _rejections.addAll(rejections);
+    _games.addAll(games);
+    _optimistic.addAll(optimistic);
+    _projection = null;
+  }
 
   Future<void> _local(Future<void> Function() work) {
     final next = (_writes ?? Future<void>.value()).then((_) async {
@@ -819,6 +833,7 @@ final class GameCommentsService extends ChangeNotifier {
   }
 
   Future<void> _save() async {
+    _projection = null;
     _stateDirty = true;
     final raw = jsonEncode({
       'commands': _commands,
@@ -1082,6 +1097,15 @@ final class GameCommentsService extends ChangeNotifier {
             final games = Set<String>.of(_requestedGames);
             _requestedGames.clear();
             await _synchronize(games);
+            // Upload work can outlive this page's snapshot demand.
+            if (!_disposed &&
+                isActive() &&
+                error == null &&
+                _nextCommand() != null) {
+              _requestedGames.addAll(
+                _commands.map((c) => c['game_slug'] as String),
+              );
+            }
             if (error != null ||
                 _disposed ||
                 !isActive() ||
@@ -1212,6 +1236,7 @@ final class GameCommentsService extends ChangeNotifier {
         }
         _rows.removeWhere((_, r) => r['game_slug'] == game);
         _rows.addAll(next);
+        _projection = null;
         _rootOrder[game] = order;
         _nextCursors[game] = response['next_cursor'] as String?;
         final isV2 = response['total_count'] is num;

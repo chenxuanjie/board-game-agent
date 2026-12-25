@@ -68,6 +68,22 @@ void main() {
         );
     expect(chinesePath, endsWith('七大奇迹 对决 · 规则书.pdf'));
 
+    await File(chinesePath!).writeAsString('annotated');
+    final copies = await Future.wait(
+      List.generate(
+        2,
+        (_) => controller.resources.downloadLibraryResource(
+          resource: resource,
+          directoryPath: tempDirectory.path,
+        ),
+      ),
+    );
+    expect(copies.toSet(), hasLength(2));
+    expect(await File(chinesePath).readAsString(), 'annotated');
+    for (final path in copies) {
+      expect(await File(path!).readAsBytes(), [1, 2, 3]);
+    }
+
     await controller.settings.setLanguage(AppLanguage.en);
     final String? englishPath = await controller.resources
         .downloadLibraryResource(

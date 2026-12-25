@@ -100,8 +100,13 @@ final class CommentsController extends Notifier<GameCommentsService?>
                 .convert(utf8.encode('board_game_agent.public.v1|$userId'))
                 .toString(),
       isActive: active,
-      writesBlocked: () =>
-          !ref.mounted || ref.read(workspaceMutationsBlockedProvider),
+      // Comments have no personal projection to replace on a sync reload.
+      // Keep the account switch and installer barriers intact.
+      writesBlocked: () {
+        if (!ref.mounted) return true;
+        final workspace = ref.read(workspaceLifecycleProvider);
+        return workspace.mutationsBlocked && !workspace.isReloading;
+      },
       onPublicRows: feeds.publish,
       displayName: displayName,
     );

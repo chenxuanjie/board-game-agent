@@ -11,7 +11,6 @@ import '../models/asset_source_config.dart';
 import '../models/cached_asset.dart';
 import '../models/game_resource.dart';
 import '../models/published_catalog.dart';
-import '../models/remote_asset_file.dart';
 import 'cancellable_asset_bytes.dart';
 import 'browser_asset_cache_stub.dart'
     if (dart.library.js_interop) 'browser_asset_cache_web.dart';
@@ -347,7 +346,16 @@ class RemoteAssetService {
   Future<bool> refreshCatalog({int? knownRevision}) {
     final origin = _currentOrigin();
     if (origin == null) return Future.error(StateError('请配置应用服务地址'));
-    if (_catalogTask != null) return _catalogTask!;
+    if (_catalogTask case final active?) {
+      // A cold load may have started before a publication notification.
+      // Join it, then fetch only if it could not satisfy the new watermark.
+      if (knownRevision == null) return active;
+      return active.then((changed) async {
+        if (!_current(origin)) throw StateError('资料入口已变化');
+        if ((_catalog?.revision ?? -1) >= knownRevision) return changed;
+        return await refreshCatalog(knownRevision: knownRevision) || changed;
+      });
+    }
     final task = () async {
       await restoreCatalog();
       final abort = Completer<void>();
@@ -462,7 +470,24 @@ class RemoteAssetService {
         throw const FormatException('Repeated catalog cursor');
       }
     }
-    var metadataBytes = utf8.encode(jsonEncode(editions)).length;
+    // Count the final list, including its JSON envelope and separators. An
+    // upsert replaces its old version even when the whole catalog changes.
+    for (final id in wanted) {
+      editions.remove(id);
+    }
+    var metadataBytes = utf8
+        .encode(
+          jsonEncode({
+            'protocol': 1,
+            'revision': target,
+            'editions': editions.values.toList(),
+          }),
+        )
+        .length;
+    var hasEntry = editions.isNotEmpty;
+    if (metadataBytes > _snapshotMaxBytes) {
+      throw const FormatException('Catalog metadata budget exceeded');
+    }
     final ids = wanted.toList();
     for (var start = 0; start < ids.length; start += 4) {
       final batch = await Future.wait(
@@ -480,7 +505,9 @@ class RemoteAssetService {
         }),
       );
       for (final entry in batch) {
-        metadataBytes += utf8.encode(jsonEncode(entry.value)).length;
+        metadataBytes +=
+            utf8.encode(jsonEncode(entry.value)).length + (hasEntry ? 1 : 0);
+        hasEntry = true;
         if (metadataBytes > _snapshotMaxBytes) {
           throw const FormatException('Catalog metadata budget exceeded');
         }
@@ -680,23 +707,6 @@ class RemoteAssetService {
       fromRemote: downloaded,
       sourceId: 'app_service',
     );
-  }
-
-  Future<List<int>?> fetchRemoteBytes({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-  }) => _fetch(remotePath);
-  Future<String?> fetchRemoteText({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-  }) async {
-    final bytes = await _fetch(remotePath);
-    return bytes == null ? null : utf8.decode(bytes);
-  }
-
-  Future<String?> loadCachedText({required String remotePath}) async {
-    final bytes = await cachedBytesFor(remotePath);
-    return bytes == null ? null : utf8.decode(bytes);
   }
 
   Future<List<int>?> loadBytes({
@@ -927,43 +937,6 @@ class RemoteAssetService {
         checkedAt: DateTime.now(),
       );
     }
-  }
-
-  Future<void> prefetchGameImages({
-    required List<AssetSourceConfig> sources,
-    required Iterable<String> remotePaths,
-  }) async {
-    for (final path in remotePaths.toSet()) {
-      await ensureCached(sources: sources, remotePath: path);
-    }
-  }
-
-  /// A filtered view of SQL metadata, with no filesystem traversal or file probes.
-  Future<List<RemoteAssetFile>> listFilesRecursively({
-    required List<AssetSourceConfig> sources,
-    required String remotePath,
-    int maxDepth = 6,
-    int maxEntries = 1000,
-  }) async {
-    final snapshot = await loadCatalog();
-    final prefix = '$remotePath/';
-    return [
-      for (final entry
-          in snapshot.files.entries
-              .where(
-                (e) =>
-                    e.key.startsWith(prefix) &&
-                    e.key.substring(prefix.length).split('/').length <=
-                        maxDepth + 1,
-              )
-              .take(maxEntries))
-        RemoteAssetFile(
-          remotePath: entry.key,
-          name: entry.value.fileName,
-          sourceId: 'app_service',
-          etag: entry.value.sha256,
-        ),
-    ];
   }
 }
 

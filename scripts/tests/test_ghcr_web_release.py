@@ -14,12 +14,90 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
+import publish_nas_channels as nas
 spec = importlib.util.spec_from_file_location("ghcr_web", ROOT / "scripts/ghcr_web_release.py")
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
 delivery_spec = importlib.util.spec_from_file_location("write_delivery", ROOT / "scripts/write-ghcr-delivery.py")
 delivery = importlib.util.module_from_spec(delivery_spec)
 delivery_spec.loader.exec_module(delivery)
+
+
+class ChannelPublicationTest(unittest.TestCase):
+    web, relay = "ghcr.io/example/web:nas", "ghcr.io/example/relay:nas"
+    old, new, other = ("sha256:" + char * 64 for char in "abc")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.journal = Path(tmp.name) / "state.json"
+        self.images = {self.web: "local-web", self.relay: "local-relay"}
+        self.registry = dict.fromkeys(self.images, self.old)
+        self.local = self.old
+        self.fail = None
+        mock = patch.object(nas, "docker", side_effect=self.docker)
+        self.addCleanup(mock.stop)
+        self.commands = mock.start()
+
+    def docker(self, *args):
+        tag = args[-1]
+        if args[:3] == ("buildx", "imagetools", "inspect"):
+            if tag not in self.registry:
+                raise nas.subprocess.CalledProcessError(1, args, stderr="manifest unknown")
+            return self.registry[tag]
+        if args[:3] == ("buildx", "imagetools", "create"):
+            self.registry[args[-2]] = args[-1].split("@")[1]
+        elif args[0] == "push":
+            if tag == self.fail:
+                raise RuntimeError("push failed")
+            self.registry[tag] = self.new
+            return f"nas: digest: {self.new} size: 345"
+        elif args[0] == "image":
+            return json.dumps([tag.split(":")[0] + "@" + self.local])
+        elif args[0] != "tag":
+            raise AssertionError(args)
+
+    def failed(self, record=lambda _: None):
+        with patch("sys.stderr", io.StringIO()), self.assertRaises(RuntimeError):
+            nas.publish(self.images, self.journal, record)
+        data = json.loads(self.journal.read_text())
+        self.assertEqual(data["phase"], "failed")
+        return data["channels"]
+
+    def test_second_push_failure_restores_web(self):
+        self.fail = self.relay
+        self.assertEqual(self.failed()[self.web]["recovery"], "restored")
+        self.assertEqual(self.registry, dict.fromkeys(self.images, self.old))
+
+    def test_record_failure_restores_both(self):
+        def fail(_):
+            raise RuntimeError("record failed")
+
+        self.failed(fail)
+        self.assertEqual(self.registry, dict.fromkeys(self.images, self.old))
+
+    def test_concurrent_change_is_preserved(self):
+        def overwrite(_):
+            self.registry[self.web] = self.other
+
+        self.assertEqual(self.failed(overwrite)[self.web]["recovery"], "manual")
+        self.assertEqual(self.registry, {self.web: self.other, self.relay: self.old})
+
+    def test_first_publication_without_previous_digest(self):
+        del self.registry[self.web]
+        self.fail = self.relay
+        self.assertEqual(self.failed()[self.web]["recovery"], "manual")
+
+    def test_reuse_checks_local_digest_before_push(self):
+        self.images[self.relay] = None
+        self.local = self.other
+        self.failed()
+        self.assertFalse(any(c.args[0] == "push" for c in self.commands.call_args_list))
+        self.local = self.old
+        records = []
+        nas.publish(self.images, self.journal, records.append)
+        self.assertEqual(records, [{self.web: self.new, self.relay: self.old}])
+        self.assertEqual(json.loads(self.journal.read_text())["phase"], "published")
 
 
 class GhcrWebTests(unittest.TestCase):

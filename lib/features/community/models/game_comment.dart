@@ -411,25 +411,53 @@ final class CommentProjection {
     );
   }
 
+  late final _byGame = _indexGames();
+  Map<String, List<CommentOperation>> _indexGames() {
+    final result = <String, List<CommentOperation>>{};
+    for (final op in comments.values) {
+      (result[op.game] ??= []).add(op);
+    }
+    return result;
+  }
+
+  late final _replies = _indexReplies();
+
+  Map<(String, String), List<CommentOperation>> _indexReplies() {
+    final result = <(String, String), List<CommentOperation>>{};
+    for (final op in comments.values) {
+      if (op.root case final root?) {
+        (result[(op.game, root)] ??= []).add(op);
+      }
+    }
+    return result;
+  }
+
+  Iterable<GameComment> replies(
+    String game,
+    String root,
+    Set<String> pending,
+  ) => (_replies[(game, root)] ?? const <CommentOperation>[]).map(
+    (op) => _build(op, pending),
+  );
+
   List<GameComment> forGame(
     String slug,
     Set<String> pending, {
     bool latest = false,
+    bool sort = true,
   }) {
     final list = [
-      for (final op in comments.values.where((c) => c.game == slug))
+      for (final op in _byGame[slug] ?? const <CommentOperation>[])
         _build(op, pending),
     ];
+    final referenced = <String>{
+      for (final item in list)
+        if (!item.deleted) ...[?item.operation.root, ?item.operation.replyTo],
+    };
     list.removeWhere(
-      (c) =>
-          c.deleted &&
-          c.replyCount == 0 &&
-          !list.any(
-            (r) =>
-                !r.deleted &&
-                (r.operation.root == c.id || r.operation.replyTo == c.id),
-          ),
+      (c) => c.deleted && c.replyCount == 0 && !referenced.contains(c.id),
     );
+    if (!sort) return list;
     list.sort((a, b) {
       final pinned = (b.operation.isPinned ? 1 : 0).compareTo(
         a.operation.isPinned ? 1 : 0,

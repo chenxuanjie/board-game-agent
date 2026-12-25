@@ -959,8 +959,9 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
                 pathHint: item.path,
                 documentTypeHint: item.documentType,
               );
+        StructuredFaqDocument? faq;
         if (detected.type == DocumentRenderType.faqJson) {
-          final faq = StructuredFaqDocument.tryParseBytes(bytes);
+          faq = StructuredFaqDocument.tryParseBytes(bytes);
           if (faq == null || item.resourceId != '${faq.gameId}:derived:faq') {
             throw const FormatException('invalid_structured_faq');
           }
@@ -968,6 +969,7 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         document = ResolvedDocument(
           remotePath: 'publication/$revision/$digest.${detected.ext}',
           verifiedBytes: bytes,
+          verifiedFaq: faq,
           renderType: detected.type,
           label: item.title ?? item.sourceId,
           sha256: digest,

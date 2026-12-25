@@ -429,7 +429,14 @@ class BoardPersonalStore extends ChangeNotifier {
   Map<String, String> _conversationHeaders = {},
       _messageHeaders = {},
       _checkpointHeaders = {};
-  Map<String, String> _messageParents = {};
+  // Compare the complete, ordered header vector for each parent in Dart.
+  // This keeps deletes, moves and identical timestamps observable without
+  // transferring a Map per message across the SQLite isolate boundary.
+  static const messageHeadersSql = '''
+    SELECT conversation_id, json_group_array(
+      json_array(id,row_version,updated_at,deleted_at) ORDER BY id
+    ) AS headers FROM messages GROUP BY conversation_id
+  ''';
   final Map<String, dynamic> _conversationViews = {};
 
   /// Read small version headers first, then materialize only changed sessions.
@@ -440,9 +447,7 @@ class BoardPersonalStore extends ChangeNotifier {
       final conversations = await tx.getAll(
         'SELECT id,row_version,updated_at,deleted_at FROM conversations',
       );
-      final messages = await tx.getAll(
-        'SELECT id,conversation_id,row_version,updated_at,deleted_at FROM messages',
-      );
+      final messages = await tx.getAll(messageHeadersSql);
       final checkpoints = await tx.getAll(
         'SELECT id,modified_at FROM run_checkpoints',
       );
@@ -452,11 +457,8 @@ class BoardPersonalStore extends ChangeNotifier {
         for (final r in conversations) r['id'] as String: signature(r),
       };
       final mHeaders = {
-        for (final r in messages) r['id'] as String: signature(r),
-      };
-      final parents = {
         for (final r in messages)
-          r['id'] as String: r['conversation_id'] as String,
+          r['conversation_id'] as String: r['headers'] as String,
       };
       final pHeaders = {
         for (final r in checkpoints) r['id'] as String: '${r['modified_at']}',
@@ -465,10 +467,7 @@ class BoardPersonalStore extends ChangeNotifier {
         for (final id in {...cHeaders.keys, ..._conversationHeaders.keys})
           if (cHeaders[id] != _conversationHeaders[id]) id,
         for (final id in {...mHeaders.keys, ..._messageHeaders.keys})
-          if (mHeaders[id] != _messageHeaders[id]) ...[
-            if (parents[id] != null) parents[id]!,
-            if (_messageParents[id] != null) _messageParents[id]!,
-          ],
+          if (mHeaders[id] != _messageHeaders[id]) id,
         for (final id in {...pHeaders.keys, ..._checkpointHeaders.keys})
           if (pHeaders[id] != _checkpointHeaders[id]) id,
       };
@@ -610,7 +609,6 @@ class BoardPersonalStore extends ChangeNotifier {
         m: mRows,
         cHeaders: cHeaders,
         mHeaders: mHeaders,
-        parents: parents,
         pHeaders: pHeaders,
       );
     });
@@ -625,7 +623,6 @@ class BoardPersonalStore extends ChangeNotifier {
       mBaseline.addAll(result.m);
       _conversationHeaders = result.cHeaders;
       _messageHeaders = result.mHeaders;
-      _messageParents = result.parents;
       _checkpointHeaders = result.pHeaders;
       for (final id in result.deleted) {
         _conversationViews.remove(id);

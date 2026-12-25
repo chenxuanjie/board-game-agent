@@ -6,32 +6,32 @@ import 'package:app_ai_assistant/logic.dart'
 import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/state/workspace_lifecycle.dart';
-import '../../../core/localization/app_language.dart';
-import '../../../ui/shared/assistant/agent_write_confirmation.dart';
-import '../../../ui/shared/ranking_navigation.dart';
-import '../../community/models/game_comment.dart';
-import '../../community/services/game_comments_service.dart';
-import '../../community/state/game_comments_provider.dart';
-import '../../games/models/game_info.dart';
-import '../../games/state/browsing_history_provider.dart';
-import '../../games/state/catalog_provider.dart';
-import '../../games/state/favorites_provider.dart';
-import '../../games/state/rankings_provider.dart';
-import '../../identity/state/auth_session_provider.dart';
-import '../../library/models/asset_source_config.dart';
-import '../../library/services/remote_asset_service.dart';
-import '../../library/state/library_source_provider.dart';
-import '../../library/state/service_connectivity_provider.dart';
-import '../models/ai_conversation.dart';
-import '../models/chat_message.dart';
-import '../state/ai_run_provider.dart';
-import '../state/conversations_provider.dart';
+import 'state/workspace_lifecycle.dart';
+import '../core/localization/app_language.dart';
+import '../ui/shared/assistant/agent_write_confirmation.dart';
+import '../ui/shared/ranking_navigation.dart';
+import '../features/community/models/game_comment.dart';
+import '../features/community/services/game_comments_service.dart';
+import '../features/community/state/game_comments_provider.dart';
+import '../features/games/models/game_info.dart';
+import '../features/games/state/browsing_history_provider.dart';
+import '../features/games/state/catalog_provider.dart';
+import '../features/games/state/favorites_provider.dart';
+import '../features/games/state/rankings_provider.dart';
+import '../features/identity/state/auth_session_provider.dart';
+import '../features/library/models/asset_source_config.dart';
+import '../features/library/services/remote_asset_service.dart';
+import '../features/library/state/library_source_provider.dart';
+import '../features/library/state/service_connectivity_provider.dart';
+import '../features/assistant/models/ai_conversation.dart';
+import '../features/assistant/models/chat_message.dart';
+import '../features/assistant/state/ai_run_provider.dart';
+import '../features/assistant/state/conversations_provider.dart';
 
-import 'ag_ui_conversation.dart';
-import 'app_navigation_intent.dart';
-import 'app_query_tools.dart';
-import 'app_write_tools.dart';
+import '../features/assistant/services/ag_ui_conversation.dart';
+import '../features/assistant/services/app_navigation_intent.dart';
+import '../features/assistant/services/app_query_tools.dart';
+import '../features/assistant/services/app_write_tools.dart';
 
 final appAgentToolContextProvider = Provider(AppAgentToolContext._);
 

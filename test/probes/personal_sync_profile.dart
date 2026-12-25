@@ -77,6 +77,11 @@ SELECT 'c-'||(n/100)||'|m-'||n,'synthetic-profile','c-'||(n/100),'assistant',?,
       );
       final headerMs = headerTimer.elapsedMilliseconds;
       expect(headers, hasLength(100000));
+      final groupedTimer = Stopwatch()..start();
+      final grouped = await db.getAll(BoardPersonalStore.messageHeadersSql);
+      final groupedMs = groupedTimer.elapsedMilliseconds;
+      expect(grouped, hasLength(1000));
+      expect(jsonDecode(grouped.first['headers'] as String), hasLength(100));
 
       final updateTimer = Stopwatch()..start();
       var oldUpdateMs = -1, newUpdateMs = -1;
@@ -114,7 +119,9 @@ SELECT 'c-'||(n/100)||'|m-'||n,'synthetic-profile','c-'||(n/100),'assistant',?,
         'new_initial_ms': newInitialMs,
         'old_change_ms': oldUpdateMs,
         'new_change_ms': newUpdateMs,
-        'remaining_message_header_scan_ms': headerMs,
+        'old_message_header_scan_ms': headerMs,
+        'grouped_header_rows': grouped.length,
+        'grouped_header_ms': groupedMs,
         'note':
             'Native local SQLite workload; serialized row bytes are an in-process comparison, not network traffic or UI frame timing.',
       };
