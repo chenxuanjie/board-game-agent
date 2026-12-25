@@ -1,3 +1,5 @@
+import '../../features/community/services/android_interactions.dart';
+import '../../features/community/state/game_comments_provider.dart';
 import 'package:app_core/settings_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -90,6 +92,11 @@ class _AndroidPublicRemindersTileState
         enabled,
         cancellation: _cancellation,
       );
+      if (enabled && mounted) {
+        await AndroidInteractions.bind(
+          ref.read(commentsControllerProvider),
+        ).catchError((Object _) {});
+      }
       final value = await AndroidPublicReminders.state(
         cancellation: _cancellation,
       );
@@ -160,7 +167,52 @@ class _AndroidPublicRemindersTileState
       ),
       subtitle: subtitleWidget,
     );
-    if (!widget.compact) return tile;
+    final account = ref.watch(commentsControllerProvider);
+    Widget withInteractions(Widget child) {
+      if (!_enabled || account == null || account.readOnly) return child;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          child,
+          FutureBuilder<bool>(
+            key: ValueKey(account.scope),
+            future: AndroidInteractions.enabled(account),
+            builder: (context, snapshot) => SwitchListTile.adaptive(
+              key: const ValueKey('android-interaction-reminders'),
+              value: snapshot.data ?? false,
+              title: Text(
+                widget.isChinese ? '回复与 @ 提醒' : 'Replies and mentions',
+              ),
+              subtitle: Text(
+                widget.isChinese
+                    ? '后台合并显示未读互动。应用进程被关闭后需重新打开。'
+                    : 'Groups unread interactions. Reopen the app after the process stops.',
+              ),
+              onChanged: !snapshot.hasData || _busy
+                  ? null
+                  : (value) async {
+                      setState(() => _busy = true);
+                      try {
+                        await AndroidInteractions.setEnabled(account, value);
+                      } catch (_) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('无法设置互动提醒，请检查登录状态和后台版本'),
+                            ),
+                          );
+                        }
+                      } finally {
+                        if (mounted) setState(() => _busy = false);
+                      }
+                    },
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (!widget.compact) return withInteractions(tile);
     final SettingsKitStyle style = SettingsKitScope.of(context);
     return Theme(
       data: Theme.of(context).copyWith(
@@ -191,7 +243,7 @@ class _AndroidPublicRemindersTileState
           trackOutlineWidth: const WidgetStatePropertyAll<double>(1),
         ),
       ),
-      child: tile,
+      child: withInteractions(tile),
     );
   }
 }

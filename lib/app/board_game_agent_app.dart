@@ -1,4 +1,7 @@
 import 'dart:async';
+import '../features/community/services/android_interactions.dart';
+import '../features/community/state/game_comments_provider.dart';
+import '../ui/shared/comments/interaction_panel.dart';
 
 import 'package:app_update/app_update.dart';
 import 'package:flutter/foundation.dart';
@@ -65,6 +68,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   AccountRuntime? get _account =>
       _providerContainer.read(accountStatusProvider)?.actions;
 
+  ProviderSubscription<dynamic>? _reminderAccount;
   late final ProviderSubscription<bool> _updates;
   SettingsTransferService get _transferService =>
       _providerContainer.read(settingsTransferServiceProvider);
@@ -110,6 +114,16 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     widget.writeConfirmation?.resolveNavigator = _agentRootNavigator;
     WidgetsBinding.instance.addObserver(this);
 
+    if (AndroidPublicReminders.supported) {
+      _reminderAccount = _providerContainer.listen(commentsControllerProvider, (
+        _,
+        next,
+      ) {
+        if (_initializationComplete) {
+          unawaited(_configureInteractionReminders());
+        }
+      });
+    }
     _updates = _providerContainer.listen(
       checkForUpdatesProvider,
       _handleUpdatePreference,
@@ -171,6 +185,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     widget.rankingNavigation?.resolveNavigator = null;
     widget.writeConfirmation?.resolveNavigator = null;
     WidgetsBinding.instance.removeObserver(this);
+    _reminderAccount?.close();
     _updates.close();
     _libraryOrigin.close();
 
@@ -199,6 +214,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_initializationComplete && state == AppLifecycleState.resumed) {
+      unawaited(_configureInteractionReminders());
       _providerContainer
           .read(appBootstrapProvider)
           .scheduleDailyRefresh(refreshNow: true);
@@ -556,12 +572,41 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
       }
     },
   );
+  Future<void> _configureInteractionReminders() async {
+    if (!AndroidPublicReminders.supported || !mounted) return;
+    final service = _providerContainer.read(commentsControllerProvider);
+    try {
+      if (service != null && !service.readOnly && service.isActive()) {
+        final tap = await AndroidInteractions.takeTap();
+        if (tap != null && tap['scope'] == service.scope) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final nav = _navigatorKey.currentState;
+            if (mounted && nav != null && service.isActive()) {
+              unawaited(openAndroidInteractions(nav, _providerContainer, tap));
+            }
+          });
+          WidgetsBinding.instance.scheduleFrame();
+        }
+      }
+      if (mounted &&
+          identical(
+            service,
+            _providerContainer.read(commentsControllerProvider),
+          )) {
+        await AndroidInteractions.bind(service);
+      }
+    } catch (_) {
+      debugPrint('[reminders] account reminder unavailable');
+    }
+  }
+
   Future<void> _configurePublicReminders() async {
     try {
       await AndroidPublicReminders.configure(
         _publicOrigin(),
         _providerContainer.read(appSettingsProvider.notifier).checkForUpdates,
       );
+      await _configureInteractionReminders();
     } catch (_) {
       // Optional reminder setup must not block normal startup or account state.
     }

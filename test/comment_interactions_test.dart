@@ -191,6 +191,36 @@ void main() {
     expect(find.text('包含剧透，点击查看'), findsOneWidget);
     expect(find.text('远处的回复'), findsNothing);
     expect(ids.last, ['first']);
+    final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+    nav.pop();
+    await tester.pumpAndSettle();
+    await openAndroidInteractions(nav, container, {
+      'scope': 'different-account',
+    });
+    expect(nav.canPop(), isFalse);
+
+    // A single Android notification carries enough context even before the
+    // primary database has downloaded this particular row.
+    final single = openAndroidInteractions(nav, container, {
+      'scope': 'test',
+      'id': 'new',
+      'comment': cid,
+      'game': 'cabo',
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('包含剧透，点击查看'), findsOneWidget);
+    expect(ids.last, ['new']);
+    nav.pop();
+    await tester.pumpAndSettle();
+    await single;
+
+    final grouped = openAndroidInteractions(nav, container, {'scope': 'test'});
+    await tester.pumpAndSettle();
+    expect(find.text('互动提醒'), findsOneWidget);
+    expect(find.text('雪 回复了你'), findsNWidgets(2));
+    nav.pop();
+    await tester.pumpAndSettle();
+    await grouped;
     await tester.pumpWidget(const SizedBox.shrink());
     await controller.disconnect();
   });

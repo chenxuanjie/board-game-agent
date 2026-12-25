@@ -55,6 +55,9 @@ final class GameCommentsService extends ChangeNotifier {
     return result;
   }
 
+  Future<Map<String, dynamic>> reminderGrant() =>
+      _community('notifications/grant', body: {});
+
   Future<Map<String, dynamic>> players({
     String game = '',
     String root = '',

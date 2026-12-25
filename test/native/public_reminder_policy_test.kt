@@ -1,6 +1,11 @@
 package com.example.boardgameagent
 
 fun main() {
+    check(InteractionPolicy.decide(0,true,false,false) == InteractionPolicy.Action.CANCEL)
+    check(InteractionPolicy.decide(1,false,true,true) == InteractionPolicy.Action.IGNORE)
+    check(InteractionPolicy.decide(1,false,false,false) == InteractionPolicy.Action.IGNORE)
+    check(InteractionPolicy.decide(2,false,false,true) == InteractionPolicy.Action.POST)
+    check(InteractionPolicy.decide(1,true,true,false) == InteractionPolicy.Action.UPDATE)
     val ignore = PublicReminderPolicy.Decision.IGNORE
     val save = PublicReminderPolicy.Decision.SAVE
     val notify = PublicReminderPolicy.Decision.NOTIFY

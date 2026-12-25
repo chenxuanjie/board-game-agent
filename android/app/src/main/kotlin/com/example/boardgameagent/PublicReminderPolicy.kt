@@ -21,3 +21,16 @@ internal object PublicReminderPolicy {
         else -> Decision.NOTIFY
     }
 }
+
+
+internal object InteractionPolicy {
+    enum class Action { CANCEL, IGNORE, UPDATE, POST }
+
+    fun decide(count: Int, visible: Boolean, foreground: Boolean, newArrival: Boolean): Action =
+        when {
+            count == 0 -> Action.CANCEL
+            visible -> Action.UPDATE
+            foreground || !newArrival -> Action.IGNORE
+            else -> Action.POST
+        }
+}

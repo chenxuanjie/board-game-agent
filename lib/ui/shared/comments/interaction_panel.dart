@@ -13,13 +13,14 @@ import 'comment_mentions.dart';
 /// Shares one inbox between the desktop popup and mobile sheet.
 class InteractionPanel extends ConsumerStatefulWidget {
   const InteractionPanel({super.key, required this.system});
-  final Widget system;
+  const InteractionPanel.inbox({super.key}) : system = null;
+  final Widget? system;
   @override
   ConsumerState<InteractionPanel> createState() => _PanelState();
 }
 
 class _PanelState extends ConsumerState<InteractionPanel> {
-  bool interactions = false;
+  late bool interactions = widget.system == null;
   bool busy = false;
 
   Future<void> read(GameCommentsService service, List<String> ids) async {
@@ -40,7 +41,9 @@ class _PanelState extends ConsumerState<InteractionPanel> {
   @override
   Widget build(BuildContext context) {
     final service = ref.watch(commentsControllerProvider);
-    if (service == null || service.readOnly) return widget.system;
+    if (service == null || service.readOnly) {
+      return widget.system ?? const Text('请先登录');
+    }
     final notices = ref.watch(commentInboxProvider);
     final unread = [
       for (final n in notices.value ?? const <CommentNotice>[])
@@ -54,46 +57,47 @@ class _PanelState extends ConsumerState<InteractionPanel> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: TextButton(
-                onPressed: () => setState(() => interactions = false),
-                child: Text(
-                  '系统动态',
-                  style: TextStyle(
-                    fontWeight: interactions
-                        ? FontWeight.normal
-                        : FontWeight.bold,
+        if (widget.system != null)
+          Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  onPressed: () => setState(() => interactions = false),
+                  child: Text(
+                    '系统动态',
+                    style: TextStyle(
+                      fontWeight: interactions
+                          ? FontWeight.normal
+                          : FontWeight.bold,
+                    ),
                   ),
                 ),
               ),
-            ),
-            Expanded(
-              child: TextButton(
-                onPressed: () => setState(() => interactions = true),
-                child: Text(
-                  unread.isEmpty ? '互动提醒' : '互动提醒 (${unread.length})',
-                  style: TextStyle(
-                    fontWeight: interactions
-                        ? FontWeight.bold
-                        : FontWeight.normal,
+              Expanded(
+                child: TextButton(
+                  onPressed: () => setState(() => interactions = true),
+                  child: Text(
+                    unread.isEmpty ? '互动提醒' : '互动提醒 (${unread.length})',
+                    style: TextStyle(
+                      fontWeight: interactions
+                          ? FontWeight.bold
+                          : FontWeight.normal,
+                    ),
                   ),
                 ),
               ),
-            ),
-            IconButton(
-              tooltip: '桌友发现',
-              icon: const Icon(Icons.person_search_outlined),
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (_) => _DirectorySettings(service),
+              IconButton(
+                tooltip: '桌友发现',
+                icon: const Icon(Icons.person_search_outlined),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => _DirectorySettings(service),
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
         if (!interactions)
-          Flexible(child: widget.system)
+          Flexible(child: widget.system!)
         else ...[
           if (unread.isNotEmpty)
             Align(
@@ -146,12 +150,16 @@ class _PanelState extends ConsumerState<InteractionPanel> {
                           onTap: () {
                             Navigator.of(context).push(
                               MaterialPageRoute<void>(
-                                builder: (_) =>
-                                    _CommentContext(service, n, title, () {
-                                      if (mounted && n.unread) {
-                                        read(service, [n.id]);
-                                      }
-                                    }),
+                                builder: (_) => _CommentContext(
+                                  service,
+                                  (game: n.game, comment: n.comment),
+                                  title,
+                                  () {
+                                    if (mounted && n.unread) {
+                                      read(service, [n.id]);
+                                    }
+                                  },
+                                ),
                               ),
                             );
                           },
@@ -253,10 +261,44 @@ class _DirectorySettingsState extends State<_DirectorySettings> {
   );
 }
 
+Future<void> openAndroidInteractions(
+  NavigatorState navigator,
+  ProviderContainer container,
+  Map<String, String> tap,
+) async {
+  final service = container.read(commentsControllerProvider);
+  if (service == null || !service.isActive() || tap['scope'] != service.scope) {
+    return;
+  }
+  final id = tap['id'] ?? '';
+  final item = (game: tap['game'] ?? '', comment: tap['comment'] ?? '');
+  await navigator.push(
+    MaterialPageRoute<void>(
+      builder: (_) {
+        if (id.isEmpty || item.comment.isEmpty || item.game.isEmpty) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('互动提醒')),
+            body: const SafeArea(child: InteractionPanel.inbox()),
+          );
+        }
+        final game = container
+            .read(catalogSnapshotProvider)
+            .where((g) => g.slug == item.game)
+            .firstOrNull;
+        return _CommentContext(service, item, game?.title ?? item.game, () {
+          if (service.canWrite) {
+            service.markRead([id]).catchError((Object _) {});
+          }
+        });
+      },
+    ),
+  );
+}
+
 class _CommentContext extends ConsumerStatefulWidget {
   const _CommentContext(this.service, this.notice, this.title, this.onLocated);
   final GameCommentsService service;
-  final CommentNotice notice;
+  final ({String game, String comment}) notice;
   final String title;
   final VoidCallback onLocated;
   @override

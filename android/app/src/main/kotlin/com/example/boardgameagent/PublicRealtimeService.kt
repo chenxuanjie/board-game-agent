@@ -52,14 +52,38 @@ class PublicRealtimeService : Service() {
         try {
             val flutterEngine = FlutterEngine(applicationContext)
             engine = flutterEngine
-            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
-                .setMethodCallHandler { call, result ->
+            val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+            InteractionReminder.stopPrivateStream = {
+                if (!destroyed && engine === flutterEngine) channel.invokeMethod("clearInteractions", null)
+            }
+            channel.setMethodCallHandler { call, result ->
                     try {
+                        if (destroyed || engine !== flutterEngine) {
+                            result.error("stale", "Reminder session ended", null)
+                            return@setMethodCallHandler
+                        }
                         when (call.method) {
                             "settings" -> {
                                 val snapshot = PublicReminder.snapshot(this)
                                 if (snapshot == null) result.error("disabled", "Reminders disabled", null)
-                                else result.success(mapOf("origin" to snapshot.first, "generation" to snapshot.second))
+                                else result.success(mapOf("origin" to snapshot.first, "generation" to snapshot.second,
+                                    "interactions" to InteractionReminder.settings()))
+                            }
+                            "revoked" -> {
+                                if (InteractionReminder.settings()?.get("scope") == call.argument<String>("scope")) {
+                                    InteractionReminder.reset(this)
+                                }
+                                result.success(null)
+                            }
+                            "interactions" -> {
+                                val origin = call.argument<String>("origin") ?: ""
+                                val generation = call.argument<Number>("generation")?.toLong() ?: -1
+                                if (PublicReminder.current(this, origin, generation)) {
+                                    InteractionReminder.update(this, call.argument<String>("scope") ?: "",
+                                        call.argument<Number>("count")?.toInt() ?: 0,
+                                        call.argument<List<Map<String,String>>>("items") ?: emptyList())
+                                }
+                                result.success(null)
                             }
                             "publications" -> {
                                 val origin = call.argument<String>("origin") ?: ""
@@ -115,6 +139,7 @@ class PublicRealtimeService : Service() {
 
     override fun onDestroy() {
         destroyed = true
+        InteractionReminder.stopPrivateStream = null
         engine?.destroy()
         engine = null
         super.onDestroy()
