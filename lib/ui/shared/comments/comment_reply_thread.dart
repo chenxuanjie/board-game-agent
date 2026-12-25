@@ -134,8 +134,8 @@ class _CommentReplyThreadState extends State<CommentReplyThread> {
 
     return Container(
       key: ValueKey('reply-thread-${widget.root.id}'),
-      margin: const EdgeInsets.only(top: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
       decoration: BoxDecoration(
         color: palette.surfaceContainer,
         borderRadius: BorderRadius.circular(10),
@@ -144,7 +144,7 @@ class _CommentReplyThreadState extends State<CommentReplyThread> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var i = 0; i < displayed.length; i++) ...[
-            if (i > 0) const SizedBox(height: 12),
+            if (i > 0) const SizedBox(height: 8),
             _replyTile(context, displayed[i]),
           ],
           if (thread.loading)
@@ -359,7 +359,7 @@ class _CommentReplyThreadState extends State<CommentReplyThread> {
                       TextSpan(
                         style: TextStyle(
                           fontSize: 13,
-                          height: 1.55,
+                          height: 1.45,
                           color: palette.textPrimary,
                         ),
                         children: [
@@ -410,18 +410,53 @@ class _CommentReplyThreadState extends State<CommentReplyThread> {
                 key: ValueKey('comment-menu-${reply.id}'),
                 tooltip: '更多操作',
                 popUpAnimationStyle: AppMotion.menuStyle(context),
+                position: PopupMenuPosition.under,
+                offset: const Offset(0, 4),
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                icon: Icon(
-                  Icons.more_horiz_rounded,
-                  size: 16,
-                  color: palette.textSecondary,
-                ),
                 itemBuilder: (_) => [
-                  const PopupMenuItem(value: 'edit', child: Text('编辑正文')),
+                  PopupMenuItem(
+                    value: 'edit',
+                    height: 40,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.edit_outlined,
+                          size: 16,
+                          color: palette.textPrimary,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '编辑正文',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   PopupMenuItem(
                     value: 'delete',
-                    child: Text('删除回复', style: TextStyle(color: palette.error)),
+                    height: 40,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.delete_outline_rounded,
+                          size: 16,
+                          color: palette.error,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '删除回复',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            color: palette.error,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
                 onSelected: (choice) {
@@ -431,6 +466,14 @@ class _CommentReplyThreadState extends State<CommentReplyThread> {
                     unawaited(widget.onDelete(reply));
                   }
                 },
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 1, 2, 1),
+                  child: Icon(
+                    Icons.more_horiz_rounded,
+                    size: 16.5,
+                    color: palette.textSecondary,
+                  ),
+                ),
               ),
           ],
         ),
@@ -444,15 +487,18 @@ class _CommentReplyThreadState extends State<CommentReplyThread> {
           ),
         ],
         if (!isEditing) ...[
-          const SizedBox(height: 5),
+          const SizedBox(height: 4),
           Wrap(
-            spacing: 12,
-            runSpacing: 4,
+            spacing: 10,
+            runSpacing: 2,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
                 widget.formatTime(op.at),
-                style: TextStyle(fontSize: 12, color: palette.textSecondary),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: palette.textSecondary.withValues(alpha: 0.85),
+                ),
               ),
               _ReplyMiniAction(
                 key: ValueKey('comment-like-${reply.id}'),
@@ -503,7 +549,7 @@ class _CommentReplyThreadState extends State<CommentReplyThread> {
                     child: Text(
                       '回复',
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 11.5,
                         color: palette.textSecondary,
                       ),
                     ),
@@ -643,17 +689,17 @@ class _ReplyMiniAction extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 14, color: fg),
+                Icon(icon, size: 13.5, color: fg),
                 if (label != null) ...[
-                  const SizedBox(width: 4),
+                  const SizedBox(width: 3),
                   Text(
                     label!,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                       color: fg,
                       fontFeatures: const [FontFeature.tabularFigures()],

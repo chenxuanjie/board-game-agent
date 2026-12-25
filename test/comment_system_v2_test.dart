@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:app_client/app_client.dart';
 import 'package:board_game_agent/core/theme/app_palette.dart';
+import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/core/theme/palette_registry.dart';
 import 'package:board_game_agent/features/community/models/game_comment.dart';
 import 'package:board_game_agent/features/community/services/community_media_service.dart';
@@ -1075,6 +1076,86 @@ void main() {
         expect(attempts, [attempts.first, attempts.first]);
         expect(await service.readDraft('puerto-rico', null), isNull);
         expect(service.pending, isFalse);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'filter bar keeps only 热门/最新 on one row at 390px, popup menu uses AppTheme, and own reply stays compact with top-aligned ⋯',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        // Verify AppTheme defines popupMenuTheme for both skins.
+        for (final palette in [
+          PaletteRegistry.warmwoodStudy,
+          PaletteRegistry.spatialCinema,
+        ]) {
+          final popupTheme = AppTheme.buildTheme(palette).popupMenuTheme;
+          expect(popupTheme.color, palette.surface);
+          expect(popupTheme.surfaceTintColor, Colors.transparent);
+          expect(popupTheme.shape, isA<RoundedRectangleBorder>());
+        }
+
+        // Bob is the author of preview reply r1 -> triggers own-reply ⋯ menu.
+        final fixture = _UiFixture(currentUid: 'bob');
+        addTearDown(fixture.dispose);
+
+        await tester.pumpWidget(
+          wrapWithTestProviderScope(
+            child: MaterialApp(
+              theme: AppTheme.buildTheme(PaletteRegistry.warmwoodStudy),
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: GameCommentsPanel(
+                    gameSlug: 'puerto-rico',
+                    gameTitle: '波多黎各',
+                    service: fixture.service,
+                    thumbBuilder: (_, media) => Image.memory(kPng1x1),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await _settle(tester);
+
+        // 1. Only 热门 and 最新 remain (other 3 pills removed) and fit on one row with 评论 count.
+        expect(find.text('热门'), findsOneWidget);
+        expect(find.text('最新'), findsOneWidget);
+        expect(find.text('只看带图'), findsNothing);
+        expect(find.text('高分 8+'), findsNothing);
+        expect(find.text('冷静吐槽'), findsNothing);
+        final hotY = tester.getCenter(find.text('热门')).dy;
+        final latestY = tester.getCenter(find.text('最新')).dy;
+        final countY = tester.getCenter(find.text('评论 2')).dy;
+        expect((hotY - latestY).abs(), lessThanOrEqualTo(4));
+        expect((hotY - countY).abs(), lessThanOrEqualTo(6));
+
+        // 2. Own reply ⋯ aligns flush with the top reply line (no 48px vertical blowout).
+        final replyMenu = find.byKey(
+          const ValueKey('comment-menu-${_UiFixture.r1}'),
+        );
+        await tester.ensureVisible(replyMenu);
+        await _settle(tester);
+        final replyTileTop = tester
+            .getTopLeft(find.byKey(const ValueKey('comment-${_UiFixture.r1}')))
+            .dy;
+        final menuTop = tester.getTopLeft(replyMenu).dy;
+        expect((menuTop - replyTileTop).abs(), lessThanOrEqualTo(6));
+        final replyHeight = tester
+            .getSize(find.byKey(const ValueKey('comment-${_UiFixture.r1}')))
+            .height;
+        expect(replyHeight, lessThan(72));
+
+        // 3. Tapping ⋯ opens themed popup menu cleanly.
+        await tester.tap(replyMenu);
+        await _settle(tester);
+        expect(find.text('编辑正文'), findsOneWidget);
+        expect(find.text('删除回复'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },

@@ -312,26 +312,52 @@ class _CommentCardState extends State<CommentCard> {
                         key: ValueKey('comment-menu-${comment.id}'),
                         tooltip: '更多操作',
                         popUpAnimationStyle: AppMotion.menuStyle(context),
+                        position: PopupMenuPosition.under,
+                        offset: const Offset(0, 4),
                         padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(
-                          minWidth: 32,
-                          minHeight: 32,
-                        ),
-                        icon: Icon(
-                          Icons.more_horiz_rounded,
-                          size: 19,
-                          color: palette.textSecondary,
-                        ),
                         itemBuilder: (_) => [
-                          const PopupMenuItem(
+                          PopupMenuItem(
                             value: 'edit',
-                            child: Text('编辑正文'),
+                            height: 40,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.edit_outlined,
+                                  size: 16,
+                                  color: palette.textPrimary,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '编辑正文',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    color: palette.textPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                           PopupMenuItem(
                             value: 'delete',
-                            child: Text(
-                              '删除评论',
-                              style: TextStyle(color: palette.error),
+                            height: 40,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 16,
+                                  color: palette.error,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '删除评论',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    color: palette.error,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
@@ -342,6 +368,14 @@ class _CommentCardState extends State<CommentCard> {
                             unawaited(widget.onDelete(comment));
                           }
                         },
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 2, 2, 2),
+                          child: Icon(
+                            Icons.more_horiz_rounded,
+                            size: 18,
+                            color: palette.textSecondary,
+                          ),
+                        ),
                       ),
                   ],
                 ),

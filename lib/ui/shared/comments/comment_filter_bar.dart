@@ -73,46 +73,6 @@ class CommentFilterBar extends StatelessWidget {
                   ),
                 ),
               ),
-              _FilterPill(
-                key: const ValueKey('comment-filter-photos'),
-                label: '只看带图',
-                icon: Icons.photo_library_outlined,
-                selected: query.filter == CommentFilter.photos,
-                onTap: () => onQueryChanged(
-                  query.filter == CommentFilter.photos
-                      ? query.copyWith(filter: CommentFilter.all)
-                      : query.copyWith(
-                          filter: CommentFilter.photos,
-                          clearRatingBucket: true,
-                        ),
-                ),
-              ),
-              _FilterPill(
-                key: const ValueKey('comment-filter-high'),
-                label: '高分 8+',
-                selected: query.filter == CommentFilter.high,
-                onTap: () => onQueryChanged(
-                  query.filter == CommentFilter.high
-                      ? query.copyWith(filter: CommentFilter.all)
-                      : query.copyWith(
-                          filter: CommentFilter.high,
-                          clearRatingBucket: true,
-                        ),
-                ),
-              ),
-              _FilterPill(
-                key: const ValueKey('comment-filter-low'),
-                label: '冷静吐槽',
-                selected: query.filter == CommentFilter.low,
-                onTap: () => onQueryChanged(
-                  query.filter == CommentFilter.low
-                      ? query.copyWith(filter: CommentFilter.all)
-                      : query.copyWith(
-                          filter: CommentFilter.low,
-                          clearRatingBucket: true,
-                        ),
-                ),
-              ),
             ],
           ),
           Row(
@@ -151,13 +111,11 @@ class _FilterPill extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.icon,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
-  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -177,26 +135,13 @@ class _FilterPill extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 32),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (icon != null) ...[
-                    Icon(
-                      icon,
-                      size: 13.5,
-                      color: selected ? palette.primary : palette.textSecondary,
-                    ),
-                    const SizedBox(width: 5),
-                  ],
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                      color: selected ? palette.primary : palette.textSecondary,
-                    ),
-                  ),
-                ],
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: selected ? palette.primary : palette.textSecondary,
+                ),
               ),
             ),
           ),

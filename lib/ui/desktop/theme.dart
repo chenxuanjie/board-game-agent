@@ -82,8 +82,13 @@ ThemeData _buildWarmwoodDesktopTheme() {
     popupMenuTheme: PopupMenuThemeData(
       color: DesktopColors.card,
       surfaceTintColor: Colors.transparent,
-      elevation: 12,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shadowColor: palette.shadow.withValues(alpha: 0.22),
+      elevation: 6,
+      menuPadding: const EdgeInsets.symmetric(vertical: 6),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: palette.outline.withValues(alpha: 0.85)),
+      ),
     ),
     menuTheme: MenuThemeData(
       style: MenuStyle(

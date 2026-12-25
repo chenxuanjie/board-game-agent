@@ -216,6 +216,23 @@ class AppTheme {
           color: palette.textPrimary,
         ),
       ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: palette.surface,
+        surfaceTintColor: Colors.transparent,
+        shadowColor: palette.shadow.withValues(alpha: 0.24),
+        elevation: 6,
+        menuPadding: const EdgeInsets.symmetric(vertical: 6),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(UiTokens.controlRadius),
+          side: BorderSide(color: palette.outline.withValues(alpha: 0.85)),
+        ),
+        labelTextStyle: WidgetStatePropertyAll<TextStyle?>(
+          bodyTextTheme.bodyMedium!.copyWith(
+            color: palette.textPrimary,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
       dialogTheme: DialogThemeData(
         backgroundColor: palette.surface,
         surfaceTintColor: Colors.transparent,
