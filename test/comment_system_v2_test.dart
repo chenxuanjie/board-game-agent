@@ -8,10 +8,13 @@ import 'package:board_game_agent/core/theme/palette_registry.dart';
 import 'package:board_game_agent/features/community/models/game_comment.dart';
 import 'package:board_game_agent/features/community/services/community_media_service.dart';
 import 'package:board_game_agent/features/community/services/game_comments_service.dart';
+import 'package:board_game_agent/ui/shared/comments/comment_action_feedback.dart';
+import 'package:board_game_agent/ui/shared/comments/comment_composer.dart';
+import 'package:board_game_agent/ui/shared/community/community_emoji_catalog.dart';
+import 'package:board_game_agent/ui/shared/community/community_emoji_font.dart';
 import 'package:board_game_agent/ui/shared/community/community_media_uploader.dart';
 import 'package:board_game_agent/ui/shared/favorite_feedback.dart';
 import 'package:board_game_agent/ui/shared/game_comments.dart';
-import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -929,14 +932,17 @@ void main() {
         );
         expect(find.byKey(const ValueKey('comment-send')), findsOneWidget);
 
-        // 3. Open emoji picker and verify initial category is SMILEYS with POPULAR fallback.
+        // 3. Open curated emoji picker and verify default tab is Smileys (表情) with all categories.
         await tester.tap(find.byKey(const ValueKey('comment-emoji-toggle')));
         await _settle(tester);
-        final picker = tester.widget<EmojiPicker>(find.byType(EmojiPicker));
-        expect(picker.config.categoryViewConfig.initCategory, Category.SMILEYS);
         expect(
-          picker.config.categoryViewConfig.recentTabBehavior,
-          RecentTabBehavior.POPULAR,
+          find.byKey(const ValueKey('community-emoji-grid-smileys')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('emoji-tab-recent')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('emoji-tab-boardgames')),
+          findsOneWidget,
         );
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -1156,6 +1162,629 @@ void main() {
         await _settle(tester);
         expect(find.text('编辑正文'), findsOneWidget);
         expect(find.text('删除回复'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'mobile dock auto-focuses keyboard, shows Xiaohongshu quick emoji strip, borderless minimalist icons, and expandable rating bar',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final fixture = _UiFixture(currentUid: 'charlie');
+        addTearDown(fixture.dispose);
+
+        await tester.pumpWidget(
+          wrapWithTestProviderScope(
+            child: MaterialApp(
+              theme: AppTheme.buildTheme(PaletteRegistry.warmwoodStudy),
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: GameCommentsPanel(
+                    gameSlug: 'puerto-rico',
+                    gameTitle: '波多黎各',
+                    service: fixture.service,
+                    thumbBuilder: (_, media) => Image.memory(kPng1x1),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await _settle(tester);
+
+        // 1. Open mobile composer sheet from inline trigger.
+        await tester.tap(
+          find.byKey(const ValueKey('mobile-inline-comment-trigger')),
+        );
+        await _settle(tester);
+
+        // 2. Input is immediately enabled & focused (auto-opens soft keyboard).
+        final inputFinder = find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byKey(const ValueKey('comment-input')),
+        );
+        expect(inputFinder, findsOneWidget);
+        final inputWidget = tester.widget<TextField>(inputFinder);
+        expect(inputWidget.enabled, isTrue);
+        expect(inputWidget.readOnly, isFalse);
+        expect(inputWidget.focusNode?.hasFocus, isTrue);
+
+        // 3. Borderless minimalist icons (no Checkbox chrome) + visible quick emoji row.
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.byType(Checkbox),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.byType(CommentMinimalIcon),
+          ),
+          findsNWidgets(4),
+        );
+        expect(
+          find.byKey(const ValueKey('comment-quick-emoji-bar')),
+          findsOneWidget,
+        );
+
+        // 4. Tapping a quick emoji inserts at cursor while keeping keyboard focus active.
+        await tester.tap(find.byKey(const ValueKey('quick-emoji-🔥')));
+        await _settle(tester);
+        expect(inputWidget.controller!.text, '🔥');
+        expect(inputWidget.focusNode?.hasFocus, isTrue);
+
+        // 5. Tapping rating icon expands borderless 5-star strip without overflowing.
+        expect(
+          find.byKey(const ValueKey('comment-mobile-rating-strip')),
+          findsNothing,
+        );
+        await tester.tap(find.byKey(const ValueKey('comment-rating-toggle')));
+        await _settle(tester);
+        expect(
+          find.byKey(const ValueKey('comment-mobile-rating-strip')),
+          findsOneWidget,
+        );
+
+        // 6. Tapping emoji icon swaps quick row for full picker & shows keyboard icon; tapping again restores focus & quick row.
+        await tester.tap(find.byKey(const ValueKey('comment-emoji-toggle')));
+        await _settle(tester);
+        expect(
+          find.byKey(const ValueKey('community-emoji-picker')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('comment-quick-emoji-bar')),
+          findsNothing,
+        );
+        final toggleIcon = tester.widget<CommentMinimalIcon>(
+          find.descendant(
+            of: find.byKey(const ValueKey('comment-emoji-toggle')),
+            matching: find.byType(CommentMinimalIcon),
+          ),
+        );
+        expect(toggleIcon.kind, CommentMinimalIconKind.keyboard);
+
+        await tester.tap(find.byKey(const ValueKey('comment-emoji-toggle')));
+        await _settle(tester);
+        expect(
+          find.byKey(const ValueKey('community-emoji-picker')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('comment-quick-emoji-bar')),
+          findsOneWidget,
+        );
+        expect(inputWidget.focusNode?.hasFocus, isTrue);
+
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'vote and publish actions spin in-place without top LinearProgressIndicator and apply success feedback only after confirmation',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        Completer<void>? inFlightGate;
+        var c1Likes = 12;
+        var c1Vote = 0;
+        var r1Likes = 2;
+        var r1Vote = 0;
+
+        final client = AppJsonClient(
+          Uri.parse('https://api.test'),
+          applicationId: 'board_game_agent',
+          client: MockClient((request) async {
+            if (request.method == 'POST') {
+              final cmd = jsonDecode(request.body) as Map<String, dynamic>;
+              final gate = Completer<void>();
+              inFlightGate = gate;
+              await gate.future;
+              if (cmd['action'] == 'vote') {
+                final next = cmd['vote'] as int;
+                if (cmd['comment_id'] == _UiFixture.c1) {
+                  c1Likes += (next == 1 ? 1 : 0) - (c1Vote == 1 ? 1 : 0);
+                  c1Vote = next;
+                } else if (cmd['comment_id'] == _UiFixture.r1) {
+                  r1Likes += (next == 1 ? 1 : 0) - (r1Vote == 1 ? 1 : 0);
+                  r1Vote = next;
+                }
+              }
+              return _jsonResponse({'id': cmd['id'], 'status': 'applied'});
+            }
+            return _jsonResponse({
+              'comments': [
+                _rootRow(
+                  _UiFixture.c1,
+                  '经典老德式',
+                  rating: 9,
+                  likes: c1Likes,
+                  myVote: c1Vote,
+                  replyCount: 1,
+                  previewReplies: [
+                    {
+                      ..._replyRow(_UiFixture.r1, _UiFixture.c1, '同意！'),
+                      'likes': r1Likes,
+                      'my_vote': r1Vote,
+                      'liked_by_me': r1Vote == 1,
+                    },
+                  ],
+                ),
+              ],
+              'total_count': 1,
+              'ratings': {
+                'count': 1,
+                'average': 9.0,
+                'distribution': {'9': 1},
+              },
+              'next_cursor': null,
+            });
+          }),
+        );
+        final service = GameCommentsService(
+          client: client,
+          scope: 'charlie',
+          uid: 'charlie',
+          isActive: () => true,
+          displayName: () => 'Charlie',
+          token: () async => 'tok',
+        );
+        addTearDown(() {
+          service.dispose();
+          client.close();
+        });
+
+        await tester.pumpWidget(
+          wrapWithTestProviderScope(
+            child: MaterialApp(
+              theme: AppTheme.buildTheme(PaletteRegistry.warmwoodStudy),
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: GameCommentsPanel(
+                    gameSlug: 'puerto-rico',
+                    gameTitle: '波多黎各',
+                    service: service,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await _settle(tester);
+
+        // 1. Tap root Like -> spins inside Like button, ZERO top LinearProgressIndicator, no premature like.
+        final rootLike = find.byKey(
+          const ValueKey('comment-like-${_UiFixture.c1}'),
+        );
+        await tester.tap(rootLike);
+        await _settle(tester);
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(
+          find.descendant(
+            of: rootLike,
+            matching: find.byType(CommentInlineSpinner),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<FavoriteFeedbackIcon>(
+                find.descendant(
+                  of: rootLike,
+                  matching: find.byType(FavoriteFeedbackIcon),
+                ),
+              )
+              .selected,
+          isFalse,
+        );
+        expect(
+          tester
+              .widget<CommentRotatingRefreshIcon>(
+                find.descendant(
+                  of: find.byKey(const ValueKey('comment-refresh-button')),
+                  matching: find.byType(CommentRotatingRefreshIcon),
+                ),
+              )
+              .loading,
+          isFalse,
+        );
+
+        // Confirm root Like -> spinner clears and FavoriteFeedbackIcon activates with burst.
+        inFlightGate!.complete();
+        await _settle(tester);
+        expect(
+          find.descendant(
+            of: rootLike,
+            matching: find.byType(CommentInlineSpinner),
+          ),
+          findsNothing,
+        );
+        expect(
+          tester
+              .widget<FavoriteFeedbackIcon>(
+                find.descendant(
+                  of: rootLike,
+                  matching: find.byType(FavoriteFeedbackIcon),
+                ),
+              )
+              .selected,
+          isTrue,
+        );
+
+        // 2. Tap nested reply Like -> same in-place spinner, ZERO top LinearProgressIndicator.
+        final replyLike = find.byKey(
+          const ValueKey('comment-like-${_UiFixture.r1}'),
+        );
+        await tester.ensureVisible(replyLike);
+        await tester.tap(replyLike);
+        await _settle(tester);
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(
+          find.descendant(
+            of: replyLike,
+            matching: find.byType(CommentInlineSpinner),
+          ),
+          findsOneWidget,
+        );
+        inFlightGate!.complete();
+        await _settle(tester);
+        expect(
+          find.descendant(
+            of: replyLike,
+            matching: find.byType(CommentInlineSpinner),
+          ),
+          findsNothing,
+        );
+        expect(
+          tester
+              .widget<FavoriteFeedbackIcon>(
+                find.descendant(
+                  of: replyLike,
+                  matching: find.byType(FavoriteFeedbackIcon),
+                ),
+              )
+              .selected,
+          isTrue,
+        );
+
+        // 3. Mobile publish -> spins inside 发布 pill (no LinearProgressIndicator) -> brief ✓ -> closes sheet.
+        await tester.tap(
+          find.byKey(const ValueKey('mobile-inline-comment-trigger')),
+        );
+        await _settle(tester);
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.byKey(const ValueKey('comment-input')),
+          ),
+          '很丝滑的按钮反馈！',
+        );
+        await _settle(tester);
+        await tester.tap(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.byKey(const ValueKey('comment-send')),
+          ),
+        );
+        await _settle(tester);
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(
+          find.byKey(const ValueKey('comment-submit-loading')),
+          findsOneWidget,
+        );
+        inFlightGate!.complete();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(
+          find.byKey(const ValueKey('comment-submit-success')),
+          findsOneWidget,
+        );
+        await _settle(tester);
+        expect(find.byType(BottomSheet), findsNothing);
+
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'Web emoji font loader shows circle skeleton while downloading, fades to curated grid on ready, and supports retry on failure',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        addTearDown(CommunityEmojiFontLoader.debugResetForTesting);
+
+        var attempts = 0;
+        var shouldFail = true;
+        Completer<Uint8List>? gate;
+        CommunityEmojiFontLoader.debugConfigureForTesting(
+          initialState: CommunityEmojiFontState.idle,
+          fetcher: () async {
+            attempts++;
+            if (shouldFail) {
+              throw StateError('offline');
+            }
+            gate = Completer<Uint8List>();
+            return gate!.future;
+          },
+          registrar: (_) async {},
+        );
+
+        final fixture = _UiFixture(currentUid: 'charlie');
+        addTearDown(fixture.dispose);
+
+        await tester.pumpWidget(
+          wrapWithTestProviderScope(
+            child: MaterialApp(
+              theme: AppTheme.buildTheme(PaletteRegistry.warmwoodStudy),
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: GameCommentsPanel(
+                    gameSlug: 'puerto-rico',
+                    gameTitle: '波多黎各',
+                    service: fixture.service,
+                    thumbBuilder: (_, media) => Image.memory(kPng1x1),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await _settle(tester);
+
+        // First pre-warm failed -> open dock -> quick row stays skeleton (zero tofu) and picker shows retry.
+        expect(attempts, greaterThanOrEqualTo(1));
+        await tester.tap(
+          find.byKey(const ValueKey('mobile-inline-comment-trigger')),
+        );
+        await _settle(tester);
+        expect(
+          find.byKey(const ValueKey('comment-quick-emoji-skeleton')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('quick-emoji-🔥')), findsNothing);
+
+        await tester.tap(find.byKey(const ValueKey('comment-emoji-toggle')));
+        await _settle(tester);
+        expect(
+          find.byKey(const ValueKey('community-emoji-failed')),
+          findsOneWidget,
+        );
+
+        // Retry with pending gate -> shimmer circle matrix skeleton appears, zero emoji grid rendered.
+        shouldFail = false;
+        await tester.tap(find.byKey(const ValueKey('community-emoji-retry')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(
+          find.byKey(const ValueKey('community-emoji-skeleton')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('community-emoji-grid-smileys')),
+          findsNothing,
+        );
+
+        // Complete font bytes -> grid fades in -> board-game emoji inserts & saves to recents.
+        gate!.complete(Uint8List.fromList([0, 1, 2, 3]));
+        await _settle(tester);
+        expect(
+          find.byKey(const ValueKey('community-emoji-skeleton')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('community-emoji-grid-smileys')),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('emoji-tab-boardgames')));
+        await _settle(tester);
+        await tester.tap(find.byKey(const ValueKey('picker-emoji-🎲')));
+        await _settle(tester);
+        final input = tester.widget<TextField>(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.byKey(const ValueKey('comment-input')),
+          ),
+        );
+        expect(input.controller!.text, '🎲');
+
+        // Verify 🎲 now appears in the Recent tab and curated catalog stays compact.
+        await tester.tap(find.byKey(const ValueKey('emoji-tab-recent')));
+        await _settle(tester);
+        expect(find.byKey(const ValueKey('picker-emoji-🎲')), findsOneWidget);
+        expect(CommunityEmojiCatalog.all.length, inInclusiveRange(180, 300));
+
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'dislike button renders middle-finger emoji, spins in-place, pops FUCK! crit only on confirmed activation, and omits 已踩 label',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        Completer<void>? inFlightGate;
+        var c1Vote = 0;
+
+        final client = AppJsonClient(
+          Uri.parse('https://api.test'),
+          applicationId: 'board_game_agent',
+          client: MockClient((request) async {
+            if (request.method == 'POST') {
+              final cmd = jsonDecode(request.body) as Map<String, dynamic>;
+              final gate = Completer<void>();
+              inFlightGate = gate;
+              await gate.future;
+              if (cmd['action'] == 'vote' &&
+                  cmd['comment_id'] == _UiFixture.c1) {
+                c1Vote = cmd['vote'] as int;
+              }
+              return _jsonResponse({'id': cmd['id'], 'status': 'applied'});
+            }
+            return _jsonResponse({
+              'comments': [
+                _rootRow(
+                  _UiFixture.c1,
+                  '经典老德式',
+                  rating: 9,
+                  likes: 12,
+                  myVote: c1Vote,
+                  replyCount: 1,
+                  previewReplies: [
+                    _replyRow(_UiFixture.r1, _UiFixture.c1, '同意！'),
+                  ],
+                ),
+              ],
+              'total_count': 1,
+              'ratings': {
+                'count': 1,
+                'average': 9.0,
+                'distribution': {'9': 1},
+              },
+              'next_cursor': null,
+            });
+          }),
+        );
+        final service = GameCommentsService(
+          client: client,
+          scope: 'charlie',
+          uid: 'charlie',
+          isActive: () => true,
+          displayName: () => 'Charlie',
+          token: () async => 'tok',
+        );
+        addTearDown(() {
+          service.dispose();
+          client.close();
+        });
+
+        await tester.pumpWidget(
+          wrapWithTestProviderScope(
+            child: MaterialApp(
+              theme: AppTheme.buildTheme(PaletteRegistry.warmwoodStudy),
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: GameCommentsPanel(
+                    gameSlug: 'puerto-rico',
+                    gameTitle: '波多黎各',
+                    service: service,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await _settle(tester);
+
+        // Both root and nested reply dislike buttons render hollow vector middle-finger icons.
+        expect(find.byType(CommentDislikeBirdSlot), findsNWidgets(2));
+        final birdIcons = tester
+            .widgetList<CommentMiddleFingerIcon>(
+              find.byType(CommentMiddleFingerIcon),
+            )
+            .toList();
+        expect(birdIcons, hasLength(2));
+        expect(birdIcons.every((icon) => !icon.filled), isTrue);
+        expect(find.text('已踩'), findsNothing);
+
+        final rootDislike = find.byKey(
+          const ValueKey('comment-dislike-${_UiFixture.c1}'),
+        );
+        await tester.tap(rootDislike);
+        await _settle(tester);
+
+        // While in-flight: spins in-place, no early FUCK! crit.
+        expect(
+          find.descendant(
+            of: rootDislike,
+            matching: find.byType(CommentInlineSpinner),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('comment-dislike-crit-fx')),
+          findsNothing,
+        );
+
+        // Confirm dislike -> spinner stops, FUCK! crit pops, still no 已踩 text.
+        inFlightGate!.complete();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(
+          find.descendant(
+            of: rootDislike,
+            matching: find.byType(CommentInlineSpinner),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('comment-dislike-crit-fx')),
+          findsOneWidget,
+        );
+        expect(find.text('已踩'), findsNothing);
+
+        // After 880ms crit animation finishes cleanly.
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          find.byKey(const ValueKey('comment-dislike-crit-fx')),
+          findsNothing,
+        );
+
+        // Tapping again cancels dislike quietly without popping FUCK!.
+        await tester.tap(rootDislike);
+        await _settle(tester);
+        inFlightGate!.complete();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(
+          find.byKey(const ValueKey('comment-dislike-crit-fx')),
+          findsNothing,
+        );
+
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },

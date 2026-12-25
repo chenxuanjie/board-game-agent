@@ -4,6 +4,7 @@ import '../../core/theme/app_palette.dart';
 import '../../core/theme/palette_registry.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/color_scheme_option.dart';
+import '../shared/community/community_emoji_font.dart';
 
 /// Design tokens for the Warmwood Study desktop theme.
 abstract final class DesktopColors {
@@ -40,7 +41,7 @@ ThemeData _buildWarmwoodDesktopTheme() {
     useMaterial3: true,
     colorScheme: colorScheme,
     fontFamily: 'Noto Sans SC',
-    fontFamilyFallback: const ['Segoe UI Emoji'],
+    fontFamilyFallback: kCommunityEmojiFontFallback,
   );
   OutlineInputBorder inputBorder(Color color, [double width = 1]) =>
       OutlineInputBorder(
@@ -52,13 +53,13 @@ ThemeData _buildWarmwoodDesktopTheme() {
     colorScheme: colorScheme,
     textTheme: base.textTheme.apply(
       fontFamily: 'Noto Sans SC',
-      fontFamilyFallback: const ['Segoe UI Emoji'],
+      fontFamilyFallback: kCommunityEmojiFontFallback,
       bodyColor: DesktopColors.text,
       displayColor: DesktopColors.text,
     ),
     primaryTextTheme: base.primaryTextTheme.apply(
       fontFamily: 'Noto Sans SC',
-      fontFamilyFallback: const ['Segoe UI Emoji'],
+      fontFamilyFallback: kCommunityEmojiFontFallback,
     ),
     inputDecorationTheme: InputDecorationTheme(
       isDense: true,

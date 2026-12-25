@@ -14,10 +14,12 @@ import '../../features/identity/state/account_runtime.dart';
 import 'account_screen.dart';
 import 'app_failure_notice.dart';
 import 'app_modals.dart';
+import 'comments/comment_action_feedback.dart';
 import 'comments/comment_card.dart';
 import 'comments/comment_composer.dart';
 import 'comments/comment_filter_bar.dart';
 import 'comments/rating_summary_header.dart';
+import 'community/community_emoji_font.dart';
 import 'community/community_media_grid.dart';
 import 'community/community_media_uploader.dart';
 
@@ -92,10 +94,12 @@ class _CommentBody extends ConsumerStatefulWidget {
 class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
   GameCommentsService? get _service => widget.source;
   bool _refreshRequested = false;
+  bool _queryRefreshing = false;
   String? _freshId;
   String? _replyingRootId;
   GameComment? _replyTarget;
-  final Set<String> _voting = {};
+  final Map<String, CommentVote> _votingButtons = {};
+  final Set<String> _deletingIds = {};
   final Map<String, String> _voteErrors = {};
   int _actionEpoch = 0;
   ScrollPosition? _scrollPosition;
@@ -141,6 +145,8 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
   void _subscribe() {
     // Explicitly injected services run standalone, outside the app container.
     widget.panel.service?.watchGame(widget.panel.gameSlug);
+    // Silently pre-warm Web emoji subset font while the user reads game info.
+    unawaited(CommunityEmojiFontLoader.ensureLoaded());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final service = _service;
@@ -162,9 +168,11 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
     final next = widget.panel;
     if (old.gameSlug != next.gameSlug || old.rootId != next.rootId) {
       ++_actionEpoch;
-      _voting.clear();
+      _votingButtons.clear();
+      _deletingIds.clear();
       _voteErrors.clear();
       _refreshRequested = false;
+      _queryRefreshing = false;
       _freshId = null;
       _replyingRootId = null;
       _replyTarget = null;
@@ -229,16 +237,21 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
   }
 
   bool _voteBusy(String id) =>
-      _voting.contains(id) || _service?.voteInFlight(id) == true;
+      _votingButtons.containsKey(id) || _service?.voteInFlight(id) == true;
 
   Future<void> _vote(GameComment comment, CommentVote desired) async {
     if (_voteBusy(comment.id)) return;
-    if (!_voting.add(comment.id)) return;
+    final button = desired == CommentVote.none
+        ? (comment.likedByMe ? CommentVote.like : CommentVote.dislike)
+        : desired;
     final service = _service!;
     final epoch = _actionEpoch;
-    setState(() => _voteErrors.remove(comment.id));
+    setState(() {
+      _votingButtons[comment.id] = button;
+      _voteErrors.remove(comment.id);
+    });
     try {
-      await service.vote(comment, desired);
+      await service.vote(comment, desired, optimistic: false);
       if (service.issues.any(
         (issue) =>
             (issue.action == 'vote' || issue.action == 'like') &&
@@ -275,7 +288,7 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
       }
     } finally {
       if (mounted && epoch == _actionEpoch && identical(service, _service)) {
-        setState(() => _voting.remove(comment.id));
+        setState(() => _votingButtons.remove(comment.id));
       }
     }
   }
@@ -318,9 +331,9 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
       useSafeArea: true,
       builder: (context) => Padding(
         padding: EdgeInsets.fromLTRB(
+          16,
           14,
-          12,
-          14,
+          16,
           MediaQuery.viewInsetsOf(context).bottom + 10,
         ),
         child: SingleChildScrollView(
@@ -371,7 +384,15 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
         mounted &&
         service != null &&
         identical(service, _service)) {
-      await _work(() => service.delete(comment));
+      final epoch = _actionEpoch;
+      setState(() => _deletingIds.add(comment.id));
+      try {
+        await _work(() => service.delete(comment));
+      } finally {
+        if (mounted && epoch == _actionEpoch && identical(service, _service)) {
+          setState(() => _deletingIds.remove(comment.id));
+        }
+      }
     }
   }
 
@@ -493,10 +514,24 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
     );
   }
 
+  Future<void> _applyQuery(CommentQuery next) async {
+    final service = _service;
+    if (service == null) return;
+    final epoch = _actionEpoch;
+    _freshId = null;
+    setState(() => _queryRefreshing = true);
+    try {
+      await service.setQuery(widget.panel.gameSlug, next);
+    } finally {
+      if (mounted && epoch == _actionEpoch && identical(service, _service)) {
+        setState(() => _queryRefreshing = false);
+      }
+    }
+  }
+
   void _selectRatingBucket(int minScore, int maxScore) {
     final service = _service;
     if (service == null) return;
-    _freshId = null;
     final current = service.queryFor(widget.panel.gameSlug);
     final same = current.ratingMin == minScore && current.ratingMax == maxScore;
     final next = same
@@ -506,21 +541,15 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
             ratingMin: minScore,
             ratingMax: maxScore,
           );
-    unawaited(service.setQuery(widget.panel.gameSlug, next));
+    unawaited(_applyQuery(next));
   }
 
   void _clearRatingBucket() {
     final service = _service;
     if (service == null) return;
-    _freshId = null;
     final current = service.queryFor(widget.panel.gameSlug);
     if (!current.hasRatingBucket) return;
-    unawaited(
-      service.setQuery(
-        widget.panel.gameSlug,
-        current.copyWith(clearRatingBucket: true),
-      ),
-    );
+    unawaited(_applyQuery(current.copyWith(clearRatingBucket: true)));
   }
 
   String _time(DateTime date) {
@@ -687,9 +716,13 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
                 ),
               ),
               IconButton(
-                tooltip: service.loading ? '正在刷新评论' : '刷新评论',
+                tooltip: _refreshRequested ? '正在刷新评论' : '刷新评论',
                 onPressed: service.loading ? null : _refreshComments,
-                icon: const Icon(Icons.refresh_rounded),
+                icon: CommentRotatingRefreshIcon(
+                  loading: _refreshRequested,
+                  size: 20,
+                  color: palette.textSecondary,
+                ),
               ),
             ],
           ),
@@ -768,21 +801,10 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
           CommentFilterBar(
             query: query,
             totalCount: liveRootCount,
-            loading: service.loading,
-            onQueryChanged: (next) {
-              _freshId = null;
-              unawaited(service.setQuery(game, next));
-            },
+            loading: _refreshRequested || _queryRefreshing,
+            onQueryChanged: (next) => unawaited(_applyQuery(next)),
             onRefresh: _refreshComments,
           ),
-          if (service.loading && visible.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(999),
-                child: const LinearProgressIndicator(minHeight: 2),
-              ),
-            ),
           const SizedBox(height: 2),
         ] else
           const SizedBox(height: 6),
@@ -832,13 +854,32 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
                 onPressed: service.loadingMoreFor(game)
                     ? null
                     : () => unawaited(service.loadMore(game)),
-                child: Text(
-                  service.loadingMoreFor(game) ? '正在加载更多评论…' : '加载更多评论',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: palette.textSecondary,
-                  ),
-                ),
+                child: service.loadingMoreFor(game)
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CommentInlineSpinner(
+                            size: 13,
+                            color: palette.textSecondary,
+                            strokeWidth: 1.7,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '正在加载更多评论…',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                        ],
+                      )
+                    : Text(
+                        '加载更多评论',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: palette.textSecondary,
+                        ),
+                      ),
               ),
             ),
           ),
@@ -918,7 +959,8 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
                 ? _replyTarget
                 : null,
             onStartReply: (target) {
-              if (widget.panel.preview) {
+              final mobile = MediaQuery.sizeOf(context).width < 560;
+              if (widget.panel.preview || mobile) {
                 unawaited(_compose(target));
                 return;
               }
@@ -936,6 +978,8 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
             onVote: _vote,
             onDelete: _delete,
             onEditSaved: _editComment,
+            votingButtons: _votingButtons,
+            deletingIds: _deletingIds,
             formatTime: _time,
             imagePicker: widget.panel.imagePicker,
             thumbBuilder: widget.panel.thumbBuilder,
@@ -1006,10 +1050,10 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
                           ? () => unawaited(_compose(null, true))
                           : null,
                       child: Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: Icon(
-                          Icons.sentiment_satisfied_alt_rounded,
-                          size: 18,
+                        padding: const EdgeInsets.all(5),
+                        child: CommentMinimalIcon(
+                          kind: CommentMinimalIconKind.emoji,
+                          size: 19,
                           color: palette.textSecondary,
                         ),
                       ),
@@ -1021,10 +1065,10 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
                           ? () => unawaited(_compose(null, false, true))
                           : null,
                       child: Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: Icon(
-                          Icons.image_outlined,
-                          size: 18,
+                        padding: const EdgeInsets.all(5),
+                        child: CommentMinimalIcon(
+                          kind: CommentMinimalIconKind.photo,
+                          size: 19,
                           color: palette.textSecondary,
                         ),
                       ),
@@ -1273,9 +1317,9 @@ class _GameCommentsPageState extends ConsumerState<GameCommentsPage> {
                               useSafeArea: true,
                               builder: (context) => Padding(
                                 padding: EdgeInsets.fromLTRB(
+                                  16,
                                   14,
-                                  12,
-                                  14,
+                                  16,
                                   MediaQuery.viewInsetsOf(context).bottom + 10,
                                 ),
                                 child: SingleChildScrollView(
@@ -1320,7 +1364,7 @@ class _GameCommentsPageState extends ConsumerState<GameCommentsPage> {
                               ),
                             ),
                       child: Container(
-                        constraints: const BoxConstraints(minHeight: 48),
+                        constraints: const BoxConstraints(minHeight: 44),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,
                           vertical: 10,
@@ -1328,9 +1372,6 @@ class _GameCommentsPageState extends ConsumerState<GameCommentsPage> {
                         decoration: BoxDecoration(
                           color: palette.surfaceContainer,
                           borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: palette.outline.withValues(alpha: 0.5),
-                          ),
                         ),
                         child: Row(
                           children: [
@@ -1349,14 +1390,14 @@ class _GameCommentsPageState extends ConsumerState<GameCommentsPage> {
                                 ),
                               ),
                             ),
-                            Icon(
-                              Icons.sentiment_satisfied_alt_rounded,
+                            CommentMinimalIcon(
+                              kind: CommentMinimalIconKind.emoji,
                               size: 20,
                               color: palette.textSecondary,
                             ),
-                            const SizedBox(width: 10),
-                            Icon(
-                              Icons.image_outlined,
+                            const SizedBox(width: 12),
+                            CommentMinimalIcon(
+                              kind: CommentMinimalIconKind.photo,
                               size: 20,
                               color: palette.textSecondary,
                             ),

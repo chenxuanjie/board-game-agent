@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_palette.dart';
 import '../../../features/community/models/game_comment.dart';
+import 'comment_action_feedback.dart';
 
 /// TapTap style soft-filled filter & sort pills aligned 1:1 with the v3 HTML preview
 /// (no harsh heavy outlines).
@@ -88,11 +89,12 @@ class CommentFilterBar extends StatelessWidget {
               ),
               const SizedBox(width: 2),
               IconButton(
+                key: const ValueKey('comment-refresh-button'),
                 tooltip: loading ? '正在刷新评论' : '刷新评论',
                 constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                 onPressed: loading ? null : onRefresh,
-                icon: Icon(
-                  Icons.refresh_rounded,
+                icon: CommentRotatingRefreshIcon(
+                  loading: loading,
                   size: 17.5,
                   color: palette.textSecondary,
                 ),

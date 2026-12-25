@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../ui/shared/community/community_emoji_font.dart';
 import 'app_palette.dart';
 import 'ui_tokens.dart';
 
@@ -54,7 +55,7 @@ class AppTheme {
     final ThemeData base = ThemeData(
       useMaterial3: true,
       fontFamily: 'Noto Sans SC',
-      fontFamilyFallback: const ['Segoe UI Emoji'],
+      fontFamilyFallback: kCommunityEmojiFontFallback,
       brightness: brightness,
       colorScheme: colorScheme,
       extensions: <ThemeExtension<dynamic>>[AppPaletteThemeExtension(palette)],

@@ -1015,11 +1015,17 @@ final class GameCommentsService extends ChangeNotifier {
     if (waitForSync) await synchronize();
   }
 
-  Future<void> vote(GameComment comment, CommentVote desired) async {
+  Future<void> vote(
+    GameComment comment,
+    CommentVote desired, {
+    bool optimistic = true,
+  }) async {
     if (voteInFlight(comment.id)) return;
     final previous = _votes[comment.id];
-    _votes[comment.id] = desired;
-    _notify();
+    if (optimistic) {
+      _votes[comment.id] = desired;
+      _notify();
+    }
     try {
       await _enqueue({
         'id': const Uuid().v4(),
@@ -1030,15 +1036,17 @@ final class GameCommentsService extends ChangeNotifier {
       });
       await synchronize();
     } catch (_) {
-      if (previous == null) {
-        _votes.remove(comment.id);
-      } else {
-        _votes[comment.id] = previous;
+      if (optimistic) {
+        if (previous == null) {
+          _votes.remove(comment.id);
+        } else {
+          _votes[comment.id] = previous;
+        }
+        _notify();
       }
-      _notify();
       rethrow;
     } finally {
-      if (!votePending(comment.id)) {
+      if (optimistic && !votePending(comment.id)) {
         _votes.remove(comment.id);
       }
       _notify();

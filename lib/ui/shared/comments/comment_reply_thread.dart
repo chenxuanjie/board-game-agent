@@ -7,6 +7,7 @@ import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../features/community/models/game_comment.dart';
 import '../../../features/community/services/game_comments_service.dart';
+import 'comment_action_feedback.dart';
 import 'comment_composer.dart';
 import '../community/community_media_grid.dart';
 import '../community/community_media_uploader.dart';
@@ -29,6 +30,8 @@ class CommentReplyThread extends StatefulWidget {
     required this.onVote,
     required this.onDelete,
     required this.onEditSaved,
+    this.votingButtons = const {},
+    this.deletingIds = const {},
     required this.formatTime,
     this.imagePicker,
     this.thumbBuilder,
@@ -44,6 +47,8 @@ class CommentReplyThread extends StatefulWidget {
   final Future<void> Function(GameComment comment) onDelete;
   final Future<void> Function(GameComment comment, String text, bool isSpoiler)
   onEditSaved;
+  final Map<String, CommentVote> votingButtons;
+  final Set<String> deletingIds;
   final String Function(DateTime date) formatTime;
   final CommunityImagePicker? imagePicker;
   final CommunityThumbBuilder? thumbBuilder;
@@ -406,7 +411,18 @@ class _CommentReplyThreadState extends State<CommentReplyThread> {
                     ),
             ),
             if (isMine && !isEditing)
-              PopupMenuButton<String>(
+              if (widget.deletingIds.contains(reply.id))
+                Padding(
+                  key: ValueKey('comment-deleting-${reply.id}'),
+                  padding: const EdgeInsets.fromLTRB(8, 2, 2, 1),
+                  child: CommentInlineSpinner(
+                    size: 14,
+                    color: palette.error,
+                    strokeWidth: 1.7,
+                  ),
+                )
+              else
+                PopupMenuButton<String>(
                 key: ValueKey('comment-menu-${reply.id}'),
                 tooltip: '更多操作',
                 popUpAnimationStyle: AppMotion.menuStyle(context),
@@ -502,14 +518,18 @@ class _CommentReplyThreadState extends State<CommentReplyThread> {
               ),
               _ReplyMiniAction(
                 key: ValueKey('comment-like-${reply.id}'),
-                icon: reply.likedByMe
-                    ? Icons.thumb_up_rounded
-                    : Icons.thumb_up_outlined,
+                selectedIcon: Icons.thumb_up_rounded,
+                unselectedIcon: Icons.thumb_up_outlined,
                 label: reply.likes > 0 ? '${reply.likes}' : null,
                 tooltip: reply.likedByMe ? '取消点赞' : '赞',
                 active: reply.likedByMe,
+                loading: widget.votingButtons[reply.id] == CommentVote.like,
+                motion166: true,
                 activeColor: palette.primary,
-                onTap: service.canWrite
+                onTap:
+                    service.canWrite &&
+                        !widget.votingButtons.containsKey(reply.id) &&
+                        !service.voteInFlight(reply.id)
                     ? () => unawaited(
                         widget.onVote(
                           reply,
@@ -518,15 +538,15 @@ class _CommentReplyThreadState extends State<CommentReplyThread> {
                       )
                     : null,
               ),
-              _ReplyMiniAction(
+              _ReplyDislikeBirdAction(
                 key: ValueKey('comment-dislike-${reply.id}'),
-                icon: reply.dislikedByMe
-                    ? Icons.thumb_down_rounded
-                    : Icons.thumb_down_outlined,
                 tooltip: reply.dislikedByMe ? '取消鄙视' : '鄙视',
                 active: reply.dislikedByMe,
-                activeColor: palette.secondary,
-                onTap: service.canWrite
+                loading: widget.votingButtons[reply.id] == CommentVote.dislike,
+                onTap:
+                    service.canWrite &&
+                        !widget.votingButtons.containsKey(reply.id) &&
+                        !service.voteInFlight(reply.id)
                     ? () => unawaited(
                         widget.onVote(
                           reply,
@@ -635,13 +655,19 @@ class _CommentReplyThreadState extends State<CommentReplyThread> {
                 style: FilledButton.styleFrom(
                   backgroundColor: palette.primary,
                   foregroundColor: Colors.white,
+                  disabledBackgroundColor: _editSaving
+                      ? palette.primary
+                      : palette.primary.withValues(alpha: 0.4),
+                  disabledForegroundColor: Colors.white,
                   shape: const StadiumBorder(),
                   minimumSize: const Size(58, 30),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                 ),
-                child: Text(
-                  _editSaving ? '保存中…' : '保存',
-                  style: const TextStyle(fontSize: 12),
+                child: CommentSubmitButtonContent(
+                  label: '保存',
+                  loading: _editSaving,
+                  fontSize: 12,
+                  spinnerSize: 13,
                 ),
               ),
             ],
@@ -659,19 +685,25 @@ class _CommentReplyThreadState extends State<CommentReplyThread> {
 class _ReplyMiniAction extends StatelessWidget {
   const _ReplyMiniAction({
     super.key,
-    required this.icon,
+    required this.selectedIcon,
+    required this.unselectedIcon,
     required this.tooltip,
     required this.active,
+    required this.loading,
     required this.activeColor,
     required this.onTap,
+    this.motion166 = false,
     this.label,
   });
 
-  final IconData icon;
+  final IconData selectedIcon;
+  final IconData unselectedIcon;
   final String tooltip;
   final bool active;
+  final bool loading;
   final Color activeColor;
   final VoidCallback? onTap;
+  final bool motion166;
   final String? label;
 
   @override
@@ -689,11 +721,20 @@ class _ReplyMiniAction extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 13.5, color: fg),
+                CommentVoteIconSlot(
+                  loading: loading,
+                  selected: active,
+                  selectedIcon: selectedIcon,
+                  unselectedIcon: unselectedIcon,
+                  color: fg,
+                  spinnerColor: activeColor,
+                  size: 14,
+                  motion166: motion166,
+                ),
                 if (label != null) ...[
                   const SizedBox(width: 3),
                   Text(
@@ -707,6 +748,48 @@ class _ReplyMiniAction extends StatelessWidget {
                   ),
                 ],
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReplyDislikeBirdAction extends StatelessWidget {
+  const _ReplyDislikeBirdAction({
+    super.key,
+    required this.tooltip,
+    required this.active,
+    required this.loading,
+    required this.onTap,
+  });
+
+  final String tooltip;
+  final bool active;
+  final bool loading;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: active
+            ? palette.primary.withValues(alpha: 0.12)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+            child: CommentDislikeBirdSlot(
+              loading: loading,
+              selected: active,
+              spinnerColor: palette.primary,
+              size: 15.5,
             ),
           ),
         ),

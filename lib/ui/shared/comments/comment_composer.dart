@@ -1,16 +1,21 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../core/theme/color_scheme_option.dart';
 import '../../../features/community/models/game_comment.dart';
 import '../../../features/community/services/community_media_service.dart';
 import '../../../features/community/services/game_comments_service.dart';
 import '../app_failure_notice.dart';
+import '../community/community_emoji_catalog.dart';
+import '../community/community_emoji_font.dart';
 import '../community/community_emoji_picker.dart';
 import '../community/community_media_uploader.dart';
+import 'comment_action_feedback.dart';
 
 /// Bilibili-inspired lightweight comment composer:
 /// - Desktop / narrow Web (>= 560px): two-stage inline composer (compact idle
@@ -63,8 +68,9 @@ class _CommentComposerState extends State<CommentComposer> {
   String _id = GameCommentsService.newId();
   int? _rating;
   bool _isSpoiler = false;
+  bool _ratingOpen = false;
   late bool _emojiOpen = widget.initialOpenEmoji;
-  bool _ready = false, _sending = false, _enqueued = false;
+  bool _ready = false, _sending = false, _sentSuccess = false, _enqueued = false;
   bool _attempted = false;
   bool _finishing = false;
   bool _loadingDraft = false, _asRoot = false, _recovered = false;
@@ -72,6 +78,8 @@ class _CommentComposerState extends State<CommentComposer> {
   bool _hovered = false;
   bool _expanded = false;
   String? _error;
+
+  static const _quickEmojis = CommunityEmojiCatalog.quickRow;
 
   bool get _isRootPublish => widget.reply == null || _asRoot;
 
@@ -92,16 +100,41 @@ class _CommentComposerState extends State<CommentComposer> {
       widget.onCancel != null ||
       needsAction;
 
+  void _requestKeyboardFocus() {
+    if (!mounted || _emojiOpen || _sending || _enqueued) return;
+    if (!_focusNode.hasFocus) {
+      _focusNode.requestFocus();
+    }
+    unawaited(
+      SystemChannels.textInput
+          .invokeMethod<void>('TextInput.show')
+          .catchError((Object _) {}),
+    );
+  }
+
+  void _hideKeyboard() {
+    if (_focusNode.hasFocus) _focusNode.unfocus();
+    unawaited(
+      SystemChannels.textInput
+          .invokeMethod<void>('TextInput.hide')
+          .catchError((Object _) {}),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
     widget.service.addListener(_confirmed);
     _uploader.addListener(_onMediaChanged);
     _focusNode.addListener(_onFocusChanged);
+    unawaited(CommunityEmojiFontLoader.ensureLoaded());
     unawaited(_load());
-    if (widget.inlineRootId != null) {
+    if (widget.inlineRootId != null ||
+        (widget.mobileSheet &&
+            !widget.initialOpenEmoji &&
+            !widget.initialPickPhoto)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _focusNode.requestFocus();
+        _requestKeyboardFocus();
       });
     }
     if (widget.mobileSheet && widget.initialPickPhoto) {
@@ -192,13 +225,23 @@ class _CommentComposerState extends State<CommentComposer> {
       final sent = _id;
 
       if (!mounted) return;
+      if (!AppMotion.reduced(context)) {
+        setState(() {
+          _sending = false;
+          _sentSuccess = true;
+        });
+        await Future<void>.delayed(const Duration(milliseconds: 240));
+        if (!mounted) return;
+      }
       setState(() {
         _text.clear();
         _attempted = false;
         _rating = null;
+        _ratingOpen = false;
         _isSpoiler = false;
         _emojiOpen = false;
         _expanded = false;
+        _sentSuccess = false;
         _id = GameCommentsService.newId();
         _enqueued = false;
         _asRoot = false;
@@ -255,6 +298,14 @@ class _CommentComposerState extends State<CommentComposer> {
       }
       setState(() => _ready = true);
       _confirmed();
+      if ((widget.mobileSheet &&
+              !widget.initialOpenEmoji &&
+              !widget.initialPickPhoto) ||
+          widget.inlineRootId != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _requestKeyboardFocus();
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _error = '草稿读取未完成，请重试');
     } finally {
@@ -466,126 +517,151 @@ class _CommentComposerState extends State<CommentComposer> {
     bool pill = false,
   }) {
     final palette = AppPalette.of(context);
-    final canTap = needsAction
-        ? (_ready && !_sending && widget.service.canWrite)
-        : _canSubmit;
+    final busyOrDone = _sending || _sentSuccess;
+    final canTap = !busyOrDone &&
+        (needsAction
+            ? (_ready && widget.service.canWrite)
+            : _canSubmit);
     return FilledButton(
       key: const ValueKey('comment-send'),
       onPressed: canTap ? (needsAction ? _recoverIssue : _send) : null,
       style: FilledButton.styleFrom(
         backgroundColor: palette.primary,
         foregroundColor: Colors.white,
-        disabledBackgroundColor: palette.primary.withValues(alpha: 0.36),
+        disabledBackgroundColor: busyOrDone
+            ? palette.primary
+            : palette.primary.withValues(alpha: 0.32),
         disabledForegroundColor: Colors.white,
-        shape: pill
-            ? const StadiumBorder()
-            : RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        minimumSize: Size(pill ? 58 : 64, 32),
-        padding: EdgeInsets.symmetric(horizontal: pill ? 15 : 18, vertical: 6),
+        shape: const StadiumBorder(),
+        minimumSize: Size(pill ? 62 : 66, pill ? 34 : 32),
+        padding: EdgeInsets.symmetric(horizontal: pill ? 18 : 18, vertical: 6),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         elevation: 0,
       ),
-      child: _sending
-          ? const SizedBox(
-              width: 14,
-              height: 14,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: Colors.white,
-              ),
-            )
-          : Text(
-              needsAction
-                  ? '修改'
-                  : _enqueued
-                  ? '重试发送'
-                  : '发布',
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: Colors.white,
-              ),
-            ),
+      child: CommentSubmitButtonContent(
+        label: needsAction
+            ? '修改'
+            : _enqueued
+            ? '重试发送'
+            : '发布',
+        loading: _sending,
+        succeeded: _sentSuccess,
+        fontSize: 13.5,
+        spinnerSize: 14.5,
+      ),
     );
   }
 
-  Widget _compactStarPill(BuildContext context, bool editable) {
-    final palette = AppPalette.of(context);
-    return Container(
-      height: 30,
-      padding: const EdgeInsets.symmetric(horizontal: 7),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(7),
-        border: Border.all(
-          color: _rating != null
-              ? palette.primary.withValues(alpha: 0.45)
-              : palette.outline.withValues(alpha: 0.75),
-        ),
-      ),
-      child: CommentStarRating(
-        value: _rating,
-        iconSize: 16,
-        compactLabel: true,
-        onChanged: !editable
-            ? null
-            : (value) {
-                setState(() => _rating = value);
-                _edited();
-              },
-      ),
+  Widget _borderlessStarInline(BuildContext context, bool editable) {
+    return CommentStarRating(
+      value: _rating,
+      iconSize: 17,
+      compactLabel: true,
+      onChanged: !editable
+          ? null
+          : (value) {
+              setState(() => _rating = value);
+              _edited();
+            },
     );
   }
 
   Widget _spoilerToggle(
     BuildContext context,
     bool editable, {
-    required String label,
+    String? label,
   }) {
-    final palette = AppPalette.of(context);
-    return InkWell(
+    return _MinimalIconAction(
       key: const ValueKey('comment-spoiler-toggle'),
-      borderRadius: BorderRadius.circular(6),
+      icon: CommentMinimalIconKind.spoiler,
+      tooltip: _isSpoiler ? '取消剧透折叠' : '标记剧透折叠',
+      active: _isSpoiler,
+      label: label ?? (_isSpoiler ? '剧透' : null),
+      size: label != null ? 19 : 22,
       onTap: !editable
           ? null
           : () {
               setState(() => _isSpoiler = !_isSpoiler);
               _edited();
             },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: 18,
-              height: 18,
-              child: Checkbox(
-                value: _isSpoiler,
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                side: BorderSide(
-                  color: palette.textSecondary.withValues(alpha: 0.55),
-                  width: 1.4,
-                ),
-                onChanged: !editable
-                    ? null
-                    : (value) {
-                        setState(() => _isSpoiler = value ?? false);
-                        _edited();
-                      },
-              ),
-            ),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                color: _isSpoiler ? palette.primary : palette.textSecondary,
-                fontWeight: _isSpoiler ? FontWeight.w600 : FontWeight.w400,
-              ),
-            ),
-          ],
+    );
+  }
+
+  Widget _quickEmojiRow(BuildContext context, bool editable) {
+    final palette = AppPalette.of(context);
+    return Padding(
+      key: const ValueKey('comment-quick-emoji-bar'),
+      padding: const EdgeInsets.only(top: 8, bottom: 2),
+      child: MediaQuery.withNoTextScaling(
+        child: ValueListenableBuilder<CommunityEmojiFontState>(
+          valueListenable: CommunityEmojiFontLoader.state,
+          builder: (context, fontState, _) {
+            final ready = fontState == CommunityEmojiFontState.ready;
+            final dotColor = palette.outline.withValues(alpha: 0.28);
+            return AnimatedSwitcher(
+              duration: AppMotion.duration(context, AppMotion.content),
+              child: !ready
+                  ? Row(
+                      key: const ValueKey('comment-quick-emoji-skeleton'),
+                      children: [
+                        for (var i = 0; i < _quickEmojis.length; i++)
+                          Expanded(
+                            child: SizedBox(
+                              height: 38,
+                              child: Center(
+                                child: Container(
+                                  width: 22,
+                                  height: 22,
+                                  decoration: BoxDecoration(
+                                    color: dotColor,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    )
+                  : Row(
+                      key: const ValueKey('comment-quick-emoji-ready'),
+                      children: [
+                        for (final emoji in _quickEmojis)
+                          Expanded(
+                            child: Material(
+                              type: MaterialType.transparency,
+                              child: InkWell(
+                                key: ValueKey('quick-emoji-$emoji'),
+                                customBorder: const CircleBorder(),
+                                splashColor: palette.primary.withValues(
+                                  alpha: 0.12,
+                                ),
+                                highlightColor: palette.primary.withValues(
+                                  alpha: 0.08,
+                                ),
+                                onTap: !editable
+                                    ? null
+                                    : () => _insertEmoji(emoji),
+                                child: SizedBox(
+                                  height: 38,
+                                  child: Center(
+                                    child: Text(
+                                      emoji,
+                                      style: const TextStyle(
+                                        fontSize: 23,
+                                        height: 1.15,
+                                        fontFamilyFallback:
+                                            kCommunityEmojiFontFallback,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+            );
+          },
         ),
       ),
     );
@@ -703,25 +779,15 @@ class _CommentComposerState extends State<CommentComposer> {
                       duration: const Duration(milliseconds: 150),
                       decoration: BoxDecoration(
                         color: expanded ? palette.surface : idleBg,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: expanded
-                              ? palette.primary
+                              ? palette.primary.withValues(alpha: 0.55)
                               : _hovered
-                              ? palette.outline.withValues(alpha: 0.85)
+                              ? palette.outline.withValues(alpha: 0.55)
                               : Colors.transparent,
-                          width: expanded ? 1.2 : 1,
+                          width: 1,
                         ),
-                        boxShadow: expanded
-                            ? [
-                                BoxShadow(
-                                  color: palette.primary.withValues(
-                                    alpha: 0.11,
-                                  ),
-                                  spreadRadius: 2.5,
-                                ),
-                              ]
-                            : null,
                       ),
                       clipBehavior: Clip.antiAlias,
                       child: Column(
@@ -842,19 +908,22 @@ class _CommentComposerState extends State<CommentComposer> {
                                     Wrap(
                                       crossAxisAlignment:
                                           WrapCrossAlignment.center,
-                                      spacing: 7,
+                                      spacing: 12,
                                       runSpacing: 6,
                                       children: [
                                         if (_isRootPublish)
-                                          _compactStarPill(context, editable),
-                                        _SquareIconAction(
+                                          _borderlessStarInline(
+                                            context,
+                                            editable,
+                                          ),
+                                        _MinimalIconAction(
                                           key: const ValueKey(
                                             'comment-emoji-toggle',
                                           ),
-                                          icon: Icons
-                                              .sentiment_satisfied_alt_rounded,
+                                          icon: CommentMinimalIconKind.emoji,
                                           tooltip: '插入表情',
                                           active: _emojiOpen,
+                                          size: 20,
                                           onTap: !editable
                                               ? null
                                               : () => setState(
@@ -865,16 +934,18 @@ class _CommentComposerState extends State<CommentComposer> {
                                         ListenableBuilder(
                                           listenable: _uploader,
                                           builder: (context, _) =>
-                                              _SquareIconAction(
+                                              _MinimalIconAction(
                                                 key: const ValueKey(
                                                   'comment-photo-pick',
                                                 ),
-                                                icon: Icons.image_outlined,
+                                                icon: CommentMinimalIconKind
+                                                    .photo,
                                                 tooltip: '添加配图（最多 9 张）',
-                                                badge: _uploader.isEmpty
+                                                label: _uploader.isEmpty
                                                     ? null
                                                     : '${_uploader.count}/${CommunityMediaService.maxPhotosPerMessage}',
                                                 active: !_uploader.isEmpty,
+                                                size: 20,
                                                 onTap:
                                                     !editable ||
                                                         !_uploader.canAddMore
@@ -965,11 +1036,13 @@ class _CommentComposerState extends State<CommentComposer> {
     );
   }
 
-  /// Ultra-light keyboard-docked panel for narrow mobile viewports (< 560px):
-  /// zero modal form header, zero empty photo brick, single compact tool row.
+  /// Xiaohongshu-inspired minimalist keyboard-docked panel for mobile (< 560px):
+  /// auto-opens soft keyboard, borderless minimalist icon row, expandable
+  /// half-star rating bar, and a single quick-tap emoji strip above keyboard.
   Widget _buildMobileDock(BuildContext context, bool needsAction) {
     final palette = AppPalette.of(context);
     final editable = _ready && !_sending && !_enqueued;
+    final inputEnabled = !_sending && !_enqueued;
     final hint = _isRootPublish
         ? (widget.gameTitle != null
               ? '聊聊你的《${widget.gameTitle}》体验，随手写一句…'
@@ -1038,17 +1111,21 @@ class _CommentComposerState extends State<CommentComposer> {
                       },
               ),
             Container(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
               decoration: BoxDecoration(
                 color: palette.surfaceContainer,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
               ),
               child: TextField(
                 key: const ValueKey('comment-input'),
                 controller: _text,
                 focusNode: _focusNode,
                 autofocus: !widget.initialOpenEmoji && !widget.initialPickPhoto,
-                enabled: editable,
+                enabled: inputEnabled,
+                readOnly: !_ready,
+                onTap: () {
+                  if (_emojiOpen) setState(() => _emojiOpen = false);
+                },
                 onChanged: (_) => _edited(),
                 minLines: 2,
                 maxLines: 5,
@@ -1061,15 +1138,15 @@ class _CommentComposerState extends State<CommentComposer> {
                       maxLength,
                     }) => null,
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: 14.5,
                   height: 1.5,
                   color: palette.textPrimary,
                 ),
                 decoration: InputDecoration(
                   hintText: hint,
                   hintStyle: TextStyle(
-                    fontSize: 13.5,
-                    color: palette.textSecondary.withValues(alpha: 0.68),
+                    fontSize: 14,
+                    color: palette.textSecondary.withValues(alpha: 0.65),
                   ),
                   filled: false,
                   isDense: true,
@@ -1097,50 +1174,145 @@ class _CommentComposerState extends State<CommentComposer> {
                 );
               },
             ),
-            const SizedBox(height: 10),
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    if (_isRootPublish) _compactStarPill(context, editable),
-                    _SquareIconAction(
-                      key: const ValueKey('comment-emoji-toggle'),
-                      icon: Icons.sentiment_satisfied_alt_rounded,
-                      tooltip: _emojiOpen ? '收起表情' : '表情面板',
-                      active: _emojiOpen,
-                      onTap: !editable
-                          ? null
-                          : () {
-                              setState(() => _emojiOpen = !_emojiOpen);
-                              if (_emojiOpen) _focusNode.unfocus();
-                            },
-                    ),
-                    ListenableBuilder(
-                      listenable: _uploader,
-                      builder: (context, _) => _SquareIconAction(
-                        key: const ValueKey('comment-photo-pick'),
-                        icon: Icons.image_outlined,
-                        tooltip: '添加配图（最多 9 张）',
-                        badge: _uploader.isEmpty ? null : '${_uploader.count}',
-                        active: !_uploader.isEmpty,
-                        onTap: !editable || !_uploader.canAddMore
-                            ? null
-                            : () => unawaited(_uploader.pickAndUpload()),
+            if (_isRootPublish)
+              AnimatedSize(
+                duration: AppMotion.duration(context, AppMotion.content),
+                curve: AppMotion.curve,
+                alignment: Alignment.topCenter,
+                child: !_ratingOpen || !editable
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        key: const ValueKey('comment-mobile-rating-strip'),
+                        padding: const EdgeInsets.only(top: 10, bottom: 2),
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            CommentStarRating(
+                              value: _rating,
+                              iconSize: 24,
+                              onChanged: (value) {
+                                setState(() => _rating = value);
+                                _edited();
+                              },
+                            ),
+                            if (_rating != null)
+                              InkWell(
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: () {
+                                  setState(() => _rating = null);
+                                  _edited();
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 4,
+                                  ),
+                                  child: Text(
+                                    '清除评分',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: palette.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              Text(
+                                '轻点星星打分',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: palette.textSecondary.withValues(
+                                    alpha: 0.78,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
+              ),
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ListenableBuilder(
+                          listenable: _uploader,
+                          builder: (context, _) => _MinimalIconAction(
+                            key: const ValueKey('comment-photo-pick'),
+                            icon: CommentMinimalIconKind.photo,
+                            tooltip: '添加配图（最多 9 张）',
+                            label: _uploader.isEmpty
+                                ? null
+                                : '${_uploader.count}',
+                            active: !_uploader.isEmpty,
+                            onTap: !editable || !_uploader.canAddMore
+                                ? null
+                                : () => unawaited(_uploader.pickAndUpload()),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        _MinimalIconAction(
+                          key: const ValueKey('comment-emoji-toggle'),
+                          icon: _emojiOpen
+                              ? CommentMinimalIconKind.keyboard
+                              : CommentMinimalIconKind.emoji,
+                          tooltip: _emojiOpen ? '切回键盘' : '更多表情',
+                          active: _emojiOpen,
+                          onTap: !editable
+                              ? null
+                              : () {
+                                  if (_emojiOpen) {
+                                    setState(() => _emojiOpen = false);
+                                    WidgetsBinding.instance
+                                        .addPostFrameCallback(
+                                          (_) => _requestKeyboardFocus(),
+                                        );
+                                  } else {
+                                    setState(() {
+                                      _emojiOpen = true;
+                                      _ratingOpen = false;
+                                    });
+                                    _hideKeyboard();
+                                  }
+                                },
+                        ),
+                        if (_isRootPublish) ...[
+                          const SizedBox(width: 12),
+                          _MinimalIconAction(
+                            key: const ValueKey('comment-rating-toggle'),
+                            icon: CommentMinimalIconKind.star,
+                            filled: _rating != null,
+                            tooltip: _rating != null
+                                ? '已评 $_rating 分，点击调整'
+                                : '给这款桌游打分',
+                            active: _rating != null || _ratingOpen,
+                            label: _rating != null ? '$_rating分' : null,
+                            onTap: !editable
+                                ? null
+                                : () => setState(
+                                    () => _ratingOpen = !_ratingOpen,
+                                  ),
+                          ),
+                        ],
+                        const SizedBox(width: 12),
+                        _spoilerToggle(context, editable),
+                      ],
                     ),
-                    _spoilerToggle(context, editable, label: '剧透'),
-                  ],
+                  ),
                 ),
+                const SizedBox(width: 10),
                 _sendButton(context, needsAction, pill: true),
               ],
             ),
+            if (!_emojiOpen && editable) _quickEmojiRow(context, editable),
             if (_error != null) ...[
               const SizedBox(height: 8),
               Row(
@@ -1239,18 +1411,17 @@ class _CommentComposerState extends State<CommentComposer> {
                   constraints: const BoxConstraints(minHeight: 36),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   decoration: BoxDecoration(
-                    color: palette.inputSurface,
+                    color: palette.surfaceContainer,
                     borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: palette.outline.withValues(alpha: 0.85),
-                    ),
                   ),
                   alignment: Alignment.centerLeft,
                   child: TextField(
                     key: ValueKey('inline-reply-input-${widget.inlineRootId}'),
                     controller: _text,
                     focusNode: _focusNode,
-                    enabled: !locked,
+                    autofocus: true,
+                    enabled: !_sending && !_enqueued,
+                    readOnly: !_ready,
                     maxLines: 1,
                     maxLength: 1000,
                     textInputAction: TextInputAction.send,
@@ -1284,49 +1455,53 @@ class _CommentComposerState extends State<CommentComposer> {
                 ),
               ),
               const SizedBox(width: 6),
-              _ReplyCapsuleIcon(
+              _MinimalIconAction(
                 key: ValueKey('inline-reply-emoji-${widget.inlineRootId}'),
                 tooltip: '插入表情',
                 active: _emojiOpen,
+                size: 20,
                 onTap: locked
                     ? null
                     : () => setState(() => _emojiOpen = !_emojiOpen),
-                icon: Icons.sentiment_satisfied_alt_rounded,
+                icon: CommentMinimalIconKind.emoji,
               ),
-              const SizedBox(width: 6),
-              _ReplyCapsuleIcon(
+              const SizedBox(width: 4),
+              _MinimalIconAction(
                 key: ValueKey('inline-reply-photo-${widget.inlineRootId}'),
                 tooltip:
                     '楼中楼配图 (${_uploader.count}/${CommunityMediaService.maxPhotosPerMessage})',
                 active: !_uploader.isEmpty,
-                badge: _uploader.isEmpty ? null : '${_uploader.count}',
+                label: _uploader.isEmpty ? null : '${_uploader.count}',
+                size: 20,
                 onTap: locked || !_uploader.canAddMore
                     ? null
                     : () => unawaited(_uploader.pickAndUpload()),
-                icon: Icons.image_outlined,
+                icon: CommentMinimalIconKind.photo,
               ),
               const SizedBox(width: 6),
               FilledButton(
                 key: ValueKey('inline-reply-send-${widget.inlineRootId}'),
-                onPressed: canSend ? () => unawaited(_send()) : null,
+                onPressed: canSend && !_sentSuccess
+                    ? () => unawaited(_send())
+                    : null,
                 style: FilledButton.styleFrom(
                   backgroundColor: palette.primary,
                   foregroundColor: Colors.white,
-                  disabledBackgroundColor: palette.primary.withValues(
-                    alpha: 0.38,
-                  ),
+                  disabledBackgroundColor: _sending || _sentSuccess
+                      ? palette.primary
+                      : palette.primary.withValues(alpha: 0.38),
                   disabledForegroundColor: Colors.white,
                   shape: const StadiumBorder(),
                   minimumSize: const Size(58, 36),
                   padding: const EdgeInsets.symmetric(horizontal: 15),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                child: Text(
-                  locked ? '发送中' : '发送',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                  ),
+                child: CommentSubmitButtonContent(
+                  label: '发送',
+                  loading: _sending,
+                  succeeded: _sentSuccess,
+                  fontSize: 12.5,
+                  spinnerSize: 13.5,
                 ),
               ),
             ],
@@ -1353,145 +1528,216 @@ class _CommentComposerState extends State<CommentComposer> {
   }
 }
 
-class _ReplyCapsuleIcon extends StatelessWidget {
-  const _ReplyCapsuleIcon({
+/// Cohesive thin-stroke (1.65px) minimalist icon family shared across
+/// comment triggers and composers (zero boxy frames).
+enum CommentMinimalIconKind { photo, emoji, keyboard, star, spoiler }
+
+class CommentMinimalIcon extends StatelessWidget {
+  const CommentMinimalIcon({
     super.key,
-    required this.tooltip,
-    required this.active,
-    required this.icon,
-    required this.onTap,
-    this.badge,
+    required this.kind,
+    required this.color,
+    this.size = 22,
+    this.filled = false,
   });
 
+  final CommentMinimalIconKind kind;
+  final Color color;
+  final double size;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _MinimalIconPainter(kind: kind, color: color, filled: filled),
+    );
+  }
+}
+
+class _MinimalIconPainter extends CustomPainter {
+  const _MinimalIconPainter({
+    required this.kind,
+    required this.color,
+    required this.filled,
+  });
+
+  final CommentMinimalIconKind kind;
+  final Color color;
+  final bool filled;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 24.0;
+    canvas.save();
+    canvas.scale(s, s);
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.65
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..isAntiAlias = true;
+    final fill = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
+
+    switch (kind) {
+      case CommentMinimalIconKind.photo:
+        canvas.drawRRect(
+          RRect.fromLTRBR(3.2, 4.4, 20.8, 19.6, const Radius.circular(3.6)),
+          stroke,
+        );
+        canvas.drawCircle(const Offset(8.6, 9.2), 1.35, stroke);
+        final mountain = Path()
+          ..moveTo(4.0, 17.6)
+          ..lineTo(9.0, 12.8)
+          ..lineTo(12.2, 15.8)
+          ..lineTo(15.8, 11.6)
+          ..lineTo(20.1, 16.3);
+        canvas.drawPath(mountain, stroke);
+      case CommentMinimalIconKind.emoji:
+        canvas.drawCircle(const Offset(12, 12), 8.8, stroke);
+        canvas.drawCircle(const Offset(9.0, 10.3), 1.05, fill);
+        canvas.drawCircle(const Offset(15.0, 10.3), 1.05, fill);
+        final smile = Path()
+          ..moveTo(8.5, 13.8)
+          ..quadraticBezierTo(12.0, 17.0, 15.5, 13.8);
+        canvas.drawPath(smile, stroke);
+      case CommentMinimalIconKind.keyboard:
+        canvas.drawRRect(
+          RRect.fromLTRBR(2.6, 5.4, 21.4, 18.6, const Radius.circular(3.0)),
+          stroke,
+        );
+        for (final x in [6.6, 10.2, 13.8, 17.4]) {
+          canvas.drawCircle(Offset(x, 9.4), 0.85, fill);
+        }
+        for (final x in [8.4, 12.0, 15.6]) {
+          canvas.drawCircle(Offset(x, 12.5), 0.85, fill);
+        }
+        canvas.drawLine(
+          const Offset(8.2, 15.5),
+          const Offset(15.8, 15.5),
+          stroke,
+        );
+      case CommentMinimalIconKind.star:
+        final star = Path();
+        const cx = 12.0;
+        const cy = 12.3;
+        const outerR = 8.9;
+        const innerR = 4.15;
+        for (var i = 0; i < 10; i++) {
+          final r = i.isEven ? outerR : innerR;
+          final angle = -math.pi / 2 + i * math.pi / 5;
+          final x = cx + r * math.cos(angle);
+          final y = cy + r * math.sin(angle);
+          if (i == 0) {
+            star.moveTo(x, y);
+          } else {
+            star.lineTo(x, y);
+          }
+        }
+        star.close();
+        if (filled) {
+          canvas.drawPath(star, fill);
+        }
+        canvas.drawPath(star, stroke);
+      case CommentMinimalIconKind.spoiler:
+        final upper = Path()
+          ..moveTo(3.2, 12.0)
+          ..quadraticBezierTo(12.0, 3.6, 20.8, 12.0);
+        final lower = Path()
+          ..moveTo(3.2, 12.0)
+          ..quadraticBezierTo(12.0, 20.4, 20.8, 12.0);
+        canvas.drawPath(upper, stroke);
+        canvas.drawPath(lower, stroke);
+        canvas.drawCircle(const Offset(12, 12), 2.4, stroke);
+        canvas.drawLine(
+          const Offset(4.6, 4.6),
+          const Offset(19.4, 19.4),
+          stroke,
+        );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _MinimalIconPainter old) =>
+      old.kind != kind || old.color != color || old.filled != filled;
+}
+
+/// Borderless minimalist icon action with generous touch target and zero box chrome.
+class _MinimalIconAction extends StatelessWidget {
+  const _MinimalIconAction({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.active = false,
+    this.filled = false,
+    this.label,
+    this.size = 22,
+  });
+
+  final CommentMinimalIconKind icon;
   final String tooltip;
-  final bool active;
-  final IconData icon;
   final VoidCallback? onTap;
-  final String? badge;
+  final bool active;
+  final bool filled;
+  final String? label;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
+    final color = onTap == null
+        ? palette.disabledForeground
+        : active
+        ? palette.primary
+        : palette.textPrimary.withValues(alpha: 0.74);
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: active ? palette.primaryContainer : palette.surface,
-        shape: StadiumBorder(
-          side: BorderSide(
-            color: active
-                ? palette.primary.withValues(alpha: 0.45)
-                : palette.outline.withValues(alpha: 0.8),
-          ),
-        ),
+        type: MaterialType.transparency,
         child: InkWell(
-          customBorder: const StadiumBorder(),
           onTap: onTap,
-          child: SizedBox(
-            height: 36,
+          customBorder: label == null
+              ? const CircleBorder()
+              : const StadiumBorder(),
+          splashColor: palette.primary.withValues(alpha: 0.12),
+          hoverColor: palette.secondary.withValues(alpha: 0.08),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
             child: Padding(
               padding: EdgeInsets.symmetric(
-                horizontal: badge == null ? 10 : 11,
+                horizontal: label == null ? 6 : 6,
+                vertical: 5,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
-                    icon,
-                    size: 17.5,
-                    color: onTap == null
-                        ? palette.disabledForeground
-                        : active
-                        ? palette.primary
-                        : palette.textSecondary,
+                  CommentMinimalIcon(
+                    kind: icon,
+                    color: color,
+                    size: size,
+                    filled: filled,
                   ),
-                  if (badge != null) ...[
+                  if (label != null) ...[
                     const SizedBox(width: 4),
                     Text(
-                      badge!,
+                      label!,
                       style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: palette.primary,
+                        fontSize: 12,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                        color: active ? palette.primary : palette.textSecondary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],
                 ],
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Crisp Bilibili-style square icon button for lightweight toolbars.
-class _SquareIconAction extends StatelessWidget {
-  const _SquareIconAction({
-    super.key,
-    required this.icon,
-    required this.tooltip,
-    required this.active,
-    required this.onTap,
-    this.badge,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final bool active;
-  final VoidCallback? onTap;
-  final String? badge;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: active ? palette.primaryContainer : palette.surface,
-        borderRadius: BorderRadius.circular(7),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(7),
-          hoverColor: palette.secondary.withValues(alpha: 0.08),
-          child: Container(
-            height: 30,
-            constraints: const BoxConstraints(minWidth: 30),
-            padding: EdgeInsets.symmetric(horizontal: badge != null ? 8 : 6),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(7),
-              border: Border.all(
-                color: active
-                    ? palette.primary.withValues(alpha: 0.5)
-                    : palette.outline.withValues(alpha: 0.75),
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  icon,
-                  size: 16.5,
-                  color: onTap == null
-                      ? palette.disabledForeground
-                      : active
-                      ? palette.primary
-                      : palette.textSecondary,
-                ),
-                if (badge != null) ...[
-                  const SizedBox(width: 4),
-                  Text(
-                    badge!,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: active ? palette.primary : palette.textSecondary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ],
             ),
           ),
         ),

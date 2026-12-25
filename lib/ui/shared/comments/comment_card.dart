@@ -11,7 +11,7 @@ import '../../../features/community/models/game_comment.dart';
 import '../../../features/community/services/game_comments_service.dart';
 import '../community/community_media_grid.dart';
 import '../community/community_media_uploader.dart';
-import '../favorite_feedback.dart';
+import 'comment_action_feedback.dart';
 import 'comment_reply_thread.dart';
 
 /// Root comment card aligned 1:1 with the v3 HTML preview:
@@ -34,6 +34,8 @@ class CommentCard extends StatefulWidget {
     required this.onVote,
     required this.onDelete,
     required this.onEditSaved,
+    this.votingButtons = const {},
+    this.deletingIds = const {},
     required this.formatTime,
     this.imagePicker,
     this.thumbBuilder,
@@ -51,6 +53,8 @@ class CommentCard extends StatefulWidget {
   final Future<void> Function(GameComment comment) onDelete;
   final Future<void> Function(GameComment comment, String text, bool isSpoiler)
   onEditSaved;
+  final Map<String, CommentVote> votingButtons;
+  final Set<String> deletingIds;
   final String Function(DateTime date) formatTime;
   final CommunityImagePicker? imagePicker;
   final CommunityThumbBuilder? thumbBuilder;
@@ -308,7 +312,18 @@ class _CommentCardState extends State<CommentCard> {
                       ),
                     ),
                     if (isMine && !_editing && !comment.pending)
-                      PopupMenuButton<String>(
+                      if (widget.deletingIds.contains(comment.id))
+                        Padding(
+                          key: ValueKey('comment-deleting-${comment.id}'),
+                          padding: const EdgeInsets.fromLTRB(8, 3, 3, 2),
+                          child: CommentInlineSpinner(
+                            size: 15,
+                            color: palette.error,
+                            strokeWidth: 1.75,
+                          ),
+                        )
+                      else
+                        PopupMenuButton<String>(
                         key: ValueKey('comment-menu-${comment.id}'),
                         tooltip: '更多操作',
                         popUpAnimationStyle: AppMotion.menuStyle(context),
@@ -420,6 +435,8 @@ class _CommentCardState extends State<CommentCard> {
                     onVote: widget.onVote,
                     onDelete: widget.onDelete,
                     onEditSaved: widget.onEditSaved,
+                    votingButtons: widget.votingButtons,
+                    deletingIds: widget.deletingIds,
                     formatTime: widget.formatTime,
                     imagePicker: widget.imagePicker,
                     thumbBuilder: widget.thumbBuilder,
@@ -710,21 +727,20 @@ class _CommentCardState extends State<CommentCard> {
                       style: FilledButton.styleFrom(
                         backgroundColor: palette.primary,
                         foregroundColor: Colors.white,
-                        disabledBackgroundColor: palette.primary.withValues(
-                          alpha: 0.4,
-                        ),
+                        disabledBackgroundColor: _savingEdit
+                            ? palette.primary
+                            : palette.primary.withValues(alpha: 0.4),
                         disabledForegroundColor: Colors.white,
                         shape: const StadiumBorder(),
                         minimumSize: const Size(74, 32),
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
-                      child: Text(
-                        _savingEdit ? '保存中…' : '保存修改',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      child: CommentSubmitButtonContent(
+                        label: '保存修改',
+                        loading: _savingEdit,
+                        fontSize: 12.5,
+                        spinnerSize: 14,
                       ),
                     ),
                   ],
@@ -743,6 +759,10 @@ class _CommentCardState extends State<CommentCard> {
     final palette = AppPalette.of(context);
     final service = widget.service;
     final comment = widget.comment;
+    final votingButton = widget.votingButtons[comment.id];
+    final voteBusy = votingButton != null || service.voteInFlight(comment.id);
+    final likeLoading = votingButton == CommentVote.like;
+    final dislikeLoading = votingButton == CommentVote.dislike;
 
     return Wrap(
       spacing: 14,
@@ -764,7 +784,7 @@ class _CommentCardState extends State<CommentCard> {
           activeBackground: palette.primaryContainer.withValues(alpha: 0.65),
           activeBorder: Colors.transparent,
           activeForeground: palette.primary,
-          onTap: service.canWrite
+          onTap: service.canWrite && !voteBusy
               ? () => unawaited(
                   widget.onVote(
                     comment,
@@ -775,12 +795,14 @@ class _CommentCardState extends State<CommentCard> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              FavoriteFeedbackIcon(
+              CommentVoteIconSlot(
+                loading: likeLoading,
                 selected: comment.likedByMe,
                 color: comment.likedByMe
                     ? palette.primary
                     : palette.textSecondary,
-                size: 14.5,
+                spinnerColor: palette.primary,
+                size: 15,
                 motion166: true,
                 selectedIcon: Icons.thumb_up_rounded,
                 unselectedIcon: Icons.thumb_up_outlined,
@@ -812,10 +834,10 @@ class _CommentCardState extends State<CommentCard> {
           tooltip: comment.dislikedByMe ? '取消鄙视' : '鄙视',
           bordered: false,
           active: comment.dislikedByMe,
-          activeBackground: palette.secondaryContainer.withValues(alpha: 0.7),
+          activeBackground: palette.primaryContainer.withValues(alpha: 0.65),
           activeBorder: Colors.transparent,
-          activeForeground: palette.secondary,
-          onTap: service.canWrite
+          activeForeground: palette.primary,
+          onTap: service.canWrite && !voteBusy
               ? () => unawaited(
                   widget.onVote(
                     comment,
@@ -825,30 +847,11 @@ class _CommentCardState extends State<CommentCard> {
                   ),
                 )
               : null,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                comment.dislikedByMe
-                    ? Icons.thumb_down_rounded
-                    : Icons.thumb_down_outlined,
-                size: 14.5,
-                color: comment.dislikedByMe
-                    ? palette.secondary
-                    : palette.textSecondary,
-              ),
-              if (comment.dislikedByMe) ...[
-                const SizedBox(width: 4),
-                Text(
-                  '已踩',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: palette.secondary,
-                  ),
-                ),
-              ],
-            ],
+          child: CommentDislikeBirdSlot(
+            loading: dislikeLoading,
+            selected: comment.dislikedByMe,
+            spinnerColor: palette.primary,
+            size: 16.5,
           ),
         ),
         _CommentActionPill(
