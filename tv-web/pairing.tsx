@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { hosted, tellHost, type PairingMode, type TvSessionState } from "./types";
 
 function MeepleMark({ className }: { className?: string }) {
@@ -141,8 +141,12 @@ export function PairingView({
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
-  const [celebrating, setCelebrating] = useState(false);
-  const [celebrateName, setCelebrateName] = useState("");
+  const [completed, setCompleted] = useState<PairingMode | null>(null);
+  const celebrating = completed !== null;
+  const successText = completed === "lan"
+    ? "局域网手机已连接"
+    : `${session.displayName || "电视账号"} 已登录`;
+  const wasSignedIn = useRef(session.signedIn);
   const lastLanEvents = useRef(session.lanPairing.pairedEvents);
 
   const isLan = session.lanSupported && session.mode === "lan";
@@ -155,41 +159,33 @@ export function PairingView({
     primary?.focus({ preventScroll: true });
   }, []);
 
-  // Trigger smooth paired celebration & transition on account login approval
+  // Account sync can clear the ticket before the approval snapshot arrives.
   useEffect(() => {
-    if (!visible || celebrating) return;
-    if (session.accountPairing.approved) {
-      setCelebrateName(session.displayName || "手机");
-      setCelebrating(true);
-      const timer = window.setTimeout(() => {
-        onPairedComplete();
-      }, 900);
-      return () => window.clearTimeout(timer);
+    if (!visible) return;
+    if (session.lanPairing.pairedEvents > lastLanEvents.current) {
+      setCompleted("lan");
+    } else if (
+      session.accountPairing.approved ||
+      (!wasSignedIn.current && session.signedIn)
+    ) {
+      setCompleted("account");
     }
+    wasSignedIn.current = session.signedIn;
+    lastLanEvents.current = session.lanPairing.pairedEvents;
   }, [
     visible,
-    celebrating,
+    session.signedIn,
     session.accountPairing.approved,
-    session.displayName,
-    onPairedComplete,
+    session.lanPairing.pairedEvents,
   ]);
 
-  // Trigger smooth paired celebration & transition on Android TV LAN pairing
+  // Keep the timer alive across host updates and parent renders.
+  const finish = useEffectEvent(onPairedComplete);
   useEffect(() => {
-    if (!visible) {
-      lastLanEvents.current = session.lanPairing.pairedEvents;
-      return;
-    }
-    if (session.lanPairing.pairedEvents > lastLanEvents.current && !celebrating) {
-      lastLanEvents.current = session.lanPairing.pairedEvents;
-      setCelebrateName("局域网手机");
-      setCelebrating(true);
-      const timer = window.setTimeout(() => {
-        onPairedComplete();
-      }, 900);
-      return () => window.clearTimeout(timer);
-    }
-  }, [visible, celebrating, session.lanPairing.pairedEvents, onPairedComplete]);
+    if (!visible || !celebrating) return;
+    const timer = window.setTimeout(() => finish(), 900);
+    return () => window.clearTimeout(timer);
+  }, [visible, celebrating]);
 
   // Keep confirmSignOut clean if account signs out
   useEffect(() => {
@@ -213,7 +209,7 @@ export function PairingView({
         : null;
 
   const statusPillText = celebrating
-    ? `${celebrateName} 已连接 · 正在点亮牌台`
+    ? `${successText} · 正在点亮牌台`
     : session.accountPairing.connecting
       ? "正在确认手机授权…"
       : isLan
@@ -384,7 +380,7 @@ export function PairingView({
                 <li>
                   <span className="step-num">2</span>
                   <p>
-                    扫描右侧二维码或输入 8 位配对码，确认后即可用手机遥控牌台、投送桌游与规则书
+                    扫码或输入 8 位配对码，确认登录后，在手机设备列表中选择这台电视即可遥控和投送
                   </p>
                 </li>
               </>
@@ -550,7 +546,7 @@ export function PairingView({
                     <path d="M20 6L9 17l-5-5" />
                   </svg>
                 </div>
-                <p className="qr-paired-title">{celebrateName} 已连控</p>
+                <p className="qr-paired-title">{successText}</p>
                 <p className="qr-paired-sub">正在为您点亮客厅主牌台…</p>
               </div>
             </div>

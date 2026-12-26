@@ -36,7 +36,7 @@ try {
 
   // Guest launches directly into unified pairing view with QR matrix
   const demoMatrix = "10".repeat(312) + "1";
-  await send("tv.session", {
+  const guest = {
     platform: "android",
     initialView: "pairing",
     signedIn: false,
@@ -66,7 +66,8 @@ try {
       pairedEvents: 0,
       notice: null,
     },
-  });
+  };
+  await send("tv.session", guest);
   const fixture = {
     id: "demo",
     title: "示例牌桌",
@@ -80,6 +81,50 @@ try {
   await send("tv.catalog", {
     games: [fixture, { ...fixture, id: "demo2", title: "另一款游戏" }],
   });
+  await page.locator("#pairingView .qr-matrix-svg").waitFor();
+
+  // Account sync may clear the ticket before the approval reaches the UI.
+  const signedIn = {
+    ...guest,
+    signedIn: true,
+    displayName: "测试玩家",
+    accountPairing: { ...guest.accountPairing, active: false, qrMatrix: null },
+  };
+  await send("tv.session", signedIn);
+  await page.locator(".card").first().waitFor();
+  await send("tv.view", { view: "pairing" });
+  await page.locator("#pairingView").waitFor();
+  await page.waitForTimeout(1300);
+  assert.ok(await page.locator("#pairingView").isVisible());
+
+  await send("tv.session", guest);
+  await page.locator("#pairingView .qr-matrix-svg").waitFor();
+  await send("tv.session", {
+    ...signedIn,
+    accountPairing: { ...signedIn.accountPairing, approved: true },
+  });
+  await page.locator(".qr-paired-overlay.is-active").waitFor();
+  await send("tv.session", signedIn);
+  await page.locator(".card").first().waitFor();
+
+  const lan = { ...guest, mode: "lan" };
+  await send("tv.view", { view: "pairing" });
+  await send("tv.session", lan);
+  await page.locator("#pairingView").waitFor();
+  await send("tv.session", {
+    ...lan,
+    phoneConnected: true,
+    lanPairing: { ...lan.lanPairing, pairedEvents: 1 },
+  });
+  await page.locator(".card").first().waitFor();
+  assert.equal(
+    await page.evaluate(() =>
+      window.actions.filter((m) => m.type === "pairing.close").length,
+    ),
+    3,
+  );
+  await send("tv.session", guest);
+  await send("tv.view", { view: "pairing" });
   await page.locator("#pairingView .qr-matrix-svg").waitFor();
 
   // Pressing select skips pairing seamlessly into Home
@@ -116,7 +161,7 @@ try {
   await page.locator("dialog").waitFor({ state: "hidden" });
   await key("home");
   await key("right");
-  assert.equal(await page.locator(".selected strong").innerText(), "回合计时");
+  await page.locator(".selected strong", { hasText: "回合计时" }).waitFor();
   assert.equal(
     requests.some(
       (url) => url.endsWith("preview.json") || url.startsWith("http"),

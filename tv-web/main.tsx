@@ -999,15 +999,15 @@ function App() {
       transitionTo("home");
       if (paired) {
         showToast(
-          session.displayName
-            ? `${session.displayName} 已连控 · 欢迎回到客厅主牌台`
-            : "手机已连控 · 欢迎回到客厅主牌台",
+          session.phoneConnected
+            ? "手机已连控 · 欢迎回到客厅主牌台"
+            : "电视已登录 · 请在手机「连接电视」中选择本设备",
         );
       } else if (wasInitial) {
         showToast("已跳过扫码 · 当前为遥控器直连模式");
       }
     },
-    [openedFromHome, session.displayName, showToast, transitionTo],
+    [openedFromHome, session.phoneConnected, showToast, transitionTo],
   );
 
   const openPairing = useCallback(() => {
