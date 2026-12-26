@@ -337,11 +337,10 @@ class _DesktopRuleSourcesPanelState
         );
     final selected = widget.sourceIndex == index;
     final VoidCallback? onOpenDocument;
-    if (citation.isStructuredFaqCitation ||
+    if (citation.isIndexedPassage ||
         citation.resourceId != null ||
-        (resource != null &&
-            !isWebRuleCitation(citation) &&
-            citation.evidenceId == null)) {
+        !isWebRuleCitation(citation) ||
+        (citation.permalink ?? citation.url) == null) {
       onOpenDocument = () => widget.openReference(index);
     } else {
       onOpenDocument = null;

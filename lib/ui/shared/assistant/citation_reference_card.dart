@@ -26,6 +26,9 @@ String resolveRuleCitationTitle(
   String? fallbackPath,
   String? resourceTitle,
 }) {
+  if (citation.isIndexedPassage && citation.displaySectionTitle != null) {
+    return citation.displaySectionTitle!;
+  }
   if (isWebRuleCitation(citation)) {
     final String? trimmed = citation.title?.trim();
     return trimmed != null && trimmed.isNotEmpty
@@ -147,7 +150,10 @@ class _CitationReferenceCardState extends State<CitationReferenceCard>
     final bool hasPassage =
         citation.hasExcerpt || (citation.quote?.trim().isNotEmpty ?? false);
     final String openLabel =
-        widget.openDocumentLabel ?? copy.localized('打开原文', 'Open source');
+        widget.openDocumentLabel ??
+        (citation.isIndexedPassage
+            ? copy.localized('查看对应规则', 'View cited passage')
+            : copy.localized('打开原文', 'Open source'));
 
     final Widget content = Column(
       key: widget.cardKey,
@@ -247,7 +253,15 @@ class _CitationReferenceCardState extends State<CitationReferenceCard>
                     ]
                   : null,
             ),
-            child: child,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap:
+                  widget.onOpenDocument ??
+                  (publicUri == null || widget.onOpenUrl == null
+                      ? null
+                      : () => widget.onOpenUrl!(publicUri)),
+              child: child,
+            ),
           );
         },
       ),
@@ -606,10 +620,14 @@ class _CitationReferencesSheetBodyState
                           disambiguateEdition: disambiguate.contains(i),
                           compact: false,
                           onOpenDocument:
-                              entry.citation.isStructuredFaqCitation ||
+                              entry.citation.isIndexedPassage ||
                                   entry.citation.resourceId != null ||
-                                  (!isWebRuleCitation(entry.citation) &&
-                                      entry.citation.evidenceId == null)
+                                  !isWebRuleCitation(entry.citation) ||
+                                  AssistantCitationLink.parse(
+                                        entry.citation.permalink ??
+                                            entry.citation.url,
+                                      ) ==
+                                      null
                               ? () {
                                   widget.onClose();
                                   widget.onOpenReference(entry.index);

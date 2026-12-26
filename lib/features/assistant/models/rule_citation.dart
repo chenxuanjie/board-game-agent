@@ -157,6 +157,19 @@ class RuleCitation {
   final String? documentType;
   final String? faqItemId;
 
+  bool get isIndexedPassage =>
+      resourceId == null &&
+      evidenceId != null &&
+      sourceType != 'web_search' &&
+      publicationRevision != null &&
+      (section != null || title != null);
+
+  String? get displaySectionTitle {
+    final leaf = section?.split(' > ').last.trim();
+    if (leaf == null || leaf.isEmpty) return null;
+    return leaf;
+  }
+
   bool get isStructuredFaqCitation =>
       documentType == 'faq' &&
       (faqItemId?.trim().isNotEmpty ?? false) &&

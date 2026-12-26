@@ -158,6 +158,7 @@ List<AssistantReferenceGroup> groupAssistantReferenceEntries(
     final citation = entry.citation;
     // Different FAQ items and external web posts have separate open actions.
     final canMerge =
+        citation.publicationRevision == null &&
         citation.page != null &&
         citation.page! > 0 &&
         (citation.sourceType == 'rulebook' || citation.sourceType == 'faq') &&

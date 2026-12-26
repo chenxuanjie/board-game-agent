@@ -474,13 +474,12 @@ class _CitationItem extends StatelessWidget {
         citation.sourceType == 'web' ||
         citation.sourceType == 'web_search' ||
         citation.permalink != null;
-    final bool unavailable =
-        !isWeb && citation.evidenceId != null && citation.resourceId == null;
-    final VoidCallback? effectiveTap = unavailable ? null : onTap;
+    final effectiveTap = onTap;
     final path = citation.path ?? citation.sourceId;
     final rawName = path.replaceAll('\\', '/').split('/').last;
     final title =
         documentTitle ??
+        (citation.isIndexedPassage ? citation.displaySectionTitle : null) ??
         (isWeb
             ? citation.title ?? copy.localized('联网网页', 'Web page')
             : ruleDocumentTitle(
@@ -521,16 +520,10 @@ class _CitationItem extends StatelessWidget {
             detail.trim().isNotEmpty &&
             detail.toLowerCase() != title.toLowerCase() &&
             detail.toLowerCase() != rawName.toLowerCase()
-        ? (unavailable
-              ? '$detail · ${copy.localized('原文不可打开', 'Unavailable')}'
-              : detail)
-        : (unavailable ? copy.localized('原文不可打开', 'Unavailable') : null);
-    final Color foreground = unavailable
-        ? palette.textSecondary.withValues(alpha: 0.72)
-        : palette.textPrimary;
-    final Color secondaryForeground = unavailable
-        ? palette.textSecondary.withValues(alpha: 0.65)
-        : palette.textSecondary;
+        ? detail
+        : null;
+    final foreground = palette.textPrimary;
+    final secondaryForeground = palette.textSecondary;
     final item = Container(
       width: double.infinity,
       constraints: BoxConstraints(
@@ -540,9 +533,7 @@ class _CitationItem extends StatelessWidget {
           ? const EdgeInsets.symmetric(horizontal: 11, vertical: 8)
           : const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
       decoration: BoxDecoration(
-        color: unavailable
-            ? palette.surfaceContainer.withValues(alpha: 0.5)
-            : palette.primaryContainer.withValues(alpha: 0.14),
+        color: palette.primaryContainer.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
@@ -551,7 +542,7 @@ class _CitationItem extends StatelessWidget {
           Icon(
             isWeb ? Icons.language_rounded : Icons.menu_book_rounded,
             size: effectiveTap != null ? 16 : 15,
-            color: unavailable ? secondaryForeground : palette.primary,
+            color: palette.primary,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -585,7 +576,11 @@ class _CitationItem extends StatelessWidget {
           if (effectiveTap != null) ...<Widget>[
             const SizedBox(width: 6),
             Icon(
-              isWeb ? Icons.open_in_new_rounded : Icons.chevron_right_rounded,
+              isWeb &&
+                      !citation.isIndexedPassage &&
+                      !citation.isStructuredFaqCitation
+                  ? Icons.open_in_new_rounded
+                  : Icons.chevron_right_rounded,
               size: isWeb ? 14 : 16,
               color: palette.textSecondary,
             ),

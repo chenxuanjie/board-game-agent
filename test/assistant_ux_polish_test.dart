@@ -144,7 +144,7 @@ void main() {
   });
 
   testWidgets(
-    'MessageBubble supports adjacent inline citations, user edit/copy, regenerate, failed copy, and dimmed unavailable citation',
+    'MessageBubble supports adjacent inline citations, user edit/copy, regenerate, failed copy, and source details for an unpublished original',
     (tester) async {
       final tappedRefs = <int>[];
       var copiedUser = false;
@@ -241,10 +241,9 @@ void main() {
       await tester.tap(find.text('2'));
       expect(tappedRefs, <int>[0, 1]);
 
-      // Unavailable citation (evidenceId != null && resourceId == null) is dimmed and non-tappable.
-      expect(find.text('原文不可打开'), findsOneWidget);
+      expect(find.text('原文不可打开'), findsNothing);
       await tester.tap(find.text('仅摘要无原文'));
-      expect(tappedRefs, <int>[0, 1]);
+      expect(tappedRefs, <int>[0, 1, 2]);
 
       // User copy & edit.
       await tester.tap(find.byTooltip('编辑'));

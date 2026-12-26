@@ -730,6 +730,54 @@ void main() {
 
   for (final narrowDesktop in [false, true]) {
     testWidgets(
+      'indexed citation opens saved passage when offline desktop=$narrowDesktop',
+      (tester) async {
+        final controller = _createWorkspace(_Speech());
+        controller.fixtureMessages = [
+          ChatMessage(
+            id: 'indexed',
+            role: ChatRole.assistant,
+            text: '科技符号',
+            timestamp: DateTime(2026),
+            citations: const [
+              RuleCitation(
+                sourceType: 'rulebook',
+                sourceId: 'rules-en',
+                title: '伊什塔尔 Ishtar',
+                section: '万神殿 > 伊什塔尔 Ishtar',
+                page: 11,
+                publicationRevision: 17,
+                evidenceId: 'E01',
+                excerptBefore: '提供一个科技符号。',
+              ),
+            ],
+          ),
+        ];
+        await _mount(
+          tester,
+          controller,
+          desktop: narrowDesktop,
+          size: narrowDesktop ? const Size(700, 800) : null,
+        );
+        await tester.tap(find.text('伊什塔尔 Ishtar'));
+        await tester.pumpAndSettle();
+        final card = find.byKey(const ValueKey('sheet-rule-source-0'));
+        await tester.tap(
+          find.descendant(of: card, matching: find.text('查看对应规则')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byWidgetPredicate(
+              (w) => w is SelectableText && w.data == '提供一个科技符号。',
+            ),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+    testWidgets(
       'citations open PDF page and evidence opens Markdown desktop=$narrowDesktop',
       (tester) async {
         final controller = _createWorkspace(_Speech());

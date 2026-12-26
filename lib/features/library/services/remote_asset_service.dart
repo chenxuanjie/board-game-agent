@@ -208,6 +208,67 @@ class RemoteAssetService {
     }
   }
 
+  Future<List<String>> expansionIdsForCitation(
+    Uri origin,
+    String editionId,
+    Completer<void> abort,
+  ) async {
+    if (!_current(origin) ||
+        !RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$').hasMatch(editionId)) {
+      throw const FormatException('invalid_edition');
+    }
+    final data = await _json(
+      origin.resolve(
+        '${browser ? '/api' : ''}/v1/apps/board_game_agent/catalog/editions/${Uri.encodeComponent(editionId)}',
+      ),
+      abort,
+    );
+    final edition = data['edition'];
+    if (!_current(origin) ||
+        edition is! Map ||
+        edition['id'] != editionId ||
+        edition['expansions'] is! List) {
+      return [];
+    }
+    return [
+      for (final item in edition['expansions'] as List)
+        if (item is Map &&
+            item['status'] == 'complete' &&
+            item['expansion_id'] is String)
+          item['expansion_id'] as String,
+    ];
+  }
+
+  /// Read only published evidence. Never send the conversation or a private prompt.
+  Future<Map<String, dynamic>> readRuleIndex({
+    required Uri origin,
+    required Map<String, Object> scope,
+    required Completer<void> abort,
+    List<String>? ids,
+  }) async {
+    if (!_current(origin)) throw StateError('publication_unavailable');
+    final operation = ids == null ? 'toc' : 'sections';
+    final response = await _request(
+      origin.resolve(
+        '${browser ? '/api' : ''}/v1/apps/board_game_agent/rules/$operation',
+      ),
+      method: 'POST',
+      jsonBody: jsonEncode({...scope, 'section_ids': ?ids}),
+      abort: abort,
+      timeout: const Duration(seconds: 8),
+    );
+    if (!_current(origin) || abort.isCompleted || response.statusCode != 200) {
+      throw StateError('publication_unavailable');
+    }
+    final data = jsonDecode(utf8.decode(response.bodyBytes));
+    if (data is! Map<String, dynamic> ||
+        data['revision'] != scope['publication_revision'] ||
+        data['edition_id'] != scope['edition_id']) {
+      throw const FormatException('invalid_rule_scope');
+    }
+    return data;
+  }
+
   Future<List<int>> publishedBytes(
     String resourceId,
     int revision,
