@@ -84,6 +84,27 @@ void main() {
     expect(await service.loadRecentSearches(), <String>['新搜索']);
   });
 
+  test(
+    'recent visits are ranked before deduplication and the 20-row cap',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = PreferencesService();
+      await prefs.saveRecentGames([
+        for (var i = 0; i < 25; i++)
+          RecentGameRecord(
+            gameSlug: 'game$i',
+            viewedAt: DateTime.utc(2026, 1, i + 1),
+          ),
+        RecentGameRecord(gameSlug: ' GAME0 ', viewedAt: DateTime.utc(2026, 2)),
+      ]);
+      final visits = await prefs.loadRecentGames();
+      expect(visits, hasLength(20));
+      expect(visits.first.gameSlug, 'GAME0');
+      expect(visits[1].gameSlug, 'game24');
+      expect(visits.last.gameSlug, 'game6');
+    },
+  );
+
   test('recent history records round trip as versioned JSON', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final service = PreferencesService();

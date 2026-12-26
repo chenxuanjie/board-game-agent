@@ -15,6 +15,7 @@ import '../shared/content_entrance.dart';
 import '../shared/library_catalog_status.dart';
 import '../shared/library_check_progress.dart';
 import '../shared/library_viewport.dart';
+import 'keyboard_first_back.dart';
 import 'game_cover.dart';
 
 class MobileLibraryContent extends ConsumerStatefulWidget {
@@ -73,7 +74,7 @@ class _MobileLibraryContentState extends ConsumerState<MobileLibraryContent> {
     final query = _search.text.trim().toLowerCase();
     final games = _browse.filter(ref.read(catalogSnapshotProvider));
 
-    return Center(
+    final page = Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 620),
         child: Column(
@@ -297,6 +298,7 @@ class _MobileLibraryContentState extends ConsumerState<MobileLibraryContent> {
         ),
       ),
     );
+    return KeyboardFirstBack(child: page);
   }
 }
 

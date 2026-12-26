@@ -58,7 +58,7 @@ void _registerStreamingWorkflowTests() {
     expect(events.last.isDone, isTrue);
   });
 
-  test('retries once when a stream closes without any provider event', () async {
+  test('retries when a stream closes without any provider event', () async {
     final _FakeResponsesClient client = _FakeResponsesClient(
       responses: <ResponsesResponse>[
         _response(
@@ -66,6 +66,7 @@ void _registerStreamingWorkflowTests() {
         ),
       ],
       streams: <List<ResponsesStreamEvent>>[
+        <ResponsesStreamEvent>[],
         <ResponsesStreamEvent>[],
         <ResponsesStreamEvent>[
           ResponsesStreamEvent.completed(
@@ -101,9 +102,41 @@ void _registerStreamingWorkflowTests() {
       ),
       isTrue,
     );
-    expect(client.requests, hasLength(2));
+    expect(client.requests, hasLength(3));
     expect(events.last.answer?.text, '重连后答案');
   });
+
+  test(
+    'unrecoverable quota errors stop and keep their actual reason',
+    () async {
+      final client = _FakeResponsesClient(
+        responses: [],
+        streams: [
+          [
+            const ResponsesStreamEvent.failed(
+              'HTTP 429: quota',
+              errorCode: 'insufficient_quota',
+            ),
+          ],
+        ],
+      );
+      final events = await ResponsesRulesWorkflow(responsesClient: client)
+          .streamReply(
+            prompt: '额度',
+            language: AppLanguage.zhHans,
+            game: _game(),
+            answerMode: AiAnswerMode.libraryAll,
+            useGlobalMode: false,
+            config: _config(),
+            assetSourceConfigs: const [],
+            remoteAssetService: _FakeRemoteAssetService(),
+            conversationHistory: const [],
+          )
+          .toList();
+      expect(client.requests, hasLength(1));
+      expect(events.last.errorMessage, contains('额度不足'));
+    },
+  );
 
   test('reconnects after a retryable terminal stream error', () async {
     final _FakeResponsesClient client = _FakeResponsesClient(

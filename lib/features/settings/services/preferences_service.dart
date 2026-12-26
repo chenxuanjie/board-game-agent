@@ -904,7 +904,13 @@ class PreferencesService {
   ) {
     final seen = <String>{};
     final result = <RecentGameRecord>[];
-    for (final record in records) {
+    // PowerSync rows are unordered. Rank before deduplication and truncation.
+    final ordered = records.indexed.toList()
+      ..sort((a, b) {
+        final time = b.$2.viewedAt.compareTo(a.$2.viewedAt);
+        return time != 0 ? time : a.$1.compareTo(b.$1);
+      });
+    for (final (_, record) in ordered) {
       final slug = record.gameSlug.trim();
       if (slug.isEmpty || !seen.add(slug.toLowerCase())) continue;
       result.add(

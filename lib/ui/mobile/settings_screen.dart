@@ -35,6 +35,7 @@ import '../shared/settings_section_focus.dart';
 import '../shared/settings_transfer_screen.dart';
 import '../shared/skin_shop_screen.dart';
 import '../shared/theme_preview_miniature.dart';
+import 'keyboard_first_back.dart';
 import 'android_public_reminders_tile.dart';
 
 class MobileSettingsScreen extends ConsumerStatefulWidget {
@@ -1094,7 +1095,7 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
         ).hasMatch(_lastTestMessage!) &&
         _isCrossOriginWebUrl(_urlController.text);
 
-    return SettingsKitScope(
+    final page = SettingsKitScope(
       style: style,
       child: SettingsSubPageScaffold(
         scaffoldKey: const ValueKey<String>('mobile-settings-ai-page'),
@@ -1379,6 +1380,7 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
         ],
       ),
     );
+    return KeyboardFirstBack(child: page);
   }
 }
 

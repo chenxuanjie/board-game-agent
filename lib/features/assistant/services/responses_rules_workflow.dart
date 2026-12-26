@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show Random;
 
 import 'package:app_ai_assistant/model_access.dart';
 import 'package:crypto/crypto.dart';
@@ -256,6 +257,7 @@ class ResponsesRulesWorkflow {
   }) async* {
     await _ensureCompactionLoaded();
     final _WorkflowContext context = await _prepare(
+      streaming: true,
       prompt: prompt,
       language: language,
       game: game,
@@ -337,6 +339,7 @@ class ResponsesRulesWorkflow {
   }
 
   Future<_WorkflowContext> _prepare({
+    bool streaming = false,
     required String prompt,
     required AppLanguage language,
     required GameInfo game,
@@ -373,6 +376,7 @@ class ResponsesRulesWorkflow {
         continued ?? _conversationInputs(conversationHistory, prompt);
     final String scopeKey = _scopeKey(game, useGlobalMode, conversationId);
     return _WorkflowContext(
+      streaming: streaming,
       prompt: prompt,
       language: language,
       game: game,
@@ -415,7 +419,7 @@ class ResponsesRulesWorkflow {
     if (!local.needsModelClassification) return local;
     return _questionClassifier.classifyResponses(
       client: _responsesClient,
-      endpoint: _endpoint(context.config),
+      endpoint: _endpoint(context.config, streaming: context.streaming),
       language: language,
       game: game,
       useGlobalMode: useGlobalMode,
@@ -1069,7 +1073,7 @@ class ResponsesRulesWorkflow {
     final unindexedOutputs = <String, ResponsesInputItem>{};
     int rawEventCount = 0;
     int attempts = 0;
-    bool emittedProviderEvent = false;
+    const maxAttempts = 6; // First request and up to five SSE recoveries.
     int? lastSequence;
     bool resumePending = false;
     String? replayPrefix;
@@ -1082,7 +1086,6 @@ class ResponsesRulesWorkflow {
       // A retry is a new stateless response, not a continuation of failed output.
       indexedOutputs.clear();
       unindexedOutputs.clear();
-      bool attemptHadProviderEvent = false;
       bool retryAttempt = false;
       String attemptText = '';
       replayPrefix = attempts > 1 && retainedText.isNotEmpty
@@ -1097,7 +1100,7 @@ class ResponsesRulesWorkflow {
           status: 'streaming',
           detail: '正在监听 Responses 事件流',
           attempt: attempts,
-          maxAttempts: 3,
+          maxAttempts: maxAttempts,
           lastSequence: lastSequence,
         );
       }
@@ -1106,6 +1109,16 @@ class ResponsesRulesWorkflow {
           request,
           abortTrigger: abortTrigger,
         )) {
+          // Ignore contradictory terminal tails. The first terminal event wins;
+          // such a malformed stream cannot be replayed reliably.
+          if (terminalType != null &&
+              event.type != ResponsesStreamEventType.outputItemDone) {
+            if (event.type == ResponsesStreamEventType.completed &&
+                terminalType != ResponsesStreamEventType.completed) {
+              retryAttempt = false;
+            }
+            continue;
+          }
           rawEventCount += 1;
           if (event.sequenceNumber != null) {
             lastSequence = event.sequenceNumber;
@@ -1119,20 +1132,12 @@ class ResponsesRulesWorkflow {
                   ? '已重新建立事件流，继续监听'
                   : '已重新建立事件流，继续监听 sequence $lastSequence',
               attempt: attempts,
-              maxAttempts: 3,
+              maxAttempts: maxAttempts,
               sequenceNumber: event.sequenceNumber,
               lastSequence: lastSequence,
               replay: false,
               duplicateUserMessagePrevented: true,
             );
-          }
-          // The adapter emits a synthetic `stream.end` event when the
-          // provider closes without a terminal Responses event. It is useful
-          // for diagnostics, but it must not suppress the single safe retry
-          // reserved for a completely empty transport attempt.
-          if (event.rawType != 'stream.end') {
-            attemptHadProviderEvent = true;
-            emittedProviderEvent = true;
           }
           if (event.response != null) {
             response = event.response;
@@ -1284,173 +1289,70 @@ class ResponsesRulesWorkflow {
           errorCode = 'missing_output_text_done';
           errorMessage = '响应流在 output_text.done 到达前结束';
         }
-        if (retryAttempt && attempts < 3) {
-          yield AiStageExecutionEvent(
-            type: AiStageExecutionEventType.responseStreamFailed,
-            status: 'timeout',
-            detail: errorMessage?.trim().isNotEmpty == true
-                ? errorMessage
-                : 'response.completed 尚未到达',
-            attempt: attempts,
-            maxAttempts: 3,
-            lastSequence: lastSequence,
-            partialOutputRetained: text.trim().isNotEmpty,
-          );
-          retainedText = _preferCompleteText(retainedText, text);
-          replayPrefix = retainedText.isEmpty ? null : retainedText;
-          text = '';
-          response = null;
-          terminalType = null;
-          terminalEventType = null;
-          errorCode = null;
-          errorMessage = null;
-          webCitations.clear();
-          yield AiStageExecutionEvent(
-            type: AiStageExecutionEventType.retry,
-            status: 'reconnecting',
-            detail: '服务暂时不可用，重新连接中（第 ${attempts + 1} 次尝试）',
-            attempt: attempts + 1,
-            maxAttempts: 3,
-            lastSequence: lastSequence,
-          );
-          if (await _waitForRetry(attempts, abortTrigger)) {
-            terminalType = ResponsesStreamEventType.incomplete;
-            terminalEventType = 'response.cancelled';
-            errorMessage = 'Request cancelled.';
-            break;
-          }
-          yield AiStageExecutionEvent(
-            type: AiStageExecutionEventType.resumeStarted,
-            status: 'reconnecting',
-            detail: lastSequence == null
-                ? '重新连接事件流（第 ${attempts + 1} / 3 次）'
-                : '从 sequence $lastSequence 继续监听（第 ${attempts + 1} / 3 次）',
-            attempt: attempts + 1,
-            maxAttempts: 3,
-            lastSequence: lastSequence,
-            replay: false,
-            duplicateUserMessagePrevented: true,
-          );
-          resumePending = true;
-          continue;
+        if (terminalType == ResponsesStreamEventType.completed) break;
+        if (terminalType == null || terminalEventType == 'stream.end') {
+          terminalType = ResponsesStreamEventType.incomplete;
+          terminalEventType = 'stream.end';
+          errorCode = 'stream_interrupted';
+          errorMessage = '响应流提前关闭，未收到完成事件';
+          retryAttempt = true;
         }
-        if (!attemptHadProviderEvent && attempts < 2 && !emittedProviderEvent) {
-          yield AiStageExecutionEvent(
-            type: AiStageExecutionEventType.responseStreamFailed,
-            status: 'timeout',
-            detail: '响应流没有返回有效事件，response.completed 尚未到达',
-            attempt: attempts,
-            maxAttempts: 3,
-            lastSequence: lastSequence,
-            partialOutputRetained: text.trim().isNotEmpty,
-          );
-          terminalType = null;
-          terminalEventType = null;
-          errorCode = null;
-          errorMessage = null;
-          yield AiStageExecutionEvent(
-            type: AiStageExecutionEventType.retry,
-            status: 'reconnecting',
-            detail: '响应流没有返回有效事件，重新连接中（第 ${attempts + 1} 次尝试）',
-            attempt: attempts + 1,
-            maxAttempts: 3,
-            lastSequence: lastSequence,
-          );
-          if (await _waitForRetry(attempts, abortTrigger)) {
-            terminalType = ResponsesStreamEventType.incomplete;
-            terminalEventType = 'response.cancelled';
-            errorMessage = 'Request cancelled.';
-            break;
-          }
-          yield AiStageExecutionEvent(
-            type: AiStageExecutionEventType.resumeStarted,
-            status: 'reconnecting',
-            detail: '重新连接事件流（第 ${attempts + 1} / 3 次）',
-            attempt: attempts + 1,
-            maxAttempts: 3,
-            lastSequence: lastSequence,
-            replay: false,
-            duplicateUserMessagePrevented: true,
-          );
-          resumePending = true;
-          continue;
-        }
-        terminalType ??= ResponsesStreamEventType.incomplete;
-        terminalEventType ??= 'stream.end';
-        errorMessage ??= terminalType == ResponsesStreamEventType.incomplete
-            ? 'Responses stream ended before response.completed.'
-            : null;
-        break;
       } catch (error) {
-        // The provider may report response.completed and then fail while the
-        // HTTP stream is being closed. The completed event is authoritative;
-        // never turn that close-time error into a retry of the same answer.
-        if (terminalType == ResponsesStreamEventType.completed) {
-          break;
-        }
-        if (attempts < 3 && _isRetryableStageError(error)) {
-          yield AiStageExecutionEvent(
-            type: AiStageExecutionEventType.responseStreamFailed,
-            status: 'timeout',
-            detail: _describeStageError(error),
-            attempt: attempts,
-            maxAttempts: 3,
-            lastSequence: lastSequence,
-            partialOutputRetained: text.trim().isNotEmpty,
-          );
-          retainedText = _preferCompleteText(retainedText, text);
-          replayPrefix = retainedText.isEmpty ? null : retainedText;
-          text = '';
-          response = null;
-          terminalType = null;
-          terminalEventType = null;
-          errorCode = null;
-          errorMessage = null;
-          webCitations.clear();
-          yield AiStageExecutionEvent(
-            type: AiStageExecutionEventType.retry,
-            status: 'reconnecting',
-            detail: '连接暂时中断，重新连接中（第 ${attempts + 1} 次尝试）',
-            attempt: attempts + 1,
-            maxAttempts: 3,
-            lastSequence: lastSequence,
-          );
-          if (await _waitForRetry(attempts, abortTrigger)) {
-            terminalType = ResponsesStreamEventType.incomplete;
-            terminalEventType = 'response.cancelled';
-            errorMessage = 'Request cancelled.';
-            break;
-          }
-          yield AiStageExecutionEvent(
-            type: AiStageExecutionEventType.resumeStarted,
-            status: 'reconnecting',
-            detail: lastSequence == null
-                ? '重新连接事件流（第 ${attempts + 1} / 3 次）'
-                : '从 sequence $lastSequence 继续监听（第 ${attempts + 1} / 3 次）',
-            attempt: attempts + 1,
-            maxAttempts: 3,
-            lastSequence: lastSequence,
-            replay: false,
-            duplicateUserMessagePrevented: true,
-          );
-          resumePending = true;
-          continue;
-        }
-        yield AiStageExecutionEvent(
-          type: AiStageExecutionEventType.responseStreamFailed,
-          status: 'failed',
-          detail: _describeStageError(error),
-          attempt: attempts,
-          maxAttempts: 3,
-          lastSequence: lastSequence,
-          partialOutputRetained: text.trim().isNotEmpty,
-        );
+        if (terminalType == ResponsesStreamEventType.completed) break;
         terminalType ??= ResponsesStreamEventType.error;
         terminalEventType ??= 'transport.error';
         errorCode ??= _stageErrorCode(error);
         errorMessage ??= _describeStageError(error);
+        retryAttempt = _isRetryableStageError(error);
+      }
+
+      final requestFailure =
+          terminalEventType == 'transport.error' && !sawTextDelta;
+      final limit = requestFailure ? 5 : maxAttempts;
+      yield AiStageExecutionEvent(
+        type: AiStageExecutionEventType.responseStreamFailed,
+        status: 'failed',
+        detail: errorMessage,
+        attempt: attempts,
+        maxAttempts: limit,
+        lastSequence: lastSequence,
+        partialOutputRetained: text.trim().isNotEmpty,
+      );
+      if (!retryAttempt || attempts >= limit) break;
+      retainedText = _preferCompleteText(retainedText, text);
+      yield AiStageExecutionEvent(
+        type: AiStageExecutionEventType.retry,
+        status: 'reconnecting',
+        detail: '$errorMessage · 正在重连 $attempts/${limit - 1}',
+        attempt: attempts + 1,
+        maxAttempts: limit,
+        lastSequence: lastSequence,
+      );
+      if (await _waitForRetry(attempts, abortTrigger)) {
+        terminalType = ResponsesStreamEventType.incomplete;
+        terminalEventType = 'response.cancelled';
+        errorCode = 'cancelled';
+        errorMessage = 'Request cancelled.';
         break;
       }
+      text = '';
+      response = null;
+      terminalType = null;
+      terminalEventType = null;
+      errorCode = null;
+      errorMessage = null;
+      webCitations.clear();
+      yield AiStageExecutionEvent(
+        type: AiStageExecutionEventType.resumeStarted,
+        status: 'reconnecting',
+        detail: '重新连接事件流（第 ${attempts + 1} / $limit 次）',
+        attempt: attempts + 1,
+        maxAttempts: limit,
+        lastSequence: lastSequence,
+        replay: false,
+        duplicateUserMessagePrevented: true,
+      );
+      resumePending = true;
     }
 
     // A stream that exits through any error path is incomplete unless an
@@ -1719,7 +1621,19 @@ class ResponsesRulesWorkflow {
   }
 
   bool _isRetryableStageError(Object error) {
-    return error is AiTransportException || error is TimeoutException;
+    if (error is TimeoutException) return true;
+    final value = error.toString();
+    if (RegExp(r'HTTP\s+[45]\d\d', caseSensitive: false).hasMatch(value)) {
+      return _isRetryableStreamFailure(null, value);
+    }
+    return error is AiTransportException &&
+        !_permanentFailure(value.toLowerCase());
+  }
+
+  bool _permanentFailure(String value) {
+    return RegExp(
+      r'insufficient_quota|billing_hard_limit|context_length_exceeded|invalid_api_key|model_not_found|unauthorized|forbidden|invalid_request_error|content_policy|cancelled|canceled|(^|\D)(400|401|403|404|413|422)(\D|$)',
+    ).hasMatch(value);
   }
 
   bool _isRetryableStreamFailure(String? code, String? message) {
@@ -1727,12 +1641,16 @@ class ResponsesRulesWorkflow {
       code,
       message,
     ].whereType<String>().join(' ').toLowerCase();
-    if (value.isEmpty) return false;
+    if (value.isEmpty || _permanentFailure(value)) return false;
     return RegExp(
-          r'(^|[^0-9])(?:408|425|429|500|502|503|504)([^0-9]|$)',
+          r'(^|[^0-9])(?:408|425|429|5\d\d)([^0-9]|$)',
         ).hasMatch(value) ||
         value.contains('timeout') ||
         value.contains('timed out') ||
+        value.contains('server_error') ||
+        value.contains('rate_limit') ||
+        value.contains('connection') ||
+        value.contains('stream_interrupted') ||
         value.contains('temporarily unavailable') ||
         value.contains('service unavailable') ||
         value.contains('overloaded') ||
@@ -2100,7 +2018,7 @@ class ResponsesRulesWorkflow {
   }
 
   String _describeStageError(Object error) {
-    return AiErrorPresentation.from(error).message;
+    return AiErrorPresentation.describe(error);
   }
 
   AiErrorPresentation _streamErrorPresentation(String? code, String? message) {
@@ -2108,25 +2026,39 @@ class ResponsesRulesWorkflow {
       code,
       message,
     ].whereType<String>().join(' ').trim();
-    return AiErrorPresentation.from(value.isEmpty ? 'provider error' : value);
+    final result = AiErrorPresentation.from(value);
+    final status = RegExp(
+      r'(?:^|HTTP\s+)([45]\d\d)\b',
+      caseSensitive: false,
+    ).firstMatch(value)?.group(1);
+    if (status == null || result.message.contains('HTTP $status')) {
+      return result;
+    }
+    return AiErrorPresentation(
+      code: result.code,
+      message: '${result.message} (HTTP $status)',
+    );
   }
 
   String? _stageErrorCode(Object error) => AiErrorPresentation.from(error).code;
 
   Future<bool> _waitForRetry(int attempt, Future<void>? abortTrigger) async {
     final Duration delay = Duration(
-      milliseconds: (250 * (1 << (attempt - 1))).clamp(250, 2000).toInt(),
+      milliseconds:
+          (250 * (1 << (attempt - 1)) * (0.9 + Random().nextDouble() * 0.2))
+              .round(),
     );
     if (abortTrigger == null) {
       await Future<void>.delayed(delay);
       return false;
     }
-    bool cancelled = false;
-    await Future.any<void>(<Future<void>>[
-      Future<void>.delayed(delay),
-      abortTrigger.then((_) => cancelled = true),
-    ]);
-    return cancelled;
+    final elapsed = Completer<bool>();
+    final timer = Timer(delay, () => elapsed.complete(false));
+    try {
+      return await Future.any([elapsed.future, abortTrigger.then((_) => true)]);
+    } finally {
+      timer.cancel();
+    }
   }
 
   ResponsesRequest _documentRequest(
@@ -2150,7 +2082,7 @@ class ResponsesRulesWorkflow {
           .toList(growable: false),
     );
     return ResponsesRequest(
-      endpoint: _endpoint(context.config),
+      endpoint: _endpoint(context.config, streaming: context.streaming),
       instructions:
           '$system\n输入文件与资料身份（仅使用本次随附文件）：\n${jsonEncode([
             for (final document in documents) {'sourceId': document.id, 'filename': document.title, 'language': document.language, 'sha256': document.fileSha256, 'edition': document.version, if (document.publicationRevision != null) 'publicationRevision': document.publicationRevision},
@@ -2205,7 +2137,7 @@ class ResponsesRulesWorkflow {
     required AppLanguage language,
     required GameInfo game,
   }) => ResponsesRequest(
-    endpoint: _endpoint(context.config),
+    endpoint: _endpoint(context.config, streaming: context.streaming),
     instructions: _promptBuilder.buildResponsesWebInstructions(
       language: language,
       game: game,
@@ -2224,7 +2156,7 @@ class ResponsesRulesWorkflow {
     required AppLanguage language,
     required GameInfo game,
   }) => ResponsesRequest(
-    endpoint: _endpoint(context.config),
+    endpoint: _endpoint(context.config, streaming: context.streaming),
     instructions: _promptBuilder.buildGeneralConversationSystemPrompt(
       language: language,
       game: game,
@@ -2243,7 +2175,7 @@ class ResponsesRulesWorkflow {
     required GameInfo game,
     bool useGlobalMode = false,
   }) => ResponsesRequest(
-    endpoint: _endpoint(context.config),
+    endpoint: _endpoint(context.config, streaming: context.streaming),
     instructions: _promptBuilder.buildResponsesKnowledgeInstructions(
       language: language,
       game: game,
@@ -2826,14 +2758,16 @@ class ResponsesRulesWorkflow {
         .toList();
   }
 
-  AiEndpointConfig _endpoint(AiApiConfig config) => AiEndpointConfig(
-    name: config.name,
-    baseUrl: config.clientBaseUrl,
-    apiKey: config.clientApiKey,
-    model: config.model,
-    apiKeyHeader: config.apiKeyHeader,
-    chatPath: config.chatPath,
-  );
+  AiEndpointConfig _endpoint(AiApiConfig config, {bool streaming = false}) =>
+      AiEndpointConfig(
+        name: config.name,
+        baseUrl: config.clientBaseUrl,
+        apiKey: config.clientApiKey,
+        model: config.model,
+        apiKeyHeader: config.apiKeyHeader,
+        chatPath: config.chatPath,
+        retryPolicy: AiRetryPolicy(maxRetries: streaming ? 0 : 4),
+      );
 
   BoardGameAiAnswer _unknownAnswer(AppLanguage language) => BoardGameAiAnswer(
     text: language == AppLanguage.zhHans
@@ -2887,6 +2821,7 @@ class ResponsesRulesWorkflow {
 
 class _WorkflowContext {
   _WorkflowContext({
+    required this.streaming,
     required this.prompt,
     required this.language,
     required this.game,
@@ -2916,6 +2851,7 @@ class _WorkflowContext {
   final RemoteAssetService remoteAssetService;
   final List<ResponsesInputItem> conversation;
   final List<ChatMessage> history;
+  final bool streaming;
   final exchanges = <String, (ResponsesRequest, ResponsesResponse)>{};
   final List<RuleDocument> documents;
   Duration preparationElapsed = Duration.zero;

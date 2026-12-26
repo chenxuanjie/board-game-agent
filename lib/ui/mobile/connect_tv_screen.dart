@@ -11,6 +11,7 @@ import '../../features/television/tv_lan_protocol.dart';
 import '../../features/television/tv_lan_store.dart';
 import '../shared/account_screen.dart';
 import 'tv_remote_screen.dart';
+import 'keyboard_first_back.dart';
 import 'connected_tv_card.dart';
 
 class ConnectTvScreen extends StatefulWidget {
@@ -681,7 +682,7 @@ class _ConnectTvScreenState extends State<ConnectTvScreen>
         ),
       );
     }
-    return Scaffold(
+    final page = Scaffold(
       appBar: AppBar(
         title: Text(
           widget.launch == null
@@ -945,6 +946,7 @@ class _ConnectTvScreenState extends State<ConnectTvScreen>
         ),
       ),
     );
+    return KeyboardFirstBack(child: page);
   }
 
   Widget _deviceTile(

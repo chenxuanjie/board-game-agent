@@ -675,7 +675,10 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
     AiApiConfig config, {
     Duration timeout = const Duration(seconds: 60),
     Duration connectTimeout = const Duration(seconds: 20),
-    AiRetryPolicy retryPolicy = const AiRetryPolicy(),
+    AiRetryPolicy retryPolicy = const AiRetryPolicy(
+      maxRetries: 4,
+      initialDelay: Duration(milliseconds: 250),
+    ),
   }) {
     return AiEndpointConfig(
       name: config.name,

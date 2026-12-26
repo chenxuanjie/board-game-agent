@@ -11,6 +11,7 @@ import '../../features/assistant/state/conversations_provider.dart';
 import '../../features/games/models/game_info.dart';
 import '../../features/games/models/recent_game_record.dart';
 import '../../features/games/state/browsing_history_provider.dart';
+import '../../features/games/state/catalog_provider.dart';
 import '../../features/games/state/favorites_provider.dart';
 import '../../features/identity/state/account_runtime.dart';
 import '../../features/settings/state/app_settings_provider.dart';
@@ -280,6 +281,7 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
     ref.watch(conversationListProvider);
     ref.watch(favoritesProvider);
     ref.watch(recentGamesProvider);
+    ref.watch(catalogSnapshotProvider);
 
     final copy = ref.read(appSettingsProvider.notifier).copy;
     final recent = ref
