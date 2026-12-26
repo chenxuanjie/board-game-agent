@@ -40,6 +40,8 @@ dependencies:
   sqlite_async: 0.14.6
   sqlite3: 3.5.1
   url_launcher: ^6.3.2
+  bonsoir: 7.1.4
+  web_socket_channel: 3.0.3
   uuid: 4.6.0
   shared_preferences: ^2.5.3
   web: 1.1.1
