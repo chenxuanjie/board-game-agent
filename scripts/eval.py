@@ -49,6 +49,23 @@ JUDGE_INSTRUCTIONS = (
 )
 
 
+def _resolution_matches(expected, actual):
+    if not expected:
+        return True
+    if expected == "resolved" and actual == "answered":
+        return True
+    return expected == actual
+
+
+def _citation_pages(citations):
+    return {
+        page
+        for ref in citations
+        if ref.get("page")
+        for page in range(ref["page"], (ref.get("pageEnd") or ref["page"]) + 1)
+    }
+
+
 def judge_case(case):
     """Keep only semantic rubric fields for the LLM judge; programmatic checks run in code."""
     return {key: case[key] for key in JUDGE_CASE_FIELDS if key in case}
@@ -81,9 +98,8 @@ def summarize(rows, questions):
                         t not in row["answer"] for t in case.get("required_terms", [])
                     ):
                         issues.add("term")
-                    if (
-                        case.get("expected_resolution")
-                        and row.get("status") != case["expected_resolution"]
+                    if case.get("expected_resolution") and not _resolution_matches(
+                        case["expected_resolution"], row.get("status")
                     ):
                         issues.add("resolution")
                 result = row["result"]
@@ -475,12 +491,7 @@ def main(argv=None):
             ]
             refs = state["citations"]
             issues = []
-            pages = {
-                page
-                for ref in refs
-                if ref.get("page")
-                for page in range(ref["page"], (ref.get("pageEnd") or ref["page"]) + 1)
-            }
+            pages = _citation_pages(refs)
             if set(case.get("required_pages", [])) - pages:
                 issues.append("citation_page")
             if any(r.get("code") == "web_search_unverified" for r in data):
@@ -511,9 +522,9 @@ def main(argv=None):
                 for c in refs
             ):
                 issues.append("authority")
-            if case.get("expected_resolution") and case[
-                "expected_resolution"
-            ] != state.get("answerStatus"):
+            if case.get("expected_resolution") and not _resolution_matches(
+                case["expected_resolution"], state.get("answerStatus")
+            ):
                 issues.append("resolution")
             if (
                 case.get("expect_error")
@@ -543,11 +554,11 @@ def main(argv=None):
             }
             complete = set(case.get("required_chunks", [])) <= {
                 m["chunkId"] for m in matches
-            } and set(case.get("required_pages", [])) <= {
-                c.get("page")
+            } and set(case.get("required_pages", [])) <= _citation_pages(
+                c
                 for d in data
                 for c in d.get("data", {}).get("citations", [])
-            }
+            )
             result.update(
                 issues=issues,
                 edition_revision=state.get("publicationRevision"),

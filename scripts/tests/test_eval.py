@@ -167,6 +167,42 @@ class RuleEvalJudgePayloadTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             self.assertTrue(self.eval_mod.summarize(redline_rows, questions))
 
+    def test_resolution_mapping_and_page_range_helpers(self):
+        self.assertTrue(self.eval_mod._resolution_matches("resolved", "answered"))
+        self.assertTrue(self.eval_mod._resolution_matches("insufficient", "insufficient"))
+        self.assertFalse(self.eval_mod._resolution_matches("resolved", "insufficient"))
+        self.assertFalse(self.eval_mod._resolution_matches("insufficient", "answered"))
+        pages = self.eval_mod._citation_pages(
+            [{"page": 6, "pageEnd": 7}, {"page": 10}, {"page": None}]
+        )
+        self.assertEqual(pages, {6, 7, 10})
+        questions = [
+            (
+                "puerto-rico",
+                {
+                    "id": "q-mapped",
+                    "required_chunks": ["role.mayor"],
+                    "required_pages": [7],
+                    "expected_verdict": "ok",
+                    "expected_resolution": "resolved",
+                },
+            )
+        ]
+        rows = [
+            {
+                "game": "puerto-rico",
+                "id": "q-mapped",
+                "result": "pass",
+                "issues": [],
+                "missing": [],
+                "status": "answered",
+                "complete": True,
+                "answer": "ok",
+            }
+        ]
+        with redirect_stdout(io.StringIO()):
+            self.assertFalse(self.eval_mod.summarize(rows, questions))
+
 
 if __name__ == "__main__":
     unittest.main()
