@@ -1,3 +1,4 @@
+import 'core/platform/android_tv.dart';
 import 'dart:async';
 
 import 'package:app_ai_assistant/model_access.dart';
@@ -111,6 +112,7 @@ Future<void> main() async {
   accountRuntime = bindAccount(providers: providers);
   runApp(
     BoardGameAgentApp(
+      androidTv: await detectAndroidTv(),
       providers: providers,
       rankingNavigation: rankingNavigation,
       writeConfirmation: writeConfirmation,

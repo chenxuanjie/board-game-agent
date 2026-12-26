@@ -1,3 +1,5 @@
+import 'connect_tv_screen.dart';
+import '../../features/television/tv_controller.dart';
 import 'package:app_ai_assistant/model_access.dart';
 import 'package:app_core/settings_ui.dart';
 import 'package:flutter/foundation.dart';
@@ -326,6 +328,20 @@ class _MobileSettingsScreenState extends ConsumerState<MobileSettingsScreen> {
                       'mobile-settings-public-library',
                     ),
                     children: <Widget>[
+                      SettingsNavRow(
+                        title: copy.localized('连接电视', 'Connect TV'),
+                        subtitle: copy.localized(
+                          '扫码配对、遥控和投送桌游',
+                          'Pair, control and cast games',
+                        ),
+                        onTap: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => ConnectTvScreen(
+                              account: ref.read(tvControllerProvider),
+                            ),
+                          ),
+                        ),
+                      ),
                       SettingsNavRow(
                         key: const ValueKey<String>('mobile-settings-ai'),
                         title: copy.aiApiTitle,

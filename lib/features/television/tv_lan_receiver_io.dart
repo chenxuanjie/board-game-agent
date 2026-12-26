@@ -126,6 +126,8 @@ class TvLanReceiver {
           );
   }
 
+  void Function()? onPaired;
+  void cancelCode() => _code = null;
   String newCode() {
     _code = _random.nextInt(1000000).toString().padLeft(6, '0');
     _expires = _clock.elapsed + const Duration(minutes: 2);
@@ -335,6 +337,7 @@ class TvLanReceiver {
         ..addAll(next);
       _code = null;
       client.authorize();
+      onPaired?.call();
       return {'credential': token};
     }
     if (!client.authorized) {

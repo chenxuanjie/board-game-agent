@@ -110,3 +110,36 @@ tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.con
         }
     }
 }
+
+// Build the same TV frontend for all variants. Only the UI belongs in the APK.
+val tvProject = rootProject.projectDir.parentFile.resolve("tv-web")
+val tvAssets = layout.buildDirectory.dir("generated/boardTvAssets")
+val npmExecutable = if (System.getProperty("os.name").startsWith("Windows")) "npm.cmd" else "npm"
+val tvWork = layout.buildDirectory.dir("tvFrontend")
+val stageTvWeb = tasks.register<Copy>("stageTvWeb") {
+    from(tvProject) {
+        include("*.ts", "*.tsx", "*.css", "index.html", "tsconfig.json", "package*.json")
+    }
+    into(tvWork)
+}
+val installTvPackages = tasks.register<Exec>("installTvPackages") {
+    dependsOn(stageTvWeb)
+    workingDir(tvWork.get().asFile)
+    inputs.files(tvProject.resolve("package.json"), tvProject.resolve("package-lock.json"))
+    outputs.file(tvWork.get().file("node_modules/.package-lock.json"))
+    commandLine(npmExecutable, "ci", "--prefer-offline", "--no-audit", "--no-fund")
+}
+val buildTvWeb = tasks.register<Exec>("buildTvWeb") {
+    dependsOn(installTvPackages)
+    workingDir(tvWork.get().asFile)
+    inputs.files(fileTree(tvProject) { exclude("node_modules/**", "dist/**") })
+    val output = tvAssets.get().dir("tv").asFile
+    outputs.dir(output)
+    commandLine(npmExecutable, "run", "build:android", "--", "--outDir", output.absolutePath, "--emptyOutDir")
+    doLast {
+        check(output.resolve("index.html").isFile && !output.resolve("preview.json").exists())
+        check(output.resolve("assets").listFiles()?.any { it.extension == "js" } == true)
+    }
+}
+android.sourceSets.getByName("main").assets.srcDir(tvAssets)
+tasks.named("preBuild").configure { dependsOn(buildTvWeb) }

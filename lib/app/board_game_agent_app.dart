@@ -1,3 +1,8 @@
+import '../ui/tv/tv_host.dart';
+import '../ui/tv/web_tv_layer.dart';
+import '../features/television/tv_controller.dart';
+import '../features/television/tv_lan_protocol.dart';
+import '../ui/mobile/connect_tv_screen.dart';
 import 'dart:async';
 import '../features/community/services/android_interactions.dart';
 import '../features/community/state/game_comments_provider.dart';
@@ -51,10 +56,12 @@ class BoardGameAgentApp extends StatefulWidget {
   const BoardGameAgentApp({
     super.key,
     required this.providers,
+    this.androidTv = false,
     this.rankingNavigation,
     this.writeConfirmation,
   });
 
+  final bool androidTv;
   final ProviderContainer providers;
   final RankingNavigation? rankingNavigation;
   final AgentWriteConfirmation? writeConfirmation;
@@ -284,7 +291,12 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
                   (_showAccountLoginAtRoot && !accounts.isSignedIn)) {
                 return ValueListenableBuilder<bool>(
                   valueListenable: _windowChrome.sidebarVisible,
-                  child: child ?? const SizedBox.shrink(),
+                  child: kIsWeb
+                      ? WebTvLayer(
+                          initialization: _initialization,
+                          child: child ?? const SizedBox.shrink(),
+                        )
+                      : child ?? const SizedBox.shrink(),
                   builder: (context, hasSidebar, child) => DesktopWindowFrame(
                     spatial:
                         _providerContainer.read(colorSchemeProvider) ==
@@ -326,7 +338,16 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
                 ),
               );
             },
+            initialRoute:
+                kIsWeb && TvLanPairing.parse(Uri.base.toString()) != null
+                ? '/connect-tv'
+                : null,
             routes: {
+              if (kIsWeb)
+                '/connect-tv': (_) => ConnectTvScreen(
+                  account: _providerContainer.read(tvControllerProvider),
+                  initialPairing: TvLanPairing.parse(Uri.base.toString()),
+                ),
               GameRankingScreen.routeName: (context) =>
                   RankingPresentation.observe(
                     context,
@@ -410,6 +431,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
                   );
                 }
 
+                if (widget.androidTv) return const TvEntry(child: TvHost());
                 _scheduleStartupUpdateCheck(context);
                 if (_showAccountLoginAtRoot) {
                   return AccountScreen(onBack: _returnFromAccountLogin);
@@ -457,7 +479,9 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     try {
       await _providerContainer.read(webDavSettingsControllerProvider)?.load();
       await _transferService.recover();
-      await _providerContainer.read(appBootstrapProvider).initialize();
+      await _providerContainer
+          .read(appBootstrapProvider)
+          .initialize(enableVoice: !widget.androidTv);
       await _account?.initialize();
       // Prime statistics even while the ranking entry is hidden. The account
       // coordinator publishes signed-in favorites independently.

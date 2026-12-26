@@ -54,6 +54,10 @@ final class AuthSession extends Notifier<AuthSessionState> {
   IdentityController? _identity;
   IdentityGateway? _gateway;
   bool get connected => _identity != null;
+  ServiceIdentityGateway? get serviceGateway => switch (_gateway) {
+    final ServiceIdentityGateway gateway => gateway,
+    _ => null,
+  };
   bool get hasServiceToken => _gateway is ServiceIdentityGateway;
   late SavedLoginStore _savedLogins;
   ServiceConfiguration? get configuration =>

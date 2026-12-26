@@ -8,52 +8,93 @@ try {
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error));
-  await page.goto("http://127.0.0.1:5178/tv/");
+  await page.goto(process.env.TV_PREVIEW_URL || "http://127.0.0.1:5178/tv/");
   await page.locator("h1").waitFor();
   await page.waitForLoadState("networkidle");
-  await page.screenshot({ path: "../tmp/tv-home.png" });
-  const cards = page.locator(".rail button");
-  const count = await cards.count();
-  for (let i = 1; i < count; i++) {
-    await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(550);
+  await page.screenshot({ path: "../tmp/tv-amber.png" });
+  const press = (key) => page.keyboard.press(key);
+  const cards = page.locator(".card");
+  const modal = page.locator("dialog");
+  const selected = async (i) =>
     assert.equal(
-      await page.locator("h1").innerText(),
-      await cards.nth(i).innerText(),
+      await cards.nth(i).evaluate((e) => e === document.activeElement),
+      true,
+    );
+  await selected(0);
+  await press("Enter");
+  const matches = await page.locator(".games button").count();
+  assert.ok(matches > 0);
+  await press("ArrowLeft");
+  await press("Enter");
+  assert.match(await page.locator(".controls").innerText(), /3 人/);
+  await press("ArrowLeft");
+  await press("Enter");
+  assert.match(await page.locator(".controls").innerText(), /2 人/);
+  await press("ArrowRight");
+  await press("ArrowRight");
+  await press("Enter");
+  await page.locator(".detail").waitFor();
+  await press("Escape");
+  await page.locator(".games").waitFor();
+  await press("Escape");
+  await selected(0);
+  await press("ArrowRight");
+  await press("Enter");
+  await press("Enter");
+  await page.getByText("00:59").waitFor();
+  await press("Enter");
+  await press("Escape");
+  await selected(1);
+  await press("ArrowRight");
+  await press("Enter");
+  await press("ArrowLeft");
+  await press("Enter");
+  await press("ArrowRight");
+  await press("Enter");
+  assert.match(await page.locator("output").innerText(), /^[1-3] 号位先手$/);
+  await press("Escape");
+  await selected(2);
+  await press("ArrowRight");
+  await press("Enter");
+  const games = page.locator(".games button");
+  const count = await games.count();
+  assert.ok(count >= matches);
+  for (let i = 0; i < count; i++) {
+    const title = await games.nth(i).locator("b").innerText();
+    await games.nth(i).click();
+    assert.equal(await page.locator("dialog h2").innerText(), title);
+    await press("Escape");
+    assert.equal(
+      await games.nth(i).evaluate((e) => e === document.activeElement),
+      true,
     );
   }
-  await page.keyboard.press("Enter");
-  await page.locator("dialog").waitFor();
-  await page.keyboard.press("Escape");
-  assert.equal(
-    await page.locator(":focus").innerText(),
-    await cards.last().innerText(),
-  );
-  await page.keyboard.press("Home");
-  assert.equal(
-    await page.locator(":focus").innerText(),
-    await cards.first().innerText(),
-  );
+  await press("Escape");
+  await selected(3);
+  await press("ArrowDown");
+  await press("Enter");
+  await page.locator(".detail").waitFor();
+  await press("Escape");
+  await press("ArrowUp");
+  await selected(3);
+  await press("Home");
+  await selected(0);
   const remote = (detail) =>
     page.evaluate(
       (detail) => window.dispatchEvent(new CustomEvent("board-tv", { detail })),
       detail,
     );
   await remote({ method: "tv.key", params: { key: "right" } });
-  assert.equal(
-    await page.locator("h1").innerText(),
-    await cards.nth(1).innerText(),
-  );
+  await selected(1);
   await remote({
     method: "tv.open",
     params: { gameId: "7-wonders-duel", target: "detail" },
   });
-  await page.locator("dialog").waitFor();
+  await modal.waitFor();
   assert.equal(await page.locator("dialog h2").innerText(), "七大奇迹：对决");
   await remote({ method: "tv.key", params: { key: "back" } });
-  assert.equal(
-    await page.locator(":focus").innerText(),
-    await cards.first().innerText(),
-  );
+  await selected(1);
   await page.route("**/preview.json", (r) => r.fulfill({ json: [] }));
   await page.reload();
   await page.getByText("暂无桌游").waitFor();
@@ -68,7 +109,9 @@ try {
     const info = await page.locator("article").boundingBox();
     const rail = await page.locator("section").boundingBox();
     assert.ok(info.y + info.height <= rail.y, "Home text overlaps game list");
-    assert.ok(rail.y + rail.height <= page.viewportSize().height);
+    const footer = await page.locator("footer").boundingBox();
+    assert.ok(rail.y + rail.height <= footer.y);
+    assert.ok(footer.y + footer.height <= page.viewportSize().height);
   }
   assert.deepEqual(errors, []);
   console.log(count, "games passed");

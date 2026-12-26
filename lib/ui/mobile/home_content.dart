@@ -1,3 +1,6 @@
+import 'connect_tv_screen.dart';
+import '../../features/television/tv_controller.dart';
+import 'connected_tv_card.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -101,6 +104,7 @@ class _MobileHomeContentState extends ConsumerState<MobileHomeContent> {
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
           children: [
             _header(copy),
+            const ConnectedTvCard(),
             const SizedBox(height: 18),
             LibraryCatalogStatus(home: true),
             _carousel(copy),
@@ -194,6 +198,16 @@ class _MobileHomeContentState extends ConsumerState<MobileHomeContent> {
               style: const TextStyle(fontSize: 12, color: Color(0xFFB89176)),
             ),
           ],
+        ),
+      ),
+      IconButton(
+        tooltip: copy.localized('连接电视', 'Connect TV'),
+        icon: const Icon(Icons.cast),
+        onPressed: () => Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) =>
+                ConnectTvScreen(account: ref.read(tvControllerProvider)),
+          ),
         ),
       ),
       IconButton(

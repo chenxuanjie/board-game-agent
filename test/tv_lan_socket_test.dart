@@ -1,3 +1,5 @@
+import 'package:board_game_agent/features/television/tv_controller.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -159,6 +161,59 @@ void main() {
       ),
     );
   });
+  test(
+    'phone controller pairs once, sends keys and casts both targets',
+    () async {
+      final received = <TvRemoteCommand>[];
+      var pairCount = 0;
+      final server = await TvLanReceiver.start(
+        deviceId: _device,
+        name: 'Android TV',
+        port: 0,
+        bindAddress: InternetAddress.loopbackIPv4,
+        dispatch: (command) async {
+          received.add(command);
+        },
+      );
+      addTearDown(server.close);
+      server.onPaired = () => pairCount++;
+      final providers = ProviderContainer();
+      addTearDown(providers.dispose);
+      final phone = providers.read(tvControllerProvider);
+      final old = server.newCode();
+      server.cancelCode();
+      await expectLater(
+        phone.connectLocalTv(server.peer!, code: old, active: () => true),
+        throwsA(isA<TvLanFault>()),
+      );
+      await phone.connectLocalTv(
+        server.peer!,
+        code: server.newCode(),
+        active: () => true,
+      );
+      final link = phone.tvRemote.connection!;
+      expect(pairCount, 1);
+      await phone.sendTvRemoteKey(link.tvId, link.remoteId, TvRemoteKey.select);
+      for (final target in TvLaunchTarget.values) {
+        await phone.sendTvLaunch(
+          link.tvId,
+          link.remoteId,
+          TvLaunchRequest('cabo', target),
+        );
+      }
+      expect(received.first.key, TvRemoteKey.select);
+      expect(
+        received.skip(1).map((c) => c.launch?.target),
+        TvLaunchTarget.values,
+      );
+      await phone.disconnectTvRemote(link.tvId, link.remoteId);
+      expect(phone.tvRemote.connection, isNull);
+      await phone.connectLocalTv(server.peer!, active: () => true);
+      expect(pairCount, 1);
+      phone.accountChanged();
+      expect(phone.tvRemote.connection, isNull);
+    },
+  );
   final chrome = Platform.environment['BOARD_TV_CHROME_TEST'];
   final probeAddress = Platform.environment['BOARD_TV_TEST_ADDRESS'];
   test(

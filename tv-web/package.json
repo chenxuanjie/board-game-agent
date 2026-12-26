@@ -4,8 +4,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5178 --strictPort",
+    "build:android": "tsc --noEmit && vite build --mode android --base ./",
+    "build": "tsc --noEmit && vite build --outDir ../build/web/tv",
+    "build:preview": "tsc --noEmit && vite build --mode local-preview --outDir ../build/web/tv",
     "check": "tsc --noEmit",
-    "smoke": "node smoke.mjs"
+    "smoke": "node smoke.mjs",
+    "smoke:fullscreen": "node fullscreen-smoke.mjs"
   },
   "dependencies": {
     "react": "19.3.1",

@@ -1,3 +1,4 @@
+import '../shared/tv_cast_button.dart';
 import '../shared/game_play_facts.dart';
 import '../shared/game_expansion_details.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -125,6 +126,7 @@ class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
                         onTap: () => Navigator.of(context).pop(),
                       ),
                       const Spacer(),
+                      TvCastButton(game: game),
                       _topBarBackdrop(
                         key: const ValueKey('mobile-detail-favorite-backdrop'),
                         child: FavoriteToggleButton(

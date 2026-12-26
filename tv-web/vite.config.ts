@@ -23,6 +23,7 @@ async function preview() {
       title: zh.title,
       subtitle: zh.subtitle,
       players: zh.player_count,
+      supported: display.supported_players,
       time: zh.play_time,
       age: display.minimum_age,
       category: zh.category_line,
@@ -36,7 +37,32 @@ async function preview() {
 
 export default defineConfig({
   base: "/tv/",
+  build: { target: "chrome96", modulePreload: false },
   plugins: [
+    {
+      name: "android-asset-scripts",
+      apply: (_, env) => env.mode === "android",
+      // Classic scripts avoid module CORS restrictions on android_asset URLs.
+      transformIndexHtml(html) {
+        return html
+          .replace('type="module"', "defer")
+          .replaceAll(" crossorigin", "");
+      },
+    },
+    {
+      name: "local-tv-snapshot",
+      apply: (_, env) =>
+        env.command === "build" && env.mode === "local-preview",
+      async generateBundle() {
+        const rows = await preview();
+        if (!rows.length) this.error("No games available for TV preview");
+        this.emitFile({
+          type: "asset",
+          fileName: "preview.json",
+          source: JSON.stringify(rows),
+        });
+      },
+    },
     {
       name: "local-tv-preview",
       apply: "serve",

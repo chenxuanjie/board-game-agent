@@ -1,3 +1,4 @@
+import '../shared/tv_cast_button.dart';
 import '../shared/game_play_facts.dart';
 import '../shared/game_expansion_details.dart';
 import 'dart:async';
@@ -266,6 +267,7 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
                             onTap: widget.onBack,
                           ),
                           const Spacer(),
+                          TvCastButton(game: game),
                           if (heroPath.isNotEmpty &&
                               AppPalette.of(context).scheme ==
                                   ColorSchemeOption.warmwoodStudy)
