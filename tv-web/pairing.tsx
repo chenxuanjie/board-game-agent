@@ -26,7 +26,10 @@ function buildPreviewMatrix(): { size: number; matrix: string } {
         (r < 8 && c >= size - 8) ||
         (r >= size - 8 && c < 8);
       if (inFinder) {
-        row += "0";
+        const x = Math.min(c, size - 1 - c);
+        const y = Math.min(r, size - 1 - r);
+        const radius = Math.max(Math.abs(x - 3), Math.abs(y - 3));
+        row += radius === 3 || radius <= 1 ? "1" : "0";
         continue;
       }
       if (r === 6 && c >= 8 && c < size - 8) {
@@ -64,83 +67,61 @@ function QrDotMatrix({
   matrix: string;
   label: string;
 }) {
-  const cell = 10;
-  const viewSize = size * cell;
-  const dots = useMemo(() => {
-    const points: Array<{ cx: number; cy: number }> = [];
-    const center = (size - 1) / 2;
-    const logoRadius = size * 0.135;
-    for (let r = 0; r < size; r++) {
-      for (let c = 0; c < size; c++) {
-        const inFinder =
-          (r < 7 && c < 7) ||
-          (r < 7 && c >= size - 7) ||
-          (r >= size - 7 && c < 7);
-        if (inFinder) continue;
-        if (Math.hypot(r - center, c - center) < logoRadius) continue;
-        if (matrix[r * size + c] === "1") {
-          points.push({
-            cx: c * cell + cell / 2,
-            cy: r * cell + cell / 2,
-          });
-        }
-      }
+  // Never cover alignment patterns in dense LAN codes.
+  const seal = size <= 37;
+  const path = useMemo(() => {
+    const modules: string[] = [];
+    for (let i = 0; i < size * size; i++) {
+      if (matrix[i] !== "1") continue;
+      const x = i % size;
+      const y = Math.floor(i / size);
+      if ((y < 7 && (x < 7 || x >= size - 7)) || (x < 7 && y >= size - 7))
+        continue;
+      if (seal && Math.hypot(x + .5 - size / 2, y + .5 - size / 2) < 3.5)
+        continue;
+      modules.push(`M${x + .5} ${y + .04}a.46.46 0 1 1 0 .92a.46.46 0 1 1 0 -.92z`);
     }
-    return points;
-  }, [size, matrix]);
-
-  const finders: Array<[number, number]> = [
-    [0, 0],
-    [size - 7, 0],
-    [0, size - 7],
-  ];
+    return modules.join("");
+  }, [size, matrix, seal]);
 
   return (
-    <div className="qr-matrix-wrap">
-      <svg
-        className="qr-matrix-svg"
-        viewBox={`0 0 ${viewSize} ${viewSize}`}
-        xmlns="http://www.w3.org/2000/svg"
-        role="img"
-        aria-label={label}
-      >
-        <g className="qr-dot-group">
-          {dots.map((pt, idx) => (
-            <circle
-              key={idx}
-              cx={pt.cx}
-              cy={pt.cy}
-              r={cell * 0.375}
-              fill="var(--qr-dot-color)"
-            />
-          ))}
-          {finders.map(([col, row], idx) => {
-            const cx = (col + 3.5) * cell;
-            const cy = (row + 3.5) * cell;
-            return (
-              <g key={`f-${idx}`}>
-                <circle
-                  cx={cx}
-                  cy={cy}
-                  r={cell * 3.0}
-                  fill="none"
-                  stroke="var(--qr-dot-color)"
-                  strokeWidth={cell * 0.92}
-                />
-                <circle
-                  cx={cx}
-                  cy={cy}
-                  r={cell * 1.48}
-                  fill="var(--qr-dot-color)"
-                />
-              </g>
-            );
-          })}
+    <div className="qr-inlay">
+    <svg
+      className="qr-matrix-svg"
+      viewBox={`-4 -4 ${size + 8} ${size + 8}`}
+      xmlns="http://www.w3.org/2000/svg"
+      role="img"
+      aria-label={label}
+    >
+      <path d={path} fill="var(--qr-dot-color)" />
+      {[[0, 0], [size - 7, 0], [0, size - 7]].map(([x, y]) => (
+        <g key={`${x}-${y}`} transform={`translate(${x} ${y})`}>
+          <rect
+            x=".5"
+            y=".5"
+            width="6"
+            height="6"
+            rx="2.1"
+            fill="none"
+            stroke="var(--qr-dot-color)"
+            strokeWidth="1"
+          />
+          <rect
+            x="2"
+            y="2"
+            width="3"
+            height="3"
+            rx="1.2"
+            fill="var(--qr-finder-core)"
+          />
         </g>
-      </svg>
-      <div className="qr-center-badge" aria-hidden="true">
-        <MeepleMark className="qr-center-icon" />
+      ))}
+    </svg>
+    {seal && (
+      <div className="qr-seal" style={{ width: `${580 / (size + 8)}%` }}>
+        <MeepleMark className="qr-seal-mark" />
       </div>
+    )}
     </div>
   );
 }
@@ -269,9 +250,11 @@ export function PairingView({
       : "两端需连接同一 Wi-Fi（TCP 8765）"
     : isSignedInWebStatus
       ? "在手机端登录同一账号，打开「连接电视」选择本设备即可遥控与投送"
-      : session.accountPairing.discoveryLabel
-        ? `附近设备 · ${session.accountPairing.discoveryLabel}`
-        : "打开手机「桌游助手」→「连接电视」扫码";
+      : session.accountPairing.notice && session.lanSupported
+        ? "也可切换「局域网扫码直连」，通过同一 Wi-Fi 连接电视"
+        : session.accountPairing.discoveryLabel
+          ? `附近设备 · ${session.accountPairing.discoveryLabel}`
+          : "打开手机「桌游助手」→「连接电视」扫码";
 
   function switchMode(mode: PairingMode) {
     setConfirmSignOut(false);
@@ -321,7 +304,7 @@ export function PairingView({
         </button>
       </header>
 
-      {/* 中央双栏：左文引导 + 右侧暖金发光圆点二维码 */}
+      {/* 中央双栏：左文引导 + 右侧暖金边框二维码 */}
       <section className="pairing-body" aria-label="手机扫码连接">
         <div className="pairing-guide">
           <p className="eyebrow">
@@ -452,7 +435,7 @@ export function PairingView({
           </div>
         </div>
 
-        {/* 右侧：暮光琥珀暖光发光二维码（或已登录在线卡） */}
+        {/* 右侧：暖金边框与浅底二维码（或已登录在线卡） */}
         <div className="pairing-qr-col">
           <div className="qr-aura-wrap">
             <div className="qr-halo-layer" aria-hidden="true" />
@@ -543,7 +526,9 @@ export function PairingView({
                         ? "生成二维码中…"
                         : isLan
                           ? "等待局域网就绪…"
-                          : "二维码暂不可用"}
+                          : session.accountPairing.notice
+                            ? "按左侧「重试获取」重新拉取"
+                            : "二维码暂不可用"}
                   </span>
                 </div>
               )}

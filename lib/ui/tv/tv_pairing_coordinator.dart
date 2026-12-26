@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:app_client/app_client.dart';
+import 'package:app_identity/app_identity.dart';
 import 'package:flutter/foundation.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -10,7 +11,7 @@ import '../../features/television/tv_lan_protocol.dart';
 import '../../features/television/tv_receiver_session.dart';
 
 /// Encodes [data] as a compact row-major bitstring (`0`/`1`) with ECC Level H
-/// so the TV Web UI can render a real scannable dot-matrix QR with a center emblem.
+/// for the shared TV interface.
 ({int size, String matrix}) encodeTvQrMatrix(String data) {
   final qrCode = QrCode.fromData(
     data: data,
@@ -99,8 +100,12 @@ class TvPairingCoordinator extends ChangeNotifier {
       _phoneConnected = false;
       _onlineLabel = null;
       _approved = false;
-    } else if (_ticket != null && !_approved) {
-      _stopAccountPairing(cancelRemote: true, notify: false);
+    } else if (!_approved) {
+      _loading = false;
+      _notice = null;
+      if (_ticket != null) {
+        _stopAccountPairing(cancelRemote: true, notify: false);
+      }
     }
     notifyListeners();
   }
@@ -150,7 +155,7 @@ class TvPairingCoordinator extends ChangeNotifier {
 
   /// Requests a fresh QR code for the active pairing mode.
   void refresh() {
-    if (_disposed || !_pairingOpen) return;
+    if (_disposed || !_pairingOpen || _loading) return;
     _lanNotice = null;
     if (_mode == TvPairingMode.lan) {
       _renewLan(notify: true);
@@ -211,6 +216,10 @@ class TvPairingCoordinator extends ChangeNotifier {
       _canContinue && intent == _accountIntent;
 
   Future<void> _startAccountPairing() async {
+    if (account.isSignedIn) {
+      syncAccountState();
+      return;
+    }
     final intent = ++_accountIntent;
     final previous = _ticket;
     _pollTimer?.cancel();
@@ -240,15 +249,61 @@ class TvPairingCoordinator extends ChangeNotifier {
       _notice = null;
       notifyListeners();
       _schedulePoll(next, intent);
-    } catch (_) {
-      if (_isCurrentAccountIntent(intent)) {
+    } catch (error) {
+      if (!_isCurrentAccountIntent(intent)) return;
+      if (account.isSignedIn) {
         _loading = false;
-        _notice = account.copy.localized(
+        _notice = null;
+        syncAccountState();
+        return;
+      }
+      _loading = false;
+      final copy = account.copy;
+      _notice = switch (error) {
+        AppClientFailure(code: 'invalid_origin') => copy.localized(
+          '请通过 HTTPS 或本机地址开启电视登录',
+          'Open over HTTPS or localhost to enable TV sign-in.',
+        ),
+        AppClientFailure(status: 409) => copy.localized(
+          '登录会话冲突，请刷新页面后重试',
+          'Session conflict. Reload and try again.',
+        ),
+        AppClientFailure(status: 429) => copy.localized(
+          '请求过于频繁，请稍后重试',
+          'Too many requests. Try again later.',
+        ),
+        AppClientFailure(status: 401 || 403) => copy.localized(
+          '登录验证失败，请刷新页面后重试',
+          'Session check failed. Reload and try again.',
+        ),
+        AppClientFailure(code: 'network' || 'timeout') => copy.localized(
+          '无法连接登录服务，请检查网络后重试',
+          'Check your network and try again.',
+        ),
+        AppClientFailure(status: final status?) when status >= 500 =>
+          copy.localized(
+            '登录服务暂时不可用，请稍后重试',
+            'Sign-in service is temporarily unavailable. Try again later.',
+          ),
+        IdentityFailure(code: IdentityFailureCode.network) => copy.localized(
+          '无法连接登录服务，请检查网络后重试',
+          'Check your network and try again.',
+        ),
+        IdentityFailure(code: IdentityFailureCode.sessionRejected) =>
+          copy.localized(
+            '账号状态同步中，请稍后重试',
+            'Account status is updating. Try again shortly.',
+          ),
+        StateError() => copy.localized(
+          '账号服务尚未就绪，请检查网络后重试',
+          'Account service is not ready yet. Check network and try again.',
+        ),
+        _ => copy.localized(
           '暂时无法开启电视登录，请重试',
           'Could not start TV sign-in. Try again.',
-        );
-        notifyListeners();
-      }
+        ),
+      };
+      notifyListeners();
     }
   }
 

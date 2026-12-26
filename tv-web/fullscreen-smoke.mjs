@@ -58,7 +58,28 @@ try {
   const original = page.url();
   async function skipLogin(expected) {
     await tv.waitFor({ state: "visible" });
-    await frame.locator("#pairingView .qr-matrix-svg").waitFor();
+    const qr = frame.locator("#pairingView .qr-matrix-svg");
+    await qr.waitFor();
+    const surface = await qr.evaluate((svg) => {
+      const channels = (color) => color.match(/\d+/g).slice(0, 3).map(Number);
+      const luma = ([r, g, b]) => 0.299 * r + 0.587 * g + 0.114 * b;
+      const paper = channels(getComputedStyle(svg).backgroundColor);
+      const ink = channels(getComputedStyle(svg.querySelector("path")).fill);
+      return {
+        paper,
+        ink,
+        paperLuma: luma(paper),
+        inkLuma: luma(ink),
+        margin: -svg.viewBox.baseVal.x,
+      };
+    });
+    assert.ok(surface.paperLuma >= 165, `QR plate too dark: ${surface.paperLuma}`);
+    assert.ok(surface.inkLuma <= 45, `QR ink too bright: ${surface.inkLuma}`);
+    assert.ok(
+      surface.paperLuma - surface.inkLuma >= 140,
+      `QR contrast too low: ${surface.paperLuma - surface.inkLuma}`,
+    );
+    assert.ok(surface.margin >= 4);
     assert.equal(starts, expected);
     if (expected === 1 && process.env.TV_LOGIN_SCREENSHOT)
       await page.screenshot({ path: process.env.TV_LOGIN_SCREENSHOT });

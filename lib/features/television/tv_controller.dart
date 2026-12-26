@@ -1,9 +1,12 @@
-import '../../core/localization/app_copy.dart';
-import '../identity/services/service_identity_gateway.dart';
 import 'dart:async';
+import 'package:app_client/app_client.dart';
+import 'package:app_identity/app_identity.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import '../../core/localization/app_copy.dart';
+import '../identity/services/service_identity_gateway.dart';
 import '../identity/state/account_runtime.dart';
 import '../identity/state/auth_session_provider.dart';
 import '../identity/services/tv_pairing_client.dart';
@@ -67,8 +70,41 @@ class TvController extends ChangeNotifier with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Future<TvPairingTicket> startTvPairing() =>
-      _requireServiceGateway().startTvPairing();
+  Future<TvPairingTicket> startTvPairing() async {
+    var gateway = _auth.serviceGateway;
+    if (gateway == null) {
+      await _account?.initialize();
+      if (_disposed) {
+        throw const AppClientFailure('页面已关闭', code: 'cancelled');
+      }
+      if (isSignedIn) {
+        throw const IdentityFailure(IdentityFailureCode.sessionRejected);
+      }
+      gateway = _auth.serviceGateway;
+      if (gateway == null) {
+        if (kIsWeb && _account?.connection.isConfigured != true) {
+          AppJsonClient.parseOrigin(Uri.base.origin);
+        }
+        throw StateError('应用服务尚未就绪');
+      }
+    }
+    try {
+      return await gateway.startTvPairing();
+    } on AppClientFailure catch (error) {
+      if (error.status != 409 || !gateway.browser) rethrow;
+      // Restore first so a genuine signed-in cookie from another tab is adopted
+      // rather than logged out; only clear a confirmed unauthenticated 409.
+      await _account?.restore();
+      if (_disposed || !identical(gateway, _auth.serviceGateway)) rethrow;
+      if (isSignedIn) {
+        throw const IdentityFailure(IdentityFailureCode.sessionRejected);
+      }
+      if (_auth.snapshot.error != null) rethrow;
+      await gateway.resetStaleBrowserPairingSession();
+      if (_disposed || !identical(gateway, _auth.serviceGateway)) rethrow;
+      return gateway.startTvPairing();
+    }
+  }
   Future<void> cancelTvPairing(TvPairingTicket ticket) async {
     if (!_disposed) await _auth.serviceGateway?.tvPairing.cancel(ticket);
   }

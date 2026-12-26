@@ -61,6 +61,24 @@ final class ServiceIdentityGateway
     return tvPairing.start();
   }
 
+  /// Clears a stuck guest browser cookie so a fresh TV pairing ticket can
+  /// bootstrap once without revoking a signed-in user session.
+  Future<void> resetStaleBrowserPairingSession() async {
+    await initialize();
+    if (!browser || _user != null || _authenticating) {
+      throw const IdentityFailure(IdentityFailureCode.sessionRejected);
+    }
+    if (_pendingLogout) {
+      await _finishLogout();
+      return;
+    }
+    try {
+      await session.logout(null);
+    } on AppClientFailure catch (error) {
+      if (error.status != 401) rethrow;
+    }
+  }
+
   Future<IdentityUser> acceptTvPairing(Map<String, dynamic> data) {
     if (_user != null || _authenticating || _pendingLogout) {
       throw const IdentityFailure(IdentityFailureCode.sessionRejected);

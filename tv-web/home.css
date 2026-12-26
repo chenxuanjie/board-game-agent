@@ -34,7 +34,8 @@
     0 0 0 1px rgba(248, 213, 138, 0.24),
     0 0 46px rgba(232, 136, 52, 0.34),
     0 28px 68px rgba(0, 0, 0, 0.72);
-  --qr-dot-color: #fff8ee;
+  --qr-dot-color: #180a04;
+  --qr-finder-core: #240f05;
 
   /* 四角高定暖金弧线 */
   --corner-tl: #f8d58a;
@@ -336,7 +337,7 @@ kbd {
 }
 
 /* ==========================================================================
-   2. 统一前置扫码配对页（暮光琥珀暖光圆点二维码 + 呼吸光晕）
+   2. 统一前置扫码配对页（暖白底深色二维码 + 呼吸光晕）
    ========================================================================== */
 .pairing-header {
   display: flex;
@@ -561,12 +562,12 @@ kbd {
 .qr-card {
   position: relative;
   z-index: 2;
-  width: clamp(180px, calc(var(--u) * 24.2), 360px);
-  height: clamp(180px, calc(var(--u) * 24.2), 360px);
-  padding: clamp(12px, calc(var(--u) * 1.45), 22px);
-  border-radius: clamp(24px, calc(var(--u) * 2.8), 42px);
+  width: clamp(204px, calc(var(--u) * 23.6), 420px);
+  height: clamp(204px, calc(var(--u) * 23.6), 420px);
+  padding: clamp(18px, calc(var(--u) * 2.2), 38px);
+  border-radius: 13%;
   background: var(--qr-card-bg);
-  border: 2.5px solid var(--qr-card-border);
+  border: 2px solid var(--qr-card-border);
   box-shadow: var(--qr-card-shadow);
   display: flex;
   align-items: center;
@@ -634,49 +635,59 @@ kbd {
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 5;
+  z-index: 6;
   filter: drop-shadow(0 0 5px rgba(248, 213, 138, 0.55));
 }
 
-.qr-matrix-wrap {
+/* Keep card highlights and shimmer sweep strictly behind the antique gold scan plate. */
+.qr-inlay {
   position: relative;
+  z-index: 5;
   width: 100%;
   height: 100%;
-  padding: clamp(10px, calc(var(--u) * 1.15), 16px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 2;
+  display: grid;
+  place-items: center;
+  border-radius: 9%;
+  box-shadow:
+    0 0 0 1.5px rgba(24, 10, 4, 0.92),
+    0 0 0 2.5px rgba(246, 210, 139, 0.28),
+    0 10px 26px rgba(0, 0, 0, 0.48);
 }
 
 .qr-matrix-svg {
+  display: block;
   width: 100%;
   height: 100%;
-  display: block;
+  border-radius: inherit;
+  background-color: #dfb874;
+  background-image: radial-gradient(
+    ellipse at 35% 28%,
+    #e8c78a 0%,
+    #ddb36b 65%,
+    #cfa055 100%
+  );
+  box-shadow:
+    inset 0 0 10px rgba(74, 34, 10, 0.28),
+    inset 0 0 0 1.5px rgba(255, 236, 196, 0.42);
 }
 
-.qr-dot-group {
-  filter: drop-shadow(0 0 2.5px rgba(255, 245, 228, 0.32));
-}
-
-.qr-center-badge {
+.qr-seal {
   position: absolute;
-  width: clamp(32px, calc(var(--u) * 4.3), 62px);
-  height: clamp(32px, calc(var(--u) * 4.3), 62px);
-  border-radius: 50%;
+  aspect-ratio: 1;
   display: grid;
   place-items: center;
-  background: linear-gradient(145deg, #4a240e 0%, #241106 100%);
-  border: 2px solid rgba(248, 213, 138, 0.58);
+  border-radius: 50%;
+  color: #ffe5ad;
+  background: linear-gradient(145deg, #54280e 0%, #220e05 100%);
   box-shadow:
-    0 4px 18px rgba(0, 0, 0, 0.54),
-    inset 0 1px 1px rgba(255, 238, 206, 0.35);
+    0 2px 10px rgba(0, 0, 0, 0.46),
+    inset 0 0 0 1.5px rgba(248, 213, 138, 0.65);
 }
 
-.qr-center-icon {
-  width: 48%;
-  height: 48%;
-  color: var(--gold);
+.qr-seal-mark {
+  width: 68%;
+  height: 68%;
+  filter: drop-shadow(0 1px 1px #140500);
 }
 
 .qr-placeholder,
