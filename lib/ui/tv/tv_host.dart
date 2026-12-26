@@ -31,7 +31,11 @@ class TvHostState extends ConsumerState<TvHost> {
   late final TvPairingCoordinator _pairing;
   late final String _initialView;
   Timer? _deadline;
-  bool _failed = false, _ready = false, _panel = false;
+  bool _ready = false, _panel = false;
+  String? _failure;
+  String _engine = '';
+  String _stage = '';
+  bool get _failed => _failure != null;
   String _activeView = 'home';
   int _generation = 0;
   String? _reading;
@@ -79,24 +83,28 @@ class TvHostState extends ConsumerState<TvHost> {
     _pushSession();
   }
 
+  void _fail(int generation, String reason) {
+    if (!mounted || generation != _generation || _failed) return;
+    _deadline?.cancel();
+    setState(() {
+      _failure = reason;
+      _ready = false;
+    });
+  }
+
   Future<void> _load() async {
     final generation = ++_generation;
     _deadline?.cancel();
     setState(() {
-      _failed = false;
+      _failure = null;
+      _engine = '';
       _ready = false;
       _view = null;
     });
-    void fail() {
-      if (mounted && generation == _generation) {
-        setState(() {
-          _failed = true;
-          _ready = false;
-        });
-      }
-    }
-
-    _deadline = Timer(const Duration(seconds: 15), fail);
+    _stage = 'WebView 初始化';
+    _deadline = Timer(const Duration(seconds: 15), () {
+      if (!_ready) _fail(generation, '$_stage超时');
+    });
     try {
       final view = WebViewController();
       await view.setJavaScriptMode(JavaScriptMode.unrestricted);
@@ -107,21 +115,25 @@ class TvHostState extends ConsumerState<TvHost> {
               ? NavigationDecision.navigate
               : NavigationDecision.prevent,
           onWebResourceError: (error) {
-            if (error.isForMainFrame == true) fail();
+            if (error.isForMainFrame == true) {
+              _fail(generation, '本地页面加载错误 (${error.errorCode})');
+            }
           },
         ),
       );
       await view.addJavaScriptChannel(
         'BoardTv',
         onMessageReceived: (msg) {
-          if (mounted && generation == _generation) receive(msg.message);
+          if (!mounted || generation != _generation || _failed) return;
+          receive(msg.message);
         },
       );
-      if (!mounted || generation != _generation) return;
+      if (!mounted || generation != _generation || _failed) return;
+      _stage = '打开本地电视页面';
       setState(() => _view = view);
       await view.loadRequest(Uri.parse(_url));
-    } catch (_) {
-      fail();
+    } catch (error) {
+      _fail(generation, '$_stage失败 (${error.runtimeType})');
     }
   }
 
@@ -132,19 +144,17 @@ class TvHostState extends ConsumerState<TvHost> {
       widget.sendWeb?.call(data);
       return;
     }
+    final generation = _generation;
     try {
       await _view!
           .runJavaScript(
             'window.dispatchEvent(new CustomEvent("board-tv",{detail:$data}))',
           )
-          .timeout(const Duration(seconds: 3));
+          .timeout(const Duration(seconds: 10));
+    } on TimeoutException {
+      _fail(generation, '电视页面通信超时 ($method)');
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _failed = true;
-          _ready = false;
-        });
-      }
+      _fail(generation, '电视页面通信失败 ($method)');
     }
   }
 
@@ -153,7 +163,7 @@ class TvHostState extends ConsumerState<TvHost> {
     if (!_ready || _failed) {
       setState(() {
         _ready = true;
-        _failed = false;
+        _failure = null;
       });
     }
     if (_reading == null) widget.overlayWeb?.call(false);
@@ -213,6 +223,20 @@ class TvHostState extends ConsumerState<TvHost> {
     if (action is! Map) return;
     final id = action['id'];
     switch (action['type']) {
+      case 'boot':
+        if (_usesWebBridge || _ready || _failed) return;
+        final version = action['version'];
+        if (version is String && RegExp(r'^\d{1,4}$').hasMatch(version)) {
+          _engine = ' · WebView $version';
+        }
+        switch (action['stage']) {
+          case 'html':
+            _stage = '等待电视脚本启动';
+          case 'script':
+            _fail(_generation, '本地脚本加载失败');
+          case 'javascript':
+            _fail(_generation, '电视脚本执行失败');
+        }
       case 'ready':
         _start();
       case 'retry':
@@ -378,10 +402,20 @@ class TvHostState extends ConsumerState<TvHost> {
               const Center(child: CircularProgressIndicator()),
             if (_failed)
               Center(
-                child: FilledButton(
-                  autofocus: true,
-                  onPressed: _load,
-                  child: const Text('电视页面加载失败，重试'),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '$_failure$_engine',
+                      style: const TextStyle(color: Colors.white, fontSize: 18),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      autofocus: true,
+                      onPressed: _load,
+                      child: const Text('电视页面加载失败，重试'),
+                    ),
+                  ],
                 ),
               ),
             if (scope != null && (_usesWebBridge || receiver != null))

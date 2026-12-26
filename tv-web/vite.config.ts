@@ -55,7 +55,8 @@ export default defineConfig(({ command, mode }) => {
   return {
     base: "/tv/",
     build: {
-      target: "chrome96",
+      // Projectors may ship with a vendor WebView that predates ?. and ??.
+      target: mode === "android" ? "chrome60" : "chrome96",
       modulePreload: false,
       outDir: mode === "android" ? "dist" : "../build/web/tv",
     },
@@ -73,6 +74,22 @@ export default defineConfig(({ command, mode }) => {
         transformIndexHtml(html) {
           return html
             .replace('type="module"', "defer")
+            .replace("<head>", `<head>
+    <script>
+      (function () {
+        var version = /Chrome\\/(\\d+)/.exec(navigator.userAgent);
+        function report(stage) {
+          if (window.BoardTv) window.BoardTv.postMessage(JSON.stringify({
+            type: "boot", stage: stage, version: version ? version[1] : ""
+          }));
+        }
+        report("html");
+        window.addEventListener("error", function (event) {
+          if (event.target && event.target.tagName === "SCRIPT") report("script");
+          else if (event.message) report("javascript");
+        }, true);
+      })();
+    </script>`)
             .replaceAll(" crossorigin", "");
         },
       },

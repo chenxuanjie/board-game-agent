@@ -559,6 +559,17 @@ kbd {
   }
 }
 
+@supports not (width: clamp(1px, 2px, 3px)) {
+  :root {
+    --u: 1vw;
+  }
+  .pairing-qr-col .qr-card {
+    width: 23.6vw;
+    height: 23.6vw;
+    padding: 2.2vw;
+  }
+}
+
 .qr-card {
   position: relative;
   z-index: 2;

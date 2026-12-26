@@ -224,7 +224,7 @@ function HomeView({
   const statusPillRef = useRef<HTMLButtonElement>(null);
 
   const matched = games.filter((g) => g.supported.includes(players));
-  const limit = Math.max(2, ...games.flatMap((g) => g.supported));
+  const limit = games.reduce((max, game) => Math.max(max, ...game.supported), 2);
   const list = panel === "matches" ? matched : games;
   const previewChips = matched.slice(0, 2).map((g) => shortGameName(g.title));
 

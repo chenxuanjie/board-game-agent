@@ -16,6 +16,9 @@ try {
   const requests = [];
   page.on("request", (r) => requests.push(r.url()));
   await page.addInitScript(() => {
+    // Vendor WebViews may lack these APIs even with JS enabled.
+    delete Array.prototype.flatMap;
+    delete window.ResizeObserver;
     window.actions = [];
     window.BoardTv = {
       postMessage(raw) {
@@ -27,6 +30,9 @@ try {
   await page.waitForFunction(() =>
     window.actions.some((m) => m.type === "ready"),
   );
+  assert.ok(await page.evaluate(() =>
+    window.actions.some((m) => m.type === "boot" && m.stage === "html" && m.version),
+  ));
   const send = (method, params) =>
     page.evaluate(
       (detail) => window.dispatchEvent(new CustomEvent("board-tv", { detail })),
@@ -159,7 +165,12 @@ try {
   );
   await key("back");
   await page.locator("dialog").waitFor({ state: "hidden" });
+  // The dialog restores focus on the next animation frame.
+  await page.evaluate(() => new Promise((done) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => done())),
+  ));
   await key("home");
+  await page.locator(".card:focus").first().waitFor();
   await key("right");
   await page.locator(".selected strong", { hasText: "回合计时" }).waitFor();
   assert.equal(
@@ -169,6 +180,11 @@ try {
     false,
   );
   assert.deepEqual(errors, []);
+  await page.route("**/assets/*.js", (route) => route.abort());
+  await page.reload();
+  await page.waitForFunction(() =>
+    window.actions.some((m) => m.type === "boot" && m.stage === "script"),
+  );
   console.log(
     "Bundled TV UI loaded offline. Unified pairing, catalog, keys, cast and reader bridge passed.",
   );
