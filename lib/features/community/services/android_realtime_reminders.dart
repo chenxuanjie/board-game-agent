@@ -5,19 +5,45 @@ import 'package:app_core/http_client.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:powersync/powersync.dart';
+import '../../identity/services/board_sync_database.dart';
+import 'interaction_sync.dart';
 import 'board_public_sync.dart';
 
 /// Headless Android engine owned by the user-enabled foreground service.
-/// Uses an isolated public database and never loads an account session.
+/// Public and unread-only streams never open the main account database.
 Future<void> runAndroidRealtimeReminders() async {
   WidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('board_game_agent/realtime_reminders_service');
   AppJsonClient? client;
   BoardPublicSync? sync;
+  PowerSyncDatabase? inbox;
+  StreamSubscription<dynamic>? unread;
+
   var active = true;
+  var privateActive = true;
+
+  Future<void> clearInbox() async {
+    privateActive = false;
+    final db = inbox;
+    inbox = null;
+    await unread?.cancel();
+    unread = null;
+    if (db != null) {
+      try {
+        await db.disconnectAndClear().timeout(const Duration(seconds: 10));
+      } finally {
+        await db.close();
+      }
+    }
+  }
 
   Future<void> closeResources() async {
     client?.cancelRequests();
+    await unread?.cancel();
+    unread = null;
+    await inbox?.close().catchError((Object _) {});
+    inbox = null;
     await sync?.close().catchError((Object _) {});
     client?.close();
     sync = null;
@@ -25,6 +51,7 @@ Future<void> runAndroidRealtimeReminders() async {
   }
 
   channel.setMethodCallHandler((call) async {
+    if (call.method == 'clearInteractions') await clearInbox();
     if (call.method == 'stop') {
       active = false;
       await closeResources();
@@ -36,6 +63,60 @@ Future<void> runAndroidRealtimeReminders() async {
         .timeout(const Duration(seconds: 10));
     final origin = AppJsonClient.parseOrigin(settings?['origin'] as String);
     final generation = settings?['generation'] as int;
+    Future<void> listenInbox(AppJsonClient api, Map settings) async {
+      final scope = settings['scope'] as String;
+      if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(scope)) return;
+      final db = await openBoardSyncDatabase(
+        'board-reminders-$scope.sqlite',
+        reminderSchema,
+      );
+      if (!active || !privateActive) {
+        await db.close();
+        return;
+      }
+      inbox = db;
+      Future<void> send(
+        String method, [
+        List<Map<String, dynamic>> rows = const [],
+      ]) async {
+        if (!active || inbox != db) return;
+        try {
+          await channel
+              .invokeMethod<void>(method, {
+                'origin': origin.origin,
+                'generation': generation,
+                'scope': scope,
+                ...interactionSummary(rows),
+              })
+              .timeout(const Duration(seconds: 5));
+        } catch (_) {
+          /* service replaced */
+        }
+      }
+
+      await db.disconnectAndClear();
+      if (!active || inbox != db) return;
+      await db.connect(
+        connector: InteractionConnector(
+          api,
+          settings['user'] as String,
+          settings['grant'] as String,
+          onRevoked: () => unawaited(send('revoked')),
+        ),
+        options: SyncOptions(httpClient: createAppHttpClient),
+      );
+      if (!active || inbox != db) return;
+      // Offline starts should wait for the first authoritative checkpoint.
+      await db.waitForFirstSync();
+      if (!active || inbox != db) return;
+      unread = db
+          .watch(reminderQuery)
+          .listen(
+            (rows) => unawaited(send('interactions', rows)),
+            onError: (Object _) {},
+          );
+    }
+
     var delaySeconds = 1;
     while (active) {
       try {
@@ -77,6 +158,13 @@ Future<void> runAndroidRealtimeReminders() async {
           return;
         }
         await nextSync.start();
+        if (settings?['interactions'] case final Map account) {
+          unawaited(
+            listenInbox(nextClient, account).catchError((Object _) {
+              debugPrint('[reminders] private stream unavailable');
+            }),
+          );
+        }
         await channel.invokeMethod<void>('started');
         return;
       } catch (_) {

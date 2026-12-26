@@ -1,3 +1,4 @@
+import 'comment_mentions.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -45,7 +46,12 @@ class CommentReplyThread extends StatefulWidget {
   final VoidCallback onCloseReply;
   final Future<void> Function(GameComment comment, CommentVote desired) onVote;
   final Future<void> Function(GameComment comment) onDelete;
-  final Future<void> Function(GameComment comment, String text, bool isSpoiler)
+  final Future<void> Function(
+    GameComment comment,
+    String text,
+    bool isSpoiler,
+    List<CommentMention> mentions,
+  )
   onEditSaved;
   final Map<String, CommentVote> votingButtons;
   final Set<String> deletingIds;
@@ -59,7 +65,7 @@ class CommentReplyThread extends StatefulWidget {
 
 class _CommentReplyThreadState extends State<CommentReplyThread> {
   String? _editingReplyId;
-  final _editController = TextEditingController();
+  final _editController = MentionController();
   bool _editSpoiler = false;
   bool _editSaving = false;
   String? _editError;
@@ -74,7 +80,7 @@ class _CommentReplyThreadState extends State<CommentReplyThread> {
   void _beginEditReply(GameComment reply) {
     setState(() {
       _editingReplyId = reply.id;
-      _editController.text = reply.operation.text;
+      _editController.restore(reply.operation.text, reply.operation.mentions);
       _editSpoiler = reply.operation.isSpoiler;
       _editError = null;
     });
@@ -99,7 +105,12 @@ class _CommentReplyThreadState extends State<CommentReplyThread> {
       _editError = null;
     });
     try {
-      await widget.onEditSaved(reply, trimmed, _editSpoiler);
+      await widget.onEditSaved(
+        reply,
+        trimmed,
+        _editSpoiler,
+        _editController.trimmed,
+      );
       if (mounted) {
         setState(() => _editingReplyId = null);
       }
@@ -389,7 +400,8 @@ class _CommentReplyThreadState extends State<CommentReplyThread> {
                             text: '：',
                             style: TextStyle(color: palette.textSecondary),
                           ),
-                          if (op.text.isNotEmpty) TextSpan(text: op.text),
+                          if (op.text.isNotEmpty)
+                            mentionSpan(op, palette.primary),
                           if (op.isEdited)
                             TextSpan(
                               text: ' (已编辑)',
@@ -423,74 +435,74 @@ class _CommentReplyThreadState extends State<CommentReplyThread> {
                 )
               else
                 PopupMenuButton<String>(
-                key: ValueKey('comment-menu-${reply.id}'),
-                tooltip: '更多操作',
-                popUpAnimationStyle: AppMotion.menuStyle(context),
-                position: PopupMenuPosition.under,
-                offset: const Offset(0, 4),
-                padding: EdgeInsets.zero,
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    value: 'edit',
-                    height: 40,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.edit_outlined,
-                          size: 16,
-                          color: palette.textPrimary,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '编辑正文',
-                          style: TextStyle(
-                            fontSize: 13.5,
+                  key: ValueKey('comment-menu-${reply.id}'),
+                  tooltip: '更多操作',
+                  popUpAnimationStyle: AppMotion.menuStyle(context),
+                  position: PopupMenuPosition.under,
+                  offset: const Offset(0, 4),
+                  padding: EdgeInsets.zero,
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: 'edit',
+                      height: 40,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.edit_outlined,
+                            size: 16,
                             color: palette.textPrimary,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          Text(
+                            '编辑正文',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  PopupMenuItem(
-                    value: 'delete',
-                    height: 40,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.delete_outline_rounded,
-                          size: 16,
-                          color: palette.error,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '删除回复',
-                          style: TextStyle(
-                            fontSize: 13.5,
+                    PopupMenuItem(
+                      value: 'delete',
+                      height: 40,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.delete_outline_rounded,
+                            size: 16,
                             color: palette.error,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          Text(
+                            '删除回复',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: palette.error,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  onSelected: (choice) {
+                    if (choice == 'edit') {
+                      _beginEditReply(reply);
+                    } else if (choice == 'delete') {
+                      unawaited(widget.onDelete(reply));
+                    }
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 1, 2, 1),
+                    child: Icon(
+                      Icons.more_horiz_rounded,
+                      size: 16.5,
+                      color: palette.textSecondary,
                     ),
                   ),
-                ],
-                onSelected: (choice) {
-                  if (choice == 'edit') {
-                    _beginEditReply(reply);
-                  } else if (choice == 'delete') {
-                    unawaited(widget.onDelete(reply));
-                  }
-                },
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 1, 2, 1),
-                  child: Icon(
-                    Icons.more_horiz_rounded,
-                    size: 16.5,
-                    color: palette.textSecondary,
-                  ),
                 ),
-              ),
           ],
         ),
         if (!isEditing && !hiddenSpoiler && op.media.isNotEmpty) ...[
@@ -603,6 +615,15 @@ class _CommentReplyThreadState extends State<CommentReplyThread> {
             child: TextField(
               key: ValueKey('comment-edit-input-${reply.id}'),
               controller: _editController,
+              onChanged: (_) => unawaited(
+                _editController.pick(
+                  context,
+                  widget.service,
+                  widget.gameSlug,
+                  widget.root.id,
+                  () {},
+                ),
+              ),
               enabled: !_editSaving,
               minLines: 2,
               maxLines: 5,

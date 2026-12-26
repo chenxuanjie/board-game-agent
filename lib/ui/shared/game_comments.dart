@@ -297,10 +297,16 @@ class _GameCommentsPanelState extends ConsumerState<_CommentBody> {
     GameComment comment,
     String text,
     bool isSpoiler,
+    List<CommentMention> mentions,
   ) async {
     final service = _service;
     if (service == null || !service.canWrite) return;
-    await service.edit(comment: comment, text: text, isSpoiler: isSpoiler);
+    await service.edit(
+      comment: comment,
+      text: text,
+      isSpoiler: isSpoiler,
+      mentions: mentions,
+    );
   }
 
   void _openAllComments([String? rootId]) {

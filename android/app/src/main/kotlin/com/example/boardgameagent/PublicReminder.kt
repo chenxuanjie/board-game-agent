@@ -41,6 +41,7 @@ object PublicReminder {
         if (changed) editor.remove("catalog_revision").remove("release_build")
         check(editor.commit())
         if (changed) {
+            InteractionReminder.reset(context)
             val manager = context.getSystemService(NotificationManager::class.java)
             manager.cancel(CATALOG_ID)
             manager.cancel(RELEASE_ID)
@@ -82,6 +83,7 @@ object PublicReminder {
 
     @Synchronized
     fun disable(context: Context) {
+        InteractionReminder.reset(context)
         val p = prefs(context)
         check(p.edit().putBoolean("enabled", false)
             .putLong("enable_request", p.getLong("enable_request", 0) + 1)

@@ -80,6 +80,15 @@ final boardPersonalSchema = Schema([
             ]
           : [],
     ),
+  const Table('community_notifications', [
+    Column.text('comment_id'),
+    Column.text('game_slug'),
+    Column.text('kind'),
+    Column.text('actor_name'),
+    Column.text('excerpt'),
+    Column.text('created_at'),
+    Column.text('read_at'),
+  ]),
   const Table.localOnly('run_checkpoints', [
     Column.text('payload'),
     Column.text('modified_at'),

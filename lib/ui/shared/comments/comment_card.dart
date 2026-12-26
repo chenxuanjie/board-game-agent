@@ -1,3 +1,4 @@
+import 'comment_mentions.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -51,7 +52,12 @@ class CommentCard extends StatefulWidget {
   final VoidCallback onCloseReply;
   final Future<void> Function(GameComment comment, CommentVote desired) onVote;
   final Future<void> Function(GameComment comment) onDelete;
-  final Future<void> Function(GameComment comment, String text, bool isSpoiler)
+  final Future<void> Function(
+    GameComment comment,
+    String text,
+    bool isSpoiler,
+    List<CommentMention> mentions,
+  )
   onEditSaved;
   final Map<String, CommentVote> votingButtons;
   final Set<String> deletingIds;
@@ -70,7 +76,7 @@ class _CommentCardState extends State<CommentCard> {
   bool _spoilerRevealed = false;
   bool _editSpoiler = false;
   String? _editError;
-  final _editController = TextEditingController();
+  final _editController = MentionController();
   final _editFocus = FocusNode();
 
   @override
@@ -83,7 +89,10 @@ class _CommentCardState extends State<CommentCard> {
   void _startEdit() {
     setState(() {
       _editing = true;
-      _editController.text = widget.comment.operation.text;
+      _editController.restore(
+        widget.comment.operation.text,
+        widget.comment.operation.mentions,
+      );
       _editSpoiler = widget.comment.operation.isSpoiler;
       _editError = null;
     });
@@ -111,7 +120,12 @@ class _CommentCardState extends State<CommentCard> {
       _editError = null;
     });
     try {
-      await widget.onEditSaved(widget.comment, trimmed, _editSpoiler);
+      await widget.onEditSaved(
+        widget.comment,
+        trimmed,
+        _editSpoiler,
+        _editController.trimmed,
+      );
       if (mounted) {
         setState(() => _editing = false);
       }
@@ -324,74 +338,74 @@ class _CommentCardState extends State<CommentCard> {
                         )
                       else
                         PopupMenuButton<String>(
-                        key: ValueKey('comment-menu-${comment.id}'),
-                        tooltip: '更多操作',
-                        popUpAnimationStyle: AppMotion.menuStyle(context),
-                        position: PopupMenuPosition.under,
-                        offset: const Offset(0, 4),
-                        padding: EdgeInsets.zero,
-                        itemBuilder: (_) => [
-                          PopupMenuItem(
-                            value: 'edit',
-                            height: 40,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.edit_outlined,
-                                  size: 16,
-                                  color: palette.textPrimary,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  '编辑正文',
-                                  style: TextStyle(
-                                    fontSize: 13.5,
+                          key: ValueKey('comment-menu-${comment.id}'),
+                          tooltip: '更多操作',
+                          popUpAnimationStyle: AppMotion.menuStyle(context),
+                          position: PopupMenuPosition.under,
+                          offset: const Offset(0, 4),
+                          padding: EdgeInsets.zero,
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              value: 'edit',
+                              height: 40,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.edit_outlined,
+                                    size: 16,
                                     color: palette.textPrimary,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    '编辑正文',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      color: palette.textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          PopupMenuItem(
-                            value: 'delete',
-                            height: 40,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 16,
-                                  color: palette.error,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  '删除评论',
-                                  style: TextStyle(
-                                    fontSize: 13.5,
+                            PopupMenuItem(
+                              value: 'delete',
+                              height: 40,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 16,
                                     color: palette.error,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    '删除评论',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      color: palette.error,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          onSelected: (choice) {
+                            if (choice == 'edit') {
+                              _startEdit();
+                            } else if (choice == 'delete') {
+                              unawaited(widget.onDelete(comment));
+                            }
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 2, 2, 2),
+                            child: Icon(
+                              Icons.more_horiz_rounded,
+                              size: 18,
+                              color: palette.textSecondary,
                             ),
                           ),
-                        ],
-                        onSelected: (choice) {
-                          if (choice == 'edit') {
-                            _startEdit();
-                          } else if (choice == 'delete') {
-                            unawaited(widget.onDelete(comment));
-                          }
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(8, 2, 2, 2),
-                          child: Icon(
-                            Icons.more_horiz_rounded,
-                            size: 18,
-                            color: palette.textSecondary,
-                          ),
                         ),
-                      ),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -459,6 +473,11 @@ class _CommentCardState extends State<CommentCard> {
       height: 1.6,
       color: palette.textPrimary,
     );
+    if (widget.comment.operation.mentions.isNotEmpty) {
+      return SelectableText.rich(
+        mentionSpan(widget.comment.operation, palette.primary, style: style),
+      );
+    }
     if (_needsReadMore(text)) {
       return ReadMoreText(
         text,
@@ -608,6 +627,15 @@ class _CommentCardState extends State<CommentCard> {
               child: TextField(
                 key: ValueKey('comment-edit-input-${widget.comment.id}'),
                 controller: _editController,
+                onChanged: (_) => unawaited(
+                  _editController.pick(
+                    context,
+                    widget.service,
+                    widget.gameSlug,
+                    widget.comment.id,
+                    () {},
+                  ),
+                ),
                 focusNode: _editFocus,
                 enabled: !_savingEdit,
                 minLines: 2,

@@ -20,7 +20,19 @@ class MainActivity : FlutterActivity() {
     private val reminderPermissionRequest = 4103
     private var pendingReminder: MethodChannel.Result? = null
 
+    override fun onNewIntent(intent: Intent) {
+        InteractionReminder.capture(intent)
+        super.onNewIntent(intent)
+    }
+
+    override fun onPause() {
+        InteractionReminder.foreground = false
+        super.onPause()
+    }
+
     override fun onResume() {
+        InteractionReminder.foreground = true
+        InteractionReminder.capture(intent)
         super.onResume()
         if (PublicReminder.enabled(this)) {
             try {
@@ -35,6 +47,13 @@ class MainActivity : FlutterActivity() {
             "board_game_agent/public_reminders").setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
+                    "interactionTap" -> result.success(InteractionReminder.take())
+                    "interactionAccount" -> {
+                        InteractionReminder.bind(this, call.argument<String>("origin") ?: "",
+                            call.argument<String>("scope") ?: "", call.argument<String>("user") ?: "",
+                            call.argument<String>("grant") ?: "")
+                        result.success(InteractionReminder.settings() != null)
+                    }
                     "configure" -> {
                         PublicReminder.configure(this, call.argument<String>("origin") ?: "",
                             call.argument<Boolean>("checkUpdates") ?: true)
