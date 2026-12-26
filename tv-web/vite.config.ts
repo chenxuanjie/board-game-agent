@@ -54,7 +54,11 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     base: "/tv/",
-    build: { target: "chrome96", modulePreload: false },
+    build: {
+      target: "chrome96",
+      modulePreload: false,
+      outDir: mode === "android" ? "dist" : "../build/web/tv",
+    },
     plugins: [
       {
         name: "bundled-noto-font",

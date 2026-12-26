@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5178 --strictPort",
     "build:android": "tsc --noEmit && vite build --mode android --base ./",
-    "build": "tsc --noEmit && vite build --outDir ../build/web/tv",
+    "build": "tsc --noEmit && vite build",
     "build:preview": "tsc --noEmit && vite build --mode local-preview --outDir ../build/web/tv",
     "check": "tsc --noEmit",
     "smoke": "node smoke.mjs",

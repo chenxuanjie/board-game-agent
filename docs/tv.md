@@ -19,6 +19,6 @@ Web 在浏览器全屏或根页面全屏且视口宽度至少 720、高度至少
 使用 Flutter 项目环境和 Node.js 22.12+ 或 24、npm。保留 tv-web/package-lock.json。
 
 - Android 沿用项目 APK 构建命令。Gradle 的 preBuild 自动在 build/app/tvFrontend 安装依赖、检查 TypeScript 并生成 assets/tv。调试和发布使用相同的生成步骤。
-- 本机 Web 执行 pwsh -NoProfile -File scripts/build-web-preview.ps1。使用其他 Flutter 发布脚本时可传 -Builder 指定路径。GitHub 的 web-ghcr 工作流也会在 Flutter 构建之后执行 npm --prefix tv-web ci 和 npm --prefix tv-web run build。只执行 flutter build web 会缺少电视前端。
+- 本机执行 `pwsh -NoProfile -File "$HOME/.codex/skills/flutter-app-delivery/scripts/flutter-release.ps1" web -Project "$PWD" -Preview`。本机 board_game_agent.json 的 `web.postBuildScript` 登记为 `scripts/build-tv-web.ps1`，web 和 all 在 Flutter 编译成功后自动构建并校验 TV。依赖安装在 build/tv-frontend，输出到 build/web/tv。旧版工具仍可使用 `scripts/build-web-preview.ps1`。GitHub 的 web-ghcr 工作流也会在 Flutter 构建之后执行 npm --prefix tv-web ci 和 npm --prefix tv-web run build。只执行 flutter build web 会缺少电视前端。
 - Android 构建完成后可执行 node tv-web/android-smoke.mjs 检查本地资源和消息交互。Web 在 8083 端口启动完整预览服务后执行 node tv-web/fullscreen-smoke.mjs，可用 WEB_PREVIEW_URL 指定地址。测试使用本机 Chrome，需要先执行 npm --prefix tv-web ci。
 - npm --prefix tv-web run dev 单独预览样式，从相邻的 apps/board_game_library 读取开发数据。发布构建不需要这个目录，也不包含 preview.json。
