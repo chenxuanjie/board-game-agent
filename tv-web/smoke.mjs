@@ -14,6 +14,10 @@ try {
   await page.locator(".home-stage h1").waitFor();
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(550);
+  // Verify ambient layers (film grain, ember particle canvas, 3-layer spotlight)
+  assert.equal(await page.locator(".cinema-grain").count(), 1);
+  assert.equal(await page.locator(".ember-canvas").count(), 1);
+  assert.equal(await page.locator(".spotlight-cone").count(), 1);
   await page.screenshot({ path: "../tmp/tv-amber.png" });
 
   const press = (key) => page.keyboard.press(key);
@@ -46,19 +50,28 @@ try {
 
   await press("ArrowRight");
   await press("Enter");
+  await page.locator(".timer-ring-svg").waitFor();
   await press("Enter");
   await page.getByText("00:59").waitFor();
+  await page.screenshot({ path: "../tmp/tv-timer.png" });
   await press("Enter");
   await press("Escape");
   await selected(1);
 
   await press("ArrowRight");
   await press("Enter");
+  await page.locator(".compass-dial").waitFor();
   await press("ArrowLeft");
   await press("Enter");
   await press("ArrowRight");
   await press("Enter");
-  assert.match(await page.locator("output").innerText(), /^[1-3] 号位先手$/);
+  await page.waitForFunction(() =>
+    /^[1-3] 号位先手$/.test(
+      document.querySelector("dialog output")?.textContent?.trim() || "",
+    ),
+  );
+  await page.waitForTimeout(260);
+  await page.screenshot({ path: "../tmp/tv-compass.png" });
   await press("Escape");
   await selected(2);
 

@@ -6,6 +6,8 @@ import {
   useState,
 } from "react";
 import { createRoot } from "react-dom/client";
+import { FirstPlayerCompass } from "./compass";
+import { EmberCanvas } from "./ember";
 import { icons } from "./icons";
 import { PairingView } from "./pairing";
 import {
@@ -39,8 +41,8 @@ if (window.parent !== window) {
 const tools = [
   ["COLLECTION", "PLAYABLE GAMES", "可玩桌游", "按同桌人数挑选适合的游戏"],
   ["TIMER", "ROUND TIMER", "回合计时", "为每轮讨论或行动设置倒计时"],
-  ["RITUAL TOOL", "FIRST PLAYER", "先手决定器", "随机抽取座位，决定谁先开始"],
-  ["CODEX", "GAME LIBRARY", "桌游资料库", "浏览全部桌游，查阅游戏介绍"],
+  ["RITUAL TOOL", "FIRST PLAYER", "先手决定器", "黄铜罗盘随机抽签，定夺首家"],
+  ["CODEX", "GAME LIBRARY", "桌游资料库", "浏览全部桌游，查阅介绍与规则"],
 ] as const;
 
 const panels: Panel[] = ["matches", "timer", "draw", "all"];
@@ -59,6 +61,11 @@ const keys: Record<string, string> = {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+function shortGameName(title: string) {
+  const cut = title.split(/[：:]/)[0];
+  return cut.length > 7 ? cut.slice(0, 7) + "…" : cut;
+}
+
 function Clock() {
   const [now, setNow] = useState(new Date());
   useEffect(() => {
@@ -72,30 +79,82 @@ function Clock() {
   );
 }
 
-function Timer() {
+function Timer({ onFinish }: { onFinish: () => void }) {
+  const [duration, setDuration] = useState(60);
   const [remaining, setRemaining] = useState(60);
   const [end, setEnd] = useState(0);
+  const finishedRef = useRef(false);
+
   useEffect(() => {
     if (!end) return;
+    finishedRef.current = false;
     const id = setInterval(() => {
       const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
       setRemaining(left);
-      if (!left) setEnd(0);
+      if (!left) {
+        setEnd(0);
+        if (!finishedRef.current) {
+          finishedRef.current = true;
+          onFinish();
+        }
+      }
     }, 200);
     return () => clearInterval(id);
-  }, [end]);
+  }, [end, onFinish]);
+
+  const radius = 84;
+  const circumference = 2 * Math.PI * radius;
+  const ratio = duration > 0 ? Math.max(0, Math.min(1, remaining / duration)) : 0;
+  const dashOffset = circumference * (1 - ratio);
+  const urgent = remaining > 0 && remaining <= 10 && end > 0;
+
   return (
-    <>
-      <output>
-        {remaining
-          ? pad(Math.floor(remaining / 60)) + ":" + pad(remaining % 60)
-          : "时间到"}
-      </output>
-      <div className="controls">
+    <div className="timer-stage">
+      <div className={`timer-ring-wrap ${urgent ? "is-urgent" : ""}`}>
+        <svg className="timer-ring-svg" viewBox="0 0 200 200" aria-hidden="true">
+          <defs>
+            <linearGradient id="timerGoldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#FFF5DF" />
+              <stop offset="50%" stopColor="#F6D28B" />
+              <stop offset="100%" stopColor="#D48430" />
+            </linearGradient>
+          </defs>
+          <circle
+            cx="100"
+            cy="100"
+            r={radius}
+            fill="none"
+            stroke="rgba(248, 213, 138, 0.12)"
+            strokeWidth="5"
+          />
+          <circle
+            cx="100"
+            cy="100"
+            r={radius}
+            fill="none"
+            stroke="url(#timerGoldGrad)"
+            strokeWidth="5.5"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={dashOffset}
+            transform="rotate(-90 100 100)"
+            className="timer-ring-progress"
+          />
+        </svg>
+        <output className="timer-output">
+          {remaining
+            ? pad(Math.floor(remaining / 60)) + ":" + pad(remaining % 60)
+            : "时间到"}
+        </output>
+      </div>
+
+      <div className="controls timer-controls">
         <button
+          type="button"
           data-start
+          className="btn-amber-gold timer-primary-btn"
           onClick={() => {
-            const seconds = remaining || 60;
+            const seconds = remaining || duration;
             setRemaining(seconds);
             setEnd(end ? 0 : Date.now() + seconds * 1000);
           }}
@@ -104,9 +163,14 @@ function Timer() {
         </button>
         {[30, 60, 180].map((n) => (
           <button
+            type="button"
             key={n}
+            className={`skip-remote-btn timer-preset-btn ${
+              duration === n ? "is-active" : ""
+            }`}
             onClick={() => {
               setEnd(0);
+              setDuration(n);
               setRemaining(n);
             }}
           >
@@ -114,8 +178,8 @@ function Timer() {
           </button>
         ))}
       </div>
-      <p>切换时长或退出计时器将重置本轮计时。</p>
-    </>
+      <p className="timer-hint">切换时长或退出计时器将重置本轮计时。</p>
+    </div>
   );
 }
 
@@ -125,12 +189,20 @@ function HomeView({
   visible,
   interactive,
   onOpenPairing,
+  onParallaxChange,
+  onPanelOpenChange,
+  onToast,
+  toast,
 }: {
   games: Game[];
   session: TvSessionState;
   visible: boolean;
   interactive: boolean;
   onOpenPairing: () => void;
+  onParallaxChange: (x: number) => void;
+  onPanelOpenChange: (open: boolean) => void;
+  onToast: (message: string) => void;
+  toast: { text: string; visible: boolean };
 }) {
   const [chosen, pick] = useState(games[0]);
   const current = games.find((g) => g.id === chosen.id) ?? games[0];
@@ -141,6 +213,9 @@ function HomeView({
   const [panel, show] = useState<Panel | null>(null);
   const [parent, setParent] = useState<Panel | null>(null);
   const [spotlight, setSpotlight] = useState({ left: "15.5%", opacity: 1 });
+  const [ripple, setRipple] = useState<{ idx: number; seq: number } | null>(
+    null,
+  );
 
   const stageRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -151,12 +226,7 @@ function HomeView({
   const matched = games.filter((g) => g.supported.includes(players));
   const limit = Math.max(2, ...games.flatMap((g) => g.supported));
   const list = panel === "matches" ? matched : games;
-  const notes = [
-    matched.length + " 款适合 " + players + " 人",
-    "30 秒 · 60 秒 · 180 秒",
-    winner ? "先手 · " + winner + " 号位" : players + " 位玩家",
-    games.length + " 款桌游",
-  ];
+  const previewChips = matched.slice(0, 2).map((g) => shortGameName(g.title));
 
   const statusText = session.signedIn
     ? session.phoneConnected
@@ -165,6 +235,10 @@ function HomeView({
     : session.phoneConnected
       ? "局域网手机已连控 · 换机扫码"
       : "遥控器直连 · 点击扫码连控";
+
+  const triggerRipple = useCallback((idx: number) => {
+    setRipple((prev) => ({ idx, seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
 
   const focusCurrentTarget = useCallback(
     (zone: FocusZone = focusZone, cardIndex: number = focusedCard) => {
@@ -184,6 +258,7 @@ function HomeView({
   const updateSpotlight = useCallback(() => {
     if (focusZone !== "cards") {
       setSpotlight({ left: "50%", opacity: 0.52 });
+      onParallaxChange(0);
       return;
     }
     const stage = stageRef.current;
@@ -194,7 +269,8 @@ function HomeView({
     if (cardRect.width <= 0 || stageRect.width <= 0) return;
     const centerX = cardRect.left + cardRect.width / 2 - stageRect.left;
     setSpotlight({ left: `${centerX.toFixed(1)}px`, opacity: 1 });
-  }, [focusZone, focusedCard]);
+    onParallaxChange((focusedCard - 1.5) * -14);
+  }, [focusZone, focusedCard, onParallaxChange]);
 
   const back = useCallback(() => {
     const next = panel === "detail" ? parent : null;
@@ -205,11 +281,17 @@ function HomeView({
     }
   }, [panel, parent, focusCurrentTarget]);
 
-  const openDetail = useCallback((g: Game, from: Panel | null) => {
-    pick(g);
-    setParent(from);
-    show("detail");
-  }, []);
+  const openDetail = useCallback(
+    (g: Game, from: Panel | null, announce = false) => {
+      pick(g);
+      setParent(from);
+      show("detail");
+      if (announce) {
+        onToast(`已将今夜主桌切换为《${g.title}》`);
+      }
+    },
+    [onToast],
+  );
 
   const report = useCallback(() => {
     tellHost("state", {
@@ -225,7 +307,11 @@ function HomeView({
     });
   }, [current.id, panel]);
 
-  // Measure real card center for spotlight on focus/visibility/resize changes
+  useEffect(() => {
+    onPanelOpenChange(!!panel);
+    return () => onPanelOpenChange(false);
+  }, [panel, onPanelOpenChange]);
+
   useLayoutEffect(() => {
     updateSpotlight();
   }, [updateSpotlight, visible]);
@@ -246,7 +332,6 @@ function HomeView({
     };
   }, [updateSpotlight]);
 
-  // Focus first card immediately on mount and refresh spotlight after entrance
   useEffect(() => {
     if (!interactive) {
       if (dialogRef.current?.open) {
@@ -264,7 +349,6 @@ function HomeView({
     return () => window.clearTimeout(id);
   }, [interactive, report, focusCurrentTarget, updateSpotlight]);
 
-  // Manage modal dialog open/close and focus
   useLayoutEffect(() => {
     if (!interactive) return;
     report();
@@ -339,11 +423,13 @@ function HomeView({
       const modal = dialogRef.current!;
       const vertical = key === "up" || key === "down";
       if (panel === "detail" && vertical) {
-        const body = modal.querySelector("p");
+        const body = modal.querySelector(".detail-summary");
         if (body) body.scrollTop += delta * body.clientHeight * 0.8;
         return;
       }
-      const buttons = Array.from(modal.querySelectorAll("button"));
+      const buttons = Array.from(modal.querySelectorAll("button")).filter(
+        (b) => !b.disabled,
+      );
       const i = buttons.indexOf(active as HTMLButtonElement);
       const step = vertical && active?.closest(".games") ? 3 : 1;
       buttons[
@@ -382,7 +468,10 @@ function HomeView({
 
   remoteOpenRef.current = (gameId: string) => {
     const game = games.find((g) => g.id === gameId);
-    if (game) openDetail(game, null);
+    if (game) {
+      triggerRipple(3);
+      openDetail(game, null, true);
+    }
   };
 
   refocusRef.current = () => {
@@ -398,7 +487,6 @@ function HomeView({
     }
   };
 
-  // Single stable listener subscription (no re-attaching on every render)
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (!interactive) return;
@@ -425,6 +513,31 @@ function HomeView({
     };
   }, [interactive, panel, focusZone]);
 
+  const modalSubLabel =
+    panel === "matches"
+      ? `COLLECTION · 今夜可玩桌游库`
+      : panel === "timer"
+        ? "ROUND TIMER · 回合讨论与行动计时"
+        : panel === "draw"
+          ? "RITUAL TOOL · 黄铜星盘抽签"
+          : panel === "all"
+            ? "CODEX · 全部桌游馆藏"
+            : panel === "detail"
+              ? "GAME DETAIL · 桌游详情与规则"
+              : "";
+
+  const handleTimerFinish = useCallback(() => {
+    onToast("本轮回合计时已结束");
+  }, [onToast]);
+
+  const handleCompassWinner = useCallback(
+    (seat: number) => {
+      draw(seat);
+      onToast(`先手已定：${seat} 号位玩家`);
+    },
+    [onToast],
+  );
+
   return (
     <div
       ref={stageRef}
@@ -432,11 +545,16 @@ function HomeView({
       className={`tv-stage-view home-stage ${visible ? "is-visible" : "is-hidden"}`}
       aria-hidden={!visible}
     >
+      {/* 三层戏剧级暖金体积聚光灯 */}
       <div
         className="light spotlight-beam"
         style={{ left: spotlight.left, opacity: spotlight.opacity }}
         aria-hidden="true"
-      />
+      >
+        <div className="spotlight-ceiling" />
+        <div className="spotlight-cone" />
+        <div className="spotlight-core" />
+      </div>
 
       <header className="home-header">
         <div className="home-brand">
@@ -498,6 +616,7 @@ function HomeView({
         <section className="rail" ref={railRef} aria-label="桌面工具">
           {tools.map(([tag, en, title, desc], i) => {
             const isSelected = focusZone === "cards" && i === focusedCard;
+            const isRippling = ripple?.idx === i;
             return (
               <button
                 key={en}
@@ -516,20 +635,72 @@ function HomeView({
                   setFocusZone("cards");
                   setFocusedCard(i);
                   e.currentTarget.focus({ preventScroll: true });
+                  triggerRipple(i);
                   show(panels[i]);
                 }}
               >
-                <span className="top">
+                {/* 卡片四层光学质感：顶部受光 + 底部余温 + 拉丝流光 + 确认涟漪 */}
+                <div className="top-volumetric-sheen" aria-hidden="true" />
+                <div className="bottom-hearth-wash" aria-hidden="true" />
+                <div className="metallic-sweep" aria-hidden="true" />
+                <div
+                  key={isRippling ? `r-${ripple.seq}` : `r-idle-${i}`}
+                  className={`remote-ripple ${isRippling ? "burst" : ""}`}
+                  aria-hidden="true"
+                />
+
+                <span className="top card-layer">
                   <em className="serif-num">{pad(i + 1)}</em>
-                  <small>{tag}</small>
+                  <small className={i === 1 ? "badge-with-dot" : undefined}>
+                    {i === 1 && <span className="badge-dot live-dot" />}
+                    {tag}
+                  </small>
                 </span>
-                {icons[i]}
-                <span className="en">{en}</span>
-                <strong>{title}</strong>
-                <span className="card-desc">{desc}</span>
-                <span className="note">
-                  <span>{notes[i]}</span> <b>→</b>
-                </span>
+
+                <div className="art-slot card-layer">{icons[i]}</div>
+
+                <div className="card-bottom card-layer">
+                  <span className="en">{en}</span>
+                  <strong>{title}</strong>
+                  <span className="card-desc">{desc}</span>
+                  <span className="note">
+                    <span className="note-inner">
+                      {i === 0 ? (
+                        <>
+                          <span className="note-chips">
+                            {previewChips.map((chip) => (
+                              <span key={chip} className="note-chip">
+                                {chip}
+                              </span>
+                            ))}
+                          </span>
+                          <span className="note-meta">
+                            {matched.length} 款适配 {players}人
+                          </span>
+                        </>
+                      ) : i === 1 ? (
+                        <>
+                          <span className="note-meta">30秒 · 60秒 · 180秒</span>
+                          <span className="note-cta">计时 →</span>
+                        </>
+                      ) : i === 2 ? (
+                        <>
+                          <span className="note-meta">
+                            {winner ? `先手 · ${winner} 号位` : `已就座 ${players} 席`}
+                          </span>
+                          <span className="note-cta">抽选 →</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="note-meta">
+                            馆藏 {games.length} 款桌游
+                          </span>
+                          <span className="note-cta">查阅 →</span>
+                        </>
+                      )}
+                    </span>
+                  </span>
+                </div>
               </button>
             );
           })}
@@ -550,7 +721,10 @@ function HomeView({
         >
           <img src={current.art} alt="" />
           <span className="dock-copy">
-            <b>{current.title}</b>
+            <span className="dock-title-row">
+              <span className="ember-core" aria-hidden="true" />
+              <b>{current.title}</b>
+            </span>
             <span className="dock-meta">
               {current.players}　·　{current.time}
               {current.age ? "　·　" + current.age + " 岁以上" : ""}
@@ -589,43 +763,59 @@ function HomeView({
           if (e.target === dialogRef.current) back();
         }}
       >
-        <div className="top">
-          <h2 id="title">
-            {panel === "detail"
-              ? current.title
-              : tools[panels.indexOf(panel!)]?.[2]}
-          </h2>
-          {hosted && panel === "detail" && (
+        <div className="top dialog-header">
+          <div className="dialog-heading">
+            <p className="eyebrow dialog-sub">{modalSubLabel}</p>
+            <h2 id="title">
+              {panel === "detail"
+                ? current.title
+                : tools[panels.indexOf(panel!)]?.[2]}
+            </h2>
+          </div>
+          <div className="dialog-header-actions">
+            {hosted && panel === "detail" && (
+              <button
+                type="button"
+                data-start
+                className="btn-amber-gold dialog-primary-cta"
+                onClick={() => tellHost("read", { id: current.id })}
+              >
+                阅读规则书
+              </button>
+            )}
             <button
               type="button"
-              data-start
-              onClick={() => tellHost("read", { id: current.id })}
+              className="skip-remote-btn dialog-close-btn"
+              onClick={back}
             >
-              阅读规则书
+              <span>返回</span>
+              <kbd>ESC</kbd>
             </button>
-          )}
-          <button type="button" onClick={back}>
-            返回
-          </button>
+          </div>
         </div>
+
         {(panel === "matches" || panel === "draw") && (
-          <div className="controls">
+          <div className="controls player-stepper">
             <button
               type="button"
+              className="skip-remote-btn stepper-btn"
               aria-label="减少人数"
               onClick={() => {
-                setPlayers(Math.max(2, players - 1));
+                const next = Math.max(2, players - 1);
+                setPlayers(next);
                 draw(0);
               }}
             >
               −
             </button>
-            <span>{players} 人</span>
+            <span className="stepper-value">{players} 人</span>
             <button
               type="button"
+              className="skip-remote-btn stepper-btn"
               aria-label="增加人数"
               onClick={() => {
-                setPlayers(Math.min(limit, players + 1));
+                const next = Math.min(limit, players + 1);
+                setPlayers(next);
                 draw(0);
               }}
             >
@@ -633,49 +823,87 @@ function HomeView({
             </button>
           </div>
         )}
-        {panel === "timer" && <Timer />}
+
+        {panel === "timer" && <Timer onFinish={handleTimerFinish} />}
+
         {panel === "draw" && (
-          <>
-            <output>{winner ? winner + " 号位先手" : "按座位顺序编号"}</output>
-            <button
-              type="button"
-              data-start
-              onClick={() => draw(1 + Math.floor(Math.random() * players))}
-            >
-              {winner ? "再抽一次" : "抽取先手"}
-            </button>
-          </>
+          <FirstPlayerCompass
+            players={players}
+            winner={winner}
+            onWinner={handleCompassWinner}
+          />
         )}
+
         {(panel === "matches" || panel === "all") && (
           <div className="games">
-            {list.map((g) => (
-              <button
-                type="button"
-                key={g.id}
-                data-current={g === current ? true : undefined}
-                onClick={() => openDetail(g, panel)}
-              >
-                <img src={g.art} alt="" />
-                <b>{g.title}</b>
-                {g.players} · {g.time}
-              </button>
-            ))}
-            {!list.length && <p>暂无适合该人数的桌游</p>}
+            {list.map((g) => {
+              const isCurrent = g.id === current.id;
+              const fits = g.supported.includes(players);
+              return (
+                <button
+                  type="button"
+                  key={g.id}
+                  data-current={isCurrent ? true : undefined}
+                  className={`game-tile ${isCurrent ? "is-current" : ""} ${
+                    !fits && panel === "all" ? "is-dimmed" : ""
+                  }`}
+                  onClick={() => openDetail(g, panel, !isCurrent)}
+                >
+                  <div className="game-tile-media">
+                    <img src={g.art} alt="" />
+                    <span
+                      className={`game-tile-pill ${fits ? "is-fit" : ""}`}
+                    >
+                      {fits ? `适配 ${players} 人` : g.players}
+                    </span>
+                  </div>
+                  <b>{g.title}</b>
+                  <span className="game-tile-meta">
+                    <span>
+                      {g.players} · {g.time}
+                    </span>
+                    <span className="game-tile-status">
+                      {isCurrent ? "当前主桌 ✓" : "查看 →"}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+            {!list.length && (
+              <p className="games-empty">暂无适合 {players} 人的桌游</p>
+            )}
           </div>
         )}
+
         {panel === "detail" && (
           <div className="detail">
-            <img src={current.art} alt="" />
-            <div>
-              <b>{current.category}</b>
-              <h3>
-                {current.players}　·　{current.time}
-                {current.age ? "　·　" + current.age + " 岁以上" : ""}
-              </h3>
-              <p>{current.summary || current.intro}</p>
+            <div className="detail-media">
+              <img src={current.art} alt="" />
+            </div>
+            <div className="detail-info">
+              <span className="detail-category">{current.category}</span>
+              <div className="detail-meta-row">
+                <span className="detail-chip">{current.players}</span>
+                <span className="detail-chip">{current.time}</span>
+                {current.age ? (
+                  <span className="detail-chip">{current.age} 岁以上</span>
+                ) : null}
+              </div>
+              <p className="detail-summary">
+                {current.summary || current.intro}
+              </p>
             </div>
           </div>
         )}
+
+        <div
+          role="status"
+          aria-live="polite"
+          className={`sync-toast ${toast.visible ? "is-visible" : ""}`}
+        >
+          <span className="sync-toast-dot" aria-hidden="true" />
+          <span>{toast.text}</span>
+        </div>
       </dialog>
     </div>
   );
@@ -692,14 +920,35 @@ function App() {
       ? "pairing"
       : "home",
   );
-  const [stagePhase, setStagePhase] = useState<"visible" | "exiting" | "entering">(
-    "visible",
-  );
+  const [stagePhase, setStagePhase] = useState<
+    "visible" | "exiting" | "entering"
+  >("visible");
   const [openedFromHome, setOpenedFromHome] = useState(false);
+  const [parallaxX, setParallaxX] = useState(0);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [toast, setToast] = useState<{ text: string; visible: boolean }>({
+    text: "",
+    visible: false,
+  });
+
   const initializedView = useRef(false);
   const viewRef = useRef<ViewMode>(view);
   const transitionTimer = useRef<number | null>(null);
+  const toastTimer = useRef<number | null>(null);
+  const lastConnected = useRef(false);
   viewRef.current = view;
+
+  const showToast = useCallback((message: string) => {
+    if (!message) return;
+    if (toastTimer.current !== null) {
+      window.clearTimeout(toastTimer.current);
+    }
+    setToast({ text: message, visible: true });
+    toastTimer.current = window.setTimeout(() => {
+      toastTimer.current = null;
+      setToast((prev) => ({ ...prev, visible: false }));
+    }, 2600);
+  }, []);
 
   const transitionTo = useCallback((next: ViewMode) => {
     if (transitionTimer.current !== null) {
@@ -710,6 +959,7 @@ function App() {
       setStagePhase("visible");
       return;
     }
+    if (next === "pairing") setParallaxX(0);
     const reduced =
       typeof matchMedia === "function" &&
       matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -734,15 +984,31 @@ function App() {
       if (transitionTimer.current !== null) {
         window.clearTimeout(transitionTimer.current);
       }
+      if (toastTimer.current !== null) {
+        window.clearTimeout(toastTimer.current);
+      }
     },
     [],
   );
 
-  const enterHome = useCallback(() => {
-    setOpenedFromHome(false);
-    tellHost("pairing.close");
-    transitionTo("home");
-  }, [transitionTo]);
+  const enterHome = useCallback(
+    (paired = false) => {
+      const wasInitial = !openedFromHome;
+      setOpenedFromHome(false);
+      tellHost("pairing.close");
+      transitionTo("home");
+      if (paired) {
+        showToast(
+          session.displayName
+            ? `${session.displayName} 已连控 · 欢迎回到客厅主牌台`
+            : "手机已连控 · 欢迎回到客厅主牌台",
+        );
+      } else if (wasInitial) {
+        showToast("已跳过扫码 · 当前为遥控器直连模式");
+      }
+    },
+    [openedFromHome, session.displayName, showToast, transitionTo],
+  );
 
   const openPairing = useCallback(() => {
     setOpenedFromHome(true);
@@ -756,6 +1022,19 @@ function App() {
         const message = (event as CustomEvent).detail;
         if (message?.method === "tv.session" && message.params) {
           const next = message.params as TvSessionState;
+          if (
+            next.phoneConnected &&
+            !lastConnected.current &&
+            initializedView.current &&
+            viewRef.current === "home"
+          ) {
+            showToast(
+              next.displayName
+                ? `${next.displayName} 的手机已连控大屏`
+                : "手机已连控大屏",
+            );
+          }
+          lastConnected.current = next.phoneConnected;
           setSession(next);
           setSessionReady(true);
           if (!initializedView.current) {
@@ -807,14 +1086,14 @@ function App() {
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [attempt, transitionTo]);
+  }, [attempt, showToast, transitionTo]);
 
   // Keyboard & remote navigation while on PairingView
   const pairingNavRef = useRef<(key: string) => void>(() => {});
   pairingNavRef.current = (key: string) => {
     if (view !== "pairing") return;
     if (key === "back" || key === "home") {
-      enterHome();
+      enterHome(false);
       return;
     }
     const container = document.getElementById("pairingView");
@@ -840,10 +1119,7 @@ function App() {
           : 0;
     if (!delta) return;
     const idx = active ? buttons.indexOf(active) : -1;
-    const nextIdx =
-      idx < 0
-        ? 0
-        : (idx + delta + buttons.length) % buttons.length;
+    const nextIdx = idx < 0 ? 0 : (idx + delta + buttons.length) % buttons.length;
     buttons[nextIdx]?.focus({ preventScroll: true });
   };
 
@@ -881,15 +1157,18 @@ function App() {
 
   return (
     <main className="tv-root">
+      {/* 暗室投影三层环境：暮光琥珀暖黑画布 + 电影胶片颗粒 + 香槟金微尘粒子场 */}
       <div className="twilight-atmosphere" aria-hidden="true" />
+      <div className="cinema-grain" aria-hidden="true" />
+      <EmberCanvas parallaxX={parallaxX} paused={panelOpen} />
 
       {sessionReady && view === "pairing" && (
         <PairingView
           session={session}
           openedFromHome={openedFromHome}
           visible={stageVisible}
-          onSkip={enterHome}
-          onPairedComplete={enterHome}
+          onSkip={() => enterHome(false)}
+          onPairedComplete={() => enterHome(true)}
         />
       )}
 
@@ -900,6 +1179,10 @@ function App() {
           visible={stageVisible}
           interactive={stageInteractive}
           onOpenPairing={openPairing}
+          onParallaxChange={setParallaxX}
+          onPanelOpenChange={setPanelOpen}
+          onToast={showToast}
+          toast={toast}
         />
       )}
 
@@ -927,6 +1210,19 @@ function App() {
               </button>
             )}
           </div>
+        </div>
+      )}
+
+      {/* 顶部悬浮暗琉璃轻反馈光带（弹层关闭时显示于主舞台顶层） */}
+      {!panelOpen && (
+        <div
+          id="syncToast"
+          role="status"
+          aria-live="polite"
+          className={`sync-toast ${toast.visible ? "is-visible" : ""}`}
+        >
+          <span className="sync-toast-dot" aria-hidden="true" />
+          <span>{toast.text}</span>
         </div>
       )}
     </main>

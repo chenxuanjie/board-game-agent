@@ -1,4 +1,5 @@
 export const icons = [
+  /* 01 · 可玩桌游（叠放精工卡牌） */
   <svg
     className="art-svg"
     aria-hidden="true"
@@ -26,132 +27,138 @@ export const icons = [
       strokeWidth="1.2"
       opacity="0.72"
     />
-    <rect
-      x="52"
-      y="36"
-      width="62"
-      height="84"
-      rx="10"
-      fill="rgba(16, 12, 9, 0.56)"
-      className="art-strokeMain"
-      strokeWidth="1.5"
-    />
-    <rect
-      x="60"
-      y="44"
-      width="46"
-      height="68"
-      rx="6"
-      stroke="rgba(248, 213, 138, 0.25)"
-      strokeWidth="1"
-    />
-    <polygon
-      points="83,66 93,78 83,90 73,78"
-      className="art-strokeAccent"
-      strokeWidth="1.45"
-    />
-    <circle cx="83" cy="78" r="2.6" fill="#F6D28B" />
-    <line
-      x1="70"
-      y1="102"
-      x2="96"
-      y2="102"
-      className="art-strokeAccent"
-      strokeWidth="1.15"
-      opacity="0.72"
-    />
+    <g className="card-relic-front">
+      <rect
+        x="52"
+        y="36"
+        width="62"
+        height="84"
+        rx="10"
+        fill="rgba(16, 12, 9, 0.56)"
+        className="art-strokeMain"
+        strokeWidth="1.5"
+      />
+      <rect
+        x="60"
+        y="44"
+        width="46"
+        height="68"
+        rx="6"
+        stroke="rgba(248, 213, 138, 0.25)"
+        strokeWidth="1"
+      />
+      <polygon
+        points="83,66 93,78 83,90 73,78"
+        className="art-strokeAccent"
+        strokeWidth="1.45"
+      />
+      <circle cx="83" cy="78" r="2.6" fill="#F6D28B" />
+      <line
+        x1="70"
+        y1="102"
+        x2="96"
+        y2="102"
+        className="art-strokeAccent"
+        strokeWidth="1.15"
+        opacity="0.72"
+      />
+    </g>
   </svg>,
+
+  /* 02 · 回合计时（精工星盘怀表计时器） */
   <svg
     className="art-svg"
     aria-hidden="true"
     viewBox="0 0 160 160"
     fill="none"
     strokeLinecap="round"
+    strokeLinejoin="round"
   >
     <g className="orbit-ring">
       <circle
         cx="80"
-        cy="80"
+        cy="82"
         r="56"
         stroke="rgba(246, 210, 139, 0.22)"
         strokeWidth="1"
         strokeDasharray="2 7"
       />
-      <circle cx="80" cy="24" r="2.4" fill="#F6D28B" />
+      <circle cx="80" cy="26" r="2.4" fill="#F6D28B" />
+    </g>
+    {/* 怀表顶部表冠 */}
+    <path
+      d="M72 34 L88 34 M80 34 L80 41"
+      className="art-strokeAccent"
+      strokeWidth="1.5"
+    />
+    <path
+      d="M107 49 L114 43"
+      className="art-strokeAccent"
+      strokeWidth="1.35"
+      opacity="0.75"
+    />
+    {/* 主表盘外圈与内环 */}
+    <circle
+      cx="80"
+      cy="82"
+      r="41"
+      fill="rgba(16, 12, 9, 0.54)"
+      className="art-strokeMain"
+      strokeWidth="1.45"
+    />
+    <circle
+      cx="80"
+      cy="82"
+      r="33"
+      stroke="rgba(248, 213, 138, 0.18)"
+      strokeWidth="1"
+      strokeDasharray="1.5 5"
+    />
+    {/* 四方位主刻度 */}
+    <line x1="80" y1="45" x2="80" y2="51" className="art-strokeAccent" strokeWidth="1.6" />
+    <line x1="117" y1="82" x2="111" y2="82" className="art-strokeAccent" strokeWidth="1.6" />
+    <line x1="80" y1="119" x2="80" y2="113" className="art-strokeAccent" strokeWidth="1.6" />
+    <line x1="43" y1="82" x2="49" y2="82" className="art-strokeAccent" strokeWidth="1.6" />
+    {/* 辅助小时刻度 */}
+    <line x1="98.5" y1="50" x2="96" y2="54.2" className="art-strokeMain" strokeWidth="1.1" opacity="0.6" />
+    <line x1="112" y1="63.5" x2="107.8" y2="66" className="art-strokeMain" strokeWidth="1.1" opacity="0.6" />
+    <line x1="112" y1="100.5" x2="107.8" y2="98" className="art-strokeMain" strokeWidth="1.1" opacity="0.6" />
+    <line x1="98.5" y1="114" x2="96" y2="109.8" className="art-strokeMain" strokeWidth="1.1" opacity="0.6" />
+    <line x1="61.5" y1="114" x2="64" y2="109.8" className="art-strokeMain" strokeWidth="1.1" opacity="0.6" />
+    <line x1="48" y1="100.5" x2="52.2" y2="98" className="art-strokeMain" strokeWidth="1.1" opacity="0.6" />
+    <line x1="48" y1="63.5" x2="52.2" y2="66" className="art-strokeMain" strokeWidth="1.1" opacity="0.6" />
+    <line x1="61.5" y1="50" x2="64" y2="54.2" className="art-strokeMain" strokeWidth="1.1" opacity="0.6" />
+    {/* 静止短分针 + 聚焦时缓扫秒针 */}
+    <line
+      x1="80"
+      y1="82"
+      x2="66"
+      y2="72"
+      className="art-strokeMain"
+      strokeWidth="1.7"
+    />
+    <g className="timer-hand">
+      <line
+        x1="80"
+        y1="89"
+        x2="80"
+        y2="54"
+        stroke="#FFF4DF"
+        strokeWidth="1.75"
+      />
+      <circle cx="80" cy="54" r="2" fill="#F6D28B" />
     </g>
     <circle
       cx="80"
-      cy="80"
-      r="42"
-      fill="rgba(16, 12, 9, 0.50)"
-      className="art-strokeMain"
-      strokeWidth="1.3"
-    />
-    <line
-      className="voice-bar art-strokeAccent"
-      style={{ animationDelay: "0.00s" }}
-      x1="58"
-      y1="73"
-      x2="58"
-      y2="87"
-      strokeWidth="2.2"
-    />
-    <line
-      className="voice-bar art-strokeMain"
-      style={{ animationDelay: "0.14s" }}
-      x1="65"
-      y1="64"
-      x2="65"
-      y2="96"
-      strokeWidth="2.2"
-    />
-    <line
-      className="voice-bar art-strokeAccent"
-      style={{ animationDelay: "0.28s" }}
-      x1="72.5"
-      y1="56"
-      x2="72.5"
-      y2="104"
-      strokeWidth="2.4"
-    />
-    <line
-      className="voice-bar"
-      style={{ animationDelay: "0.42s" }}
-      x1="80"
-      y1="50"
-      x2="80"
-      y2="110"
-      stroke="#FFF6E5"
-      strokeWidth="2.6"
-    />
-    <line
-      className="voice-bar art-strokeAccent"
-      style={{ animationDelay: "0.56s" }}
-      x1="87.5"
-      y1="58"
-      x2="87.5"
-      y2="102"
-      strokeWidth="2.4"
-    />
-    <line
-      className="voice-bar art-strokeMain"
-      style={{ animationDelay: "0.70s" }}
-      x1="95"
-      y1="66"
-      x2="95"
-      y2="94"
-      strokeWidth="2.2"
-    />
-    <line
-      className="voice-bar art-strokeAccent"
-      style={{ animationDelay: "0.84s" }}
-      x1="102"
-      y1="74"
-      x2="102"
-      y2="86"
-      strokeWidth="2.2"
+      cy="82"
+      r="3.8"
+      fill="#140F0B"
+      stroke="#FCE8C4"
+      strokeWidth="1.6"
     />
   </svg>,
+
+  /* 03 · 先手决定器（黄铜星盘罗盘） */
   <svg
     className="art-svg"
     aria-hidden="true"
@@ -204,6 +211,8 @@ export const icons = [
       />
     </g>
   </svg>,
+
+  /* 04 · 桌游资料库（展开典籍与书签） */
   <svg
     className="art-svg"
     aria-hidden="true"
@@ -261,7 +270,7 @@ export const icons = [
     <path
       d="M97 48 L97 79 L104 73.5 L111 79 L111 47.5 Z"
       fill="rgba(246, 210, 139, 0.18)"
-      className="art-strokeAccent"
+      className="art-strokeAccent codex-bookmark"
       strokeWidth="1.45"
     />
     <polygon

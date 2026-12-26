@@ -8,6 +8,7 @@ import 'package:board_game_agent/features/identity/services/tv_pairing_client.da
 import 'package:board_game_agent/features/television/tv_controller.dart';
 import 'package:board_game_agent/ui/tv/tv_host.dart';
 import 'package:board_game_agent/ui/tv/tv_pairing_coordinator.dart';
+import 'package:board_game_agent/ui/tv/tv_reader.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -223,6 +224,30 @@ void main() {
       await tester.pump();
       await tester.pumpWidget(const SizedBox());
       expect(account.cancels, 0);
+    },
+  );
+
+  testWidgets(
+    'TvReader enforces Twilight Amber darkroom theme over light app',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: ThemeData.light(),
+            home: TvReader(
+              game: GameInfo.empty(),
+              scope: null,
+              onBack: () {},
+              onPage: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      expect(scaffold.backgroundColor, tvDarkroomPalette.pageBackground);
+      final theme = Theme.of(tester.element(find.byType(Scaffold)));
+      expect(theme.brightness, Brightness.dark);
     },
   );
 }
