@@ -17,8 +17,11 @@
     if (!active) return;
     active.frame.style.visibility = visible ? "hidden" : "visible";
     if (!visible) {
-      active.frame.contentWindow.focus();
-      active.frame.contentDocument.querySelector(".card")?.focus();
+      active.frame.contentWindow?.focus();
+      active.frame.contentWindow?.postMessage(
+        JSON.stringify({ method: "tv.focus", params: {} }),
+        location.origin,
+      );
     }
   };
   window.addEventListener("message", (event) => {

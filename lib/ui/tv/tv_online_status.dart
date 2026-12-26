@@ -16,6 +16,7 @@ class TvOnlineStatus extends StatefulWidget {
     this.deviceId,
     this.kind,
     this.lan,
+    this.onStatusChanged,
   });
 
   final TvController account;
@@ -23,6 +24,7 @@ class TvOnlineStatus extends StatefulWidget {
   final String? deviceId;
   final TvDeviceKind? kind;
   final TvLanPeer? lan;
+  final void Function(bool connected, String onlineLabel)? onStatusChanged;
 
   @override
   State<TvOnlineStatus> createState() => _TvOnlineStatusState();
@@ -51,6 +53,10 @@ class _TvOnlineStatusState extends State<TvOnlineStatus>
     _scope = _account.currentAccountScope;
     WidgetsBinding.instance.addObserver(this);
     _setVisibility(WidgetsBinding.instance.lifecycleState);
+    final label = NearbyTv.label(_id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onStatusChanged?.call(false, label);
+    });
   }
 
   @override
@@ -155,8 +161,9 @@ class _TvOnlineStatusState extends State<TvOnlineStatus>
         _connected = connected;
         _remoteId = remoteId;
       });
+      widget.onStatusChanged?.call(connected == true, NearbyTv.label(_id));
     }
-    if (!showNotice) return;
+    if (!showNotice || widget.onStatusChanged != null) return;
     final copy = _account.copy;
     final name = _account.displayName;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(

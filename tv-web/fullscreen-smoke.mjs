@@ -46,7 +46,8 @@ try {
   await page.goto(process.env.WEB_PREVIEW_URL || "http://127.0.0.1:8083/");
   const app = await page.waitForSelector("flutter-view");
   const tv = page.locator('iframe[title="桌游助手电视模式"]');
-  const cards = tv.contentFrame().locator(".card");
+  const frame = tv.contentFrame();
+  const cards = frame.locator(".card");
   await page.waitForTimeout(2200);
   assert.equal(await tv.count(), 0);
   // Open the Flutter search page on the 1280px home layout.
@@ -56,22 +57,22 @@ try {
   const input = page.locator("input:focus");
   const original = page.url();
   async function skipLogin(expected) {
-    await tv.waitFor({ state: "attached" });
-    await page.waitForTimeout(950);
+    await tv.waitFor({ state: "visible" });
+    await frame.locator("#pairingView .qr-matrix-svg").waitFor();
     assert.equal(starts, expected);
-    assert.equal(await tv.isVisible(), false);
     if (expected === 1 && process.env.TV_LOGIN_SCREENSHOT)
       await page.screenshot({ path: process.env.TV_LOGIN_SCREENSHOT });
     await page.keyboard.press("Enter");
     await cards.first().waitFor();
+    await page.waitForTimeout(300);
     assert.equal(cancels, expected);
   }
   await setMode("fullscreen");
   await skipLogin(1);
   await page.keyboard.press("ArrowRight");
-  await cards.nth(1).and(tv.contentFrame().locator(".selected")).waitFor();
+  await cards.nth(1).and(frame.locator(".selected")).waitFor();
   await page.keyboard.press("Enter");
-  await tv.contentFrame().locator("dialog[open]").waitFor();
+  await frame.locator("dialog[open]").waitFor();
   await setMode("normal");
   await tv.waitFor({ state: "detached" });
   assert.equal(page.url(), original);
@@ -112,13 +113,12 @@ try {
   await page.evaluate(() => document.exitFullscreen());
   await page.evaluate(() => document.documentElement.requestFullscreen());
   await skipLogin(3);
-  await tv.contentFrame().getByText("连接手机", { exact: true }).click();
-  await tv.waitFor({ state: "hidden" });
-  await page.waitForTimeout(700);
-  await page.keyboard.press("Enter");
+  await frame.locator("#reopenPairingBtn").click();
+  await frame.locator("#pairingView .qr-matrix-svg").waitFor();
+  await page.keyboard.press("Escape");
   await cards.first().waitFor();
-  await tv.contentFrame().locator(".dock").click();
-  await tv.contentFrame().getByText("阅读规则书", { exact: true }).click();
+  await frame.locator(".dock").click();
+  await frame.getByText("阅读规则书", { exact: true }).click();
   await tv.waitFor({ state: "hidden" });
   await page.waitForTimeout(1200);
   await page.keyboard.press("Escape");

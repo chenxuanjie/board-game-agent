@@ -431,7 +431,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
                   );
                 }
 
-                if (widget.androidTv) return const TvEntry(child: TvHost());
+                if (widget.androidTv) return const TvHost();
                 _scheduleStartupUpdateCheck(context);
                 if (_showAccountLoginAtRoot) {
                   return AccountScreen(onBack: _returnFromAccountLogin);

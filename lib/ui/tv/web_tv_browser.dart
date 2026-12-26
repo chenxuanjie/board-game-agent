@@ -89,13 +89,10 @@ class _WebTvLayerState extends State<WebTvLayer> {
                     snapshot.hasError) {
                   return const SizedBox.shrink();
                 }
-                return TvEntry(
+                return TvHost(
+                  key: host,
+                  sendWeb: (message) => _send(message.toJS),
                   overlayWeb: (visible) => _showOverlay(context, visible),
-                  child: TvHost(
-                    key: host,
-                    sendWeb: (message) => _send(message.toJS),
-                    overlayWeb: (visible) => _showOverlay(context, visible),
-                  ),
                 );
               },
             ),

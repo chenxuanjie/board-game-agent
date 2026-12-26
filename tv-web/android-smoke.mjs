@@ -9,7 +9,7 @@ const entry = resolve(
 );
 const browser = await chromium.launch({ channel: "chrome" });
 try {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   page.setDefaultTimeout(6000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -33,6 +33,40 @@ try {
       { method, params },
     );
   const key = (key) => send("tv.key", { key });
+
+  // Guest launches directly into unified pairing view with QR matrix
+  const demoMatrix = "10".repeat(312) + "1";
+  await send("tv.session", {
+    platform: "android",
+    initialView: "pairing",
+    signedIn: false,
+    displayName: "",
+    phoneConnected: false,
+    onlineLabel: null,
+    mode: "account",
+    lanSupported: true,
+    accountPairing: {
+      active: true,
+      loading: false,
+      connecting: false,
+      approved: false,
+      displayCode: "ABCD-2345",
+      discoveryLabel: "5555",
+      qrSize: 25,
+      qrMatrix: demoMatrix,
+      notice: null,
+    },
+    lanPairing: {
+      active: false,
+      available: false,
+      address: null,
+      code: null,
+      qrSize: null,
+      qrMatrix: null,
+      pairedEvents: 0,
+      notice: null,
+    },
+  });
   const fixture = {
     id: "demo",
     title: "示例牌桌",
@@ -46,12 +80,29 @@ try {
   await send("tv.catalog", {
     games: [fixture, { ...fixture, id: "demo2", title: "另一款游戏" }],
   });
+  await page.locator("#pairingView .qr-matrix-svg").waitFor();
+
+  // Pressing select skips pairing seamlessly into Home
+  await key("select");
   await page.locator(".card").first().waitFor();
+  assert.ok(
+    await page.evaluate(() =>
+      window.actions.some((m) => m.type === "pairing.close"),
+    ),
+  );
+
+  // Moving up to status pill and selecting re-opens pairing view
   await key("up");
   await key("select");
+  await page.locator("#pairingView").waitFor();
   assert.ok(
-    await page.evaluate(() => window.actions.some((m) => m.type === "pair")),
+    await page.evaluate(() =>
+      window.actions.some((m) => m.type === "pairing.open"),
+    ),
   );
+  await key("back");
+  await page.locator(".card").first().waitFor();
+
   await send("tv.open", { gameId: "demo2", target: "detail" });
   await page.locator("dialog[open]").waitFor();
   assert.equal(await page.locator("dialog h2").innerText(), "另一款游戏");
@@ -74,7 +125,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    "Bundled TV UI loaded offline. Catalog, pairing, keys, cast and reader bridge passed.",
+    "Bundled TV UI loaded offline. Unified pairing, catalog, keys, cast and reader bridge passed.",
   );
 } finally {
   await browser.close();

@@ -8,6 +8,11 @@ const games = resolve(
   import.meta.dirname,
   "../../apps/board_game_library/games",
 );
+const notoFont = resolve(
+  import.meta.dirname,
+  "../assets/fonts/NotoSansSC-Variable.ttf",
+);
+
 async function preview() {
   const rows = [];
   for (const id of (await readdir(games)).sort()) {
@@ -35,49 +40,79 @@ async function preview() {
   return rows;
 }
 
-export default defineConfig({
-  base: "/tv/",
-  build: { target: "chrome96", modulePreload: false },
-  plugins: [
-    {
-      name: "android-asset-scripts",
-      apply: (_, env) => env.mode === "android",
-      // Classic scripts avoid module CORS restrictions on android_asset URLs.
-      transformIndexHtml(html) {
-        return html
-          .replace('type="module"', "defer")
-          .replaceAll(" crossorigin", "");
+function fontFaceStyle(url: string) {
+  return `<style>@font-face{font-family:"Noto Sans SC";src:url("${url}") format("truetype");font-weight:100 900;font-style:normal;font-display:swap;}</style>`;
+}
+
+export default defineConfig(({ command, mode }) => {
+  const fontUrl =
+    command === "serve"
+      ? "./fonts/NotoSansSC-Variable.ttf"
+      : mode === "android"
+        ? "../flutter_assets/assets/fonts/NotoSansSC-Variable.ttf"
+        : "../assets/assets/fonts/NotoSansSC-Variable.ttf";
+
+  return {
+    base: "/tv/",
+    build: { target: "chrome96", modulePreload: false },
+    plugins: [
+      {
+        name: "bundled-noto-font",
+        transformIndexHtml(html) {
+          return html.replace("</head>", `  ${fontFaceStyle(fontUrl)}\n  </head>`);
+        },
       },
-    },
-    {
-      name: "local-tv-snapshot",
-      apply: (_, env) =>
-        env.command === "build" && env.mode === "local-preview",
-      async generateBundle() {
-        const rows = await preview();
-        if (!rows.length) this.error("No games available for TV preview");
-        this.emitFile({
-          type: "asset",
-          fileName: "preview.json",
-          source: JSON.stringify(rows),
-        });
+      {
+        name: "android-asset-scripts",
+        apply: (_, env) => env.mode === "android",
+        // Classic scripts avoid module CORS restrictions on android_asset URLs.
+        transformIndexHtml(html) {
+          return html
+            .replace('type="module"', "defer")
+            .replaceAll(" crossorigin", "");
+        },
       },
-    },
-    {
-      name: "local-tv-preview",
-      apply: "serve",
-      configureServer(server) {
-        server.middlewares.use("/tv/preview.json", async (_req, res) => {
-          try {
-            const data = await preview();
-            res.setHeader("Content-Type", "application/json");
-            res.end(JSON.stringify(data));
-          } catch (error) {
-            console.error(error);
-            res.writeHead(503).end();
-          }
-        });
+      {
+        name: "local-tv-snapshot",
+        apply: (_, env) =>
+          env.command === "build" && env.mode === "local-preview",
+        async generateBundle() {
+          const rows = await preview();
+          if (!rows.length) this.error("No games available for TV preview");
+          this.emitFile({
+            type: "asset",
+            fileName: "preview.json",
+            source: JSON.stringify(rows),
+          });
+        },
       },
-    },
-  ],
+      {
+        name: "local-tv-preview",
+        apply: "serve",
+        configureServer(server) {
+          server.middlewares.use("/tv/fonts/NotoSansSC-Variable.ttf", async (_req, res) => {
+            try {
+              const data = await readFile(notoFont);
+              res.setHeader("Content-Type", "font/ttf");
+              res.setHeader("Cache-Control", "public, max-age=3600");
+              res.end(data);
+            } catch (error) {
+              console.error(error);
+              res.writeHead(404).end();
+            }
+          });
+          server.middlewares.use("/tv/preview.json", async (_req, res) => {
+            try {
+              const data = await preview();
+              res.setHeader("Content-Type", "application/json");
+              res.end(JSON.stringify(data));
+            } catch (error) {
+              console.error(error);
+              res.writeHead(503).end();
+            }
+          });
+        },
+      },
+    ],
+  };
 });

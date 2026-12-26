@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
+
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   const page = await browser.newPage({
@@ -8,11 +9,13 @@ try {
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error));
-  await page.goto(process.env.TV_PREVIEW_URL || "http://127.0.0.1:5178/tv/");
-  await page.locator("h1").waitFor();
+  const baseUrl = process.env.TV_PREVIEW_URL || "http://127.0.0.1:5178/tv/";
+  await page.goto(baseUrl);
+  await page.locator(".home-stage h1").waitFor();
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(550);
   await page.screenshot({ path: "../tmp/tv-amber.png" });
+
   const press = (key) => page.keyboard.press(key);
   const cards = page.locator(".card");
   const modal = page.locator("dialog");
@@ -21,6 +24,7 @@ try {
       await cards.nth(i).evaluate((e) => e === document.activeElement),
       true,
     );
+
   await selected(0);
   await press("Enter");
   const matches = await page.locator(".games button").count();
@@ -39,6 +43,7 @@ try {
   await page.locator(".games").waitFor();
   await press("Escape");
   await selected(0);
+
   await press("ArrowRight");
   await press("Enter");
   await press("Enter");
@@ -46,6 +51,7 @@ try {
   await press("Enter");
   await press("Escape");
   await selected(1);
+
   await press("ArrowRight");
   await press("Enter");
   await press("ArrowLeft");
@@ -55,6 +61,7 @@ try {
   assert.match(await page.locator("output").innerText(), /^[1-3] 号位先手$/);
   await press("Escape");
   await selected(2);
+
   await press("ArrowRight");
   await press("Enter");
   const games = page.locator(".games button");
@@ -72,14 +79,32 @@ try {
   }
   await press("Escape");
   await selected(3);
+
+  // Moving to bottom dock clears card selection (no dual-focus conflict)
   await press("ArrowDown");
+  assert.equal(await page.locator(".card.selected").count(), 0);
+  assert.equal(await page.locator(".dock.is-focused").count(), 1);
   await press("Enter");
   await page.locator(".detail").waitFor();
   await press("Escape");
   await press("ArrowUp");
   await selected(3);
+
+  // Moving up to header status pill opens unified pairing view; Escape skips back
+  await press("ArrowUp");
+  assert.equal(await page.locator(".card.selected").count(), 0);
+  assert.equal(await page.locator("#reopenPairingBtn.is-focused").count(), 1);
+  await press("Enter");
+  await page.locator("#pairingView .qr-matrix-svg").waitFor();
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: "../tmp/tv-pairing.png" });
+  await press("Escape");
+  await page.locator("#homeView .card").first().waitFor();
+  await page.waitForTimeout(350);
+
   await press("Home");
   await selected(0);
+
   const remote = (detail) =>
     page.evaluate(
       (detail) => window.dispatchEvent(new CustomEvent("board-tv", { detail })),
@@ -95,6 +120,7 @@ try {
   assert.equal(await page.locator("dialog h2").innerText(), "七大奇迹：对决");
   await remote({ method: "tv.key", params: { key: "back" } });
   await selected(1);
+
   await page.route("**/preview.json", (r) => r.fulfill({ json: [] }));
   await page.reload();
   await page.getByText("暂无桌游").waitFor();
@@ -103,18 +129,37 @@ try {
   await page.getByText("无法加载桌游").waitFor();
   await page.unroute("**/preview.json");
   await page.keyboard.press("Enter");
-  await page.locator("h1").waitFor();
-  for (const width of [720, 1280, 1440, 1920]) {
-    await page.setViewportSize({ width, height: Math.round((width * 9) / 16) });
-    const info = await page.locator("article").boundingBox();
-    const rail = await page.locator("section").boundingBox();
-    assert.ok(info.y + info.height <= rail.y, "Home text overlaps game list");
-    const footer = await page.locator("footer").boundingBox();
-    assert.ok(rail.y + rail.height <= footer.y);
-    assert.ok(footer.y + footer.height <= page.viewportSize().height);
+  await page.locator(".home-stage h1").waitFor();
+
+  // Check 16:9 viewports plus 21:9 ultrawide for zero overlap and zero clipping
+  const viewports = [
+    { width: 720, height: 405 },
+    { width: 1280, height: 720 },
+    { width: 1440, height: 810 },
+    { width: 1920, height: 1080 },
+    { width: 2560, height: 1080 },
+  ];
+  for (const vp of viewports) {
+    await page.setViewportSize(vp);
+    await page.waitForTimeout(120);
+    const info = await page.locator("article.stage-heading").boundingBox();
+    const rail = await page.locator("section.rail").boundingBox();
+    assert.ok(
+      info.y + info.height <= rail.y + 1,
+      `Home text overlaps card rail at ${vp.width}x${vp.height}`,
+    );
+    const footer = await page.locator("footer.home-footer").boundingBox();
+    assert.ok(
+      rail.y + rail.height <= footer.y + 1,
+      `Card rail overlaps footer at ${vp.width}x${vp.height}`,
+    );
+    assert.ok(
+      footer.y + footer.height <= vp.height + 1,
+      `Footer clipped at ${vp.width}x${vp.height}`,
+    );
   }
   assert.deepEqual(errors, []);
-  console.log(count, "games passed");
+  console.log(count, "games passed (including pairing & ultrawide checks)");
 } finally {
   await browser.close();
 }

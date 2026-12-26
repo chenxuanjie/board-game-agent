@@ -9,50 +9,12 @@ import '../../features/games/models/game_info.dart';
 import '../../features/games/state/catalog_provider.dart';
 import '../../features/identity/services/tv_pairing_client.dart';
 import '../../features/identity/state/account_runtime.dart';
-import '../../features/library/state/document_resolver_provider.dart';
 import '../../features/television/tv_controller.dart';
 import '../../features/television/tv_receiver_session.dart';
+import '../../features/library/state/document_resolver_provider.dart';
 import 'tv_online_status.dart';
-import 'tv_pair_page.dart';
+import 'tv_pairing_coordinator.dart';
 import 'tv_reader.dart';
-import 'tv_sign_in_page.dart';
-
-/// A guest can skip once per visit. Re-entering TV rechecks the account.
-class TvEntry extends ConsumerStatefulWidget {
-  const TvEntry({super.key, required this.child, this.overlayWeb});
-  final Widget child;
-  final ValueChanged<bool>? overlayWeb;
-
-  @override
-  ConsumerState<TvEntry> createState() => _TvEntryState();
-}
-
-class _TvEntryState extends ConsumerState<TvEntry> {
-  bool _skipped = false;
-  bool? _showingLogin;
-
-  @override
-  Widget build(BuildContext context) {
-    final signedIn = ref.watch(
-      accountStatusProvider.select((a) => a?.session.user != null),
-    );
-    if (signedIn) _skipped = false;
-    final showLogin = !signedIn && !_skipped;
-    if (_showingLogin != showLogin) {
-      _showingLogin = showLogin;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _showingLogin == showLogin) {
-          widget.overlayWeb?.call(showLogin);
-        }
-      });
-    }
-    if (!showLogin) return widget.child;
-    return TvSignInPage(
-      account: ref.read(tvControllerProvider),
-      onSkip: () => setState(() => _skipped = true),
-    );
-  }
-}
 
 class TvHost extends ConsumerStatefulWidget {
   const TvHost({super.key, this.sendWeb, this.overlayWeb});
@@ -66,29 +28,55 @@ class TvHostState extends ConsumerState<TvHost> {
   static const _url = 'file:///android_asset/tv/index.html';
   WebViewController? _view;
   TvReceiverSession? _session;
+  late final TvPairingCoordinator _pairing;
+  late final String _initialView;
   Timer? _deadline;
-  bool _failed = false, _ready = false, _pairing = false, _panel = false;
+  bool _failed = false, _ready = false, _panel = false;
+  String _activeView = 'home';
   int _generation = 0;
   String? _reading;
   var _reader = GlobalKey<TvReaderState>();
+
+  bool get _usesWebBridge => kIsWeb || widget.sendWeb != null;
   List<GameInfo> get _games => ref.read(catalogSnapshotProvider);
   GameInfo? _game(String? id) => _games.where((g) => g.id == id).firstOrNull;
 
   @override
   void initState() {
     super.initState();
-    if (kIsWeb) {
+    final controller = ref.read(tvControllerProvider);
+    if (!_usesWebBridge) {
+      _session = TvReceiverSession(_dispatch)..addListener(_changed);
+    }
+    _pairing = TvPairingCoordinator(
+      account: controller,
+      isWeb: _usesWebBridge,
+      lanSession: _session,
+      isActive: () => mounted,
+    )..addListener(_onPairingChanged);
+
+    _initialView = controller.isSignedIn ? 'home' : 'pairing';
+    _activeView = _initialView;
+    if (_initialView == 'pairing') {
+      _pairing.openPairing(preferredMode: TvPairingMode.account);
+    }
+
+    if (_usesWebBridge) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _start();
       });
     } else {
-      _session = TvReceiverSession(_dispatch)..addListener(_changed);
       unawaited(_load());
     }
   }
 
   void _changed() {
     if (mounted) setState(() {});
+  }
+
+  void _onPairingChanged() {
+    if (!mounted) return;
+    _pushSession();
   }
 
   Future<void> _load() async {
@@ -140,8 +128,8 @@ class TvHostState extends ConsumerState<TvHost> {
   Future<void> _send(String method, Map<String, Object?> params) async {
     if (!mounted || !_ready) return;
     final data = jsonEncode({'method': method, 'params': params});
-    if (kIsWeb) {
-      widget.sendWeb!(data);
+    if (_usesWebBridge) {
+      widget.sendWeb?.call(data);
       return;
     }
     try {
@@ -162,11 +150,22 @@ class TvHostState extends ConsumerState<TvHost> {
 
   void _start() {
     _deadline?.cancel();
-    setState(() {
-      _ready = true;
-      _failed = false;
-    });
+    if (!_ready || _failed) {
+      setState(() {
+        _ready = true;
+        _failed = false;
+      });
+    }
+    if (_reading == null) widget.overlayWeb?.call(false);
+    _pushSession();
     _catalog();
+  }
+
+  void _pushSession() {
+    if (!mounted || !_ready) return;
+    unawaited(
+      _send('tv.session', _pairing.toPayload(initialView: _initialView)),
+    );
   }
 
   void _catalog() {
@@ -197,6 +196,12 @@ class TvHostState extends ConsumerState<TvHost> {
     );
   }
 
+  TvPairingMode? _parseMode(Object? raw) => switch (raw) {
+    'account' => TvPairingMode.account,
+    'lan' => TvPairingMode.lan,
+    _ => null,
+  };
+
   void receive(String data) {
     if (!mounted || data.length > 1024) return;
     final Object? action;
@@ -213,11 +218,29 @@ class TvHostState extends ConsumerState<TvHost> {
       case 'retry':
         unawaited(_reloadCatalog());
       case 'pair':
-        unawaited(_pair());
+      case 'pairing.open':
+        _activeView = 'pairing';
+        _pairing.openPairing(preferredMode: _parseMode(action['mode']));
+      case 'pairing.close':
+        _activeView = 'home';
+        _pairing.closePairing();
+      case 'pairing.refresh':
+        _pairing.refresh();
+      case 'pairing.mode':
+        final mode = _parseMode(action['mode']);
+        if (mode != null) _pairing.switchMode(mode);
+      case 'pairing.revokeLan':
+        unawaited(_pairing.revokeAllLan());
+      case 'account.signOut':
+        unawaited(_pairing.signOutAccount());
       case 'read':
         if (id is String && _game(id) != null) _openBook(id);
       case 'state':
         _panel = action['panel'] == true;
+        final view = action['view'];
+        if (view == 'pairing' || view == 'home') {
+          _activeView = view as String;
+        }
         if (_reading == null) {
           final screen = action['screen'];
           if (screen == 'detail' ||
@@ -235,25 +258,6 @@ class TvHostState extends ConsumerState<TvHost> {
   Future<void> _reloadCatalog() async {
     await ref.read(catalogProvider.notifier).retryGameCatalog();
     _catalog();
-  }
-
-  Future<void> _pair() async {
-    if (_pairing || _reading != null || !mounted) return;
-    _pairing = true;
-    widget.overlayWeb?.call(true);
-    final controller = ref.read(tvControllerProvider);
-    try {
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => kIsWeb && !controller.isSignedIn
-              ? TvSignInPage(account: controller)
-              : TvPairPage(session: _session, controller: controller),
-        ),
-      );
-    } finally {
-      _pairing = false;
-      if (mounted && _reading == null) widget.overlayWeb?.call(false);
-    }
   }
 
   void _openBook(String id) {
@@ -274,12 +278,12 @@ class TvHostState extends ConsumerState<TvHost> {
 
   Future<void> _dispatch(TvRemoteCommand command) async {
     if (!mounted || !_ready) throw StateError('电视尚未准备好');
-    final launch = command.launch;
-    if (_pairing) {
-      if (ModalRoute.isCurrentOf(context) == false) {
-        Navigator.of(context).popUntil((route) => route.isFirst);
-      }
+    if (_pairing.pairingOpen || _activeView == 'pairing') {
+      _activeView = 'home';
+      _pairing.closePairing();
+      await _send('tv.view', {'view': 'home'});
     }
+    final launch = command.launch;
     if (launch != null) {
       if (_game(launch.gameId) == null) throw StateError('未找到桌游');
       if (_reading != null) _closeBook();
@@ -306,6 +310,8 @@ class TvHostState extends ConsumerState<TvHost> {
   void dispose() {
     _generation++;
     _deadline?.cancel();
+    _pairing.removeListener(_onPairingChanged);
+    _pairing.dispose();
     _session?.dispose();
     super.dispose();
   }
@@ -316,18 +322,24 @@ class TvHostState extends ConsumerState<TvHost> {
       if (_reading != null && !next.any((g) => g.id == _reading)) _closeBook();
       _catalog();
     });
+    ref.listen(
+      accountStatusProvider.select(
+        (a) => (a?.session.scopeKey, a?.session.user?.displayName),
+      ),
+      (_, _) => _pairing.syncAccountState(),
+    );
     final scope = ref.watch(
       accountStatusProvider.select((a) => a?.session.scopeKey),
     );
     final receiver = _session?.receiver;
     final game = _game(_reading);
     return PopScope(
-      canPop: kIsWeb,
+      canPop: _usesWebBridge,
       onPopInvokedWithResult: (popped, _) {
-        if (popped || kIsWeb) return;
+        if (popped || _usesWebBridge) return;
         if (_reading != null) {
           _closeBook();
-        } else if (_panel) {
+        } else if (_activeView == 'pairing' || _panel) {
           unawaited(_send('tv.key', {'key': 'back'}));
         } else {
           unawaited(SystemNavigator.pop());
@@ -351,7 +363,7 @@ class TvHostState extends ConsumerState<TvHost> {
                     LogicalKeyboardKey.select: TvRemoteKey.select,
                     LogicalKeyboardKey.gameButtonA: TvRemoteKey.select,
                   }[event.logicalKey];
-                  if (key == null || _reading != null || _pairing) {
+                  if (key == null || _reading != null) {
                     return KeyEventResult.ignored;
                   }
                   if (event is KeyDownEvent ||
@@ -372,7 +384,7 @@ class TvHostState extends ConsumerState<TvHost> {
                   child: const Text('电视页面加载失败，重试'),
                 ),
               ),
-            if (scope != null && (kIsWeb || receiver != null))
+            if (scope != null && (_usesWebBridge || receiver != null))
               Offstage(
                 child: TvOnlineStatus(
                   key: ValueKey((scope, receiver)),
@@ -380,6 +392,8 @@ class TvHostState extends ConsumerState<TvHost> {
                   deviceId: receiver?.deviceId,
                   lan: receiver?.peer,
                   dispatch: _dispatch,
+                  onStatusChanged: (connected, label) => _pairing
+                      .updateOnlineStatus(connected: connected, label: label),
                 ),
               ),
             if (game != null)
