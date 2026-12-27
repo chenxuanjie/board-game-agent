@@ -46,8 +46,9 @@ typedef LibraryActivityRecorder =
       required AppActivityKind kind,
       required String title,
       required String message,
+      String? targetKey,
     });
 final libraryActivityProvider = Provider<LibraryActivityRecorder Function()>(
   (ref) =>
-      () => ({required kind, required title, required message}) {},
+      () => ({required kind, required title, required message, targetKey}) {},
 );

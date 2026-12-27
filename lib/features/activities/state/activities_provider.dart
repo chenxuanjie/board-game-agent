@@ -27,6 +27,7 @@ final class Activities extends Notifier<ActivitiesState>
   late ActiveAccountScope _scope;
   Future<void> _activitySaveQueue = Future.value();
   int _activitySaveRevision = 0;
+  int _sequence = 0;
   bool _activitiesDirty = false;
   @override
   ActivitiesState build() {
@@ -83,21 +84,45 @@ final class Activities extends Notifier<ActivitiesState>
 
   static const int _maxActivities = 50;
 
-  void recordAppUpdate({required String version, required int build}) {
+  void recordAppUpdate({
+    required String version,
+    required int build,
+    bool ready = false,
+    String? origin,
+  }) {
     final copy = ref.read(appCopyProvider);
-    final message = copy.localized(
-      '版本 $version（$build）已发布，点击查看并更新。',
-      'Version $version ($build) is available. Open to review and update.',
-    );
+    final key = origin == null
+        ? null
+        : '$origin|$build|${ready ? 'ready' : 'available'}';
+    if (!ready &&
+        origin != null &&
+        activities.any(
+          (a) =>
+              a.kind == AppActivityKind.appUpdate &&
+              a.targetKey == '$origin|$build|ready',
+        )) {
+      return;
+    }
+    final message = ready
+        ? copy.localized('版本 $version · 点击安装', 'Version $version · Install')
+        : copy.localized(
+            '版本 $version（$build）已发布，点击查看并更新。',
+            'Version $version ($build) is available. Open to review and update.',
+          );
     if (activities.any(
       (item) =>
-          item.kind == AppActivityKind.appUpdate && item.message == message,
+          item.kind == AppActivityKind.appUpdate &&
+          item.message == message &&
+          item.targetKey == key,
     )) {
       return;
     }
     record(
       kind: AppActivityKind.appUpdate,
-      title: copy.localized('发现新版本', 'Update available'),
+      targetKey: key,
+      title: ready
+          ? copy.localized('新版本已下载', 'Update ready')
+          : copy.localized('发现新版本', 'Update available'),
       message: message,
     );
   }
@@ -109,26 +134,33 @@ final class Activities extends Notifier<ActivitiesState>
     DateTime? createdAt,
     String? conversationId,
     String? messageId,
+    String? targetKey,
   }) {
     if (!_allowed) {
       return;
     }
     final DateTime occurredAt = createdAt ?? DateTime.now();
     final AppActivity? existing = _activities
-        .where((AppActivity activity) => activity.kind == kind)
+        .where(
+          (AppActivity activity) =>
+              activity.kind == kind && activity.targetKey == targetKey,
+        )
         .cast<AppActivity?>()
         .firstWhere(
           (AppActivity? activity) => activity != null,
           orElse: () => null,
         );
     final AppActivity activity = AppActivity(
-      id: existing?.id ?? 'activity-${DateTime.now().microsecondsSinceEpoch}',
+      id:
+          existing?.id ??
+          'activity-${DateTime.now().microsecondsSinceEpoch}-${_sequence++}',
       kind: kind,
       title: title,
       message: message,
       createdAt: occurredAt,
       conversationId: conversationId,
       messageId: messageId,
+      targetKey: targetKey,
     );
     _activities = latestActivitiesByKind(<AppActivity>[
       activity,

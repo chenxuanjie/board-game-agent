@@ -1,4 +1,6 @@
 import 'core/platform/android_tv.dart';
+import 'features/settings/services/wifi_prefetch_stub.dart'
+    if (dart.library.io) 'features/settings/services/wifi_prefetch.dart';
 import 'dart:async';
 
 import 'package:app_ai_assistant/model_access.dart';
@@ -34,6 +36,9 @@ import 'features/settings/state/settings_transfer_provider.dart';
 import 'ui/desktop/desktop_responsive.dart';
 import 'ui/shared/assistant/agent_write_confirmation.dart';
 import 'ui/shared/ranking_navigation.dart';
+
+@pragma('vm:entry-point')
+Future<void> wifiPrefetchMain() => runWifiPrefetch();
 
 @pragma('vm:entry-point')
 Future<void> publicReminderMain() => runAndroidRealtimeReminders();

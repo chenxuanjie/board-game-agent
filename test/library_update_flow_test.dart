@@ -1,3 +1,7 @@
+import 'package:board_game_agent/features/library/models/remote_library_update.dart';
+import 'package:board_game_agent/ui/shared/new_game_badge.dart';
+import 'package:board_game_agent/core/platform/update_notifications.dart';
+import 'package:board_game_agent/features/library/state/update_history.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -48,6 +52,60 @@ void main() {
     controller.dispose();
     await directory.delete(recursive: true);
   });
+  test('pagination preserves revision history and visited NEW state', () async {
+    expect(controller.read(updateHistoryProvider), isEmpty);
+    fixture.pageSize = 1;
+    fixture.put('newgame', title: '新桌游', bump: true);
+    fixture.put('cabo', title: '修改', bump: true);
+    await controller.updates.checkForLibraryUpdates();
+    final history = controller.read(updateHistoryProvider);
+    expect(history.map((b) => b.revision), [3, 2]);
+    expect(history.first.singleAddition, isEmpty);
+    expect(history.last.singleAddition, 'newgame');
+    expect(isNewGame(history, 'newgame', DateTime.now()), isTrue);
+    expect(
+      isNewGame(
+        history,
+        'newgame',
+        history.last.date.add(const Duration(days: 7)),
+      ),
+      isFalse,
+    );
+    expect(isNewGame(history, 'cabo', DateTime.now()), isFalse);
+    expect((await remote.recoverChanges(2)).keys, contains('newgame'));
+    await controller.read(updateHistoryProvider.notifier).viewed('newgame');
+    controller.invalidate(updateHistoryProvider);
+    await controller.read(updateHistoryProvider.notifier).loaded;
+    final restored = controller.read(updateHistoryProvider);
+    expect(restored, hasLength(2));
+    expect(isNewGame(restored, 'newgame', DateTime.now()), isFalse);
+    fixture.remove('newgame');
+    await controller.updates.checkForLibraryUpdates();
+    expect(
+      controller.read(updateHistoryProvider).first.changes.single.kind.name,
+      'disabled',
+    );
+  });
+  test(
+    'notification routes reject missing revision, invalid JSON and unknown targets',
+    () {
+      for (final raw in [
+        '{',
+        '{"target":"interaction"}',
+        '{"target":"catalog"}',
+        '{"target":"other"}',
+        '{"target":"catalog","revision":0,"origin":"x"}',
+      ]) {
+        expect(UpdateTap.parse(raw), isNull);
+      }
+      expect(
+        UpdateTap.parse(
+          '{"target":"catalog","revision":2,"origin":"https://api.test"}',
+        )?.revision,
+        2,
+      );
+    },
+  );
   test(
     'published metadata updates games and document lists without downloading documents',
     () async {
@@ -330,6 +388,70 @@ void main() {
     },
   );
 
+  testWidgets(
+    'one new game opens directly and clears its badge, history keeps the batch',
+    (tester) async {
+      await controller.read(updateHistoryProvider.notifier).add([
+        UpdateBatch(2, DateTime.now(), [
+          RemoteLibraryChange(
+            path: 'editions/cabo',
+            title: 'cabo',
+            kind: RemoteLibraryChangeKind.added,
+          ),
+        ]),
+      ]);
+      final scope = catalogScope('https://api.test');
+      String? opened;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Column(
+                  children: [
+                    const NewGameBadge(
+                      id: 'cabo',
+                      child: SizedBox.square(dimension: 80),
+                    ),
+                    TextButton(
+                      onPressed: () => showLibraryUpdateReview(
+                        context,
+                        targetKey: '$scope:2',
+                        onGame: (game) => opened = game.id,
+                      ),
+                      child: const Text('打开'),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          showLibraryUpdateReview(context, history: true),
+                      child: const Text('记录'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('NEW'), findsOneWidget);
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      expect(opened, 'cabo');
+      expect(find.text('NEW'), findsNothing);
+      await tester.tap(find.text('记录'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('#2'), findsOneWidget);
+      await tester.tap(find.textContaining('#2'));
+      await tester.pumpAndSettle();
+      expect(find.text('新上桌游'), findsOneWidget);
+      expect(find.text('cabo'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.invalidate(updateHistoryProvider);
+      await tester.pump(Duration.zero);
+    },
+  );
   testWidgets(
     'update review reports applied metadata and stays usable on a narrow large-text screen',
     (tester) async {

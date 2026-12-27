@@ -1,3 +1,4 @@
+import '../models/remote_library_update.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -42,6 +43,7 @@ class RemoteAssetService {
   PublishedCatalog? _catalog;
   Future<void>? _restoreTask;
   Future<bool>? _catalogTask;
+  List<({int revision, String id, bool removed})> lastDelta = const [];
   bool _closed = false;
   int _sequence = 0;
 
@@ -60,6 +62,7 @@ class RemoteAssetService {
       }
       _scope = next;
       _catalog = null;
+      lastDelta = const [];
       _restoreTask = null;
       _catalogTask = null;
     }
@@ -488,6 +491,7 @@ class RemoteAssetService {
     }
     final editions = <String, Map<String, dynamic>>{...?previous?.editions};
     final wanted = <String>{};
+    final delta = <({int revision, String id, bool removed})>[];
     String? cursor;
     final cursors = <String>{};
     for (var page = 0; ; page++) {
@@ -507,6 +511,17 @@ class RemoteAssetService {
         final id = item[previous == null ? 'id' : 'edition_id'] as String;
         if (id.isEmpty || id.length > 256) {
           throw const FormatException('Invalid edition ID');
+        }
+        if (previous != null) {
+          final revision = item['revision'] as int? ?? target;
+          if (revision <= previous.revision || revision > target) {
+            throw const FormatException('Invalid revision');
+          }
+          delta.add((
+            revision: revision,
+            id: id,
+            removed: item['kind'] == 'unpublish',
+          ));
         }
         if (previous != null && item['kind'] == 'unpublish') {
           editions.remove(id);
@@ -577,11 +592,73 @@ class RemoteAssetService {
     }
     final end = await _json(Uri.parse('$base/revision'), abort);
     if (end['revision'] != target) throw const _CatalogChanged();
-    return PublishedCatalog.fromJson({
+    final parsed = PublishedCatalog.fromJson({
       'protocol': 1,
       'revision': target,
       'editions': editions.values.toList(),
     });
+    lastDelta = List.unmodifiable(delta);
+    return parsed;
+  }
+
+  /// Recover a missed notification without assigning later publications to it.
+  /// The first page fixes a server cursor. Replay prior membership to distinguish
+  /// an upsert of an existing edition from an addition.
+  Future<Map<String, RemoteLibraryChangeKind>> recoverChanges(
+    int revision,
+  ) async {
+    final origin = _currentOrigin();
+    if (origin == null ||
+        revision < 1 ||
+        revision > (_catalog?.revision ?? 0)) {
+      return {};
+    }
+    final abort = Completer<void>();
+    final timer = Timer(const Duration(seconds: 15), () {
+      if (!abort.isCompleted) abort.complete();
+    });
+    final members = <String>{}, changes = <String, RemoteLibraryChangeKind>{};
+    String? cursor;
+    final cursors = <String>{};
+    try {
+      for (var page = 0; page < 100; page++) {
+        final uri = Uri.parse('${_base(origin)}/changes').replace(
+          queryParameters: {'after': '0', 'limit': '200', 'cursor': ?cursor},
+        );
+        final response = await _json(uri, abort);
+        if (!_current(origin) ||
+            abort.isCompleted ||
+            response['revision'] < revision) {
+          return {};
+        }
+        for (final raw in response['items'] as List) {
+          final n = raw['revision'] as int;
+          if (n > revision) return changes;
+          final id = raw['edition_id'] as String;
+          if (id.isEmpty || id.length > 256) return {};
+          final removed = raw['kind'] == 'unpublish';
+          if (!removed && raw['kind'] != 'upsert') return {};
+          if (n == revision) {
+            changes[id] = removed
+                ? RemoteLibraryChangeKind.disabled
+                : members.contains(id)
+                ? RemoteLibraryChangeKind.modified
+                : RemoteLibraryChangeKind.added;
+          }
+          if (removed) {
+            members.remove(id);
+          } else {
+            members.add(id);
+          }
+        }
+        cursor = response['next_cursor'] as String?;
+        if (cursor == null) return changes;
+        if (!cursors.add(cursor)) break;
+      }
+    } finally {
+      timer.cancel();
+    }
+    return {};
   }
 
   Future<GameResource?> _record(String path) async {

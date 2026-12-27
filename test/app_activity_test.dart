@@ -1,7 +1,37 @@
+@TestOn('vm')
+library;
+
 import 'package:board_game_agent/core/models/app_activity.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'old notices survive migration, separate revisions persist, duplicate revisions collapse',
+    () {
+      AppActivity revision(int n) => AppActivity(
+        id: '$n',
+        kind: AppActivityKind.libraryUpdate,
+        title: '上新',
+        message: '',
+        createdAt: DateTime.utc(2026, 1, n),
+        targetKey: 'origin:$n',
+      );
+      final read = AppActivity.fromMap(
+        revision(2).copyWith(isRead: true).toMap(),
+      );
+      final legacy = AppActivity.fromMap(
+        revision(1).toMap()..remove('targetKey'),
+      );
+      final list = latestActivitiesByKind([
+        legacy,
+        read,
+        revision(2),
+        revision(3),
+      ]);
+      expect(list.map((a) => a.targetKey), ['origin:3', 'origin:2', null]);
+      expect(list[1].isRead, isTrue);
+    },
+  );
   test('activity model round trips kind, message, and read state', () {
     final DateTime createdAt = DateTime.utc(2026, 8, 27, 6, 30);
     final AppActivity original = AppActivity(

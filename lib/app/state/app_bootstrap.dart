@@ -79,14 +79,19 @@ ProviderContainer createWorkspace({
     ),
     libraryActivityProvider.overrideWithValue(() {
       final scope = providers.read(activeAccountScopeProvider);
-      return ({required kind, required title, required message}) {
+      return ({required kind, required title, required message, targetKey}) {
         if (!startup._isClosed &&
             providers
                 .read(workspaceLifecycleProvider.notifier)
                 .canMutate(scope.epoch)) {
           providers
               .read(activitiesProvider.notifier)
-              .record(kind: kind, title: title, message: message);
+              .record(
+                kind: kind,
+                title: title,
+                message: message,
+                targetKey: targetKey,
+              );
         }
       };
     }),

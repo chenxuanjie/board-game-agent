@@ -208,20 +208,10 @@ class _SpatialWorkspaceState extends ConsumerState<SpatialWorkspace> {
 
   Future<void> _activities() async {
     AppActivity? selected;
-    var displayed = false;
+
     await showAppDialog<void>(
       context: context,
       builder: (dialogContext) {
-        if (!displayed) {
-          displayed = true;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) {
-              unawaited(
-                ref.read(activitiesProvider.notifier).markActivitiesRead(),
-              );
-            }
-          });
-        }
         final size = MediaQuery.sizeOf(dialogContext);
         return Dialog(
           insetPadding: const EdgeInsets.all(16),
@@ -242,6 +232,9 @@ class _SpatialWorkspaceState extends ConsumerState<SpatialWorkspace> {
       },
     );
     if (!mounted || selected == null) return;
+    unawaited(
+      ref.read(activitiesProvider.notifier).markActivityRead(selected!.id),
+    );
     final activity = ref
         .read(conversationListProvider)
         .resolveActivityTarget(selected!);
@@ -252,6 +245,8 @@ class _SpatialWorkspaceState extends ConsumerState<SpatialWorkspace> {
     if (activity.kind == AppActivityKind.libraryUpdate) {
       await showLibraryUpdateReview(
         _navigator.currentState?.overlay?.context ?? context,
+        targetKey: activity.targetKey ?? 'legacy',
+        onGame: _openGame,
       );
     } else if (activity.kind == AppActivityKind.libraryLoadFailed) {
       _select('downloads');

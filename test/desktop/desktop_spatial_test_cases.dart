@@ -136,6 +136,8 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
           await tester.pumpAndSettle();
           expect(find.byType(DesktopActivityPopup), findsOneWidget);
           expect(c.activityLog.unreadActivityCount, 0);
+          expect(find.text('全部已读'), findsNothing);
+
           await tester.tap(find.byTooltip(c.copy.dialogClose));
           await tester.pumpAndSettle();
         }

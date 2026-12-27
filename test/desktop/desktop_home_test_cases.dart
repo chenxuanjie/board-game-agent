@@ -23,6 +23,9 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
           find.byKey(const ValueKey('desktop-activity-popup')),
           findsOneWidget,
         );
+        expect(context.controller.activityLog.unreadActivityCount, 1);
+        await tester.tap(find.text('全部已读'));
+        await tester.pumpAndSettle();
         expect(context.controller.activityLog.unreadActivityCount, 0);
         await tester.tap(find.byTooltip(context.controller.copy.dialogClose));
         await tester.pumpAndSettle();

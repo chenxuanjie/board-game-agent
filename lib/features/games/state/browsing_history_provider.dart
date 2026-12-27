@@ -1,3 +1,4 @@
+import '../../library/state/update_history.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -141,6 +142,7 @@ final class RecentGames extends _History<RecentGameRecord> {
   }
 
   Future<bool> recordRecentlyViewed(GameInfo game) {
+    unawaited(ref.read(updateHistoryProvider.notifier).viewed(game.id));
     final slug = game.slug.trim();
     if (slug.isEmpty) return Future.value(false);
     return replace(

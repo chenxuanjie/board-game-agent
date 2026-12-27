@@ -1,4 +1,6 @@
 import '../shared/tv_cast_button.dart';
+import 'dart:async';
+import '../../features/library/state/update_history.dart';
 import '../shared/game_play_facts.dart';
 import '../shared/game_expansion_details.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -52,6 +54,13 @@ class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
   void initState() {
     super.initState();
     _galleryController = PageController(viewportFraction: 0.88);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(
+          ref.read(updateHistoryProvider.notifier).viewed(widget.game.id),
+        );
+      }
+    });
   }
 
   @override

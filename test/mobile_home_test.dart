@@ -331,6 +331,9 @@ void main() {
       expect(controller.activityLog.unreadActivityCount, 1);
       await _openMobileNotifications(tester);
       expect(find.text('发现新版本'), findsOneWidget);
+      expect(controller.activityLog.unreadActivityCount, 1);
+      await tester.tap(find.text('全部已读'));
+      await tester.pumpAndSettle();
       expect(controller.activityLog.unreadActivityCount, 0);
       Navigator.of(tester.element(find.text('发现新版本'))).pop();
       await tester.pumpAndSettle();

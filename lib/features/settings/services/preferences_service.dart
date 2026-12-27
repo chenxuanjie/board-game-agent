@@ -502,6 +502,14 @@ class PreferencesService {
     });
   }
 
+  Future<bool> loadAutoDownloadOnWifi() async =>
+      (await _prefs).getBool('device.update.wifi') ?? true;
+  Future<void> saveAutoDownloadOnWifi(bool value) async {
+    if (!await (await _prefs).setBool('device.update.wifi', value)) {
+      throw StateError('Application settings write failed');
+    }
+  }
+
   Future<bool> loadCheckForUpdates() async {
     final prefs = await _prefs;
     return prefs.getBool(_checkForUpdatesKey) ?? true;

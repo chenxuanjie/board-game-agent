@@ -1,7 +1,9 @@
+import 'package:board_game_agent/core/platform/update_notifications.dart';
+import 'package:board_game_agent/ui/mobile/android_update_page.dart';
 import 'dart:async';
 import 'package:app_update/app_update.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:board_game_agent/core/platform/background_transfer_notifications.dart';
 import 'package:board_game_agent/features/settings/services/android_background_update_service.dart';
@@ -64,7 +66,13 @@ class _Updater implements AppUpdateService, CancellableAppUpdateService {
   bool rejectChecksum = false;
   int transfers = 0, installs = 0;
   @override
-  Future<AppUpdateInfo> check() async => available;
+  Future<AppUpdateInfo> check() async {
+    checks++;
+    return candidate;
+  }
+
+  int checks = 0;
+  AppUpdateInfo candidate = available;
   @override
   bool get canCancel => true;
   @override
@@ -95,6 +103,68 @@ class _Updater implements AppUpdateService, CancellableAppUpdateService {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('startup reuses one candidate once, then rechecks', () async {
+    final inner = _Updater();
+    final service = WorkspaceUpdateService(
+      create: (_) => inner,
+      prepare: () async => () {},
+    );
+    addTearDown(service.dispose);
+    expect(await service.checkForStartup(), same(available));
+    expect(await service.check(), same(available));
+    expect(inner.checks, 1);
+    await service.check();
+    expect(inner.checks, 2);
+  });
+  for (final stale in [false, true]) {
+    testWidgets(
+      'Android follows running download and verifies before explicit install (stale=$stale)',
+      (tester) async {
+        final inner = _Updater()
+          ..candidate = const AppUpdateInfo(
+            status: AppUpdateStatus.available,
+            latestBuild: 2,
+            latestVersion: '2.0',
+          );
+        final messenger = tester.binding.defaultBinaryMessenger;
+        var ready = false;
+        messenger.setMockMethodCallHandler(
+          WifiUpdates.channel,
+          (call) async => {'build': 2, 'ready': ready, 'percent': 42},
+        );
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(WifiUpdates.channel, null),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: AndroidUpdatePage(
+              service: inner,
+              origin: Uri.parse('https://api.test'),
+              chinese: true,
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.textContaining('42%'), findsOneWidget);
+        expect(inner.transfers, 0);
+        ready = true;
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump();
+        expect(find.text('立即安装'), findsOneWidget);
+        expect(inner.installs, 0);
+        if (stale) {
+          inner.candidate = const AppUpdateInfo(
+            status: AppUpdateStatus.upToDate,
+          );
+        }
+        await tester.tap(find.text('立即安装'));
+        await tester.pump();
+        expect(inner.checks, 2);
+        expect(inner.installs, stale ? 0 : 1);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
   test(
     'workspace stays locked until native handoff or Android cancellation',
     () async {

@@ -1,6 +1,15 @@
 package com.example.boardgameagent
 
 fun main() {
+    for (mask in 0..15) {
+        val allowed = PublicReminderPolicy.canPrefetch(
+            wifi = mask and 1 != 0,
+            internet = mask and 2 != 0,
+            validated = mask and 4 != 0,
+            unmetered = mask and 8 != 0
+        )
+        check(allowed == (mask == 15))
+    }
     check(InteractionPolicy.decide(0,true,false,false) == InteractionPolicy.Action.CANCEL)
     check(InteractionPolicy.decide(1,false,true,true) == InteractionPolicy.Action.IGNORE)
     check(InteractionPolicy.decide(1,false,false,false) == InteractionPolicy.Action.IGNORE)

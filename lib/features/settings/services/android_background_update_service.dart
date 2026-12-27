@@ -1,3 +1,4 @@
+import '../../../core/platform/update_notifications.dart';
 import 'dart:async';
 import 'package:app_update/service.dart';
 import '../../../core/platform/background_transfer_notifications.dart';
@@ -8,7 +9,9 @@ class AndroidBackgroundUpdateService
   AndroidBackgroundUpdateService({
     required this.inner,
     required this.notifications,
+    this.coordinate = false,
   });
+  final bool coordinate;
   final AppUpdateService inner;
   final BackgroundTransferNotifications notifications;
   Completer<void>? _cancellation;
@@ -61,7 +64,17 @@ class AndroidBackgroundUpdateService
     _busy = true;
     _cancellation = Completer<void>();
     var started = false;
+    final lease =
+        '${identityHashCode(this)}-${DateTime.now().microsecondsSinceEpoch}';
     try {
+      if (coordinate) {
+        try {
+          await WifiUpdates.acquire(lease);
+        } catch (_) {
+          throw AppUpdateFailure('下载任务切换中，请稍后重试');
+        }
+        if (_disposed) throw AppUpdateFailure('更新已取消');
+      }
       await notifications.start(
         id: 'apk',
         title: '应用更新',
@@ -104,6 +117,7 @@ class AndroidBackgroundUpdateService
       }
       rethrow;
     } finally {
+      if (coordinate) await WifiUpdates.release(lease);
       _busy = false;
       _cancellation = null;
     }

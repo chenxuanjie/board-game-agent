@@ -1,3 +1,4 @@
+import '../shared/new_game_badge.dart';
 import 'package:board_game_agent/core/theme/app_palette.dart';
 // Body primitives adapted from the read-only Desktop reference layout.
 import 'package:flutter/material.dart';
@@ -117,10 +118,13 @@ class DesktopContentGame {
   List<String> get mechanisms =>
       tags; // The source provides keywords, not a separate mechanism taxonomy.
   Widget cover({AlignmentGeometry alignment = Alignment.center}) =>
-      DesktopResolvedImage(
-        assetPath: data.coverAssetPath,
-        palette: palette,
-        alignment: alignment,
+      NewGameBadge(
+        id: data.id,
+        child: DesktopResolvedImage(
+          assetPath: data.coverAssetPath,
+          palette: palette,
+          alignment: alignment,
+        ),
       );
 }
 
