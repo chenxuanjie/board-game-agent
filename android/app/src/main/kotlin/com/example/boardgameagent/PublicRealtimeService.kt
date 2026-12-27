@@ -21,17 +21,24 @@ class PublicRealtimeService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        current = this
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
             NotificationChannel(SERVICE_CHANNEL, "NAS 实时连接", NotificationManager.IMPORTANCE_LOW))
+        render(null)
+    }
+
+    @Suppress("DEPRECATION")
+    fun render(percent: Int?) {
         val launch = packageManager.getLaunchIntentForPackage(packageName)
+        launch?.putExtra("$packageName.app_notifications.payload", """{"target":"settings"}""")
         val pending = launch?.let { PendingIntent.getActivity(this, 0, it,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) }
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, SERVICE_CHANNEL)
             else Notification.Builder(this)
         startForeground(SERVICE_ID, builder.setSmallIcon(R.drawable.ic_stat_download)
             .setContentTitle("桌游助手正在接收 NAS 更新")
-            .setContentText("关闭后台提醒可停止此连接")
+            .setOnlyAlertOnce(true).setContentText(if (percent == null) "关闭后台提醒可停止此连接" else "Wi-Fi 预下载更新 $percent%")
             .setContentIntent(pending).setOngoing(true).build())
     }
 
@@ -114,7 +121,7 @@ class PublicRealtimeService : Service() {
         if (revision < 0) return
         when (item["topic"]) {
             "catalog" -> PublicReminder.applyCatalog(this, origin, generation, revision) {
-                notifyUser(PublicReminder.CATALOG_ID, "桌游资料有更新 · NAS 实时连接", "打开桌游助手查看最新资料")
+                notifyUser(PublicReminder.CATALOG_ID, origin, revision, "桌游资料有更新 · NAS 实时连接", "打开桌游助手查看最新资料")
             }
             "release" -> {
                 val supported = mutableSetOf<String>()
@@ -128,17 +135,21 @@ class PublicRealtimeService : Service() {
                 @Suppress("DEPRECATION")
                 val installed = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
                 PublicReminder.applyRelease(this, origin, generation, revision, installed) {
-                    notifyUser(PublicReminder.RELEASE_ID, "发现应用新版本 · NAS 实时连接", "打开桌游助手检查更新")
+                    val queued = WifiJobs.request(this, origin, revision)
+                    (queued && WifiJobs.wifi(this) != null) || notifyUser(PublicReminder.RELEASE_ID, origin, revision, "发现应用新版本 · NAS 实时连接", "打开桌游助手检查更新")
                 }
             }
         }
     }
 
-    private fun notifyUser(id: Int, title: String, text: String): Boolean =
-        AndroidNotifications.show(this, PublicReminder.channel, id, R.drawable.ic_stat_download, title, text)
+    private fun notifyUser(id: Int, origin: String, revision: Long, title: String, text: String): Boolean =
+        AndroidNotifications.show(this, PublicReminder.channel, id, R.drawable.ic_stat_download, title, text,
+            org.json.JSONObject().put("target", if (id == PublicReminder.CATALOG_ID) "catalog" else "update")
+                .put("origin", origin).put("revision", revision).toString())
 
     override fun onDestroy() {
         destroyed = true
+        if (current === this) current = null
         InteractionReminder.stopPrivateStream = null
         engine?.destroy()
         engine = null
@@ -149,6 +160,8 @@ class PublicRealtimeService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        var current: PublicRealtimeService? = null
+            private set
         const val ACTION_RECONNECT = "com.example.boardgameagent.RECONNECT_PUBLIC_REMINDERS"
         private const val CHANNEL = "board_game_agent/realtime_reminders_service"
         private const val SERVICE_CHANNEL = "board_public_connection_v1"

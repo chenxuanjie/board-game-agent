@@ -299,7 +299,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               shrinkWrap: true,
                               itemCount: activities.length,
                               itemBuilder: (_, index) => ListTile(
-                                title: Text(activities[index].title),
+                                title: Text(
+                                  activities[index].title,
+                                  style: TextStyle(
+                                    fontWeight: activities[index].isRead
+                                        ? FontWeight.normal
+                                        : FontWeight.bold,
+                                  ),
+                                ),
                                 subtitle: Text(activities[index].message),
                                 trailing: _activityHasAction(activities[index])
                                     ? const Icon(Icons.chevron_right_rounded)
@@ -309,7 +316,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                         selected = activities[index];
                                         Navigator.of(sheetContext).pop();
                                       }
-                                    : null,
+                                    : () => ref
+                                          .read(activitiesProvider.notifier)
+                                          .markActivityRead(
+                                            activities[index].id,
+                                          ),
                               ),
                             ),
                     ),
@@ -321,16 +332,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         },
       ),
     );
-    unawaited(ref.read(activitiesProvider.notifier).markActivitiesRead());
+
     await sheet;
     if (!mounted || selected == null) return;
+    unawaited(
+      ref.read(activitiesProvider.notifier).markActivityRead(selected!.id),
+    );
     final activity = ref
         .read(conversationListProvider)
         .resolveActivityTarget(selected!);
     if (activity.kind == AppActivityKind.appUpdate) {
       (widget.onCheckUpdates ?? widget.onOpenAbout)();
     } else if (activity.kind == AppActivityKind.libraryUpdate) {
-      await _showLibraryUpdateDialog(fromNotification: true);
+      await _showLibraryUpdateDialog(
+        fromNotification: true,
+        targetKey: activity.targetKey ?? 'legacy',
+      );
     } else if (activity.kind == AppActivityKind.libraryLoadFailed) {
       setState(() => _tab = 1);
       ref.read(browseSessionProvider).destination = 'games';
@@ -366,7 +383,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _ => false,
   };
 
-  Future<void> _showLibraryUpdateDialog({bool fromNotification = false}) async {
+  Future<void> _showLibraryUpdateDialog({
+    bool fromNotification = false,
+    String? targetKey,
+  }) async {
     if (!mounted ||
         _showingLibraryUpdateDialog ||
         ref.read(libraryUpdatesProvider.notifier).appUpdateInProgress ||
@@ -379,7 +399,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
     _showingLibraryUpdateDialog = true;
     try {
-      await showLibraryUpdateReview(context);
+      await showLibraryUpdateReview(
+        context,
+        targetKey: targetKey,
+        onGame: _openGame,
+      );
     } finally {
       _showingLibraryUpdateDialog = false;
     }

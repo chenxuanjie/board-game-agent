@@ -4,6 +4,9 @@ package com.example.boardgameagent
 internal object PublicReminderPolicy {
     enum class Decision { IGNORE, SAVE, NOTIFY }
 
+    fun canPrefetch(wifi: Boolean, internet: Boolean, validated: Boolean, unmetered: Boolean) =
+        wifi && internet && validated && unmetered
+
     fun matchesAndroidRelease(channel: Any?, platform: Any?, architecture: Any?,
         supported: Set<String>): Boolean = channel == "stable" && platform == "android" &&
         architecture is String && (architecture == "any" || architecture in supported)

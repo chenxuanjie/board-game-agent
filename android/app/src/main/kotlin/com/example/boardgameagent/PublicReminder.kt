@@ -40,6 +40,7 @@ object PublicReminder {
             .putLong("generation", p.getLong("generation", 0) + 1)
         if (changed) editor.remove("catalog_revision").remove("release_build")
         check(editor.commit())
+        WifiJobs.periodic(context)
         if (changed) {
             InteractionReminder.reset(context)
             val manager = context.getSystemService(NotificationManager::class.java)
@@ -66,6 +67,7 @@ object PublicReminder {
             .putLong("generation", p.getLong("generation", 0) + 1).commit())
         try {
             start(context)
+            WifiJobs.periodic(context)
             onComplete(true)
         } catch (error: Exception) {
             rollbackEnable(context, requestId)
@@ -88,6 +90,7 @@ object PublicReminder {
         check(p.edit().putBoolean("enabled", false)
             .putLong("enable_request", p.getLong("enable_request", 0) + 1)
             .putLong("generation", p.getLong("generation", 0) + 1).commit())
+        WifiJobs.periodic(context)
         context.stopService(Intent(context, PublicRealtimeService::class.java))
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.cancel(CATALOG_ID)

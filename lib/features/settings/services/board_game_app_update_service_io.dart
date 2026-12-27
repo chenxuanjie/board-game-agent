@@ -75,6 +75,7 @@ AppUpdateService createBoardGameUpdateService({
     beforeInstall: () => service.beforeInstall(beforeInstall),
   );
   service = AndroidBackgroundUpdateService(
+    coordinate: Platform.isAndroid,
     inner: inner,
     notifications: createBackgroundTransferNotifications(),
   );

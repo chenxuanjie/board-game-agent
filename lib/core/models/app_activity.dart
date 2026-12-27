@@ -14,7 +14,7 @@ enum AppActivityKind {
   info,
 }
 
-/// Keeps the newest notification for each activity kind, ordered newest first.
+/// Keeps the newest notification for each activity kind or catalog publication, ordered newest first.
 ///
 /// This is also the migration boundary for notification lists saved by older
 /// versions, which could contain many rows of the same kind.
@@ -24,12 +24,11 @@ List<AppActivity> latestActivitiesByKind(
 }) {
   if (maxEntries <= 0) return const <AppActivity>[];
 
-  final Map<AppActivityKind, AppActivity> latest =
-      <AppActivityKind, AppActivity>{};
+  final Map<String, AppActivity> latest = <String, AppActivity>{};
   for (final AppActivity activity in activities) {
-    final AppActivity? current = latest[activity.kind];
+    final AppActivity? current = latest[activity.groupKey];
     if (current == null || activity.createdAt.isAfter(current.createdAt)) {
-      latest[activity.kind] = activity;
+      latest[activity.groupKey] = activity;
     }
   }
 
@@ -52,6 +51,7 @@ class AppActivity {
     this.isRead = false,
     this.conversationId,
     this.messageId,
+    this.targetKey,
   });
 
   final String id;
@@ -69,6 +69,11 @@ class AppActivity {
 
   /// Optional stable answer message to reveal after opening [conversationId].
   final String? messageId;
+  final String? targetKey;
+  String get groupKey =>
+      kind == AppActivityKind.libraryUpdate && targetKey != null
+      ? 'library:$targetKey'
+      : kind.name;
 
   AppActivity copyWith({
     String? id,
@@ -89,12 +94,14 @@ class AppActivity {
       isRead: isRead ?? this.isRead,
       conversationId: conversationId ?? this.conversationId,
       messageId: messageId ?? this.messageId,
+      targetKey: targetKey,
     );
   }
 
   Map<String, dynamic> toMap() {
     return <String, dynamic>{
       'id': id,
+      if (targetKey != null) 'targetKey': targetKey,
       'kind': kind.name,
       'title': title,
       'message': message,
@@ -129,6 +136,7 @@ class AppActivity {
       isRead: map['isRead'] is bool ? map['isRead'] as bool : false,
       conversationId: _optionalString(map['conversationId']),
       messageId: _optionalString(map['messageId']),
+      targetKey: _optionalString(map['targetKey']),
     );
   }
 

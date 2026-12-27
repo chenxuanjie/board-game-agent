@@ -236,7 +236,9 @@ class _DesktopActivityTile extends ConsumerWidget {
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelLarge?.copyWith(
                     color: palette.textPrimary,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: activity.isRead
+                        ? FontWeight.normal
+                        : FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 3),
@@ -253,8 +255,8 @@ class _DesktopActivityTile extends ConsumerWidget {
             ),
           ),
           const SizedBox(width: 10),
-          if (activity.kind == AppActivityKind.libraryUpdate ||
-              activity.kind == AppActivityKind.appUpdate)
+          if (activity.kind != AppActivityKind.info &&
+              activity.kind != AppActivityKind.serviceRefresh)
             Icon(
               Icons.chevron_right_rounded,
               size: 18,

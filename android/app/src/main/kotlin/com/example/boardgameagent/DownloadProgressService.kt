@@ -118,6 +118,8 @@ class DownloadProgressService : Service() {
     private fun notification(transfer: Transfer, terminal: Boolean = false): Notification {
         val launch = packageManager.getLaunchIntentForPackage(packageName)!!
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        launch.putExtra("$packageName.app_notifications.payload",
+            if (transfer.id == 4101) """{"target":"update"}""" else """{"target":"library"}""")
         val pending = PendingIntent.getActivity(this, transfer.id, launch,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)

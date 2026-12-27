@@ -1,3 +1,4 @@
+import '../shared/new_game_badge.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -92,7 +93,7 @@ class _MobileGameCoverState extends ConsumerState<MobileGameCover> {
   Widget build(BuildContext context) {
     return GameCoverSource(
       path: widget.game.coverAssetPath,
-      child: _image(context),
+      child: NewGameBadge(id: widget.game.id, child: _image(context)),
     );
   }
 

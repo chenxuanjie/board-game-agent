@@ -387,7 +387,7 @@ class _DesktopWorkspaceState extends ConsumerState<DesktopWorkspace> {
     final size = MediaQuery.sizeOf(context);
     final width = math.min(math.max(240, size.width * .36), 332).toDouble();
     final height = math.min(math.max(180, size.height - 100), 520).toDouble();
-    var markedRead = false;
+
     await showGeneralDialog<void>(
       context: context,
       barrierColor: Colors.transparent,
@@ -395,16 +395,6 @@ class _DesktopWorkspaceState extends ConsumerState<DesktopWorkspace> {
       barrierLabel: ref.read(appSettingsProvider.notifier).copy.activityTitle,
       transitionDuration: AppMotion.duration(context, AppMotion.menu),
       pageBuilder: (dialogContext, _, _) {
-        if (!markedRead) {
-          markedRead = true;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) {
-              unawaited(
-                ref.read(activitiesProvider.notifier).markActivitiesRead(),
-              );
-            }
-          });
-        }
         return Stack(
           children: [
             CompositedTransformFollower(
@@ -447,7 +437,13 @@ class _DesktopWorkspaceState extends ConsumerState<DesktopWorkspace> {
       return;
     }
     if (activity.kind == AppActivityKind.libraryUpdate) {
-      unawaited(showLibraryUpdateReview(context));
+      unawaited(
+        showLibraryUpdateReview(
+          context,
+          targetKey: activity.targetKey ?? 'legacy',
+          onGame: _game,
+        ),
+      );
       return;
     }
     if (activity.kind == AppActivityKind.libraryLoadFailed) {

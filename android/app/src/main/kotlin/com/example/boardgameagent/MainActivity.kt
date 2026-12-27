@@ -43,6 +43,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        WifiJobs.attach(applicationContext, flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
             "board_game_agent/public_reminders").setMethodCallHandler { call, result ->
             try {

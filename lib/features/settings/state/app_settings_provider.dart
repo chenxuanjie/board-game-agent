@@ -10,6 +10,7 @@ typedef AppSettingsState = ({
   AppLanguage language,
   ColorSchemeOption colorScheme,
   bool checkForUpdates,
+  bool autoDownloadAppUpdateOnWifi,
 });
 final initialColorSchemeProvider = Provider((ref) => defaultColorScheme);
 final languageEffectsProvider = Provider<Future<void> Function(AppLanguage)>(
@@ -47,6 +48,7 @@ final class AppSettings extends Notifier<AppSettingsState> {
       language: AppLanguage.zhHans,
       colorScheme: ref.read(initialColorSchemeProvider),
       checkForUpdates: true,
+      autoDownloadAppUpdateOnWifi: true,
     );
   }
 
@@ -72,6 +74,7 @@ final class AppSettings extends Notifier<AppSettingsState> {
       language: await prefs.loadLanguage(),
       colorScheme: await prefs.loadColorScheme(),
       checkForUpdates: await prefs.loadCheckForUpdates(),
+      autoDownloadAppUpdateOnWifi: await prefs.loadAutoDownloadOnWifi(),
     );
   }
 
@@ -82,6 +85,7 @@ final class AppSettings extends Notifier<AppSettingsState> {
       language: next,
       colorScheme: colorScheme,
       checkForUpdates: checkForUpdates,
+      autoDownloadAppUpdateOnWifi: state.autoDownloadAppUpdateOnWifi,
     );
     await ref.read(languageEffectsProvider)(next);
   });
@@ -92,6 +96,7 @@ final class AppSettings extends Notifier<AppSettingsState> {
       language: language,
       colorScheme: next,
       checkForUpdates: checkForUpdates,
+      autoDownloadAppUpdateOnWifi: state.autoDownloadAppUpdateOnWifi,
     );
   });
   Future<void> setCheckForUpdates(bool enabled) => _enqueue(() async {
@@ -101,6 +106,17 @@ final class AppSettings extends Notifier<AppSettingsState> {
       language: language,
       colorScheme: colorScheme,
       checkForUpdates: enabled,
+      autoDownloadAppUpdateOnWifi: state.autoDownloadAppUpdateOnWifi,
+    );
+  });
+  Future<void> setAutoDownloadOnWifi(bool value) => _enqueue(() async {
+    if (state.autoDownloadAppUpdateOnWifi == value) return;
+    await _prefs.saveAutoDownloadOnWifi(value);
+    state = (
+      language: language,
+      colorScheme: colorScheme,
+      checkForUpdates: checkForUpdates,
+      autoDownloadAppUpdateOnWifi: value,
     );
   });
   Future<void> drain() async {

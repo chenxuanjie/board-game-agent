@@ -1,3 +1,4 @@
+import 'update_history.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -182,14 +183,59 @@ final class LibraryUpdates extends Notifier<LibraryUpdatesState> {
             ),
           );
 
-          record(
-            kind: AppActivityKind.libraryUpdate,
-            title: copy.localized('资料已更新', 'Library updated'),
-            message: copy.localized(
-              '已同步 ${ids.length} 个桌游的资料，版本 ${next.revision}。',
-              'Updated ${ids.length} games to library revision ${next.revision}.',
-            ),
-          );
+          final present = before.editions.keys.toSet();
+          final groups = <int, List<RemoteLibraryChange>>{};
+          for (final d in source.remote.lastDelta) {
+            if (d.revision <= before.revision || d.revision > next.revision) {
+              continue;
+            }
+            final kind = d.removed
+                ? RemoteLibraryChangeKind.disabled
+                : present.contains(d.id)
+                ? RemoteLibraryChangeKind.modified
+                : RemoteLibraryChangeKind.added;
+            if (d.removed) {
+              present.remove(d.id);
+            } else {
+              present.add(d.id);
+            }
+            (groups[d.revision] ??= []).add(
+              RemoteLibraryChange(
+                path: 'editions/${d.id}',
+                title: titles[d.id] ?? d.id,
+                kind: kind,
+              ),
+            );
+          }
+          if (groups.isEmpty && ids.isNotEmpty) {
+            groups[next.revision] = state.last!.changes;
+          }
+          final batches = [
+            for (final e in groups.entries)
+              UpdateBatch(e.key, DateTime.now(), e.value),
+          ];
+          final origin = source.remote.serviceOrigin?.origin;
+          await ref.read(updateHistoryProvider.notifier).add(batches);
+          if (!_current(source)) return;
+          for (final b in batches.reversed.take(50).toList().reversed) {
+            final added = b.changes
+                .where((c) => c.kind == RemoteLibraryChangeKind.added)
+                .toList();
+            record(
+              kind: AppActivityKind.libraryUpdate,
+              targetKey: origin == null
+                  ? null
+                  : '${catalogScope(origin)}:${b.revision}',
+              title: added.isEmpty
+                  ? copy.localized('资料已更新', 'Library updated')
+                  : copy.localized(
+                      '上新桌游 · ${added.length} 款',
+                      'New games · ${added.length}',
+                    ),
+              message:
+                  '${(added.isEmpty ? b.changes : added).take(3).map((c) => c.title).join(' · ')}  ·  #${b.revision}',
+            );
+          }
         }
       }
       if (complete && _current(source)) initialFullPending = false;

@@ -1,3 +1,6 @@
+import '../../../features/settings/state/app_settings_provider.dart';
+import '../library_update_review.dart';
+import '../../../features/activities/state/activities_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../features/community/models/game_comment.dart';
@@ -40,9 +43,35 @@ class _PanelState extends ConsumerState<InteractionPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final system = widget.system;
+    final count = system == null ? 0 : ref.watch(activitiesProvider).unread;
+    final copy = ref.watch(appCopyProvider);
+    final header = Row(
+      children: [
+        IconButton(
+          tooltip: copy.localized('更新历史', 'Update history'),
+          icon: const Icon(Icons.history_rounded),
+          onPressed: () => showLibraryUpdateReview(context, history: true),
+        ),
+        const Spacer(),
+        if (count > 0)
+          TextButton(
+            onPressed: () =>
+                ref.read(activitiesProvider.notifier).markActivitiesRead(),
+            child: Text(copy.localized('全部已读', 'Mark all read')),
+          ),
+      ],
+    );
     final service = ref.watch(commentsControllerProvider);
     if (service == null || service.readOnly) {
-      return widget.system ?? const Text('请先登录');
+      if (system == null) return const Text('请先登录');
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          header,
+          Flexible(child: system),
+        ],
+      );
     }
     final notices = ref.watch(commentInboxProvider);
     final unread = [
@@ -64,7 +93,7 @@ class _PanelState extends ConsumerState<InteractionPanel> {
                 child: TextButton(
                   onPressed: () => setState(() => interactions = false),
                   child: Text(
-                    '系统动态',
+                    count == 0 ? '系统动态' : '系统动态 ($count)',
                     style: TextStyle(
                       fontWeight: interactions
                           ? FontWeight.normal
@@ -96,6 +125,7 @@ class _PanelState extends ConsumerState<InteractionPanel> {
               ),
             ],
           ),
+        if (!interactions) header,
         if (!interactions)
           Flexible(child: widget.system!)
         else ...[

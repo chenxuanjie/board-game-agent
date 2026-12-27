@@ -449,6 +449,22 @@ class _MobileSettingsScreenState extends ConsumerState<MobileSettingsScreen> {
                               .setCheckForUpdates,
                         ),
                       if (AndroidPublicReminders.supported)
+                        SettingsCompactSwitchRow(
+                          key: const ValueKey('mobile-settings-wifi-prefetch'),
+                          title: copy.localized(
+                            'Wi-Fi 下自动下载更新',
+                            'Auto-download updates on Wi-Fi',
+                          ),
+                          value: ref.watch(
+                            appSettingsProvider.select(
+                              (s) => s.autoDownloadAppUpdateOnWifi,
+                            ),
+                          ),
+                          onChanged: ref
+                              .read(appSettingsProvider.notifier)
+                              .setAutoDownloadOnWifi,
+                        ),
+                      if (AndroidPublicReminders.supported)
                         AndroidPublicRemindersTile(
                           checkUpdates: ref
                               .read(appSettingsProvider.notifier)
