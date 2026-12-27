@@ -14,7 +14,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
 
-/** A visible, user-enabled service. Android may stop it under background limits. */
+/** A visible service. Android may stop it under background limits. */
 class PublicRealtimeService : Service() {
     private var engine: FlutterEngine? = null
     private var destroyed = false
@@ -31,14 +31,13 @@ class PublicRealtimeService : Service() {
     @Suppress("DEPRECATION")
     fun render(percent: Int?) {
         val launch = packageManager.getLaunchIntentForPackage(packageName)
-        launch?.putExtra("$packageName.app_notifications.payload", """{"target":"settings"}""")
         val pending = launch?.let { PendingIntent.getActivity(this, 0, it,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) }
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, SERVICE_CHANNEL)
             else Notification.Builder(this)
         startForeground(SERVICE_ID, builder.setSmallIcon(R.drawable.ic_stat_download)
             .setContentTitle("桌游助手正在接收 NAS 更新")
-            .setOnlyAlertOnce(true).setContentText(if (percent == null) "关闭后台提醒可停止此连接" else "Wi-Fi 预下载更新 $percent%")
+            .setOnlyAlertOnce(true).setContentText(if (percent == null) "正在监听桌游资料更新" else "Wi-Fi 预下载更新 $percent%")
             .setContentIntent(pending).setOngoing(true).build())
     }
 

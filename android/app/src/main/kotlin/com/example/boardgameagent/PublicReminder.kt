@@ -7,7 +7,7 @@ import android.os.Build
 import dev.appfoundation.app_notifications.AndroidNotifications
 import java.net.URI
 
-/** Optional, anonymous publication reminders. No account credentials are used. */
+/** Public reminders follow Android notification permission, independently of account opt-in. */
 object PublicReminder {
     private const val PREFS = "public_reminder_v1"
     val channel = AndroidNotifications.Channel("board_public_releases_v1", "资料与版本提醒")
@@ -34,68 +34,33 @@ object PublicReminder {
         val origin = validOrigin(rawOrigin)
         val p = prefs(context)
         val changed = p.getString("origin", null) != origin
-        val updated = p.getBoolean("check_updates", true) != checkUpdates
-        if (!changed && !updated) return
-        val editor = p.edit().putString("origin", origin).putBoolean("check_updates", checkUpdates)
-            .putLong("generation", p.getLong("generation", 0) + 1)
-        if (changed) editor.remove("catalog_revision").remove("release_build")
-        check(editor.commit())
-        WifiJobs.periodic(context)
-        if (changed) {
+        AndroidNotifications.registerChannel(context, channel)
+        val allowed = AndroidNotifications.isAllowed(context, channel.id)
+        val wasEnabled = enabled(context)
+        val updated = changed || wasEnabled != allowed || p.getBoolean("check_updates", true) != checkUpdates
+        if (updated) {
+            val editor = p.edit().putString("origin", origin).putBoolean("check_updates", checkUpdates)
+                .putBoolean("enabled", allowed).putLong("generation", p.getLong("generation", 0) + 1)
+            if (changed) editor.remove("catalog_revision").remove("release_build")
+            check(editor.commit())
+            WifiJobs.periodic(context)
+        }
+        if (changed || (!allowed && wasEnabled)) {
             InteractionReminder.reset(context)
             val manager = context.getSystemService(NotificationManager::class.java)
             manager.cancel(CATALOG_ID)
             manager.cancel(RELEASE_ID)
         }
-        if (p.getBoolean("enabled", false)) {
-            try {
-                start(context, reconnect = true)
-            } catch (_: Exception) { /* The next foreground launch can restart it. */ }
+        val running = PublicRealtimeService.current != null
+        if (!allowed || !InteractionReminder.foreground) {
+            // A stale service must not continue listening to a previous origin.
+            if (updated && wasEnabled) context.stopService(Intent(context, PublicRealtimeService::class.java))
+        } else if (updated || !running) {
+            start(context, reconnect = running)
         }
     }
 
     fun enabled(context: Context): Boolean = prefs(context).getBoolean("enabled", false)
-
-    @Synchronized
-    fun enable(context: Context, onComplete: (Boolean) -> Unit) {
-        val p = prefs(context)
-        require(!p.getString("origin", null).isNullOrEmpty())
-        AndroidNotifications.registerChannel(context, channel)
-        check(AndroidNotifications.isAllowed(context, channel.id))
-        val requestId = p.getLong("enable_request", 0) + 1
-        check(p.edit().putBoolean("enabled", true).putLong("enable_request", requestId)
-            .putLong("generation", p.getLong("generation", 0) + 1).commit())
-        try {
-            start(context)
-            WifiJobs.periodic(context)
-            onComplete(true)
-        } catch (error: Exception) {
-            rollbackEnable(context, requestId)
-            throw error
-        }
-    }
-
-    @Synchronized
-    private fun rollbackEnable(context: Context, requestId: Long) {
-        val p = prefs(context)
-        if (p.getLong("enable_request", 0) != requestId) return
-        p.edit().putBoolean("enabled", false)
-            .putLong("generation", p.getLong("generation", 0) + 1).commit()
-    }
-
-    @Synchronized
-    fun disable(context: Context) {
-        InteractionReminder.reset(context)
-        val p = prefs(context)
-        check(p.edit().putBoolean("enabled", false)
-            .putLong("enable_request", p.getLong("enable_request", 0) + 1)
-            .putLong("generation", p.getLong("generation", 0) + 1).commit())
-        WifiJobs.periodic(context)
-        context.stopService(Intent(context, PublicRealtimeService::class.java))
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.cancel(CATALOG_ID)
-        manager.cancel(RELEASE_ID)
-    }
 
     fun state(context: Context): Map<String, Any> = mapOf(
         "enabled" to enabled(context),

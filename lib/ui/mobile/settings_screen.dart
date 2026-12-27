@@ -36,7 +36,7 @@ import '../shared/settings_transfer_screen.dart';
 import '../shared/skin_shop_screen.dart';
 import '../shared/theme_preview_miniature.dart';
 import 'keyboard_first_back.dart';
-import 'android_public_reminders_tile.dart';
+import 'android_interaction_reminders_tile.dart';
 
 class MobileSettingsScreen extends ConsumerStatefulWidget {
   const MobileSettingsScreen({
@@ -482,12 +482,8 @@ class _MobileSettingsScreenState extends ConsumerState<MobileSettingsScreen> {
                               .setAutoDownloadOnWifi,
                         ),
                       if (AndroidPublicReminders.supported)
-                        AndroidPublicRemindersTile(
-                          checkUpdates: ref
-                              .read(appSettingsProvider.notifier)
-                              .checkForUpdates,
+                        AndroidInteractionRemindersTile(
                           isChinese: copy.isChinese,
-                          compact: true,
                         ),
                       FutureBuilder<String?>(
                         future: _version,

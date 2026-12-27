@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'android_public_reminders.dart';
 
-enum NotificationTarget { catalog, update, settings, library, interaction }
+enum NotificationTarget { catalog, update, library, interaction }
 
 class UpdateTap {
   const UpdateTap(this.target, this.origin, this.revision) : interaction = null;

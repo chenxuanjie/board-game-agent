@@ -1,6 +1,11 @@
 package com.example.boardgameagent
 
 fun main() {
+    check(PublicReminderPolicy.shouldAskPermission(true, false, false, false))
+    check(!PublicReminderPolicy.shouldAskPermission(false, false, false, false))
+    check(!PublicReminderPolicy.shouldAskPermission(true, true, false, false))
+    check(!PublicReminderPolicy.shouldAskPermission(true, false, true, false))
+    check(!PublicReminderPolicy.shouldAskPermission(true, false, false, true))
     for (mask in 0..15) {
         val allowed = PublicReminderPolicy.canPrefetch(
             wifi = mask and 1 != 0,

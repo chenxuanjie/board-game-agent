@@ -4,7 +4,6 @@ import '../features/television/tv_controller.dart';
 import '../features/television/tv_lan_protocol.dart';
 import '../ui/mobile/connect_tv_screen.dart';
 import '../core/models/app_activity.dart';
-import '../ui/mobile/android_public_reminders_tile.dart';
 import '../ui/mobile/android_update_page.dart';
 import '../ui/shared/library_update_review.dart';
 import '../features/library/state/update_history.dart';
@@ -210,7 +209,6 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
         final origin = _publicOrigin();
         if (tap.origin != null && tap.origin != origin.origin) return;
         final context = nav.overlay!.context;
-        final copy = _providerContainer.read(appCopyProvider);
         switch (tap.target) {
           case NotificationTarget.interaction:
             await openAndroidInteractions(
@@ -239,26 +237,6 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
             if (!mounted || origin != _publicOrigin()) return;
             _readNotice(AppActivityKind.appUpdate, null);
             await _openAbout(checkOnOpen: true);
-          case NotificationTarget.settings:
-            await nav.push(
-              MaterialPageRoute<void>(
-                builder: (_) => Scaffold(
-                  appBar: AppBar(
-                    title: Text(copy.localized('后台提醒', 'Background reminders')),
-                  ),
-                  body: Consumer(
-                    builder: (context, ref, _) => ListView(
-                      children: [
-                        AndroidPublicRemindersTile(
-                          checkUpdates: ref.watch(checkForUpdatesProvider),
-                          isChinese: copy.isChinese,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            );
         }
       } catch (error) {
         debugPrint('[notifications] ${error.runtimeType}');
@@ -414,8 +392,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_initializationComplete && state == AppLifecycleState.resumed) {
       _drainTaps();
-      unawaited(_readyPackage());
-      unawaited(_configureInteractionReminders());
+      unawaited(_configurePublicReminders());
       _providerContainer
           .read(appBootstrapProvider)
           .scheduleDailyRefresh(refreshNow: true);
@@ -869,11 +846,12 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
         _publicOrigin(),
         _providerContainer.read(appSettingsProvider.notifier).checkForUpdates,
       );
-      await _readyPackage();
-      if (mounted) await _configureInteractionReminders();
     } catch (_) {
-      // Optional reminder setup must not block normal startup or account state.
+      // System notification restrictions must not block in-app updates.
     }
+    if (!mounted) return;
+    unawaited(_readyPackage());
+    await _configureInteractionReminders();
   }
 
   void _handleUpdatePreference(bool? previous, bool enabled) {

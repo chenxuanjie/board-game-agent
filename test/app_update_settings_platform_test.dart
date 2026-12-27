@@ -85,6 +85,11 @@ void main() {
           await tester.pumpAndSettle();
         }
         expect(
+          find.byKey(const ValueKey('android-public-reminders')),
+          findsNothing,
+        );
+        expect(find.text('NAS 实时更新提醒'), findsNothing);
+        expect(
           find.byKey(const ValueKey('mobile-settings-wifi-prefetch')),
           !kIsWeb &&
                   width < 700 &&

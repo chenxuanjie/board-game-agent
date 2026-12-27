@@ -59,7 +59,7 @@ abstract final class AndroidInteractions {
       'user': grant['user_id'],
       'grant': grant['grant'],
     })) {
-      throw StateError('请先启用 NAS 实时更新提醒');
+      throw StateError('无法连接互动提醒服务');
     }
   }
 

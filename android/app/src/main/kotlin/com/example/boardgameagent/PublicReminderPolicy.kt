@@ -4,6 +4,9 @@ package com.example.boardgameagent
 internal object PublicReminderPolicy {
     enum class Decision { IGNORE, SAVE, NOTIFY }
 
+    fun shouldAskPermission(foreground: Boolean, granted: Boolean, asked: Boolean, pending: Boolean) =
+        foreground && !granted && !asked && !pending
+
     fun canPrefetch(wifi: Boolean, internet: Boolean, validated: Boolean, unmetered: Boolean) =
         wifi && internet && validated && unmetered
 
