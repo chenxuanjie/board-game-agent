@@ -5,7 +5,6 @@ import android.app.job.JobService
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import dev.appfoundation.app_notifications.AndroidNotifications
@@ -29,6 +28,7 @@ class WifiUpdateJob : JobService() {
     @Volatile private var cancelled = false
     @Volatile private var connection: HttpURLConnection? = null
     private var requestId = 0
+    private var notified = -1
     private var stopped = false
     private val deadline = Runnable { finish(true) }
     private val listener = object : ConnectivityManager.NetworkCallback() {
@@ -49,6 +49,7 @@ class WifiUpdateJob : JobService() {
         origin = WifiJobs.origin(this)
         params = p
         cancelled = false
+        notified = -1
         stopped = false
         WifiJobs.running = this
         main.postDelayed(deadline, 570_000)
@@ -67,7 +68,11 @@ class WifiUpdateJob : JobService() {
                             val path = call.argument<String>("path")
                             if (!cancelled && path != null && active() && WifiJobs.build >= WifiJobs.requested(this)) {
                                 val changed = WifiJobs.ready(this,path,call.argument<Number>("size")!!.toLong(),call.argument<String>("sha")!!)
-                                if (changed && PublicReminder.snapshot(this)?.third == true && !InteractionReminder.foreground) {
+                                if (notified >= 0) {
+                                    getSystemService(android.app.NotificationManager::class.java).cancel(DownloadProgressService.APK)
+                                    notified = -1
+                                }
+                                if (changed && PublicReminder.snapshot(this)?.third == true) {
                                     AndroidNotifications.show(this,PublicReminder.channel,PublicReminder.RELEASE_ID,
                                         R.drawable.ic_stat_download,"新版本 ${WifiJobs.version} 已下载","点击查看并安装",
                                         JSONObject().put("target","update").put("origin",origin)
@@ -81,33 +86,19 @@ class WifiUpdateJob : JobService() {
                         check(active())
                         when (call.method) {
                             "config" -> {
-                                @Suppress("DEPRECATION")
-                                val pkg = packageManager.getPackageInfo(packageName,0)
-                                @Suppress("DEPRECATION")
-                                val installed = if (Build.VERSION.SDK_INT>=28) pkg.longVersionCode else pkg.versionCode.toLong()
-                                val arch = Build.SUPPORTED_ABIS.firstNotNullOfOrNull {
-                                    when(it) {
-                                        "arm64-v8a" -> "arm64"
-                                        "armeabi-v7a","armeabi" -> "arm"
-                                        "x86","x86_64" -> it
-                                        else -> null
-                                    }
-                                } ?: error("Unsupported ABI")
-                                result.success(mapOf("origin" to origin,"arch" to arch,"installed" to installed,
-                                    "version" to pkg.versionName,"requested" to WifiJobs.requested(this)))
+                                result.success(WifiJobs.details(this,origin))
                             }
                             "begin" -> {
                                 val size = call.argument<Number>("size")!!.toLong()
                                 WifiJobs.build = call.argument<Number>("build")!!.toLong()
                                 WifiJobs.version = call.argument<String>("version")!!
-                                val enough = size > 0 && size <= filesDir.usableSpace - 32L * 1024 * 1024
-                                if (enough) WifiJobs.progress = 0
+                                val enough = !WifiJobs.cached(this, WifiJobs.build) && size > 0 && size <= filesDir.usableSpace - 32L * 1024 * 1024
+                                if (enough) updateProgress(0)
                                 result.success(enough)
                             }
                             "progress" -> {
                                 val percent = (call.arguments as Number).toInt().coerceIn(0,100)
-                                WifiJobs.progress = percent
-                                if (!InteractionReminder.foreground && percent%5==0) PublicRealtimeService.current?.render(percent)
+                                updateProgress(percent)
                                 result.success(null)
                             }
                             "open","read","close" -> io.execute {
@@ -170,6 +161,12 @@ class WifiUpdateJob : JobService() {
     }
 
     private fun disconnect() { connection?.disconnect(); connection = null }
+    fun cancelByUser() {
+        stopped = true
+        val current = params
+        cancelTransfer()
+        if (current != null) jobFinished(current,false)
+    }
     fun cancelTransfer() {
         if (params == null || cancelled) return
         cancelled = true
@@ -177,6 +174,14 @@ class WifiUpdateJob : JobService() {
         if (current!=null) Thread { runCatching { current.disconnect() } }.start()
         main.removeCallbacks(deadline)
         main.postDelayed(deadline,5000)
+    }
+
+    private fun updateProgress(percent: Int) {
+        WifiJobs.progress = percent
+        if (notified < 0 || percent >= notified + 2 || percent == 100) {
+            notified = percent
+            DownloadProgressService.wifiProgress(this, WifiJobs.version, percent)
+        }
     }
 
     private fun finish(retry: Boolean) {
@@ -190,7 +195,7 @@ class WifiUpdateJob : JobService() {
         io.execute { disconnect() }
         WifiJobs.running = null
         WifiJobs.progress = -1
-        PublicRealtimeService.current?.render(null)
+        if (notified >= 0) getSystemService(android.app.NotificationManager::class.java).cancel(DownloadProgressService.APK)
         if (!stopped) jobFinished(p,retry && WifiJobs.allowed(this) && p.jobId==WifiJobs.DOWNLOAD)
     }
     override fun onStopJob(p: JobParameters): Boolean {

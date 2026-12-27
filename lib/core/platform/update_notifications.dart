@@ -82,6 +82,10 @@ abstract final class WifiUpdates {
 
   static Future<PackageState> status(Uri origin) async =>
       PackageState.parse(await _call('state', {'origin': origin.origin}));
+  static Future<void> cancel(Uri origin, int build) async {
+    await _call('cancel', {'origin': origin.origin, 'build': build});
+  }
+
   static Future<void> acquire(String id) async {
     final result = await channel
         .invokeMethod<bool>('manual', id)

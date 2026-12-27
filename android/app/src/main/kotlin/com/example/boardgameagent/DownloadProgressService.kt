@@ -20,6 +20,40 @@ import android.os.SystemClock
  * transport, cache commits and APK validation. All mutations run on main looper. */
 class DownloadProgressService : Service() {
     companion object {
+        const val APK = 4101
+        fun wifiProgress(c: Context, version: String, percent: Int) {
+            runCatching {
+                createChannel(c)
+                val manager = c.getSystemService(NotificationManager::class.java)
+                manager.cancel(PublicReminder.RELEASE_ID)
+                val message = if (percent >= 100) "正在校验安装包" else "Wi-Fi 下载中 · $percent%"
+                manager.notify(APK, notification(c, Transfer(APK, "桌游助手 v$version",
+                    message, percent.toLong(), 100)))
+            }
+        }
+        @Suppress("DEPRECATION") // API 24/25 have no notification channels.
+        private fun notification(context: Context, transfer: Transfer, terminal: Boolean = false): Notification {
+            val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            launch.putExtra("${context.packageName}.app_notifications.payload",
+                if (transfer.id == APK) """{"target":"update"}""" else """{"target":"library"}""")
+            val pending = PendingIntent.getActivity(context, transfer.id, launch,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else Notification.Builder(context)
+            builder.setSmallIcon(R.drawable.ic_stat_download)
+                .setContentTitle(transfer.title).setContentText(transfer.message)
+                .setContentIntent(pending).setOnlyAlertOnce(true)
+                .setOngoing(!terminal).setAutoCancel(terminal)
+                .setPriority(Notification.PRIORITY_LOW)
+                .setCategory(Notification.CATEGORY_PROGRESS)
+            if (!terminal) {
+                val percent = if (transfer.total > 0)
+                    (transfer.completed.toDouble() / transfer.total * 100).toInt().coerceIn(0, 100) else 0
+                builder.setProgress(100, percent, transfer.total <= 0)
+            }
+            return builder.build()
+        }
+
         const val CHANNEL = "board_game_downloads_v1"
         var active: DownloadProgressService? = null
             private set
@@ -59,13 +93,14 @@ class DownloadProgressService : Service() {
             return START_NOT_STICKY
         }
         val request = intent ?: return START_NOT_STICKY
-        val transfer = Transfer(if (key == "apk") 4101 else 4102,
+        val transfer = Transfer(if (key == "apk") APK else 4102,
             request.getStringExtra("title") ?: "下载更新",
             request.getStringExtra("message") ?: "正在下载",
             total = request.getLongExtra("total", 0))
+        if (key == "apk") manager.cancel(PublicReminder.RELEASE_ID)
         transfers[key] = transfer
         try {
-            if (foregroundId == null) promote(transfer) else manager.notify(transfer.id, notification(transfer))
+            if (foregroundId == null) promote(transfer) else manager.notify(transfer.id, notification(this, transfer))
             if (wakeLock == null) {
                 wakeLock = getSystemService(PowerManager::class.java).newWakeLock(
                     PowerManager.PARTIAL_WAKE_LOCK, "$packageName:downloads"
@@ -88,7 +123,7 @@ class DownloadProgressService : Service() {
     }
 
     private fun promote(transfer: Transfer) {
-        val notification = notification(transfer)
+        val notification = notification(this, transfer)
         if (Build.VERSION.SDK_INT >= 29) startForeground(transfer.id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         else startForeground(transfer.id, notification)
         foregroundId = transfer.id
@@ -99,7 +134,7 @@ class DownloadProgressService : Service() {
         transfer.message = args["message"] as? String ?: transfer.message
         transfer.completed = ((args["completed"] as? Number)?.toLong() ?: 0L).coerceAtLeast(0)
         transfer.total = ((args["total"] as? Number)?.toLong() ?: 0L).coerceAtLeast(0)
-        manager.notify(transfer.id, notification(transfer))
+        manager.notify(transfer.id, notification(this, transfer))
     }
 
     fun finish(args: Map<String, Any?>) {
@@ -110,31 +145,9 @@ class DownloadProgressService : Service() {
             foregroundId = null
             transfers.values.firstOrNull()?.let { promote(it) }
         }
-        manager.notify(transfer.id, notification(transfer, terminal = true))
+        if (transfer.id == APK && transfer.message.isEmpty()) manager.cancel(APK)
+        else manager.notify(transfer.id, notification(this, transfer, terminal = true))
         if (transfers.isEmpty()) stopSelf()
-    }
-
-    @Suppress("DEPRECATION") // API 24/25 have no notification channels.
-    private fun notification(transfer: Transfer, terminal: Boolean = false): Notification {
-        val launch = packageManager.getLaunchIntentForPackage(packageName)!!
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        launch.putExtra("$packageName.app_notifications.payload",
-            if (transfer.id == 4101) """{"target":"update"}""" else """{"target":"library"}""")
-        val pending = PendingIntent.getActivity(this, transfer.id, launch,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
-        builder.setSmallIcon(R.drawable.ic_stat_download)
-            .setContentTitle(transfer.title).setContentText(transfer.message)
-            .setContentIntent(pending).setOnlyAlertOnce(true)
-            .setOngoing(!terminal).setAutoCancel(terminal)
-            .setPriority(Notification.PRIORITY_LOW)
-            .setCategory(Notification.CATEGORY_PROGRESS)
-        if (!terminal) {
-            val percent = if (transfer.total > 0)
-                (transfer.completed.toDouble() / transfer.total * 100).toInt().coerceIn(0, 100) else 0
-            builder.setProgress(100, percent, transfer.total <= 0)
-        }
-        return builder.build()
     }
 
     private fun stopInterrupted() {
@@ -165,7 +178,7 @@ class DownloadProgressService : Service() {
         // Interruption must not leave a permanently 'downloading' notification.
         for (transfer in transfers.values) {
             transfer.message = "下载已中断，请返回应用重试"
-            manager.notify(transfer.id, notification(transfer, terminal = true))
+            manager.notify(transfer.id, notification(this, transfer, terminal = true))
         }
         transfers.clear()
         super.onDestroy()

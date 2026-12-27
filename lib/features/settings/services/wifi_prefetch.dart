@@ -51,13 +51,69 @@ class WifiClient extends http.BaseClient {
 Future<void> runWifiPrefetch({Directory? directory}) async {
   WidgetsFlutterBinding.ensureInitialized();
   final client = WifiClient();
-  RemoteUpdater? updater;
-  StreamSubscription<RemoteUpdateState>? progress;
   final result = <String, Object>{};
   try {
     final config = (await _worker
         .invokeMapMethod<String, dynamic>('config')
         .timeout(const Duration(seconds: 5)))!;
+    int previous = -1;
+    final token = UpdateCancellationToken();
+    final deadline = Timer(const Duration(minutes: 9), () {
+      token.cancel();
+      client.close();
+    });
+    try {
+      result.addAll(
+        await downloadVerifiedApk(
+          client,
+          config,
+          directory: directory,
+          cancellation: token,
+          begin: (details) async =>
+              await _worker
+                  .invokeMethod<bool>('begin', details)
+                  .timeout(const Duration(seconds: 5)) ==
+              true,
+          onProgress: (s) {
+            if (s is! UpdateDownloading) return;
+            final percent = (s.progress * 100).floor();
+            if (percent == previous) return;
+            previous = percent;
+            unawaited(
+              _worker
+                  .invokeMethod<void>('progress', percent)
+                  .catchError((Object _) {}),
+            );
+          },
+        ),
+      );
+    } finally {
+      deadline.cancel();
+    }
+  } catch (error) {
+    debugPrint('[prefetch] ${error.runtimeType}');
+    result['retry'] = true;
+  } finally {
+    client.close();
+    await _worker
+        .invokeMethod<void>('done', result)
+        .timeout(const Duration(seconds: 5));
+  }
+}
+
+/// The Wi-Fi job and explicit download share storage, verification and the
+/// final manifest check. Neither path launches an installer.
+Future<Map<String, Object>> downloadVerifiedApk(
+  http.Client client,
+  Map config, {
+  required Future<bool> Function(Map<String, Object>) begin,
+  required void Function(RemoteUpdateState) onProgress,
+  Directory? directory,
+  UpdateCancellationToken? cancellation,
+}) async {
+  RemoteUpdater? updater;
+  StreamSubscription<RemoteUpdateState>? progress;
+  try {
     final origin = Uri.parse(config['origin'] as String);
     final arch = config['arch'] as String;
     const app = 'board_game_agent';
@@ -90,35 +146,24 @@ Future<void> runWifiPrefetch({Directory? directory}) async {
       request: request,
       installedVersion: installed,
     );
-    if (candidate == null) return;
+    if (candidate == null) return {};
     final build = candidate.manifest.buildNumber;
     if (!candidate.artifact.path.toLowerCase().endsWith('.apk') ||
         build < (config['requested'] as int)) {
-      return;
+      return {};
     }
-    final allowed = await _worker
-        .invokeMethod<bool>('begin', {
-          'build': build,
-          'size': candidate.artifact.size,
-          'version': candidate.manifest.versionName,
-        })
-        .timeout(const Duration(seconds: 5));
-    if (allowed != true) return;
-    int previous = -1;
-    progress = updater.states.listen((s) {
-      if (s is! UpdateDownloading) return;
-      final percent = (s.progress * 100).floor();
-      if (previous == percent) return;
-      previous = percent;
-      unawaited(
-        _worker
-            .invokeMethod<void>('progress', percent)
-            .catchError((Object _) {}),
-      );
-    });
-    final downloaded = await updater
-        .download(candidate)
-        .timeout(const Duration(minutes: 9));
+    if (!await begin({
+      'build': build,
+      'size': candidate.artifact.size,
+      'version': candidate.manifest.versionName,
+    })) {
+      return {};
+    }
+    progress = updater.states.listen(onProgress);
+    final downloaded = await updater.download(
+      candidate,
+      cancellationToken: cancellation,
+    );
     final latest = await source.fetchManifest(request);
     final artifact = latest.artifactFor(
       platform: 'android',
@@ -127,25 +172,17 @@ Future<void> runWifiPrefetch({Directory? directory}) async {
     if (latest.buildNumber != build ||
         artifact?.sha256 != downloaded.sha256 ||
         artifact?.size != downloaded.size) {
-      result['retry'] = true;
-      return;
+      return {'retry': true};
     }
-    result.addAll({
+    return {
       'path': downloaded.filePath,
       'size': downloaded.size,
       'sha': downloaded.sha256,
       'build': build,
       'version': latest.versionName,
-    });
-  } catch (error) {
-    debugPrint('[prefetch] ${error.runtimeType}');
-    result['retry'] = true;
+    };
   } finally {
     await progress?.cancel();
     await updater?.close();
-    client.close();
-    await _worker
-        .invokeMethod<void>('done', result)
-        .timeout(const Duration(seconds: 5));
   }
 }

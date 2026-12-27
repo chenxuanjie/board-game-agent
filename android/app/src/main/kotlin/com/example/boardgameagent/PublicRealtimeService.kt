@@ -25,11 +25,11 @@ class PublicRealtimeService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
             NotificationChannel(SERVICE_CHANNEL, "NAS 实时连接", NotificationManager.IMPORTANCE_LOW))
-        render(null)
+        render()
     }
 
     @Suppress("DEPRECATION")
-    fun render(percent: Int?) {
+    private fun render() {
         val launch = packageManager.getLaunchIntentForPackage(packageName)
         val pending = launch?.let { PendingIntent.getActivity(this, 0, it,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) }
@@ -37,7 +37,7 @@ class PublicRealtimeService : Service() {
             else Notification.Builder(this)
         startForeground(SERVICE_ID, builder.setSmallIcon(R.drawable.ic_stat_download)
             .setContentTitle("桌游助手正在接收 NAS 更新")
-            .setOnlyAlertOnce(true).setContentText(if (percent == null) "正在监听桌游资料更新" else "Wi-Fi 预下载更新 $percent%")
+            .setOnlyAlertOnce(true).setContentText("正在监听桌游资料更新")
             .setContentIntent(pending).setOngoing(true).build())
     }
 

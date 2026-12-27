@@ -116,6 +116,9 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   final Map<String, UpdateTap> _queue = {};
   bool _dispatching = false;
   bool _aboutVisible = false;
+  bool _updateVisible = false;
+  bool _updateOpened = false;
+  final _apkDownload = AndroidApkDownload();
   Timer? _retryTap;
 
   void _available(AppUpdateInfo info) {
@@ -169,7 +172,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   void _enqueueTap(String value) {
     final tap = UpdateTap.parse(value);
     if (tap == null || !mounted) return;
-    if (tap.target == NotificationTarget.update && _aboutVisible) return;
+    if (tap.target == NotificationTarget.update && _updateVisible) return;
     _queueTap(value, tap);
   }
 
@@ -191,10 +194,14 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
       return;
     }
     final nav = _agentRootNavigator();
+    final androidUpdate =
+        AndroidPublicReminders.supported &&
+        _queue.values.first.target == NotificationTarget.update;
     if (nav == null ||
-        _providerContainer
-            .read(libraryUpdatesProvider.notifier)
-            .appUpdateInProgress) {
+        !androidUpdate &&
+            _providerContainer
+                .read(libraryUpdatesProvider.notifier)
+                .appUpdateInProgress) {
       _retryTap?.cancel();
       _retryTap = Timer(const Duration(milliseconds: 350), _drainTaps);
       return;
@@ -357,6 +364,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     widget.writeConfirmation?.resolveNavigator = null;
     WidgetsBinding.instance.removeObserver(this);
     _retryTap?.cancel();
+    _apkDownload.dispose();
     _wifiSetting?.close();
     unawaited(_notificationTaps?.cancel());
     if (AndroidPublicReminders.supported) {
@@ -696,12 +704,9 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
         .suspendLibraryUpdatePrompts();
     final service = _createUpdateService();
     try {
-      if (AndroidPublicReminders.supported &&
-          _providerContainer
-              .read(appSettingsProvider)
-              .autoDownloadAppUpdateOnWifi) {
+      if (AndroidPublicReminders.supported) {
         final origin = _publicOrigin();
-        final info = await service.checkForStartup();
+        final info = await service.check();
         if (!mounted ||
             !context.mounted ||
             origin != _publicOrigin() ||
@@ -709,8 +714,24 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
             !_providerContainer.read(checkForUpdatesProvider)) {
           return;
         }
-        _available(info);
-        if (!info.required) return;
+        final status = await WifiUpdates.status(origin);
+        if (!mounted ||
+            !context.mounted ||
+            origin != _publicOrigin() ||
+            _updateOpened) {
+          return;
+        }
+        final ready = status.ready && status.build == info.latestBuild;
+        if (!ready) _available(info);
+        if (!info.required &&
+            !ready &&
+            _providerContainer
+                .read(appSettingsProvider)
+                .autoDownloadAppUpdateOnWifi) {
+          return;
+        }
+        await _showAndroidUpdate(info);
+        return;
       }
       if (!context.mounted) return;
       await checkForUpdateOnStartup(
@@ -727,7 +748,40 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     }
   }
 
+  Future<void> _showAndroidUpdate([AppUpdateInfo? initial]) async {
+    final context = _navigatorKey.currentState?.overlay?.context;
+    if (context == null || _updateVisible) return;
+    _updateVisible = true;
+    _updateOpened = true;
+    final release = _providerContainer
+        .read(libraryUpdatesProvider.notifier)
+        .suspendLibraryUpdatePrompts();
+    final service = _createUpdateService();
+    final origin = _publicOrigin();
+    final chinese = _providerContainer.read(appCopyProvider).isChinese;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => AndroidUpdateDialog(
+          service: service,
+          origin: origin,
+          chinese: chinese,
+          download: _apkDownload,
+          initial: initial,
+        ),
+      );
+    } finally {
+      _updateVisible = false;
+      release();
+    }
+  }
+
   Future<void> _openAbout({bool checkOnOpen = false}) async {
+    if (checkOnOpen && AndroidPublicReminders.supported) {
+      await _showAndroidUpdate();
+      return;
+    }
     final navigator = _navigatorKey.currentState;
     if (navigator == null || _aboutVisible) return;
     _aboutVisible = true;
@@ -735,42 +789,49 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
         .read(libraryUpdatesProvider.notifier)
         .suspendLibraryUpdatePrompts();
     try {
-      if (checkOnOpen && AndroidPublicReminders.supported) {
-        final service = _createUpdateService();
-        final origin = _publicOrigin();
-        final chinese = _providerContainer.read(appCopyProvider).isChinese;
-        await navigator.push(
-          MaterialPageRoute<void>(
-            builder: (_) => AndroidUpdatePage(
-              service: service,
-              origin: origin,
-              chinese: chinese,
-            ),
-          ),
-        );
-        return;
-      }
+      final android = AndroidPublicReminders.supported;
+      final chinese = _providerContainer.read(appCopyProvider).isChinese;
       await navigator.push<void>(
         MaterialPageRoute<void>(
-          builder: (_) => AppAboutPage(
-            checkOnOpen: !kIsWeb && checkOnOpen,
-            config: AppAboutConfig(
-              appName: _providerContainer
-                  .read(appSettingsProvider.notifier)
-                  .copy
-                  .appTitle,
-              subtitle: '桌游入口与统一 AI 助手',
-              appIcon: const _BoardGameAppMark(),
-              fallbackVersion: '版本不可用',
-              fallbackBuild: '—',
-              showUpdate: !kIsWeb && boardGameUpdateTarget != null,
-              updateCheckSubtitle:
-                  boardGameUpdateTarget == AppUpdateTarget.windows
-                  ? '检查 Windows 安装包更新'
-                  : '检查 Android 安装包更新',
-            ),
-            updateService: _createUpdateService(),
-          ),
+          builder: (_) {
+            final about = AppAboutPage(
+              checkOnOpen: !kIsWeb && checkOnOpen,
+              config: AppAboutConfig(
+                appName: _providerContainer
+                    .read(appSettingsProvider.notifier)
+                    .copy
+                    .appTitle,
+                subtitle: '桌游入口与统一 AI 助手',
+                appIcon: const _BoardGameAppMark(),
+                fallbackVersion: '版本不可用',
+                fallbackBuild: '—',
+                showUpdate:
+                    !android && !kIsWeb && boardGameUpdateTarget != null,
+                updateCheckSubtitle:
+                    boardGameUpdateTarget == AppUpdateTarget.windows
+                    ? '检查 Windows 安装包更新'
+                    : '检查 Android 安装包更新',
+              ),
+              updateService: _createUpdateService(),
+            );
+            if (!android) return about;
+            return Material(
+              child: Column(
+                children: [
+                  Expanded(child: about),
+                  SafeArea(
+                    top: false,
+                    child: ListTile(
+                      leading: const Icon(Icons.system_update_rounded),
+                      title: Text(chinese ? '检查更新' : 'Check for updates'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => _showAndroidUpdate(),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       );
     } finally {

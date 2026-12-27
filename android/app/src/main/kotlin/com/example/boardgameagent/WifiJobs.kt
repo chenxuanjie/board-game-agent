@@ -78,6 +78,22 @@ object WifiJobs {
         }.getOrDefault(false)
     }
 
+    fun details(c: Context, source: String): Map<String, Any> {
+        val arch = Build.SUPPORTED_ABIS.firstNotNullOfOrNull {
+            when (it) {
+                "arm64-v8a" -> "arm64"
+                "armeabi-v7a", "armeabi" -> "arm"
+                "x86_64" -> "x64"
+                "x86" -> "x86"
+                else -> null
+            }
+        } ?: error("Unsupported ABI")
+        @Suppress("DEPRECATION")
+        val pkg = c.packageManager.getPackageInfo(c.packageName, 0)
+        return mapOf("origin" to source, "arch" to arch, "installed" to installed(c),
+            "version" to (pkg.versionName ?: ""), "requested" to requested(c))
+    }
+
     fun ready(c: Context, path: String, size: Long, sha: String): Boolean {
         val previous = prefs(c)
         val changed = previous.getLong("build", 0) != build || previous.getString("sha", null) != sha
@@ -92,11 +108,20 @@ object WifiJobs {
         return changed
     }
 
+    fun cached(c: Context, number: Long): Boolean {
+        val current = state(c)
+        return current["ready"] == true && current["build"] == number
+    }
+
     private fun state(c: Context): Map<String, Any> {
         if (progress >= 0 && running?.isCurrent() == true) return mapOf("build" to build, "version" to version, "percent" to progress)
         val p = prefs(c)
         val file = File(p.getString("path", "") ?: "")
         val saved = p.getLong("build", 0)
+        if (saved > 0 && saved <= installed(c) && manual == null && running == null) {
+            c.getSystemService(android.app.NotificationManager::class.java).cancel(DownloadProgressService.APK)
+            p.edit().remove("build").apply()
+        }
         if (saved == 0L || saved <= installed(c) || saved < requested(c) || !file.isFile || file.length() != p.getLong("size", -1) ||
             file.lastModified() != p.getLong("modified", -1)) return emptyMap()
         return mapOf("build" to saved, "version" to (p.getString("version", "") ?: ""), "ready" to true)
@@ -134,6 +159,23 @@ object WifiJobs {
                         else if (allowed(c)) request(c, source, requested(c))
                     }
                     "request" -> request(c, source!!, call.argument<Number>("build")!!.toLong())
+                    "details" -> {
+                        check(source == origin(c) && owner != null && manual == owner)
+                        result.success(details(c, source!!))
+                        return@setMethodCallHandler
+                    }
+                    "saved" -> {
+                        check(source == origin(c) && owner != null && manual == owner)
+                        build = call.argument<Number>("build")!!.toLong()
+                        version = call.argument<String>("version")!!
+                        check(build > installed(c) && build >= requested(c))
+                        ready(c, call.argument<String>("path")!!, call.argument<Number>("size")!!.toLong(), call.argument<String>("sha")!!)
+                    }
+                    "cancel" -> if (source == origin(c) && manual == null && build == call.argument<Number>("build")?.toLong()) {
+                        prefs(c).edit().remove("requested").apply()
+                        running?.cancelByUser()
+                        scheduler(c).cancel(DOWNLOAD)
+                    }
                     "state" -> {
                         result.success(if (source == origin(c)) state(c) else emptyMap<String,Any>())
                         return@setMethodCallHandler

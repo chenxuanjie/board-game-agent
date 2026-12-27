@@ -116,6 +116,164 @@ void main() {
     await service.check();
     expect(inner.checks, 2);
   });
+  testWidgets(
+    'background download survives dialog dismissal and returns to the same route',
+    (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const update = AppUpdateInfo(
+        status: AppUpdateStatus.available,
+        latestBuild: 2,
+        latestVersion: '2.0',
+        artifactSize: 100,
+      );
+      final origin = Uri.parse('https://api.test');
+      final inner = _Updater()..candidate = update;
+      var ready = false;
+      var starts = 0;
+      final finish = Completer<void>();
+      final download = AndroidApkDownload(
+        run: (uri, info, cancel, report) async {
+          starts++;
+          report(const AppUpdateProgress(receivedBytes: 40, totalBytes: 100));
+          await finish.future;
+          ready = true;
+        },
+      );
+      addTearDown(download.dispose);
+      messenger.setMockMethodCallHandler(
+        WifiUpdates.channel,
+        (call) async => {'build': 2, 'ready': ready},
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(WifiUpdates.channel, null),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => AndroidUpdateDialog(
+                    download: download,
+                    service: inner,
+                    origin: origin,
+                    chinese: true,
+                  ),
+                ),
+                child: const Text('当前对话'),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> tap(String label) async {
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+
+      await tap('当前对话');
+      await tap('立即更新');
+      expect(find.text('40%'), findsOneWidget);
+      await tap('后台下载');
+      expect(find.text('当前对话'), findsOneWidget);
+      expect(download.running, isTrue);
+      await tap('当前对话');
+      expect(find.text('40%'), findsOneWidget);
+      expect(inner.checks, 1);
+      expect(starts, 1);
+      finish.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('立即安装'), findsOneWidget);
+      expect(inner.installs, 0);
+      await tap('稍后安装');
+      await tap('当前对话');
+      await tap('立即安装');
+      expect(inner.installs, 1);
+      expect(starts, 1);
+      expect(find.byType(AlertDialog), findsNothing);
+    },
+  );
+
+  test(
+    'cancel or failure releases the download without an installer handoff',
+    () async {
+      final origin = Uri.parse('https://api.test');
+      var runs = 0;
+      final download = AndroidApkDownload(
+        run: (uri, info, cancel, report) async {
+          runs++;
+          if (runs == 1) await cancel;
+          throw AppUpdateFailure('下载失败');
+        },
+      );
+      addTearDown(download.dispose);
+      final first = download.start(origin, available);
+      await download.start(origin, available);
+      expect(runs, 1);
+      download.cancel();
+      await first;
+      expect(download.failure, isNull);
+      expect(download.running, isFalse);
+      await download.start(origin, available);
+      expect(download.failure, '下载失败');
+      expect(runs, 2);
+    },
+  );
+
+  testWidgets('a required update cannot be dismissed or backgrounded', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      WifiUpdates.channel,
+      (call) async => <String, Object>{},
+    );
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(WifiUpdates.channel, null),
+    );
+    final task = AndroidApkDownload();
+    addTearDown(task.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AndroidUpdateDialog(
+          service: _Updater(),
+          origin: Uri.parse('https://api.test'),
+          chinese: true,
+          download: task,
+          initial: const AppUpdateInfo(
+            status: AppUpdateStatus.available,
+            latestBuild: 3,
+            latestVersion: '3.0',
+            required: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('稍后'), findsNothing);
+    expect(find.text('立即更新'), findsOneWidget);
+    expect(tester.widget<PopScope>(find.byType(PopScope)).canPop, isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('a missing verified package cannot reach the installer', () async {
+    final inner = _Updater();
+    final notices = _Notices();
+    final service = AndroidBackgroundUpdateService(
+      inner: inner,
+      notifications: notices,
+      readyOrigin: () => Uri.parse('https://api.test'),
+    );
+    addTearDown(service.dispose);
+    await expectLater(
+      service.install(available),
+      throwsA(isA<AppUpdateFailure>()),
+    );
+    expect(notices.events, isEmpty);
+    expect(inner.transfers, 0);
+  });
+
   for (final stale in [false, true]) {
     testWidgets(
       'Android follows running download and verifies before explicit install (stale=$stale)',
@@ -137,7 +295,8 @@ void main() {
         );
         await tester.pumpWidget(
           MaterialApp(
-            home: AndroidUpdatePage(
+            home: AndroidUpdateDialog(
+              download: AndroidApkDownload(),
               service: inner,
               origin: Uri.parse('https://api.test'),
               chinese: true,
