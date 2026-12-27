@@ -509,7 +509,7 @@ class _CitationItem extends StatelessWidget {
                 includePage: mergedPages == null,
                 includePassageLocation: mergedPages == null,
               ) ??
-              (quote == null || mergedPages != null
+              (quote == null || documentTitle != null || mergedPages != null
                   ? null
                   : String.fromCharCodes(quote.runes.take(60)));
     final detail = mergedPages == null

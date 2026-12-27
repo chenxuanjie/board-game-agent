@@ -507,15 +507,15 @@ void main() {
 
       // Same PDF and page are represented by one card; the community source
       // remains independent, and both raw rule citations remain unchanged.
-      expect(find.text('Exploding Kittens 英文官方规则书'), findsOneWidget);
+      expect(find.text('官方英文规则书'), findsOneWidget);
       expect(find.textContaining('第 2 页'), findsOneWidget);
-      expect(find.text('BGG 攻击牌叠加讨论'), findsOneWidget);
+      expect(find.text('BGG 社区讨论'), findsOneWidget);
       expect(citations[1].section, contains('跳过牌（Skip）'));
       // Unknown edition scope MUST keep 未标印次.
       expect(find.textContaining('未标印次'), findsOneWidget);
       // Compact card omits verbose print code when not colliding, and strips duplicate edition prefix.
       expect(find.textContaining('EK-2023-24-r4'), findsNothing);
-      expect(find.textContaining('2019 英文原版'), findsOneWidget);
+      expect(find.textContaining('2019 英文原版'), findsNothing);
 
       // Detail view preserves full printing code.
       final String? detailLocation = formatRuleSourceLocation(
@@ -531,8 +531,8 @@ void main() {
 
       // The merged card opens its representative original; the unrelated
       // community citation retains its real index rather than the row index.
-      await tester.tap(find.text('Exploding Kittens 英文官方规则书'));
-      await tester.tap(find.text('BGG 攻击牌叠加讨论'));
+      await tester.tap(find.text('官方英文规则书'));
+      await tester.tap(find.text('BGG 社区讨论'));
       expect(tappedIndices, <int>[0, 2]);
 
       // Colliding shortened editions automatically disambiguate print codes.

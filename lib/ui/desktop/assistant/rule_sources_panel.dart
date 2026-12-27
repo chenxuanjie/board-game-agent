@@ -152,7 +152,7 @@ class _DesktopRuleSourcesPanelState
     final evidence = widget.message?.evidence;
     final references = groupAssistantReferenceEntries(
       assistantReferenceEntries(citations, evidence ?? const []),
-    );
+    ).expand((g) => g.passages).toList();
 
     return AssistantReferenceFrame(
       surfaceKey: const ValueKey('desktop-assistant-inspector'),
@@ -328,7 +328,8 @@ class _DesktopRuleSourcesPanelState
       sourceId: citation.resourceId ?? citation.sourceId,
     );
     final title =
-        group.title(copy) ??
+        (group.title(copy) == null ? null : citation.displaySectionTitle) ??
+        (isWebRuleCitation(citation) ? null : group.title(copy)) ??
         resolveRuleCitationTitle(
           citation,
           copy,
@@ -350,7 +351,7 @@ class _DesktopRuleSourcesPanelState
       cardKey: ValueKey('desktop-rule-source-$index'),
       citation: citation,
       title: title,
-      mergedPages: group.pageLabel(copy),
+      mergedPages: group.title(copy) == null ? null : group.pageLabel(copy),
       palette: palette,
       copy: copy,
       selected: selected,

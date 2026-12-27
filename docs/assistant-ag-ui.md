@@ -7,7 +7,7 @@
 - 每条线程最多 32 个用户轮次，单个用户轮允许 8 次工具恢复。空闲回收或达到轮次上限后，Flutter 可用最近的有界聊天历史继续。工具调用和结果成对进入模型上下文。
 - 账号 Loomex 模型发现使用 `GET /ai/agent/models`。旧 `/ai/loomex/v1/*` 路径统一退役。需要配套更新 FastAPI 与 Flutter。BYOK 仍用用户配置的服务。
 - 账号服务按会话传递三档来源模式、当前桌游和已保存的扩展。检索工具只提供候选，客户端核对 `finalize_rule_evidence` 的证据 ID、内容和发布版本后保存引用。历史引用按发布版本、资源 ID 和文件摘要获取，PDF 打开指定页，BGG 使用具体发言链接。
-- 扩展选择按账号、会话线程和基础版保存在设备上。手动编辑和 `set_game_expansions` 共用版本检查，临时比较和假设不写回。自定义服务保留普通聊天，已绑定游戏的新版规则查询引导切换账号服务。
+- 扩展选择按账号、会话线程和基础版保存在设备上。仅由用户通过界面修改，未选择时只查基础版。规则工具使用该轮已选范围，模型不可添加、临时查询或排除扩展。自定义服务保留普通聊天，已绑定游戏的新版规则查询引导切换账号服务。
 - M3 的验收范围和剩余问题见 [隔离评测记录](m3-rule-evaluation.md)。
 
 SSE 解析通过公共助手的 `AgUiClient` 调用锁定的 `openai_dart`，中断和恢复使用当前 AG-UI Python 适配器的 `resume[]`、`RUN_FINISHED.outcome`。升级时复验 SSE 收尾、工具标识关联、取消和恢复。NAS 登录、代理 SSE 和容器重启属于现场验证。
@@ -115,3 +115,5 @@ SSE 解析通过公共助手的 `AgUiClient` 调用锁定的 `openai_dart`，中
 在 `app-foundation` 根目录运行 `python tool/check_ai_consumers.py --local`。两个应用已有 `.dart_tool/package_config.json` 时，脚本核对三个公共包的实际路径，并检查源码是否绕过公共入口。没有解析文件时会提示仅检查源码。此命令不读取 CI 归档。可用 `python -B -m unittest discover -s tool -p test_check_ai_consumers.py` 复验错误路径和违规引用。
 
 在桌游、小车、公共助手、可选服务、`app_core` 和示例目录分别运行 `flutter analyze --no-pub` 和 `flutter test --no-pub`。重点检查上滑后继续生成、切换会话再返回、搜索过程中切换会话，以及回答设置保存失败后重试。
+
+引用按同一资料版本、规则集、扩展和页码分组。展开后同页重复摘录合并，保留各原始序号，点击规则片段后自动定位高亮。官方来源在短标题前标注“官方”。

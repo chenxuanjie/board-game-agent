@@ -744,7 +744,7 @@ void main() {
       ),
     ];
     await _mount(tester, controller);
-    await tester.tap(find.text('官方游戏指南'));
+    await tester.tap(find.text('官方example.test'));
     await tester.pumpAndSettle();
     final webCard = find.byKey(const ValueKey('sheet-rule-source-0'));
     expect(webCard, findsOneWidget);

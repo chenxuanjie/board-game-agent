@@ -593,8 +593,23 @@ class _AiRunActivityState extends State<AiRunActivity> {
     required bool isActive,
     required String summaryLabel,
   }) {
-    if (!isActive) return steps;
-    return steps
+    final visible = <_ActivityStep>[];
+    for (final step in steps) {
+      if (step.stageId == 'search_game_rules' &&
+          visible.lastOrNull?.stageId == step.stageId &&
+          step.status == _ActivityStepStatus.completed) {
+        while (visible.lastOrNull?.stageId == step.stageId &&
+            const {
+              _ActivityStepStatus.completed,
+              _ActivityStepStatus.failed,
+            }.contains(visible.last.status)) {
+          visible.removeLast();
+        }
+      }
+      visible.add(step);
+    }
+    if (!isActive) return visible;
+    return visible
         .where(
           (_ActivityStep step) =>
               !(step.status == _ActivityStepStatus.running &&

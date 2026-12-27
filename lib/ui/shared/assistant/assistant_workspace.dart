@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -1085,7 +1086,12 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         citation.displaySectionTitle ??
         citation.title ??
         citation.sourceId;
-    final location = formatRuleSourceLocation(citation, copy, title: title);
+    final location = formatRuleSourceLocation(
+      citation,
+      copy,
+      title: title,
+      compact: true,
+    );
     final excerpt = [
       citation.excerptFull,
       [
@@ -1098,10 +1104,7 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     final text = (passage?.content ?? excerpt)
         ?.replaceAll('**问**', '问')
         .replaceAll('**答**', '答');
-    final highlight = citation.excerptMatch ?? citation.quote;
-    final start = highlight == null || highlight.trim().isEmpty
-        ? -1
-        : text?.indexOf(highlight) ?? -1;
+    final match = text == null ? null : citationHighlight(text, citation);
     final open = await showAppDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
@@ -1124,25 +1127,8 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
               style: Theme.of(dialog).textTheme.labelLarge,
             ),
             const SizedBox(height: 6),
-            if (text != null && start >= 0 && highlight != null)
-              SelectableText.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(text: text.substring(0, start)),
-                    TextSpan(
-                      text: highlight,
-                      style: TextStyle(
-                        backgroundColor: Theme.of(
-                          dialog,
-                        ).colorScheme.primaryContainer,
-                        color: Theme.of(dialog).colorScheme.onPrimaryContainer,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    TextSpan(text: text.substring(start + highlight.length)),
-                  ],
-                ),
-              )
+            if (text != null && match != null)
+              CitationHighlightText(text, match)
             else if (text != null)
               SelectableText(text)
             else
@@ -1351,4 +1337,91 @@ Widget assistantMessageRow({
       return builder(draft);
     },
   );
+}
+
+TextRange? citationHighlight(String text, RuleCitation citation) {
+  for (final candidate in [citation.excerptMatch, citation.quote]) {
+    final value = candidate?.trim();
+    if (value == null || value.isEmpty) continue;
+    final exact = text.indexOf(value);
+    if (exact >= 0) return TextRange(start: exact, end: exact + value.length);
+    final pattern = value.split(RegExp(r'\s+')).map(RegExp.escape).join(r'\s+');
+    final found = RegExp(pattern, caseSensitive: false).firstMatch(text);
+    if (found != null) return TextRange(start: found.start, end: found.end);
+  }
+  return null;
+}
+
+class CitationHighlightText extends StatefulWidget {
+  const CitationHighlightText(this.text, this.range, {super.key});
+  final String text;
+  final TextRange range;
+  @override
+  State<CitationHighlightText> createState() => _CitationHighlightTextState();
+}
+
+class _CitationHighlightTextState extends State<CitationHighlightText> {
+  final _paragraph = GlobalKey();
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final render = _paragraph.currentContext?.findRenderObject();
+      if (render is! RenderParagraph || !render.hasSize) return;
+      final boxes = render.getBoxesForSelection(
+        TextSelection(
+          baseOffset: widget.range.start,
+          extentOffset: widget.range.end,
+        ),
+      );
+      if (boxes.isEmpty) return;
+      final position = Scrollable.maybeOf(context)?.position;
+      final viewport = RenderAbstractViewport.maybeOf(render);
+      if (position == null ||
+          viewport == null ||
+          !position.hasContentDimensions) {
+        return;
+      }
+      final target = viewport
+          .getOffsetToReveal(render, .25, rect: boxes.first.toRect())
+          .offset;
+      position.jumpTo(
+        target.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final range = widget.range;
+    return SelectionArea(
+      child: Builder(
+        builder: (context) => RichText(
+          key: _paragraph,
+          selectionRegistrar: SelectionContainer.maybeOf(context),
+          selectionColor:
+              DefaultSelectionStyle.of(context).selectionColor ??
+              colors.primaryContainer,
+          textScaler: MediaQuery.textScalerOf(context),
+          text: TextSpan(
+            style: DefaultTextStyle.of(context).style,
+            children: [
+              TextSpan(text: range.textBefore(widget.text)),
+              TextSpan(
+                text: range.textInside(widget.text),
+                style: TextStyle(
+                  backgroundColor: colors.primaryContainer,
+                  color: colors.onPrimaryContainer,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              TextSpan(text: range.textAfter(widget.text)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

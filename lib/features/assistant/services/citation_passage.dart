@@ -26,13 +26,7 @@ Future<CitationPassage?> resolveCitationPassage({
   }
   final expansion = citation.expansionId;
   final ruleset = citation.rulesetId ?? citation.group?.split('/').first;
-  final catalog = remote.catalog?.editions[editionId];
-  final extras = <String>{
-    ...companionExpansions,
-    for (final row in _rows(catalog?['expansions']))
-      if (row['status'] == 'complete' && row['expansion_id'] is String)
-        row['expansion_id'] as String,
-  }..remove(expansion);
+  final extras = companionExpansions.toSet()..remove(expansion);
   final scopes = [
     <String>[?expansion],
   ];
@@ -78,12 +72,6 @@ Future<CitationPassage?> resolveCitationPassage({
     // The citation can name only the owning expansion of a joint rule.
     // Read companion IDs only after a miss. Never change the conversation.
     if (i == 0 && expansion != null) {
-      if (catalog == null && extras.isEmpty) {
-        extras.addAll(
-          await remote.expansionIdsForCitation(origin, editionId, abort),
-        );
-        extras.remove(expansion);
-      }
       for (final other in extras.take(8)) {
         scopes.add([expansion, other]);
       }

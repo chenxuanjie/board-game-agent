@@ -1,3 +1,4 @@
+import 'assistant_reference.dart';
 import '../../../core/localization/app_copy.dart';
 import '../../../features/assistant/models/rule_citation.dart';
 
@@ -185,6 +186,21 @@ String? formatRuleSourceLocation(
   bool includePassageLocation = true,
 }) {
   final int? page = citation.page;
+  final short = shortSourceTitle(citation, copy);
+  if (compact && short != null) {
+    final parts = [
+      if (short != title &&
+          citation.sourceType != 'web' &&
+          citation.sourceType != 'web_search')
+        short,
+      if (citation.editionScope == 'unknown')
+        copy.localized('未标印次', 'Printing unspecified'),
+      if (disambiguateEdition) ?(citation.rulesetLabel ?? citation.edition),
+      if (includePage && page != null)
+        copy.localized('第 $page 页', 'Page $page'),
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
   final int? first = citation.lineStart;
   final int? last = citation.lineEnd;
   final int? end = citation.pageEnd;

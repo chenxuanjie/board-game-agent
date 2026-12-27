@@ -102,15 +102,10 @@ final class AgUiConversation {
     String? correlationId,
   }) async* {
     final dispatcher = bindTools?.call(conversation, prompt, language, history);
-    const setting = 'set_game_expansions';
     final config = game != null && game.expansions.isNotEmpty
         ? GameExpansions(game, conversation)
         : null;
-    final names = {
-      _navigation,
-      ...?dispatcher?.names,
-      if (config != null) setting,
-    };
+    final names = {_navigation, ...?dispatcher?.names};
     final evidence = RuleConfirmation();
     final clientRun = _uuid.v4();
     var sequence = 0;
@@ -185,12 +180,6 @@ final class AgUiConversation {
       Map<String, dynamic> arguments,
       Future<void> abort,
     ) async {
-      if (name == setting && config != null) {
-        var active = true;
-        unawaited(abort.then((_) => active = false));
-        final receipt = await config.save(arguments, current: () => active);
-        return (status: receipt['code'] as String, payload: receipt);
-      }
       if (name == _navigation) {
         final String status;
         if (dispatcher != null && dispatcher.names.contains(name)) {

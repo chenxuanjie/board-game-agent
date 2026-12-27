@@ -56,7 +56,7 @@ void main() {
           title: citation.title,
           compact: true,
         ),
-        '官方规则（中文整理） · 2019 年第二版英文 · 第 1 页',
+        '官方英文规则书 · 第 1 页',
       );
       expect(
         formatRuleSourceLocation(
@@ -66,7 +66,7 @@ void main() {
           compact: true,
           includePage: false,
         ),
-        '官方规则（中文整理） · 2019 年第二版英文',
+        '官方英文规则书',
       );
       expect(
         resolveRuleCitationTitle(citation, copy, resourceTitle: '规则书'),
@@ -132,7 +132,7 @@ void main() {
         find.text('喊 CABO 与最后回合 (Call CABO and round end)'),
         findsOneWidget,
       );
-      expect(find.text('官方规则（中文整理） · 2019 年第二版英文 · 第 1 页'), findsOneWidget);
+      expect(find.text('官方英文规则书 · 第 1 页'), findsOneWidget);
       // No numbered pill or standalone colored page badge.
       expect(find.text('1'), findsNothing);
       expect(find.text('第 1 页'), findsNothing);

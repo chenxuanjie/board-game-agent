@@ -211,37 +211,6 @@ class RemoteAssetService {
     }
   }
 
-  Future<List<String>> expansionIdsForCitation(
-    Uri origin,
-    String editionId,
-    Completer<void> abort,
-  ) async {
-    if (!_current(origin) ||
-        !RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$').hasMatch(editionId)) {
-      throw const FormatException('invalid_edition');
-    }
-    final data = await _json(
-      origin.resolve(
-        '${browser ? '/api' : ''}/v1/apps/board_game_agent/catalog/editions/${Uri.encodeComponent(editionId)}',
-      ),
-      abort,
-    );
-    final edition = data['edition'];
-    if (!_current(origin) ||
-        edition is! Map ||
-        edition['id'] != editionId ||
-        edition['expansions'] is! List) {
-      return [];
-    }
-    return [
-      for (final item in edition['expansions'] as List)
-        if (item is Map &&
-            item['status'] == 'complete' &&
-            item['expansion_id'] is String)
-          item['expansion_id'] as String,
-    ];
-  }
-
   /// Read only published evidence. Never send the conversation or a private prompt.
   Future<Map<String, dynamic>> readRuleIndex({
     required Uri origin,

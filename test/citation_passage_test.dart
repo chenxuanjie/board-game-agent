@@ -62,7 +62,7 @@ void main() {
       (index: 0, citation: citation),
       (index: 2, citation: second),
     ]);
-    expect(groups.map((g) => g.entryFor(null).index), [0, 2]);
+    expect(groups.single.entries.map((e) => e.index), [0, 2]);
   });
   test('rebind local evidence ID only for the exact published source', () {
     expect(matchCitationPassage(citation, response)?.content, '提供科技符号。');
