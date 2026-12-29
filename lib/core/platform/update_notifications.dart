@@ -6,11 +6,14 @@ import 'android_public_reminders.dart';
 enum NotificationTarget { catalog, update, library, interaction }
 
 class UpdateTap {
-  const UpdateTap(this.target, this.origin, this.revision) : interaction = null;
+  const UpdateTap(this.target, this.origin, this.revision, {this.editionId})
+    : interaction = null;
   const UpdateTap.interaction(this.interaction)
     : target = NotificationTarget.interaction,
       origin = null,
-      revision = null;
+      revision = null,
+      editionId = null;
+  final String? editionId;
   final Map<String, String>? interaction;
   final NotificationTarget target;
   final String? origin;
@@ -28,7 +31,15 @@ class UpdateTap {
           (origin == null || revision == null || revision < 1)) {
         return null;
       }
-      return UpdateTap(target, origin, revision);
+      final id = data['editionId'] as String?;
+      if (id != null &&
+          (target != NotificationTarget.catalog ||
+              id.isEmpty ||
+              id.length > 256 ||
+              id.contains('/'))) {
+        return null;
+      }
+      return UpdateTap(target, origin, revision, editionId: id);
     } catch (_) {
       return null;
     }

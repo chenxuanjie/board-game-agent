@@ -41,7 +41,7 @@ import '../app_modals.dart';
 import '../assistant/desktop_assistant_colors.dart';
 import '../game_ranking_screen.dart';
 import '../library_catalog_status.dart';
-import '../library_update_review.dart';
+import '../../../features/library/state/update_history.dart';
 import '../ranking_navigation.dart';
 import 'spatial_banner.dart';
 import 'spatial_material.dart';
@@ -140,7 +140,9 @@ class _SpatialWorkspaceState extends ConsumerState<SpatialWorkspace> {
     }
   }
 
-  void _openGame(GameInfo game) {
+  UpdateBatch? _publication;
+  void _openGame(GameInfo game, {UpdateBatch? publication}) {
+    _publication = publication;
     ref.read(selectedGameIdProvider.notifier).selectForBrowsing(game.id);
     unawaited(
       ref.read(recentGamesProvider.notifier).recordRecentlyViewed(game),
@@ -219,6 +221,7 @@ class _SpatialWorkspaceState extends ConsumerState<SpatialWorkspace> {
             width: math.min(420, size.width - 32),
             child: SingleChildScrollView(
               child: DesktopActivityPopup(
+                onGame: (g, b) => _openGame(g, publication: b),
                 maxHeight: math.min(520, size.height - 64),
                 onClose: () => Navigator.of(dialogContext).pop(),
                 onActivityTap: (activity) {
@@ -232,24 +235,22 @@ class _SpatialWorkspaceState extends ConsumerState<SpatialWorkspace> {
       },
     );
     if (!mounted || selected == null) return;
-    unawaited(
-      ref.read(activitiesProvider.notifier).markActivityRead(selected!.id),
-    );
+
     final activity = ref
         .read(conversationListProvider)
         .resolveActivityTarget(selected!);
     if (activity.kind == AppActivityKind.appUpdate) {
       (widget.onCheckUpdates ?? widget.onOpenAbout)();
+      unawaited(
+        ref.read(activitiesProvider.notifier).markActivityRead(selected!.id),
+      );
       return;
     }
-    if (activity.kind == AppActivityKind.libraryUpdate) {
-      await showLibraryUpdateReview(
-        _navigator.currentState?.overlay?.context ?? context,
-        targetKey: activity.targetKey ?? 'legacy',
-        onGame: _openGame,
-      );
-    } else if (activity.kind == AppActivityKind.libraryLoadFailed) {
+    if (activity.kind == AppActivityKind.libraryLoadFailed) {
       _select('downloads');
+      unawaited(
+        ref.read(activitiesProvider.notifier).markActivityRead(selected!.id),
+      );
     } else if (activity.conversationId case final id?) {
       if (!ref
           .read(conversationListProvider)
@@ -267,6 +268,9 @@ class _SpatialWorkspaceState extends ConsumerState<SpatialWorkspace> {
       ref
           .read(assistantSessionProvider)
           .selectConversation(id, messageId: activity.messageId);
+      unawaited(
+        ref.read(activitiesProvider.notifier).markActivityRead(selected!.id),
+      );
       setState(() {
         _detail = null;
         _menu = _page = 'assistant';
@@ -662,6 +666,7 @@ class _SpatialWorkspaceState extends ConsumerState<SpatialWorkspace> {
             ),
           ),
         ),
+        if (dismiss != null) _accountMenu(),
         for (final item in _mainItems) _menuItem(item, dismiss: dismiss),
         const SizedBox(height: 24),
         const SizedBox(

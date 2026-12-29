@@ -1,11 +1,11 @@
-import '../shared/comments/interaction_panel.dart';
+import '../shared/library_update_review.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/state/workspace_lifecycle.dart';
-import '../../features/activities/state/activities_provider.dart';
+
 import '../../features/assistant/state/ai_run_provider.dart';
 import '../../features/assistant/state/assistant_turn_diagnostics.dart';
 import '../../features/assistant/state/conversations_provider.dart';

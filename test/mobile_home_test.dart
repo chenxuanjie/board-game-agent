@@ -803,11 +803,11 @@ void main() {
       expect(find.text('我的服务'), findsOneWidget);
       expect(find.text('我的桌游'), findsNothing);
       await tester.scrollUntilVisible(
-        find.text('活动、评论、系统消息等'),
+        find.text('系统动态'),
         100,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('活动、评论、系统消息等'), findsOneWidget);
+      expect(find.text('系统动态'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('语言、偏好设置'),
         100,

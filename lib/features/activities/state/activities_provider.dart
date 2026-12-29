@@ -1,4 +1,3 @@
-import '../../community/state/comment_inbox.dart';
 import '../../settings/state/app_settings_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,9 +16,7 @@ final activitiesProvider = NotifierProvider<Activities, ActivitiesState>(
   Activities.new,
 );
 final unreadActivityCountProvider = Provider<int>(
-  (ref) =>
-      ref.watch(activitiesProvider.select((s) => s.unread)) +
-      ref.watch(unreadCommentCountProvider),
+  (ref) => ref.watch(activitiesProvider.select((s) => s.unread)),
 );
 
 final class Activities extends Notifier<ActivitiesState>

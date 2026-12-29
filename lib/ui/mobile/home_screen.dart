@@ -1,4 +1,4 @@
-import '../shared/comments/interaction_panel.dart';
+import '../../features/library/state/update_history.dart';
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
@@ -59,7 +59,6 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _tab = 0;
   CoverOrigin? _coverOrigin;
-  bool _showingLibraryUpdateDialog = false;
 
   @override
   void initState() {
@@ -178,7 +177,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  void _openGame(GameInfo game, {bool recordVisit = true}) {
+  void _openGame(
+    GameInfo game, {
+    bool recordVisit = true,
+    UpdateBatch? publication,
+  }) {
     final source = _coverOrigin;
     _coverOrigin = null;
     if (recordVisit) {
@@ -197,6 +200,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       GameDetailRoute<void>(
         builder: (_) => GameDetailScreen(
           game: game,
+          publication: publication,
           coverOrigin: source?.matches(game.coverAssetPath) == true
               ? source
               : null,
@@ -266,91 +270,54 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       context: context,
       sheetAnimationStyle: AppMotion.panelStyle(context),
       showDragHandle: true,
-      builder: (sheetContext) => Consumer(
-        builder: (_, ref, _) {
-          final activities = ref.watch(activitiesProvider).items;
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    copy.localized('消息', 'Notifications'),
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                    ),
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetContext) => FractionallySizedBox(
+        heightFactor: .78,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              children: [
+                Text(
+                  copy.localized('系统动态', 'System activity'),
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                Expanded(
+                  child: SystemPanel(
+                    onGame: (g, b) {
+                      Navigator.pop(sheetContext);
+                      _openGame(g, publication: b);
+                    },
+                    onActivity: (a) {
+                      selected = a;
+                      Navigator.pop(sheetContext);
+                    },
                   ),
-                  const SizedBox(height: 12),
-                  Flexible(
-                    child: InteractionPanel(
-                      system: activities.isEmpty
-                          ? Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 30),
-                              child: Center(
-                                child: Text(
-                                  copy.localized('暂无消息', 'No notifications'),
-                                ),
-                              ),
-                            )
-                          : ListView.builder(
-                              shrinkWrap: true,
-                              itemCount: activities.length,
-                              itemBuilder: (_, index) => ListTile(
-                                title: Text(
-                                  activities[index].title,
-                                  style: TextStyle(
-                                    fontWeight: activities[index].isRead
-                                        ? FontWeight.normal
-                                        : FontWeight.bold,
-                                  ),
-                                ),
-                                subtitle: Text(activities[index].message),
-                                trailing: _activityHasAction(activities[index])
-                                    ? const Icon(Icons.chevron_right_rounded)
-                                    : null,
-                                onTap: _activityHasAction(activities[index])
-                                    ? () {
-                                        selected = activities[index];
-                                        Navigator.of(sheetContext).pop();
-                                      }
-                                    : () => ref
-                                          .read(activitiesProvider.notifier)
-                                          .markActivityRead(
-                                            activities[index].id,
-                                          ),
-                              ),
-                            ),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
-
     await sheet;
     if (!mounted || selected == null) return;
-    unawaited(
-      ref.read(activitiesProvider.notifier).markActivityRead(selected!.id),
-    );
+
     final activity = ref
         .read(conversationListProvider)
         .resolveActivityTarget(selected!);
     if (activity.kind == AppActivityKind.appUpdate) {
       (widget.onCheckUpdates ?? widget.onOpenAbout)();
-    } else if (activity.kind == AppActivityKind.libraryUpdate) {
-      await _showLibraryUpdateDialog(
-        fromNotification: true,
-        targetKey: activity.targetKey ?? 'legacy',
+      unawaited(
+        ref.read(activitiesProvider.notifier).markActivityRead(selected!.id),
       );
     } else if (activity.kind == AppActivityKind.libraryLoadFailed) {
       setState(() => _tab = 1);
       ref.read(browseSessionProvider).destination = 'games';
+      unawaited(
+        ref.read(activitiesProvider.notifier).markActivityRead(selected!.id),
+      );
     } else if (activity.kind == AppActivityKind.aiCompleted ||
         activity.kind == AppActivityKind.aiFailed) {
       final conversations = ref
@@ -370,42 +337,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         );
       } else {
         _openConversation(conversations.first);
+        unawaited(
+          ref.read(activitiesProvider.notifier).markActivityRead(selected!.id),
+        );
       }
-    }
-  }
-
-  bool _activityHasAction(AppActivity activity) => switch (activity.kind) {
-    AppActivityKind.appUpdate ||
-    AppActivityKind.libraryUpdate ||
-    AppActivityKind.libraryLoadFailed ||
-    AppActivityKind.aiCompleted ||
-    AppActivityKind.aiFailed => true,
-    _ => false,
-  };
-
-  Future<void> _showLibraryUpdateDialog({
-    bool fromNotification = false,
-    String? targetKey,
-  }) async {
-    if (!mounted ||
-        _showingLibraryUpdateDialog ||
-        ref.read(libraryUpdatesProvider.notifier).appUpdateInProgress ||
-        (!fromNotification &&
-            WidgetsBinding.instance.lifecycleState != null &&
-            WidgetsBinding.instance.lifecycleState !=
-                AppLifecycleState.resumed) ||
-        (!fromNotification && ModalRoute.of(context)?.isCurrent != true)) {
-      return;
-    }
-    _showingLibraryUpdateDialog = true;
-    try {
-      await showLibraryUpdateReview(
-        context,
-        targetKey: targetKey,
-        onGame: _openGame,
-      );
-    } finally {
-      _showingLibraryUpdateDialog = false;
     }
   }
 }

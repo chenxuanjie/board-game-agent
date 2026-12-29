@@ -27,7 +27,7 @@ import '../shared/app_page_transition.dart';
 import '../shared/game_cover_motion.dart';
 import '../shared/game_ranking_screen.dart';
 import '../shared/library_check_progress.dart';
-import '../shared/library_update_review.dart';
+import '../../features/library/state/update_history.dart';
 import '../shared/personal_account_access.dart';
 import 'business_panes.dart';
 import 'desktop_resolved_image.dart';
@@ -221,7 +221,9 @@ class _DesktopWorkspaceState extends ConsumerState<DesktopWorkspace> {
     _navigate(_routes[index]);
   }
 
-  void _game(GameInfo game) {
+  UpdateBatch? _publication;
+  void _game(GameInfo game, {UpdateBatch? publication}) {
+    _publication = publication;
     _rememberPosition();
     final source = _coverOrigin;
     _coverOrigin = null;
@@ -408,6 +410,7 @@ class _DesktopWorkspaceState extends ConsumerState<DesktopWorkspace> {
                 child: SizedBox(
                   width: width,
                   child: DesktopActivityPopup(
+                    onGame: (g, b) => _game(g, publication: b),
                     maxHeight: height,
                     onClose: () => Navigator.of(dialogContext).pop(),
                     onActivityTap: (activity) => _handleActivityTap(
@@ -426,28 +429,22 @@ class _DesktopWorkspaceState extends ConsumerState<DesktopWorkspace> {
 
   void _handleActivityTap(AppActivity activity, {VoidCallback? closePanel}) {
     closePanel?.call();
-    unawaited(
-      ref.read(activitiesProvider.notifier).markActivityRead(activity.id),
-    );
+
     activity = ref
         .read(conversationListProvider)
         .resolveActivityTarget(activity);
     if (activity.kind == AppActivityKind.appUpdate) {
       (widget.onCheckUpdates ?? widget.onOpenAbout)();
-      return;
-    }
-    if (activity.kind == AppActivityKind.libraryUpdate) {
       unawaited(
-        showLibraryUpdateReview(
-          context,
-          targetKey: activity.targetKey ?? 'legacy',
-          onGame: _game,
-        ),
+        ref.read(activitiesProvider.notifier).markActivityRead(activity.id),
       );
       return;
     }
     if (activity.kind == AppActivityKind.libraryLoadFailed) {
       _navigate('library');
+      unawaited(
+        ref.read(activitiesProvider.notifier).markActivityRead(activity.id),
+      );
       return;
     }
     final conversationId = activity.conversationId;
@@ -474,6 +471,9 @@ class _DesktopWorkspaceState extends ConsumerState<DesktopWorkspace> {
     ref
         .read(assistantSessionProvider)
         .selectConversation(conversationId, messageId: activity.messageId);
+    unawaited(
+      ref.read(activitiesProvider.notifier).markActivityRead(activity.id),
+    );
     setState(() => _page = 'assistant');
   }
 
@@ -765,6 +765,7 @@ class _DesktopWorkspaceState extends ConsumerState<DesktopWorkspace> {
                                 onToggleFavorite: _toggleFavorite,
                               ),
                               'gameDetail' => DesktopGameDetailPane(
+                                publication: _publication,
                                 coverKey: _detailHeroKey,
                                 favoriteSaving: _favoriteSaving.contains(
                                   _detailGame.id,

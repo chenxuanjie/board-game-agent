@@ -1,3 +1,4 @@
+import 'comments/interaction_panel.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -13,7 +14,7 @@ import '../../features/identity/state/account_runtime.dart';
 import 'app_failure_notice.dart';
 import 'app_modals.dart';
 
-enum _AccountAction { account, notifications, signOut }
+enum _AccountAction { account, signOut }
 
 // Motion Prompt #055, MIT License (c) 2026 Shohei Ohtaki.
 // https://showheyohtaki.github.io/motion-prompt/#055
@@ -374,12 +375,6 @@ class _AccountMenuButtonState extends ConsumerState<AccountMenuButton> {
         signedIn ? _text('账户管理', 'Manage account') : _text('登录', 'Sign in'),
         enabled: !busy,
       ),
-      _item(
-        _AccountAction.notifications,
-        Icons.notifications_outlined,
-        _text('消息通知', 'Notifications'),
-        count: widget.unreadCount,
-      ),
       if (signedIn) ...[
         const PopupMenuDivider(),
         _item(
@@ -437,8 +432,6 @@ class _AccountMenuButtonState extends ConsumerState<AccountMenuButton> {
     switch (action) {
       case _AccountAction.account:
         if (_account?.isBusy != true && !_signingOut) widget.onOpenAccount();
-      case _AccountAction.notifications:
-        widget.onOpenNotifications();
       case _AccountAction.signOut:
         if (account != null &&
             identical(account, _account) &&
@@ -455,7 +448,6 @@ class _AccountMenuButtonState extends ConsumerState<AccountMenuButton> {
     IconData icon,
     String title, {
     bool enabled = true,
-    int count = 0,
   }) => PopupMenuItem(
     key: ValueKey('account-menu-${action.name}'),
     value: action,
@@ -465,10 +457,6 @@ class _AccountMenuButtonState extends ConsumerState<AccountMenuButton> {
         Icon(icon, size: 20),
         const SizedBox(width: UiTokens.itemGap),
         Expanded(child: Text(title)),
-        if (count > 0) ...[
-          const SizedBox(width: 8),
-          Badge(label: Text(count > 99 ? '99+' : '$count')),
-        ],
       ],
     ),
   );
@@ -478,51 +466,60 @@ class _AccountMenuButtonState extends ConsumerState<AccountMenuButton> {
     final account = ref.watch(accountStatusProvider)?.actions;
     final busy = _signingOut || account?.isBusy == true;
     final signedIn = account?.isSignedIn == true;
-    var label = signedIn
+    final label = signedIn
         ? '${_text('账户', 'Account')} · ${account!.displayName}'
         : _text('账户 · 未登录', 'Account · Signed out');
-    if (widget.unreadCount > 0) {
-      label += _text(
-        '，${widget.unreadCount} 条未读通知',
-        ', ${widget.unreadCount} unread notifications',
-      );
-    }
-    return Semantics(
-      expanded: _opening,
-      child: IconButton(
-        key: const ValueKey('account-menu-button'),
-        tooltip: label,
-        focusNode: _focus,
-        onPressed: () => unawaited(_open()),
-        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-        icon: Badge(
-          isLabelVisible: widget.unreadCount > 0,
-          child: SizedBox(
-            width: 44,
-            height: 28,
-            child: busy
-                ? SizedBox.square(
-                    dimension: 26,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      semanticsLabel: _text('账号处理中', 'Account busy'),
-                    ),
-                  )
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        signedIn
-                            ? Icons.account_circle
-                            : Icons.account_circle_outlined,
-                        size: 28,
-                      ),
-                      const Icon(Icons.expand_more_rounded, size: 16),
-                    ],
-                  ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const InteractionButton(),
+        IconButton(
+          key: const ValueKey('system-activity-button'),
+          tooltip: _text('系统动态', 'System activity'),
+          onPressed: widget.onOpenNotifications,
+          icon: Badge(
+            isLabelVisible: widget.unreadCount > 0,
+            label: Text(
+              widget.unreadCount > 99 ? '99+' : '${widget.unreadCount}',
+            ),
+            child: const Icon(Icons.notifications_outlined),
           ),
         ),
-      ),
+        Semantics(
+          expanded: _opening,
+          child: IconButton(
+            key: const ValueKey('account-menu-button'),
+            tooltip: label,
+            focusNode: _focus,
+            onPressed: () => unawaited(_open()),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            icon: SizedBox(
+              width: 44,
+              height: 28,
+              child: busy
+                  ? SizedBox.square(
+                      dimension: 26,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        semanticsLabel: _text('账号处理中', 'Account busy'),
+                      ),
+                    )
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          signedIn
+                              ? Icons.account_circle
+                              : Icons.account_circle_outlined,
+                          size: 28,
+                        ),
+                        const Icon(Icons.expand_more_rounded, size: 16),
+                      ],
+                    ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -1,6 +1,12 @@
 package com.example.boardgameagent
 
 fun main() {
+    check(!PublicReminderPolicy.groupCatalog(1,1))
+    check(PublicReminderPolicy.groupCatalog(2,2))
+    check(PublicReminderPolicy.groupCatalog(5,4))
+    check(!PublicReminderPolicy.groupCatalog(6,5))
+    check(!PublicReminderPolicy.groupCatalog(3,0))
+    check(!PublicReminderPolicy.groupCatalog(2,3))
     check(PublicReminderPolicy.shouldAskPermission(true, false, false, false))
     check(!PublicReminderPolicy.shouldAskPermission(false, false, false, false))
     check(!PublicReminderPolicy.shouldAskPermission(true, true, false, false))

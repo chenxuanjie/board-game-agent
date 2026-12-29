@@ -185,6 +185,10 @@ final class LibraryUpdates extends Notifier<LibraryUpdatesState> {
 
           final present = before.editions.keys.toSet();
           final groups = <int, List<RemoteLibraryChange>>{};
+          final multiple = <String>{}, encountered = <String>{};
+          for (final d in source.remote.lastDelta) {
+            if (!encountered.add(d.id)) multiple.add(d.id);
+          }
           for (final d in source.remote.lastDelta) {
             if (d.revision <= before.revision || d.revision > next.revision) {
               continue;
@@ -204,6 +208,14 @@ final class LibraryUpdates extends Notifier<LibraryUpdatesState> {
                 path: 'editions/${d.id}',
                 title: titles[d.id] ?? d.id,
                 kind: kind,
+                fields:
+                    kind == RemoteLibraryChangeKind.modified &&
+                        !multiple.contains(d.id)
+                    ? changedSections(
+                        before.editions[d.id],
+                        next.editions[d.id],
+                      )
+                    : const [],
               ),
             );
           }
@@ -218,22 +230,13 @@ final class LibraryUpdates extends Notifier<LibraryUpdatesState> {
           await ref.read(updateHistoryProvider.notifier).add(batches);
           if (!_current(source)) return;
           for (final b in batches.reversed.take(50).toList().reversed) {
-            final added = b.changes
-                .where((c) => c.kind == RemoteLibraryChangeKind.added)
-                .toList();
             record(
               kind: AppActivityKind.libraryUpdate,
               targetKey: origin == null
                   ? null
                   : '${catalogScope(origin)}:${b.revision}',
-              title: added.isEmpty
-                  ? copy.localized('资料已更新', 'Library updated')
-                  : copy.localized(
-                      '上新桌游 · ${added.length} 款',
-                      'New games · ${added.length}',
-                    ),
-              message:
-                  '${(added.isEmpty ? b.changes : added).take(3).map((c) => c.title).join(' · ')}  ·  #${b.revision}',
+              title: b.title,
+              message: b.changes.take(3).map((c) => c.title).join(' · '),
             );
           }
         }
@@ -266,4 +269,37 @@ final class LibraryUpdates extends Notifier<LibraryUpdatesState> {
       if (ref.mounted) _publish(error: state.error);
     };
   }
+}
+
+List<String> changedSections(Map? old, Map? next) {
+  if (old == null || next == null) return const [];
+  Map<String, List<Object?>> sections(Map data) {
+    final groups = <String, List<Object?>>{
+      '扩展': [data['expansions']],
+    };
+    for (final r in (data['resources'] as List? ?? const []).whereType<Map>()) {
+      final key = r['expansion_id'] != null
+          ? '扩展'
+          : switch (r['document_type']) {
+              'faq' => '常见问题',
+              'rulebook' || 'rules' => '规则书',
+              'image' => '图片',
+              _ => '资料',
+            };
+      (groups[key] ??= []).add([
+        r['id'],
+        r['sha256'],
+        r['file_sha256'],
+        r['title'],
+        r['enabled'],
+      ]);
+    }
+    return groups;
+  }
+
+  final a = sections(old), b = sections(next);
+  return [
+    for (final key in {...a.keys, ...b.keys})
+      if (canonicalJson(a[key] ?? []) != canonicalJson(b[key] ?? [])) key,
+  ];
 }

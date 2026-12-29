@@ -1,3 +1,6 @@
+import '../shared/comments/interaction_panel.dart';
+import '../../features/community/state/comment_inbox.dart';
+import '../../features/community/state/game_comments_provider.dart';
 import '../../features/activities/state/activities_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -822,11 +825,21 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
 
   Widget _services(AppCopy copy) {
     final count = ref.watch(unreadActivityCountProvider);
+    final interactions =
+        ref.watch(commentsControllerProvider)?.readOnly == false;
+    final replies = interactions ? ref.watch(unreadCommentCountProvider) : 0;
     final entries = <(IconData, String, String, VoidCallback)>[
+      if (interactions)
+        (
+          Icons.chat_bubble_outline_rounded,
+          copy.localized('互动消息', 'Interactions'),
+          '',
+          () => showInteractions(context),
+        ),
       (
         Icons.notifications_rounded,
-        copy.localized('消息通知', 'Notifications'),
-        copy.localized('活动、评论、系统消息等', 'Activities and updates'),
+        copy.localized('系统动态', 'System activity'),
+        '',
         widget.onActivities,
       ),
       (
@@ -859,7 +872,9 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
                 color: AppPalette.of(context).outline,
               ),
             InkWell(
-              key: ValueKey('mobile-mine-service-$index'),
+              key: ValueKey(
+                'mobile-mine-service-${interactions ? index - 1 : index}',
+              ),
               onTap: entries[index].$4,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
@@ -869,8 +884,13 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
                 child: Row(
                   children: [
                     Badge.count(
-                      count: count,
-                      isLabelVisible: index == 0 && count > 0,
+                      count: entries[index].$1 == Icons.notifications_rounded
+                          ? count
+                          : replies,
+                      isLabelVisible:
+                          entries[index].$1 == Icons.notifications_rounded
+                          ? count > 0
+                          : interactions && index == 0 && replies > 0,
                       child: Icon(
                         entries[index].$1,
                         size: 22,
@@ -886,11 +906,13 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
                             entries[index].$2,
                             style: ContentCardStyle.title(context),
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            entries[index].$3,
-                            style: ContentCardStyle.body(context),
-                          ),
+                          if (entries[index].$3.isNotEmpty)
+                            const SizedBox(height: 4),
+                          if (entries[index].$3.isNotEmpty)
+                            Text(
+                              entries[index].$3,
+                              style: ContentCardStyle.body(context),
+                            ),
                         ],
                       ),
                     ),

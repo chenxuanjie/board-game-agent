@@ -212,9 +212,9 @@ void _registerAccountMenuTests() {
         find.byKey(const ValueKey('account-menu-signOut')),
         findsOneWidget,
       );
-      await tester.tap(
-        find.byKey(const ValueKey('account-menu-notifications')),
-      );
+      await tester.tapAt(const Offset(2, 2));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('system-activity-button')));
       await tester.pumpAndSettle();
       expect(notifications, 1);
       expect(gateway.verifyCalls, calls);
@@ -324,7 +324,9 @@ void _registerAccountMenuTests() {
     expect(find.text('Sign out'), findsNothing);
     expect(find.text('3'), findsOneWidget);
     expect(gateway.verifyCalls, verified);
-    await tester.tap(find.byKey(const ValueKey('account-menu-notifications')));
+    await tester.tapAt(const Offset(2, 2));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('system-activity-button')));
     await tester.pumpAndSettle();
     expect(notifications, 1);
     await _openAccountMenu(tester);

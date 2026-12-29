@@ -12,12 +12,9 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
         await _mount(tester, context.controller, size);
         expect(find.byTooltip('通知'), findsNothing);
         expect(context.controller.activityLog.unreadActivityCount, 1);
-        await tester.tap(find.byKey(const ValueKey('account-menu-button')));
-        await tester.pumpAndSettle();
+
         expect(find.text('1'), findsOneWidget);
-        await tester.tap(
-          find.byKey(const ValueKey('account-menu-notifications')),
-        );
+        await tester.tap(find.byKey(const ValueKey('system-activity-button')));
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('desktop-activity-popup')),
@@ -819,11 +816,7 @@ void _registerDesktopHomeTests(_DesktopWorkspaceTestContext context) {
       expect(find.text('资料加载失败，请在资料库重试。'), findsNothing);
       expect(find.text('打开资料库'), findsNothing);
 
-      await tester.tap(find.byKey(const ValueKey('account-menu-button')));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('account-menu-notifications')),
-      );
+      await tester.tap(find.byKey(const ValueKey('system-activity-button')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey<String>('desktop-activity-popup')),

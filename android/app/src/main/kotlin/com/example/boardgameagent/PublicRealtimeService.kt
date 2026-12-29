@@ -72,7 +72,7 @@ class PublicRealtimeService : Service() {
                             "settings" -> {
                                 val snapshot = PublicReminder.snapshot(this)
                                 if (snapshot == null) result.error("disabled", "Reminders disabled", null)
-                                else result.success(mapOf("origin" to snapshot.first, "generation" to snapshot.second,
+                                else result.success(mapOf("origin" to snapshot.first, "generation" to snapshot.second, "catalogRevision" to PublicReminder.catalogRevision(this),
                                     "interactions" to InteractionReminder.settings()))
                             }
                             "revoked" -> {
@@ -120,7 +120,7 @@ class PublicRealtimeService : Service() {
         if (revision < 0) return
         when (item["topic"]) {
             "catalog" -> PublicReminder.applyCatalog(this, origin, generation, revision) {
-                notifyUser(PublicReminder.CATALOG_ID, origin, revision, "桌游资料有更新 · NAS 实时连接", "打开桌游助手查看最新资料")
+                showCatalog(origin, revision, item)
             }
             "release" -> {
                 val supported = mutableSetOf<String>()
@@ -138,6 +138,46 @@ class PublicRealtimeService : Service() {
                     (queued && WifiJobs.wifi(this) != null) || notifyUser(PublicReminder.RELEASE_ID, origin, revision, "发现应用新版本 · NAS 实时连接", "打开桌游助手检查更新")
                 }
             }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun showCatalog(origin: String, revision: Long, item: Map<String, Any?>): Boolean {
+        val manager = getSystemService(NotificationManager::class.java)
+        val channel = PublicReminder.channel
+        AndroidNotifications.registerChannel(this, channel)
+        if (!AndroidNotifications.isAllowed(this, channel.id)) return false
+        val title = item["title"] as? String ?: "桌游资料有更新"
+        val count = (item["total"] as? Number)?.toInt() ?: 0
+        val children = (item["children"] as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty()
+        PublicReminder.childIds.forEach { manager.cancel(it) }
+        if (!PublicReminderPolicy.groupCatalog(count, children.size)) {
+            return notifyUser(PublicReminder.CATALOG_ID, origin, revision, title, if(count==1 && children.isNotEmpty()) "查看详情" else "查看系统动态")
+        }
+        val group = "board.catalog"
+        fun post(id: Int, child: Map<*, *>?) {
+            val launch = checkNotNull(packageManager.getLaunchIntentForPackage(packageName))
+            val payload = org.json.JSONObject().put("target","catalog").put("origin",origin)
+                .put("revision",revision).put("editionId",child?.get("id"))
+            launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("$packageName.app_notifications.payload",payload.toString())
+            val intent = PendingIntent.getActivity(this,id,launch,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val builder = if(Build.VERSION.SDK_INT >= 26) Notification.Builder(this,channel.id) else Notification.Builder(this)
+            if(Build.VERSION.SDK_INT >= 26) builder.setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+            else if(child!=null) builder.setDefaults(0).setSound(null)
+            else builder.setDefaults(Notification.DEFAULT_ALL)
+            manager.notify(id,builder.setSmallIcon(R.drawable.ic_stat_download).setGroup(group)
+                .setGroupSummary(child==null).setContentIntent(intent).setAutoCancel(true)
+                .setContentTitle(child?.get("title") as? String ?: title)
+                .setContentText(child?.get("status") as? String ?: "查看全部").build())
+        }
+        return try {
+            children.take(5).forEachIndexed { i, child -> post(PublicReminder.childIds.first+i,child) }
+            post(PublicReminder.CATALOG_ID,null)
+            true
+        } catch (_: Exception) {
+            PublicReminder.childIds.forEach { manager.cancel(it) }
+            notifyUser(PublicReminder.CATALOG_ID,origin,revision,title,"查看系统动态")
         }
     }
 

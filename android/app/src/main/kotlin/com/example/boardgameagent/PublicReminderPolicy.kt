@@ -14,6 +14,8 @@ internal object PublicReminderPolicy {
         supported: Set<String>): Boolean = channel == "stable" && platform == "android" &&
         architecture is String && (architecture == "any" || architecture in supported)
 
+    fun groupCatalog(total: Int, children: Int) = total in 2..5 && children in 1..total
+
     fun catalog(previous: Long?, current: Long): Decision = when {
         current < 0 -> Decision.IGNORE
         previous == null -> Decision.SAVE

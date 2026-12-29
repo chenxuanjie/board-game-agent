@@ -10,17 +10,39 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/theme/app_motion.dart';
 import '../../features/library/state/library_updates_provider.dart';
-import '../../features/settings/state/app_settings_provider.dart';
-import 'app_modals.dart';
-import 'smooth_progress.dart';
+import '../../features/activities/state/activities_provider.dart';
+import '../../core/models/app_activity.dart';
 
+typedef OpenPublication = void Function(GameInfo, UpdateBatch);
+
+void _read(ProviderContainer container, String? key) {
+  if (key == null) return;
+  for (final a in container.read(activitiesProvider).items) {
+    if (a.kind == AppActivityKind.libraryUpdate && a.targetKey == key) {
+      unawaited(
+        container.read(activitiesProvider.notifier).markActivityRead(a.id),
+      );
+      break;
+    }
+  }
+}
+
+GameInfo? _game(ProviderContainer container, RemoteLibraryChange c) =>
+    c.kind == RemoteLibraryChangeKind.disabled
+    ? null
+    : container
+          .read(catalogSnapshotProvider)
+          .where((g) => c.path == 'editions/${g.id}')
+          .firstOrNull;
+void _missing(BuildContext context) => ScaffoldMessenger.maybeOf(
+  context,
+)?.showSnackBar(const SnackBar(content: Text('该资料暂不可用')));
 Future<void> showLibraryUpdateReview(
   BuildContext context, {
   String? targetKey,
   ValueChanged<GameInfo>? onGame,
-  bool history = false,
+  String? editionId,
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
   if (container.read(libraryUpdatesProvider.notifier).appUpdateInProgress) {
@@ -28,7 +50,7 @@ Future<void> showLibraryUpdateReview(
   }
   final store = container.read(updateHistoryProvider.notifier);
   final scope = store.key;
-  if (targetKey != null || history) await store.loaded;
+  await store.loaded;
   if (!context.mounted || scope != store.key) return;
   var batch = container
       .read(updateHistoryProvider)
@@ -69,289 +91,303 @@ Future<void> showLibraryUpdateReview(
     }
   }
   if (!context.mounted || scope != store.key) return;
-  void open(GameInfo game) {
-    if (!context.mounted || scope != store.key) return;
-    unawaited(store.viewed(game.id));
+
+  if (batch == null) {
+    _missing(context);
+    return;
+  }
+  final selected = batch;
+  final change = editionId == null
+      ? selected.changes.singleOrNull
+      : selected.changes
+            .where((c) => c.path == 'editions/$editionId')
+            .firstOrNull;
+  void open(GameInfo game, UpdateBatch b) {
     if (onGame != null) {
       onGame(game);
     } else {
       Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => GameDetailScreen(game: game)),
+        MaterialPageRoute<void>(
+          builder: (_) => GameDetailScreen(game: game, publication: b),
+        ),
       );
     }
+    unawaited(
+      store.viewed(game.id, revision: editionId == null ? null : b.revision),
+    );
   }
 
-  final direct = batch?.singleAddition;
-  if (direct != null && direct.isNotEmpty) {
-    final game = container
-        .read(catalogSnapshotProvider)
-        .where((g) => g.id == direct)
-        .firstOrNull;
-    if (game != null) {
-      open(game);
+  if (change != null) {
+    final game = _game(container, change);
+    if (game == null) {
+      if (change.kind == RemoteLibraryChangeKind.disabled &&
+          editionId == null) {
+        _read(container, targetKey);
+      }
+      _missing(context);
       return;
     }
-  }
-  if (!context.mounted) return;
-  final result = await _presentReview(
-    context,
-    batch,
-    history,
-    targetKey != null && batch == null,
-  );
-  if (result != null && context.mounted) open(result);
-}
-
-Future<GameInfo?> _presentReview(
-  BuildContext context,
-  UpdateBatch? batch,
-  bool history,
-  bool missing,
-) {
-  final narrow = MediaQuery.sizeOf(context).width < 700;
-  Widget page(BuildContext routeContext) => LibraryUpdateReview(
-    fullPage: narrow,
-    initial: batch,
-    history: history,
-    missing: missing,
-  );
-  return narrow
-      ? Navigator.of(context).push<GameInfo>(MaterialPageRoute(builder: page))
-      : showAppDialog<GameInfo>(
-          context: context,
-          animationStyle: AppMotion.menuStyle(context),
-          builder: page,
-        );
-}
-
-class LibraryUpdateReview extends ConsumerStatefulWidget {
-  const LibraryUpdateReview({
-    super.key,
-    this.fullPage = false,
-    this.initial,
-    this.history = false,
-    this.missing = false,
-  });
-  final bool fullPage, history, missing;
-  final UpdateBatch? initial;
-  @override
-  ConsumerState<LibraryUpdateReview> createState() =>
-      _LibraryUpdateReviewState();
-}
-
-class _LibraryUpdateReviewState extends ConsumerState<LibraryUpdateReview> {
-  bool _starting = true;
-  late UpdateBatch? selected = widget.initial;
-  late bool history = widget.history;
-  late bool missing = widget.missing;
-  late final String scope;
-  @override
-  void initState() {
-    super.initState();
-    scope = ref.read(updateHistoryProvider.notifier).key;
-    if (history || selected != null || missing) {
-      _starting = false;
-      return;
+    open(game, selected);
+    if (selected.changes.every(
+      (c) => c == change || selected.seen.contains('tap:${c.path}'),
+    )) {
+      _read(container, targetKey);
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      setState(() => _starting = false);
-      unawaited(
-        ref.read(libraryUpdatesProvider.notifier).checkForLibraryUpdates(),
-      );
-    });
+    return;
   }
-
-  @override
-  Widget build(BuildContext context) {
-    final copy = ref.watch(appCopyProvider);
-    final updates = ref.watch(libraryUpdatesProvider);
-    final busy = _starting || updates.checking;
-    final batches = ref.watch(updateHistoryProvider);
-    if (scope != ref.read(updateHistoryProvider.notifier).key) {
-      return Center(
-        child: FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(copy.localized('关闭', 'Close')),
-        ),
-      );
-    }
-    final batch = selected ?? batches.firstOrNull;
-    final games = {
-      for (final game in ref.watch(catalogSnapshotProvider)) game.id: game,
-    };
-    final changes =
-        batch?.changes ??
-        updates.last?.changes ??
-        const <RemoteLibraryChange>[];
-    final showStatus = !history && !missing && selected == null;
-    final error = updates.error;
-    final content = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          history
-              ? copy.localized('更新历史', 'Update history')
-              : selected != null
-              ? '${copy.localized('资料更新', 'Library updates')} · #${batch!.revision}'
-              : copy.localized('资料更新', 'Library updates'),
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
-        const SizedBox(height: 16),
-        SmoothProgress(
-          visible: busy,
-          label: copy.localized('正在检查资料更新', 'Checking library updates'),
-        ),
-        if (busy)
-          Text(
-            copy.localized(
-              '正在读取最新资料版本…',
-              'Checking the latest library version…',
-            ),
-          ),
-        if (showStatus && !busy && error == null)
-          Text(copy.localized('当前资料已是最新。', 'Your library is up to date.')),
-        if (error != null)
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              error,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ),
-        if (history) ...[
-          if (batches.isEmpty) Text(copy.localized('暂无更新记录', 'No updates yet')),
-          for (final item in batches)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                '${item.date.toLocal().toString().substring(0, 10)}  ·  #${item.revision}',
-              ),
-              subtitle: Text(
-                item.changes.take(3).map((c) => c.title).join(' · '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => setState(() {
-                selected = item;
-                history = false;
-                missing = false;
-              }),
-            ),
-        ] else if (missing)
-          Text(copy.localized('历史更新明细不可用', 'Update details unavailable'))
-        else
-          for (final kind in RemoteLibraryChangeKind.values)
-            if (changes.any((c) => c.kind == kind)) ...[
-              const SizedBox(height: 16),
-              Text(switch (kind) {
-                RemoteLibraryChangeKind.added => copy.localized(
-                  '新上桌游',
-                  'New games',
-                ),
-                RemoteLibraryChangeKind.modified => copy.localized(
-                  '资料更新',
-                  'Updated games',
-                ),
-                RemoteLibraryChangeKind.disabled => copy.localized(
-                  '已下架',
-                  'Removed',
-                ),
-              }, style: Theme.of(context).textTheme.titleSmall),
-              for (final change in changes.where((c) => c.kind == kind))
-                Builder(
-                  builder: (context) {
-                    final game = kind == RemoteLibraryChangeKind.disabled
-                        ? null
-                        : games[change.path.split('/').last];
-                    return Card(
-                      elevation: 0,
-                      margin: const EdgeInsets.only(top: 8),
-                      child: ListTile(
-                        leading: SizedBox(
-                          width: 36,
-                          height: 48,
-                          child: game == null
-                              ? const Icon(Icons.hide_image_outlined)
-                              : ClipRRect(
-                                  borderRadius: BorderRadius.circular(5),
-                                  child: MobileGameCover(game: game),
-                                ),
-                        ),
-                        title: Text(game?.title ?? change.title),
-                        subtitle: game == null
-                            ? Text(copy.localized('当前不可用', 'Unavailable'))
-                            : null,
-                        trailing: game == null
-                            ? null
-                            : const Icon(Icons.chevron_right_rounded),
-                        onTap: game == null
-                            ? null
-                            : () => Navigator.of(context).pop(game),
-                      ),
-                    );
-                  },
-                ),
-            ],
-        const SizedBox(height: 20),
-        Wrap(
-          alignment: WrapAlignment.end,
-          spacing: 12,
-          runSpacing: 8,
+  if (editionId != null) {
+    _missing(context);
+    return;
+  }
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (sheet) => FractionallySizedBox(
+      heightFactor: .78,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Column(
           children: [
-            if (!history)
-              TextButton.icon(
-                icon: const Icon(Icons.history_rounded),
-                label: Text(copy.localized('更新历史', 'History')),
-                onPressed: () => setState(() {
-                  history = true;
-                }),
+            Text('系统动态', style: Theme.of(sheet).textTheme.titleLarge),
+            Expanded(
+              child: SystemPanel(
+                initial: selected,
+                initialKey: targetKey,
+                onGame: (g, b) {
+                  Navigator.pop(sheet);
+                  open(g, b);
+                },
               ),
-            OutlinedButton(
-              onPressed: busy
-                  ? null
-                  : () {
-                      setState(() {
-                        selected = null;
-                        missing = false;
-                        history = false;
-                      });
-                      unawaited(
-                        ref
-                            .read(libraryUpdatesProvider.notifier)
-                            .checkForLibraryUpdates(),
-                      );
-                    },
-              child: Text(copy.localized('重新检查', 'Check again')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(copy.localized('关闭', 'Close')),
             ),
           ],
         ),
-      ],
-    );
-    return widget.fullPage
-        ? Scaffold(
-            appBar: AppBar(
-              title: Text(copy.localized('资料更新', 'Library updates')),
-            ),
-            body: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: content,
-            ),
-          )
-        : Dialog(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: content,
+      ),
+    ),
+  );
+}
+
+class SystemPanel extends ConsumerStatefulWidget {
+  const SystemPanel({
+    super.key,
+    required this.onGame,
+    this.onActivity,
+    this.initial,
+    this.initialKey,
+  });
+  final OpenPublication onGame;
+  final ValueChanged<AppActivity>? onActivity;
+  final UpdateBatch? initial;
+  final String? initialKey;
+  @override
+  ConsumerState<SystemPanel> createState() => _SystemPanelState();
+}
+
+class _SystemPanelState extends ConsumerState<SystemPanel> {
+  late bool history = widget.initial != null;
+  late String? expanded = widget.initialKey;
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initial != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            expanded == widget.initialKey &&
+            widget.initialKey?.startsWith(_prefix) == true) {
+          _read(ProviderScope.containerOf(context, listen: false), expanded);
+        }
+      });
+    }
+  }
+
+  String get _prefix =>
+      "${ref.read(updateHistoryProvider.notifier).key.replaceFirst('catalog.history.v1.', '')}:";
+  @override
+  Widget build(BuildContext context) {
+    final batches = ref.watch(updateHistoryProvider);
+    final activities = ref.watch(activitiesProvider);
+    final prefix = _prefix;
+    final byKey = {for (final b in batches) '$prefix${b.revision}': b};
+    final initial = widget.initialKey;
+    if (initial != null &&
+        initial.startsWith(prefix) &&
+        widget.initial != null) {
+      byKey[initial] = widget.initial!;
+    }
+    final items = <Widget>[];
+    final games = {
+      for (final g in ref.watch(catalogSnapshotProvider)) 'editions/${g.id}': g,
+    };
+    final container = ProviderScope.containerOf(context, listen: false);
+    Widget publication(String key, UpdateBatch batch) {
+      final unread = activities.items.any(
+        (a) => a.targetKey == key && !a.isRead,
+      );
+      final multi = batch.changes.length > 1;
+      final open = expanded == key;
+      void visit(RemoteLibraryChange change) {
+        final game = _game(container, change);
+        if (game == null) {
+          if (change.kind == RemoteLibraryChangeKind.disabled) {
+            _read(container, key);
+          }
+          _missing(context);
+          return;
+        }
+        widget.onGame(game, batch);
+        _read(container, key);
+      }
+
+      final date = batch.date.toLocal();
+      return Column(
+        children: [
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              batch.title,
+              style: TextStyle(
+                fontWeight: unread ? FontWeight.bold : FontWeight.normal,
               ),
             ),
-          );
+            subtitle: date.year > 1970
+                ? Text('${date.month} 月 ${date.day} 日')
+                : null,
+            trailing:
+                !multi &&
+                    batch.changes.first.kind == RemoteLibraryChangeKind.disabled
+                ? null
+                : Icon(
+                    multi
+                        ? (open ? Icons.expand_less : Icons.expand_more)
+                        : Icons.chevron_right,
+                  ),
+            onTap: () {
+              if (!multi) {
+                visit(batch.changes.first);
+                return;
+              }
+              setState(() => expanded = open ? null : key);
+              if (!open) _read(container, key);
+            },
+          ),
+          if (multi && open)
+            for (final c in batch.changes)
+              Builder(
+                builder: (context) {
+                  final g = c.kind == RemoteLibraryChangeKind.disabled
+                      ? null
+                      : games[c.path];
+                  return ListTile(
+                    contentPadding: const EdgeInsets.only(left: 10),
+                    leading: g == null
+                        ? const Icon(Icons.hide_image_outlined)
+                        : SizedBox.square(
+                            dimension: 40,
+                            child: MobileGameCover(game: g),
+                          ),
+                    title: Text(g?.title ?? c.title),
+                    subtitle: Text(
+                      c.kind == RemoteLibraryChangeKind.disabled
+                          ? '已下架'
+                          : g == null
+                          ? '暂不可用'
+                          : c.kind == RemoteLibraryChangeKind.added
+                          ? (isNewGame(batches, g.id, DateTime.now())
+                                ? 'NEW'
+                                : '新上架')
+                          : c.fields.isEmpty
+                          ? '资料已更新'
+                          : c.fields.join('、'),
+                    ),
+                    onTap: g == null ? null : () => visit(c),
+                  );
+                },
+              ),
+        ],
+      );
+    }
+
+    if (history) {
+      if (initial != null && byKey.containsKey(initial)) {
+        items.add(publication(initial, byKey[initial]!));
+      }
+      for (final e in byKey.entries) {
+        if (e.key != initial) items.add(publication(e.key, e.value));
+      }
+    } else {
+      for (final a in activities.items) {
+        final b = byKey[a.targetKey];
+        if (b != null) {
+          items.add(publication(a.targetKey!, b));
+          continue;
+        }
+        items.add(
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              a.title,
+              style: TextStyle(
+                fontWeight: a.isRead ? FontWeight.normal : FontWeight.bold,
+              ),
+            ),
+            subtitle: a.kind == AppActivityKind.libraryUpdate
+                ? null
+                : Text(a.message),
+            onTap: () {
+              if (a.kind == AppActivityKind.libraryUpdate) {
+                showLibraryUpdateReview(context, targetKey: a.targetKey);
+                return;
+              }
+              if (a.kind == AppActivityKind.info ||
+                  a.kind == AppActivityKind.serviceRefresh) {
+                ref.read(activitiesProvider.notifier).markActivityRead(a.id);
+                return;
+              }
+              widget.onActivity?.call(a);
+            },
+          ),
+        );
+      }
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final filter in [
+                if (widget.onActivity != null || widget.initial == null) false,
+                true,
+              ])
+                TextButton(
+                  onPressed: () => setState(() => history = filter),
+                  child: Text(
+                    filter ? '更新历史' : '全部',
+                    style: TextStyle(
+                      fontWeight: history == filter
+                          ? FontWeight.bold
+                          : FontWeight.normal,
+                    ),
+                  ),
+                ),
+              if (activities.unread > 0)
+                TextButton(
+                  onPressed: () => ref
+                      .read(activitiesProvider.notifier)
+                      .markActivitiesRead(),
+                  child: const Text('全部已读'),
+                ),
+            ],
+          ),
+        ),
+        Flexible(
+          child: items.isEmpty
+              ? const Padding(padding: EdgeInsets.all(16), child: Text('暂无动态'))
+              : ListView(shrinkWrap: true, children: items),
+        ),
+      ],
+    );
   }
 }

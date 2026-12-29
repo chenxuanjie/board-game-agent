@@ -237,8 +237,11 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
             final target = revision == null
                 ? null
                 : '${catalogScope(origin.origin)}:$revision';
-            _readNotice(AppActivityKind.libraryUpdate, target);
-            await showLibraryUpdateReview(context, targetKey: target);
+            await showLibraryUpdateReview(
+              context,
+              targetKey: target,
+              editionId: tap.editionId,
+            );
           case NotificationTarget.update:
             await _readyPackage();
             if (!mounted || origin != _publicOrigin()) return;

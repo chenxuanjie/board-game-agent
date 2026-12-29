@@ -20,16 +20,16 @@ class UpdateBatch {
   final DateTime date;
   final List<RemoteLibraryChange> changes;
   final Set<String> seen;
-  String get singleAddition =>
-      changes.length == 1 && changes.first.kind == RemoteLibraryChangeKind.added
-      ? changes.first.path.split('/').last
-      : '';
+  String get title => publicationTitle({
+    for (final kind in RemoteLibraryChangeKind.values)
+      kind.name: changes.where((c) => c.kind == kind).length,
+  }, changes.length == 1 ? changes.first.title : null);
   Map<String, dynamic> toJson() => {
     'revision': revision,
     'date': date.toUtc().toIso8601String(),
     'seen': seen.toList(),
     'items': [
-      for (final c in changes) [c.path, c.title, c.kind.name],
+      for (final c in changes) [c.path, c.title, c.kind.name, c.fields],
     ],
   };
   factory UpdateBatch.parse(Map raw) => UpdateBatch(
@@ -40,6 +40,7 @@ class UpdateBatch {
         RemoteLibraryChange(
           path: v[0] as String,
           title: v[1] as String,
+          fields: v.length > 3 ? (v[3] as List).cast<String>() : const [],
           kind: RemoteLibraryChangeKind.values.byName(v[2] as String),
         ),
     ],
@@ -165,12 +166,12 @@ class UpdateHistory extends Notifier<List<UpdateBatch>> {
     await _store();
   }
 
-  Future<void> viewed(String id) async {
+  Future<void> viewed(String id, {int? revision}) async {
     final epoch = generation;
     await loaded;
     if (!ref.mounted ||
         epoch != generation ||
-        !isNewGame(state, id, DateTime.now())) {
+        (revision == null && !isNewGame(state, id, DateTime.now()))) {
       return;
     }
     state = boundedHistory([
@@ -178,12 +179,39 @@ class UpdateHistory extends Notifier<List<UpdateBatch>> {
         if (b.changes.any(
           (c) =>
               c.path == 'editions/$id' &&
-              c.kind == RemoteLibraryChangeKind.added,
+              (c.kind == RemoteLibraryChangeKind.added ||
+                  b.revision == revision),
         ))
-          UpdateBatch(b.revision, b.date, b.changes, seen: {...b.seen, id})
+          UpdateBatch(
+            b.revision,
+            b.date,
+            b.changes,
+            seen: {
+              ...b.seen,
+              id,
+              if (b.revision == revision) 'tap:editions/$id',
+            },
+          )
         else
           b,
     ]);
     await _store();
   }
+}
+
+String publicationTitle(Map counts, String? name) {
+  final a = counts['added'] ?? 0,
+      m = counts['modified'] ?? 0,
+      d = counts['disabled'] ?? 0;
+  if (a + m + d == 0) return '桌游资料有更新';
+  if (a + m == 0) return '$d 款桌游已下架';
+  if (m + d == 0) return a == 1 && name != null ? '上新桌游《$name》' : '上新了 $a 款桌游';
+  if (a + d == 0) {
+    return m == 1 && name != null ? '《$name》资料已更新' : '$m 款桌游资料已更新';
+  }
+  return [
+    if (a > 0) '上新 $a 款',
+    if (m > 0) '更新 $m 款',
+    if (d > 0) '下架 $d 款',
+  ].join('，');
 }

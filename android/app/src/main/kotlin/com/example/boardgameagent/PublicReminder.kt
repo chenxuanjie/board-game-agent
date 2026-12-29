@@ -11,6 +11,8 @@ import java.net.URI
 object PublicReminder {
     private const val PREFS = "public_reminder_v1"
     val channel = AndroidNotifications.Channel("board_public_releases_v1", "资料与版本提醒")
+    val childIds=5141..5145
+    fun catalogRevision(context: Context)=longValue(context,"catalog_revision")
     const val CATALOG_ID = 5121
     const val RELEASE_ID = 5122
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -49,6 +51,7 @@ object PublicReminder {
             InteractionReminder.reset(context)
             val manager = context.getSystemService(NotificationManager::class.java)
             manager.cancel(CATALOG_ID)
+            childIds.forEach { manager.cancel(it) }
             manager.cancel(RELEASE_ID)
         }
         val running = PublicRealtimeService.current != null

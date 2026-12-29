@@ -161,7 +161,7 @@ void main() {
       active: () => true,
       displayName: () => 'Alice',
     );
-    expect(container.read(unreadActivityCountProvider), 1);
+    expect(container.read(unreadActivityCountProvider), 0);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -172,16 +172,12 @@ void main() {
             ],
           ),
           home: const Scaffold(
-            body: SizedBox(
-              width: 340,
-              height: 340,
-              child: InteractionPanel(system: Text('系统')),
-            ),
+            body: SizedBox(width: 340, height: 340, child: InteractionPanel()),
           ),
         ),
       ),
     );
-    await tester.tap(find.text('互动提醒 (1)'));
+    expect(find.text('互动消息'), findsOneWidget);
     await tester.pumpAndSettle();
     await tester.tap(find.text('全部已读'));
     await tester.pumpAndSettle();
@@ -216,7 +212,7 @@ void main() {
 
     final grouped = openAndroidInteractions(nav, container, {'scope': 'test'});
     await tester.pumpAndSettle();
-    expect(find.text('互动提醒'), findsOneWidget);
+    expect(find.text('互动消息'), findsOneWidget);
     expect(find.text('雪 回复了你'), findsNWidgets(2));
     nav.pop();
     await tester.pumpAndSettle();

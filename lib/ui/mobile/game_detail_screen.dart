@@ -1,3 +1,4 @@
+import '../shared/publication_banner.dart';
 import '../shared/tv_cast_button.dart';
 import 'dart:async';
 import '../../features/library/state/update_history.dart';
@@ -36,7 +37,13 @@ import 'game_content_card.dart';
 import 'game_cover.dart';
 
 class GameDetailScreen extends ConsumerStatefulWidget {
-  const GameDetailScreen({super.key, required this.game, this.coverOrigin});
+  const GameDetailScreen({
+    super.key,
+    required this.game,
+    this.coverOrigin,
+    this.publication,
+  });
+  final UpdateBatch? publication;
 
   final GameInfo game;
   final CoverOrigin? coverOrigin;
@@ -48,6 +55,7 @@ class GameDetailScreen extends ConsumerStatefulWidget {
 class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
   late final PageController _galleryController;
   int _galleryIndex = 0;
+  final _expansionKey = GlobalKey<ExpansionTargetState>();
   bool _openingRulebook = false;
 
   @override
@@ -379,6 +387,14 @@ class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
                                 ),
                               ),
                             const SizedBox(height: 14),
+                            if (widget.publication case final b?)
+                              PublicationBanner(
+                                game: game,
+                                batch: b,
+                                rules: () => _openDocument(game),
+                                expansions: () =>
+                                    revealExpansion(_expansionKey),
+                              ),
                             if (game.heroTagline.trim().isNotEmpty &&
                                 game.heroTagline.trim() != game.summary.trim())
                               Container(
@@ -501,10 +517,14 @@ class _GameDetailScreenState extends ConsumerState<GameDetailScreen> {
                             ),
                             const SizedBox(height: 16),
                             if (game.expansions.isNotEmpty) ...[
-                              GameExpansionDetails(
-                                game,
-                                compact: true,
-                                onAskAi: () => _askGame(game),
+                              ExpansionTarget(
+                                key: _expansionKey,
+                                child: GameExpansionDetails(
+                                  game,
+
+                                  compact: true,
+                                  onAskAi: () => _askGame(game),
+                                ),
                               ),
                               const SizedBox(height: 16),
                             ],

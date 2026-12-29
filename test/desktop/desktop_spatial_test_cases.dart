@@ -128,10 +128,8 @@ void _registerSpatialTests(_DesktopWorkspaceTestContext context) {
             find.byKey(const ValueKey('account-menu-button')),
             findsOneWidget,
           );
-          await tester.tap(find.byKey(const ValueKey('account-menu-button')));
-          await tester.pumpAndSettle();
           await tester.tap(
-            find.byKey(const ValueKey('account-menu-notifications')),
+            find.byKey(const ValueKey('system-activity-button')),
           );
           await tester.pumpAndSettle();
           expect(find.byType(DesktopActivityPopup), findsOneWidget);

@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_motion.dart';
 import '../../features/library/state/library_updates_provider.dart';
 import '../../features/settings/state/app_settings_provider.dart';
-import 'library_update_review.dart';
 
 class LibraryCheckActions extends ConsumerWidget {
   const LibraryCheckActions({super.key, this.style});
@@ -19,7 +18,27 @@ class LibraryCheckActions extends ConsumerWidget {
       return OutlinedButton.icon(
         key: const ValueKey('library-check-quick'),
         style: style,
-        onPressed: checking ? null : () => showLibraryUpdateReview(context),
+        onPressed: checking
+            ? null
+            : () async {
+                final previous = ref.read(libraryUpdatesProvider).last;
+                await ref
+                    .read(libraryUpdatesProvider.notifier)
+                    .checkForLibraryUpdates();
+                if (!context.mounted) return;
+                final s = ref.read(libraryUpdatesProvider);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      s.error ??
+                          (!identical(previous, s.last) &&
+                                  s.last?.changes.isNotEmpty == true
+                              ? '桌游资料已更新'
+                              : '当前资料已是最新。'),
+                    ),
+                  ),
+                );
+              },
         icon: AnimatedSwitcher(
           duration: AppMotion.duration(context),
           switchInCurve: AppMotion.curve,
