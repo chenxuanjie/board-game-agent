@@ -490,7 +490,7 @@ class _TestBootstrap extends AppBootstrap {
   }
 
   @override
-  Future<void> initialize() =>
+  Future<void> initialize({bool enableVoice = true}) =>
       providers.read(appSettingsProvider.notifier).setCheckForUpdates(false);
 }
 

@@ -35,6 +35,7 @@ import '../shared/assistant/assistant_workspace.dart';
 import '../shared/assistant/conversation_drawer.dart';
 import '../shared/assistant/conversation_save_notice.dart';
 import '../shared/assistant/message_bubble.dart';
+import 'keyboard_first_back.dart';
 import '../shared/assistant/sky_scene.dart';
 
 class AssistantChatScreen extends ConsumerStatefulWidget {
@@ -58,6 +59,9 @@ class AssistantChatScreen extends ConsumerStatefulWidget {
 
 class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
     with AssistantWorkspace<AssistantChatScreen> {
+  @override
+  void onSubmitting() => composerKey.currentState?.draftFocus.unfocus();
+
   bool _showMessageTimes = false;
   Timer? _messageTimeVisibilityTimer;
 
@@ -93,7 +97,10 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
     ref.watch(catalogSnapshotProvider);
     ref.watch(selectedGameProvider);
     ref.watch(workspaceIdentityUnavailableProvider);
-    return AssistantBackdrop(builder: _chat);
+    return KeyboardFirstBack(
+      keyboardVisible: widget.keyboardVisible,
+      child: AssistantBackdrop(builder: _chat),
+    );
   }
 
   Widget _chat(BuildContext context) {

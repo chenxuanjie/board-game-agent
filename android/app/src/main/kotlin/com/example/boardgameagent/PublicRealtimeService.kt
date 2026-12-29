@@ -14,16 +14,22 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
 
-/** A visible, user-enabled service. Android may stop it under background limits. */
+/** A visible service. Android may stop it under background limits. */
 class PublicRealtimeService : Service() {
     private var engine: FlutterEngine? = null
     private var destroyed = false
 
     override fun onCreate() {
         super.onCreate()
+        current = this
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
             NotificationChannel(SERVICE_CHANNEL, "NAS 实时连接", NotificationManager.IMPORTANCE_LOW))
+        render()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun render() {
         val launch = packageManager.getLaunchIntentForPackage(packageName)
         val pending = launch?.let { PendingIntent.getActivity(this, 0, it,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) }
@@ -31,7 +37,7 @@ class PublicRealtimeService : Service() {
             else Notification.Builder(this)
         startForeground(SERVICE_ID, builder.setSmallIcon(R.drawable.ic_stat_download)
             .setContentTitle("桌游助手正在接收 NAS 更新")
-            .setContentText("关闭后台提醒可停止此连接")
+            .setOnlyAlertOnce(true).setContentText("正在监听桌游资料更新")
             .setContentIntent(pending).setOngoing(true).build())
     }
 
@@ -66,7 +72,7 @@ class PublicRealtimeService : Service() {
                             "settings" -> {
                                 val snapshot = PublicReminder.snapshot(this)
                                 if (snapshot == null) result.error("disabled", "Reminders disabled", null)
-                                else result.success(mapOf("origin" to snapshot.first, "generation" to snapshot.second,
+                                else result.success(mapOf("origin" to snapshot.first, "generation" to snapshot.second, "catalogRevision" to PublicReminder.catalogRevision(this),
                                     "interactions" to InteractionReminder.settings()))
                             }
                             "revoked" -> {
@@ -114,7 +120,7 @@ class PublicRealtimeService : Service() {
         if (revision < 0) return
         when (item["topic"]) {
             "catalog" -> PublicReminder.applyCatalog(this, origin, generation, revision) {
-                notifyUser(PublicReminder.CATALOG_ID, "桌游资料有更新 · NAS 实时连接", "打开桌游助手查看最新资料")
+                showCatalog(origin, revision, item)
             }
             "release" -> {
                 val supported = mutableSetOf<String>()
@@ -128,17 +134,64 @@ class PublicRealtimeService : Service() {
                 @Suppress("DEPRECATION")
                 val installed = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
                 PublicReminder.applyRelease(this, origin, generation, revision, installed) {
-                    notifyUser(PublicReminder.RELEASE_ID, "发现应用新版本 · NAS 实时连接", "打开桌游助手检查更新")
+                    val queued = WifiJobs.request(this, origin, revision)
+                    (queued && WifiJobs.wifi(this) != null) || notifyUser(PublicReminder.RELEASE_ID, origin, revision, "发现应用新版本 · NAS 实时连接", "打开桌游助手检查更新")
                 }
             }
         }
     }
 
-    private fun notifyUser(id: Int, title: String, text: String): Boolean =
-        AndroidNotifications.show(this, PublicReminder.channel, id, R.drawable.ic_stat_download, title, text)
+    @Suppress("DEPRECATION")
+    private fun showCatalog(origin: String, revision: Long, item: Map<String, Any?>): Boolean {
+        val manager = getSystemService(NotificationManager::class.java)
+        val channel = PublicReminder.channel
+        AndroidNotifications.registerChannel(this, channel)
+        if (!AndroidNotifications.isAllowed(this, channel.id)) return false
+        val title = item["title"] as? String ?: "桌游资料有更新"
+        val count = (item["total"] as? Number)?.toInt() ?: 0
+        val children = (item["children"] as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty()
+        PublicReminder.childIds.forEach { manager.cancel(it) }
+        if (!PublicReminderPolicy.groupCatalog(count, children.size)) {
+            val singleEditionId = if (count == 1 && children.isNotEmpty()) children.first()["id"] as? String else null
+            return notifyUser(PublicReminder.CATALOG_ID, origin, revision, title, if(count==1 && children.isNotEmpty()) "查看详情" else "查看系统动态", singleEditionId)
+        }
+        val group = "board.catalog"
+        fun post(id: Int, child: Map<*, *>?) {
+            val launch = checkNotNull(packageManager.getLaunchIntentForPackage(packageName))
+            val payload = org.json.JSONObject().put("target","catalog").put("origin",origin)
+                .put("revision",revision).put("editionId",child?.get("id"))
+            launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("$packageName.app_notifications.payload",payload.toString())
+            val intent = PendingIntent.getActivity(this,id,launch,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val builder = if(Build.VERSION.SDK_INT >= 26) Notification.Builder(this,channel.id) else Notification.Builder(this)
+            if(Build.VERSION.SDK_INT >= 26) builder.setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+            else if(child!=null) builder.setDefaults(0).setSound(null)
+            else builder.setDefaults(Notification.DEFAULT_ALL)
+            manager.notify(id,builder.setSmallIcon(R.drawable.ic_stat_download).setGroup(group)
+                .setGroupSummary(child==null).setContentIntent(intent).setAutoCancel(true)
+                .setContentTitle(child?.get("title") as? String ?: title)
+                .setContentText(child?.get("status") as? String ?: "查看全部").build())
+        }
+        return try {
+            children.take(5).forEachIndexed { i, child -> post(PublicReminder.childIds.first+i,child) }
+            post(PublicReminder.CATALOG_ID,null)
+            true
+        } catch (_: Exception) {
+            PublicReminder.childIds.forEach { manager.cancel(it) }
+            notifyUser(PublicReminder.CATALOG_ID,origin,revision,title,"查看系统动态")
+        }
+    }
+
+    private fun notifyUser(id: Int, origin: String, revision: Long, title: String, text: String, editionId: String? = null): Boolean {
+        val payload = org.json.JSONObject().put("target", if (id == PublicReminder.CATALOG_ID) "catalog" else "update")
+            .put("origin", origin).put("revision", revision)
+        if (!editionId.isNullOrEmpty()) payload.put("editionId", editionId)
+        return AndroidNotifications.show(this, PublicReminder.channel, id, R.drawable.ic_stat_download, title, text, payload.toString())
+    }
 
     override fun onDestroy() {
         destroyed = true
+        if (current === this) current = null
         InteractionReminder.stopPrivateStream = null
         engine?.destroy()
         engine = null
@@ -149,6 +202,8 @@ class PublicRealtimeService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        var current: PublicRealtimeService? = null
+            private set
         const val ACTION_RECONNECT = "com.example.boardgameagent.RECONNECT_PUBLIC_REMINDERS"
         private const val CHANNEL = "board_game_agent/realtime_reminders_service"
         private const val SERVICE_CHANNEL = "board_public_connection_v1"

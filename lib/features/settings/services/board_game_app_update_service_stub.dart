@@ -30,3 +30,10 @@ AppUpdateService createBoardGameWebDavUpdateService({
     fallbackBuild: 0,
   ),
 );
+
+Future<void> downloadAndroidUpdate(
+  Uri origin,
+  AppUpdateInfo info,
+  Future<void> cancel,
+  void Function(AppUpdateProgress) progress,
+) async => throw UnsupportedError('Android only');

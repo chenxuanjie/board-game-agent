@@ -79,14 +79,19 @@ ProviderContainer createWorkspace({
     ),
     libraryActivityProvider.overrideWithValue(() {
       final scope = providers.read(activeAccountScopeProvider);
-      return ({required kind, required title, required message}) {
+      return ({required kind, required title, required message, targetKey}) {
         if (!startup._isClosed &&
             providers
                 .read(workspaceLifecycleProvider.notifier)
                 .canMutate(scope.epoch)) {
           providers
               .read(activitiesProvider.notifier)
-              .record(kind: kind, title: title, message: message);
+              .record(
+                kind: kind,
+                title: title,
+                message: message,
+                targetKey: targetKey,
+              );
         }
       };
     }),
@@ -226,16 +231,16 @@ class AppBootstrap {
     ]);
   }
 
-  Future<void> initialize() {
+  Future<void> initialize({bool enableVoice = true}) {
     if (_isClosed) {
       return Future<void>.error(StateError('Workspace is closed'));
     }
-    return _initializationFuture ??= _initializeRetryable();
+    return _initializationFuture ??= _initializeRetryable(enableVoice);
   }
 
-  Future<void> _initializeRetryable() async {
+  Future<void> _initializeRetryable(bool enableVoice) async {
     try {
-      await _initialize();
+      await _initialize(enableVoice);
     } catch (_) {
       // Only an in-flight or successful attempt is shared. Completed stages
       // remain reusable, while a failed stage can be retried in this process.
@@ -244,13 +249,15 @@ class AppBootstrap {
     }
   }
 
-  Future<void> _initialize() async {
+  Future<void> _initialize(bool enableVoice) async {
     if (!_startupDataRestored) {
       await _restoreStartupData();
       _startupDataRestored = true;
     }
 
-    await providers.read(voiceControllerProvider).initialize();
+    if (enableVoice) {
+      await providers.read(voiceControllerProvider).initialize();
+    }
     // Start side effects only after all required startup stages have succeeded.
     providers.read(conversationListProvider).queueConversationSave();
     unawaited(

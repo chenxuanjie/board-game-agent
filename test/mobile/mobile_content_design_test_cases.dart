@@ -348,10 +348,10 @@ void _registerContentDesignTests() {
               tester.getBottomLeft(themeCard).dy;
           expect(gap, greaterThanOrEqualTo(UiTokens.sectionGap));
 
-          final skinShopRow = find.byKey(
-            const ValueKey('mobile-settings-skin-shop'),
+          expect(
+            find.byKey(const ValueKey('mobile-settings-skin-shop')),
+            findsNothing,
           );
-          expect(tester.widget<SettingsNavRow>(skinShopRow).subtitle, isNull);
 
           final voiceRow = find.byKey(
             const ValueKey('mobile-settings-realtime-voice'),

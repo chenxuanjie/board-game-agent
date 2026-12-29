@@ -1,11 +1,11 @@
 import 'dart:convert';
 
+import 'package:app_ai_assistant/ai_service.dart' show AiServiceCodec;
 import 'package:crypto/crypto.dart';
 import 'package:webdav_settings/webdav_settings.dart';
 
 import '../../../core/localization/app_copy.dart';
 import '../../assistant/models/ai_api_config.dart';
-import '../../assistant/models/ai_model_policy.dart';
 
 enum ConfigurationScope { all, ai, webDav }
 
@@ -77,8 +77,7 @@ abstract final class ConfigurationTransfer {
     'format': 'board-game-agent.settings',
     'version': 1,
     if (scope != ConfigurationScope.webDav)
-      'ai': {...ai.toMap()}
-        ..removeWhere((key, _) => !includeSecrets && key == 'apiKey'),
+      'ai': AiServiceCodec.encode(ai.draft, includeKey: includeSecrets),
     if (scope != ConfigurationScope.ai && webDav != null)
       'webdav': {
         'baseUrl': webDav.baseUrl,
@@ -436,13 +435,35 @@ abstract final class ConfigurationTransfer {
     Map<String, String> values, {
     bool validate = true,
   }) {
+    if (validate) {
+      final AiApiConfig decoded;
+      try {
+        decoded = AiApiConfig.fromDraft(AiServiceCodec.decode(values));
+      } on FormatException {
+        throw const ConfigurationTransferException(
+          'AI 配置无效，请检查服务方式、地址、模型和请求参数。',
+          'Invalid AI configuration. Check service mode, URL, model and request options.',
+        );
+      }
+      if (!decoded.accountService) {
+        validateUrl(decoded.baseUrl);
+        if (decoded.apiKey.isEmpty) {
+          throw const ConfigurationTransferException(
+            '请补充 AI 密钥；新地址不会沿用旧密钥。',
+            'Enter the AI key. Old keys are not reused for a new URL.',
+          );
+        }
+      }
+      return decoded;
+    }
+    // Preview permits incomplete fields while the user edits an import.
     if (values['serviceMode'] == 'account') {
       return AiApiConfig.defaultLoomex.copyWith(
-        model: values['model']?.trim() ?? AiApiConfig.defaultLoomex.model,
-        reasoningEffort: AiReasoningEffortX.fromStored(
+        model: values['model']?.trim(),
+        reasoningEffort: AiReasoningEffort.fromStored(
           values['reasoningEffort'],
         ),
-        responseSpeed: AiResponseSpeedX.fromStored(values['responseSpeed']),
+        responseSpeed: AiResponseSpeed.fromStored(values['responseSpeed']),
       );
     }
     final config = AiApiConfig(
@@ -452,59 +473,9 @@ abstract final class ConfigurationTransfer {
       model: values['model']!.trim(),
       apiKeyHeader: values['apiKeyHeader']!.trim(),
       chatPath: values['chatPath']!.trim(),
-      reasoningEffort: AiReasoningEffortX.fromStored(values['reasoningEffort']),
-      responseSpeed: AiResponseSpeedX.fromStored(values['responseSpeed']),
+      reasoningEffort: AiReasoningEffort.fromStored(values['reasoningEffort']),
+      responseSpeed: AiResponseSpeed.fromStored(values['responseSpeed']),
     );
-    if (!validate) return config;
-    validateUrl(config.baseUrl);
-    if (config.apiKey.trim().isEmpty) {
-      throw const ConfigurationTransferException(
-        '请补充 AI 密钥；新地址不会沿用旧密钥。',
-        'Enter the AI key. Old keys are not reused for a new URL.',
-      );
-    }
-    if (config.name.isEmpty) {
-      throw const ConfigurationTransferException(
-        '请填写 AI 服务名称。',
-        'Enter an AI service name.',
-      );
-    }
-    if (config.model.isNotEmpty && !AiModelPolicy.allowsModel(config.model)) {
-      throw const ConfigurationTransferException(
-        '模型不在当前支持范围，请修改或留空后到设置中选择。',
-        'This model is unsupported. Change it or leave it empty to select later.',
-      );
-    }
-    if (config.apiKeyHeader != 'Authorization' ||
-        config.chatPath != '/chat/completions') {
-      throw const ConfigurationTransferException(
-        '当前版本仅支持 Authorization 请求头与 /chat/completions 路径。',
-        'This version supports Authorization and /chat/completions only.',
-      );
-    }
-    if (!AiReasoningEffort.values.any(
-          (e) => e.name == values['reasoningEffort'],
-        ) ||
-        ![
-          'standard',
-          'fast',
-          'automatic',
-          'default',
-        ].contains(values['responseSpeed'])) {
-      throw const ConfigurationTransferException(
-        '推理强度或服务等级无法识别。',
-        'Unrecognized reasoning effort or service tier.',
-      );
-    }
-    final efforts = AiModelPolicy.reasoningEfforts(config.model);
-    if (efforts != null &&
-        config.reasoningEffort != AiReasoningEffort.automatic &&
-        !efforts.contains(config.reasoningEffort)) {
-      throw const ConfigurationTransferException(
-        '所选模型不支持这一推理强度。',
-        'The model does not support this reasoning effort.',
-      );
-    }
     return config;
   }
 

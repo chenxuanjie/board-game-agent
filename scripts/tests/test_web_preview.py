@@ -34,6 +34,22 @@ class Bytes(httpx.AsyncByteStream):
 
 
 class PreviewTests(unittest.TestCase):
+    def test_new_browser_does_not_inherit_previous_browser_session(self):
+        async def upstream(request):
+            return httpx.Response(
+                200,
+                headers={"set-cookie": "session=fixture; Secure; HttpOnly; Path=/"},
+                stream=Bytes(b"{}"),
+            )
+
+        with TestClient(self.app(upstream), base_url=SITE) as client:
+            client.post("/api/v1/auth/browser/bootstrap")
+            client.post("/api/v1/tv/start")
+            self.assertEqual(self.requests[1].headers["cookie"], "session=fixture")
+            client.cookies.clear()
+            client.post("/api/v1/auth/browser/bootstrap")
+            self.assertNotIn("cookie", self.requests[2].headers)
+
     def test_preview_replaces_caller_forwarded_address_with_its_actual_peer(self):
         async def upstream(request):
             return httpx.Response(200, stream=Bytes(b'{}'))

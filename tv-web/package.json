@@ -1,0 +1,27 @@
+{
+  "name": "board-game-tv",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5178 --strictPort",
+    "build:android": "tsc --noEmit && vite build --mode android --base ./",
+    "build": "tsc --noEmit && vite build",
+    "build:preview": "tsc --noEmit && vite build --mode local-preview --outDir ../build/web/tv",
+    "check": "tsc --noEmit",
+    "smoke": "node smoke.mjs",
+    "smoke:fullscreen": "node fullscreen-smoke.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "playwright-core": "1.66.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "yaml": "2.9.1"
+  }
+}

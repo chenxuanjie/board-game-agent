@@ -17,6 +17,10 @@ import 'package:app_ai_assistant/app_ai_assistant.dart'
 import 'package:board_game_agent/core/localization/app_language.dart';
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
+import 'package:board_game_agent/features/assistant/models/ai_answer_mode.dart';
+import 'package:board_game_agent/features/assistant/models/answer_source.dart';
+import 'package:board_game_agent/features/assistant/models/board_game_ai_answer.dart';
+import 'package:board_game_agent/features/games/models/game_info.dart';
 import 'package:board_game_agent/features/assistant/models/evidence_chunk.dart';
 import 'package:board_game_agent/features/assistant/models/rule_citation.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
@@ -48,6 +52,52 @@ void main() {
     }.entries) {
       await (FontLoader(font.key)..addFont(rootBundle.load(font.value))).load();
     }
+  });
+
+  testWidgets('phone send releases draft focus and back dismisses IME first', (
+    tester,
+  ) async {
+    final controller = _createWorkspace(_Speech());
+    await controller.ai.saveAiApiConfig(
+      controller.ai.aiApiConfig.copyWith(model: 'gpt-5.6-luna'),
+    );
+    await _mount(tester, controller);
+    final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+    final field = find.byKey(const ValueKey('assistant-draft'));
+    await tester.enterText(field, '测试问题');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('assistant-composer-send')));
+    await tester.pump();
+    expect(tester.widget<TextField>(field).focusNode!.hasFocus, isFalse);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已收到问题'), findsWidgets);
+    nav.push(
+      MaterialPageRoute<void>(
+        builder: (_) => const AssistantChatScreen(useGlobalMode: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(field, '保留草稿');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton).first);
+    await tester.pumpAndSettle();
+    expect(nav.canPop(), isTrue);
+    expect(tester.widget<TextField>(field).focusNode!.hasFocus, isFalse);
+    expect(tester.widget<TextField>(field).controller!.text, '保留草稿');
+    await tester.showKeyboard(field);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(nav.canPop(), isTrue);
+    expect(tester.widget<TextField>(field).focusNode!.hasFocus, isFalse);
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(nav.canPop(), isFalse);
+    await tester.pump(const Duration(seconds: 6));
   });
 
   testWidgets('empty desktop focuses the draft and expands long input', (
@@ -694,7 +744,7 @@ void main() {
       ),
     ];
     await _mount(tester, controller);
-    await tester.tap(find.text('官方游戏指南'));
+    await tester.tap(find.text('官方example.test'));
     await tester.pumpAndSettle();
     final webCard = find.byKey(const ValueKey('sheet-rule-source-0'));
     expect(webCard, findsOneWidget);
@@ -729,6 +779,54 @@ void main() {
   );
 
   for (final narrowDesktop in [false, true]) {
+    testWidgets(
+      'indexed citation opens saved passage when offline desktop=$narrowDesktop',
+      (tester) async {
+        final controller = _createWorkspace(_Speech());
+        controller.fixtureMessages = [
+          ChatMessage(
+            id: 'indexed',
+            role: ChatRole.assistant,
+            text: '科技符号',
+            timestamp: DateTime(2026),
+            citations: const [
+              RuleCitation(
+                sourceType: 'rulebook',
+                sourceId: 'rules-en',
+                title: '伊什塔尔 Ishtar',
+                section: '万神殿 > 伊什塔尔 Ishtar',
+                page: 11,
+                publicationRevision: 17,
+                evidenceId: 'E01',
+                excerptBefore: '提供一个科技符号。',
+              ),
+            ],
+          ),
+        ];
+        await _mount(
+          tester,
+          controller,
+          desktop: narrowDesktop,
+          size: narrowDesktop ? const Size(700, 800) : null,
+        );
+        await tester.tap(find.text('伊什塔尔 Ishtar'));
+        await tester.pumpAndSettle();
+        final card = find.byKey(const ValueKey('sheet-rule-source-0'));
+        await tester.tap(
+          find.descendant(of: card, matching: find.text('查看对应规则')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byWidgetPredicate(
+              (w) => w is SelectableText && w.data == '提供一个科技符号。',
+            ),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
     testWidgets(
       'citations open PDF page and evidence opens Markdown desktop=$narrowDesktop',
       (tester) async {
@@ -993,6 +1091,30 @@ class _Store extends ConversationStore {
 }
 
 class _Ai extends Fake implements AiService {
+  @override
+  Stream<BoardGameAiStreamEvent> streamReply({
+    required String prompt,
+    required AppLanguage language,
+    required GameInfo game,
+    required AiAnswerMode answerMode,
+    required bool useGlobalMode,
+    required AiApiConfig config,
+    required List<AssetSourceConfig> assetSourceConfigs,
+    required RemoteAssetService remoteAssetService,
+    required List<ChatMessage> conversationHistory,
+    String? conversationId,
+    bool useCurrentGameKnowledge = false,
+    Future<void>? abortTrigger,
+  }) async* {
+    yield BoardGameAiStreamEvent(
+      isDone: true,
+      answer: BoardGameAiAnswer(
+        text: '已收到问题',
+        source: AnswerSource.generalAdvice,
+      ),
+    );
+  }
+
   @override
   void dispose() {}
 }

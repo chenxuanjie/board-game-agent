@@ -46,4 +46,4 @@
 4. **Phase 6 验收**：
    - 移植并跑通 `codex/android-tv` 的真实 socket 合约测试 `test/tv_lan_socket_test.dart`（含离线配对、多客户端、设备 ID 校验、版本乱序忽略）。
    - 补齐“登录态下局域网→中继回退”与“切换账号时清理私有中继会话、不影响离线局域网边界”行为回归测试。
-   - 按 [development-standards.md](development-standards.md#validation) 执行 `flutter analyze` 与全量 `flutter test --no-pub`；如需真机 Android TV / Windows 局域网联调与 Chrome LAN 权限探针，单独记录实测证据。
+   - 按 [development-standards.md](development-standards.md#validation) 执行 `flutter analyze` 与全量 `flutter test --no-pub`；如需真机 Android TV / Windows 局域网联调，单独记录实测证据。

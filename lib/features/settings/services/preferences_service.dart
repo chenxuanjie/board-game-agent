@@ -332,10 +332,10 @@ class PreferencesService {
       final row = await store.preferences();
       return (
         model: (row['account_ai_model'] as String?)?.trim() ?? '',
-        reasoningEffort: AiReasoningEffortX.fromStored(
+        reasoningEffort: AiReasoningEffort.fromStored(
           row['account_ai_reasoning_effort'] as String?,
         ),
-        responseSpeed: AiResponseSpeedX.fromStored(
+        responseSpeed: AiResponseSpeed.fromStored(
           row['account_ai_response_speed'] as String?,
         ),
       );
@@ -353,8 +353,8 @@ class PreferencesService {
         model: (decoded['model'] as String?)?.trim() ?? '',
         reasoningEffort: effortRaw == null
             ? defaultAccountAiPreferences.reasoningEffort
-            : AiReasoningEffortX.fromStored(effortRaw),
-        responseSpeed: AiResponseSpeedX.fromStored(
+            : AiReasoningEffort.fromStored(effortRaw),
+        responseSpeed: AiResponseSpeed.fromStored(
           decoded['responseSpeed'] as String?,
         ),
       );
@@ -371,8 +371,8 @@ class PreferencesService {
     if (personalStore case final store?) {
       final values = <String, Object>{
         if (includeModel) 'account_ai_model': normalizedModel,
-        'account_ai_reasoning_effort': next.reasoningEffort.storageValue,
-        'account_ai_response_speed': next.responseSpeed.storageValue,
+        'account_ai_reasoning_effort': next.reasoningEffort.name,
+        'account_ai_response_speed': next.responseSpeed.name,
       };
       return _trackPersonalWrite(() => store.setPreferences(values));
     }
@@ -381,8 +381,8 @@ class PreferencesService {
       final existing = includeModel ? null : await loadAccountAiPreferences();
       final payload = jsonEncode({
         'model': includeModel ? normalizedModel : existing!.model,
-        'reasoningEffort': next.reasoningEffort.storageValue,
-        'responseSpeed': next.responseSpeed.storageValue,
+        'reasoningEffort': next.reasoningEffort.name,
+        'responseSpeed': next.responseSpeed.name,
       });
       await _requirePersonalWrite(
         (await _prefs).setString(
@@ -500,6 +500,14 @@ class PreferencesService {
         prefs.setBool(_personalKey(_globalUseCurrentGameKnowledgeKey), enabled),
       );
     });
+  }
+
+  Future<bool> loadAutoDownloadOnWifi() async =>
+      (await _prefs).getBool('device.update.wifi') ?? true;
+  Future<void> saveAutoDownloadOnWifi(bool value) async {
+    if (!await (await _prefs).setBool('device.update.wifi', value)) {
+      throw StateError('Application settings write failed');
+    }
   }
 
   Future<bool> loadCheckForUpdates() async {
@@ -904,7 +912,13 @@ class PreferencesService {
   ) {
     final seen = <String>{};
     final result = <RecentGameRecord>[];
-    for (final record in records) {
+    // PowerSync rows are unordered. Rank before deduplication and truncation.
+    final ordered = records.indexed.toList()
+      ..sort((a, b) {
+        final time = b.$2.viewedAt.compareTo(a.$2.viewedAt);
+        return time != 0 ? time : a.$1.compareTo(b.$1);
+      });
+    for (final (_, record) in ordered) {
       final slug = record.gameSlug.trim();
       if (slug.isEmpty || !seen.add(slug.toLowerCase())) continue;
       result.add(

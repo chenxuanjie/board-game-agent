@@ -39,6 +39,8 @@ final class AgUiConversation {
              '${AiApiConfig.accountTransportOrigin}/v1/agent',
            ),
          ),
+         requestRetries: 4,
+         maxRecoveryAttempts: 5,
          receipts: receiptStorage == null
              ? null
              : _BoardReceipts(receiptStorage),
@@ -100,18 +102,15 @@ final class AgUiConversation {
     String? correlationId,
   }) async* {
     final dispatcher = bindTools?.call(conversation, prompt, language, history);
-    const setting = 'set_game_expansions';
     final config = game != null && game.expansions.isNotEmpty
         ? GameExpansions(game, conversation)
         : null;
-    final names = {
-      _navigation,
-      ...?dispatcher?.names,
-      if (config != null) setting,
-    };
+    final names = {_navigation, ...?dispatcher?.names};
     final evidence = RuleConfirmation();
     final clientRun = _uuid.v4();
     var sequence = 0;
+    var attempts = 1;
+    var reconnecting = false;
     final output = StringBuffer();
     final sanitizer = CitationTextSanitizerBuffer();
     final localized = language == AppLanguage.zhHans;
@@ -181,12 +180,6 @@ final class AgUiConversation {
       Map<String, dynamic> arguments,
       Future<void> abort,
     ) async {
-      if (name == setting && config != null) {
-        var active = true;
-        unawaited(abort.then((_) => active = false));
-        final receipt = await config.save(arguments, current: () => active);
-        return (status: receipt['code'] as String, payload: receipt);
-      }
       if (name == _navigation) {
         final String status;
         if (dispatcher != null && dispatcher.names.contains(name)) {
@@ -270,6 +263,10 @@ final class AgUiConversation {
         },
       )) {
         if (aborted || terminalEmitted) return;
+        if (reconnecting && step is! AgUiReconnecting) {
+          reconnecting = false;
+          yield activity(AiRunEventType.resumeCompleted, status: 'resumed');
+        }
         switch (step) {
           case AgUiRecovered(:final state):
             final Object? stateThread = state['threadId'];
@@ -289,12 +286,23 @@ final class AgUiConversation {
               replaceDraft: true,
             );
             return;
-          case AgUiReconnecting(:final attempt, :final maxAttempts):
+          case AgUiReconnecting(
+            :final attempt,
+            :final maxAttempts,
+            :final reason,
+          ):
+            reconnecting = true;
+            attempts++;
+            final why = _reason(reason, localized);
+            final label = localized ? '正在重连' : 'Reconnecting';
             yield activity(
-              AiRunEventType.resumeStarted,
+              reason == null
+                  ? AiRunEventType.resumeStarted
+                  : AiRunEventType.retry,
               attempt: attempt,
               maxAttempts: maxAttempts,
-              detail: localized ? '正在恢复连接' : 'Restoring connection',
+              status: 'reconnecting',
+              detail: [?why, '$label $attempt/$maxAttempts'].join(' · '),
             );
           case AgUiResuming():
             yield activity(AiRunEventType.status, status: 'resuming_tool');
@@ -373,43 +381,112 @@ final class AgUiConversation {
           'interrupted',
         _ => 'failed',
       };
-      final message = switch (code) {
-        'account' =>
-          localized ? '登录已过期，请重新登录' : 'Your session expired. Sign in again.',
-        'unavailable' =>
-          localized ? '当前后台尚未提供助手接口' : 'The agent endpoint is unavailable.',
-        'busy' =>
-          localized ? '助手暂时不可用，请稍后重试' : 'The agent is busy. Try again shortly.',
-        'expired' =>
-          localized
-              ? '工具操作已过期。若已执行，请先在相应页面查看结果。'
-              : 'The tool action expired. Check the app for its result before trying again.',
-        'timeout' =>
-          localized ? '助手请求超时，请重试' : 'The agent timed out. Try again.',
-        _ =>
-          localized
-              ? '助手请求中断，请重试'
-              : 'The agent request was interrupted. Try again.',
-      };
+      final detail = _reason(failure.code, localized);
+      final message =
+          detail ??
+          switch (code) {
+            'account' =>
+              localized
+                  ? '登录已过期，请重新登录'
+                  : 'Your session expired. Sign in again.',
+            'unavailable' =>
+              localized ? '当前后台尚未提供助手接口' : 'The agent endpoint is unavailable.',
+            'busy' =>
+              localized
+                  ? '助手暂时不可用，请稍后重试'
+                  : 'The agent is busy. Try again shortly.',
+            'expired' =>
+              localized
+                  ? '工具操作已过期。若已执行，请先在相应页面查看结果。'
+                  : 'The tool action expired. Check the app for its result before trying again.',
+            _ when failure.kind == AssistantFailureKind.inputTooLarge =>
+              localized
+                  ? '对话或请求超过长度限制，请缩短内容或新建会话'
+                  : 'Context or request limit exceeded',
+            _ when failure.kind == AssistantFailureKind.storage =>
+              localized ? '无法读写会话检查点' : 'Conversation checkpoint unavailable',
+            _ when failure.kind == AssistantFailureKind.protocol =>
+              localized
+                  ? '响应流缺少有效的结束事件或格式不正确'
+                  : 'Missing or invalid stream event',
+            _ when failure.kind == AssistantFailureKind.connection =>
+              localized
+                  ? '与助手服务器的网络连接失败'
+                  : 'Could not connect to the assistant server',
+            'timeout' =>
+              localized ? '助手请求超时，请重试' : 'The agent timed out. Try again.',
+            _ =>
+              localized
+                  ? '助手请求中断，请重试'
+                  : 'The agent request was interrupted. Try again.',
+          };
+      final status = failure.statusCode;
+      final diagnostic = status != null
+          ? 'HTTP $status'
+          : (failure.code == 'agent_run_failed' ? 'agent_run_failed' : null);
+      final reason = diagnostic == null ? message : '$message ($diagnostic)';
       final AiRunEventType eventType =
           (code == 'interrupted' || code == 'expired' || output.isNotEmpty)
           ? AiRunEventType.incomplete
           : AiRunEventType.failed;
       yield BoardGameAiStreamEvent(
         isFailure: true,
-        errorMessage: message,
+        errorMessage: reason,
         runEvent: AiRunEvent(
           runId: clientRun,
           sequence: sequence++,
           type: eventType,
           timestamp: DateTime.now(),
           stageId: 'answering',
-          errorCode: code,
-          errorMessage: message,
+          errorCode: detail == null ? code : failure.code,
+          attempt: attempts,
+          errorMessage: reason,
         ),
       );
     }
   }
+}
+
+// Only expose bounded public diagnostics. Never echo server bodies or tokens.
+String? _reason(String? code, bool zh) {
+  if (code == null) return null;
+  if (RegExp(r'^http_[45]\d\d$').hasMatch(code)) {
+    final status = code.substring(5);
+    final label = switch (status) {
+      '401' || '403' => zh ? '模型服务鉴权失败' : 'Provider authentication failed',
+      '429' => zh ? '模型请求达到速率限制' : 'Provider rate limit',
+      '502' || '504' => zh ? '上游网关错误' : 'Upstream gateway error',
+      '503' => zh ? '模型服务暂时无法处理请求' : 'Provider unavailable',
+      _ => zh ? '模型请求失败' : 'Model request failed',
+    };
+    return '$label (HTTP $status)';
+  }
+  final text = switch (code) {
+    'agent_model_not_configured' => '后台未配置默认模型',
+    'agent_unavailable' => '助手后台未就绪',
+    'agent_thread_busy' || 'agent_run_busy' => '本对话仍有请求正在执行',
+    'agent_thread_limit' => '会话达到上限',
+    'agent_timeout' => '本轮回答超时',
+    'connection' || 'upstream_connection' => '模型服务连接失败',
+    'timeout' || 'upstream_timeout' => '等待上游模型响应超时',
+    'run_timeout' => '本轮回答超过时限',
+    'stream_parity_mismatch' => '流式内容与最终回答不一致',
+    'evidence_validation_failed' => '规则依据校验失败',
+    'storage_error' => '保存对话失败',
+    'protocol_error' || 'upstream_response' => '模型返回的内容不符合响应协议',
+    'context_length_exceeded' => '对话超过模型上下文限制',
+    'insufficient_quota' || 'billing_hard_limit_reached' => '模型服务额度不足',
+    'invalid_api_key' => '上游模型密钥无效',
+    'model_not_found' => '指定模型不存在或无权使用',
+    'content_policy_violation' => '模型服务因内容政策拒绝请求',
+    'invalid_request_error' => '模型请求参数不正确',
+    _ => null,
+  };
+  return text == null
+      ? null
+      : zh
+      ? '$text ($code)'
+      : code.replaceAll('_', ' ');
 }
 
 final class _BoardReceipts implements AgUiReceiptStore {

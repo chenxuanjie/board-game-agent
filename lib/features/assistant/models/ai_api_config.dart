@@ -1,80 +1,17 @@
 import 'dart:convert';
 
+import 'package:app_ai_assistant/ai_service.dart';
+
+export 'package:app_ai_assistant/ai_service.dart'
+    show
+        AccountAiPreferences,
+        AiReasoningEffort,
+        AiResponseSpeed,
+        defaultAccountAiPreferences;
+
 enum AiProviderPreset { loomex, openAi, deepSeek, custom }
 
-/// How much deliberate reasoning the selected model should spend.
-///
-/// `automatic` deliberately omits the optional provider field so existing
-/// OpenAI-compatible endpoints keep working, including providers that do not
-/// implement reasoning controls.
-enum AiReasoningEffort { automatic, none, low, medium, high, xhigh, max }
-
-extension AiReasoningEffortX on AiReasoningEffort {
-  String get storageValue => name;
-
-  String? get requestValue => switch (this) {
-    AiReasoningEffort.automatic => null,
-    AiReasoningEffort.none => 'none',
-    AiReasoningEffort.low => 'low',
-    AiReasoningEffort.medium => 'medium',
-    AiReasoningEffort.high => 'high',
-    AiReasoningEffort.xhigh => 'xhigh',
-    AiReasoningEffort.max => 'max',
-  };
-
-  static AiReasoningEffort fromStored(String? value) {
-    return switch (value?.trim().toLowerCase()) {
-      'none' => AiReasoningEffort.none,
-      'low' => AiReasoningEffort.low,
-      'medium' => AiReasoningEffort.medium,
-      'high' => AiReasoningEffort.high,
-      'xhigh' => AiReasoningEffort.xhigh,
-      'max' => AiReasoningEffort.max,
-      _ => AiReasoningEffort.automatic,
-    };
-  }
-}
-
-/// A provider service-tier hint exposed as a user-friendly response-speed
-/// preference. Standard requests `default`; providers decide whether to honor it.
-/// `automatic` is retained only for legacy configuration compatibility.
-enum AiResponseSpeed {
-  automatic,
-  fast,
-  standard;
-
-  static const selectableValues = <AiResponseSpeed>[standard, fast];
-}
-
-extension AiResponseSpeedX on AiResponseSpeed {
-  String get storageValue => name;
-
-  String? get serviceTier => switch (this) {
-    AiResponseSpeed.automatic => null,
-    AiResponseSpeed.fast => 'fast',
-    AiResponseSpeed.standard => 'default',
-  };
-
-  static AiResponseSpeed fromStored(String? value) {
-    return switch (value?.trim().toLowerCase()) {
-      'fast' => AiResponseSpeed.fast,
-      'standard' || 'default' => AiResponseSpeed.standard,
-      _ => AiResponseSpeed.standard,
-    };
-  }
-}
-
-typedef AccountAiPreferences = ({
-  String model,
-  AiReasoningEffort reasoningEffort,
-  AiResponseSpeed responseSpeed,
-});
-
-const AccountAiPreferences defaultAccountAiPreferences = (
-  model: '',
-  reasoningEffort: AiReasoningEffort.low,
-  responseSpeed: AiResponseSpeed.standard,
-);
+const selectableAiSpeeds = [AiResponseSpeed.standard, AiResponseSpeed.fast];
 
 class AiApiConfig {
   const AiApiConfig({
@@ -108,15 +45,40 @@ class AiApiConfig {
       accountService ? '$accountTransportOrigin/v1' : baseUrl;
   String get clientApiKey => accountService ? 'account-session' : apiKey;
 
-  static const defaultLoomex = AiApiConfig(
-    name: '默认AI服务',
-    baseUrl: '',
-    apiKey: '',
-    model: '',
-    apiKeyHeader: 'Authorization',
-    reasoningEffort: AiReasoningEffort.low,
-    responseSpeed: AiResponseSpeed.standard,
-    accountService: true,
+  static final defaultLoomex = AiApiConfig.fromDraft(defaultAccountAiService);
+
+  factory AiApiConfig.fromDraft(AiServiceSettingsDraft draft) {
+    final managed = draft.provider == accountAiProvider;
+    return AiApiConfig(
+      name: managed ? defaultAccountAiService.name : draft.name.trim(),
+      baseUrl: managed ? '' : draft.baseUrl.trim(),
+      apiKey: managed ? '' : draft.apiKey.trim(),
+      model: draft.model.trim(),
+      apiKeyHeader: 'Authorization',
+      reasoningEffort: AiReasoningEffort.fromStored(draft.effort),
+      responseSpeed: AiResponseSpeed.fromStored(draft.tier),
+      accountService: managed,
+    );
+  }
+
+  String get providerId => switch (providerPreset) {
+    AiProviderPreset.loomex => accountAiProvider,
+    AiProviderPreset.openAi => 'builtin:openai',
+    AiProviderPreset.deepSeek => 'builtin:deepseek',
+    AiProviderPreset.custom =>
+      normalizedName.isEmpty || isBuiltInProviderName(name)
+          ? newAiProvider
+          : 'custom:$normalizedName',
+  };
+
+  AiServiceSettingsDraft get draft => (
+    provider: providerId,
+    name: name,
+    baseUrl: accountService ? '' : baseUrl,
+    apiKey: accountService ? '' : apiKey,
+    model: model,
+    effort: reasoningEffort.requestValue,
+    tier: responseSpeed.serviceTier ?? 'default',
   );
 
   /// A stable comparison key used for custom supplier presets.
@@ -125,22 +87,15 @@ class AiApiConfig {
   /// casing and surrounding whitespace must not create duplicate entries.
   String get normalizedName => name.trim().toLowerCase();
 
-  static const AiApiConfig defaultOpenAi = AiApiConfig(
-    name: 'OpenAI',
-    baseUrl: 'https://api.openai.com/v1',
-    apiKey: '',
-    model: '',
-    apiKeyHeader: 'Authorization',
-    chatPath: '/chat/completions',
+  static final defaultOpenAi = AiApiConfig.fromDraft(
+    defaultAiServicePresets.firstWhere(
+      (item) => item.provider == 'builtin:openai',
+    ),
   );
-
-  static const AiApiConfig defaultDeepSeek = AiApiConfig(
-    name: 'DeepSeek',
-    baseUrl: 'https://api.deepseek.com',
-    apiKey: '',
-    model: '',
-    apiKeyHeader: 'Authorization',
-    chatPath: '/chat/completions',
+  static final defaultDeepSeek = AiApiConfig.fromDraft(
+    defaultAiServicePresets.firstWhere(
+      (item) => item.provider == 'builtin:deepseek',
+    ),
   );
 
   static const AiApiConfig defaultCustom = AiApiConfig(
@@ -187,8 +142,8 @@ class AiApiConfig {
       'model': model,
       'apiKeyHeader': apiKeyHeader,
       'chatPath': chatPath,
-      'reasoningEffort': reasoningEffort.storageValue,
-      'responseSpeed': responseSpeed.storageValue,
+      'reasoningEffort': reasoningEffort.name,
+      'responseSpeed': responseSpeed.name,
     };
   }
 
@@ -261,11 +216,11 @@ class AiApiConfig {
       if (json['serviceMode'] == 'account') {
         return defaultLoomex.copyWith(
           model: (json['model'] as String?)?.trim() ?? '',
-          reasoningEffort: AiReasoningEffortX.fromStored(
+          reasoningEffort: AiReasoningEffort.fromStored(
             (json['reasoningEffort'] as String?) ??
                 defaultLoomex.reasoningEffort.name,
           ),
-          responseSpeed: AiResponseSpeedX.fromStored(
+          responseSpeed: AiResponseSpeed.fromStored(
             json['responseSpeed'] as String?,
           ),
         );
@@ -302,10 +257,10 @@ class AiApiConfig {
             : providerTemplate.model,
         apiKeyHeader: providerTemplate.apiKeyHeader,
         chatPath: providerTemplate.chatPath,
-        reasoningEffort: AiReasoningEffortX.fromStored(
+        reasoningEffort: AiReasoningEffort.fromStored(
           json['reasoningEffort'] as String?,
         ),
-        responseSpeed: AiResponseSpeedX.fromStored(
+        responseSpeed: AiResponseSpeed.fromStored(
           json['responseSpeed'] as String? ?? json['serviceTier'] as String?,
         ),
       );

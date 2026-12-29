@@ -22,6 +22,8 @@ const _fields = <String, List<String>>{
     'account_ai_model',
     'account_ai_reasoning_effort',
     'account_ai_response_speed',
+    'activity_read_catalog_revision',
+    'activity_read_at',
   ],
   'conversations': [
     'title',
@@ -51,8 +53,9 @@ const _booleans = {
   'opened',
   'can_retry',
 };
+const _integers = {'activity_read_catalog_revision'};
 const _jsonFields = {'citations', 'evidence'};
-const _dates = {'created_at', 'modified_at', 'visited_at'};
+const _dates = {'created_at', 'modified_at', 'visited_at', 'activity_read_at'};
 String _utc(Object? value) =>
     DateTime.parse(value as String).toUtc().toIso8601String();
 final boardPersonalSchema = Schema([
@@ -62,7 +65,7 @@ final boardPersonalSchema = Schema([
       [
         const Column.text('dataset_id'),
         for (final field in entry.value)
-          if (_booleans.contains(field))
+          if (_booleans.contains(field) || _integers.contains(field))
             Column.integer(field)
           else
             Column.text(field),
@@ -86,6 +89,7 @@ final boardPersonalSchema = Schema([
     Column.text('kind'),
     Column.text('actor_name'),
     Column.text('excerpt'),
+    Column.text('parent_excerpt'),
     Column.text('created_at'),
     Column.text('read_at'),
   ]),
@@ -190,6 +194,8 @@ class BoardPersonalStore extends ChangeNotifier {
     for (final key in _fields[table]!)
       key: _booleans.contains(key)
           ? row[key] == 1
+          : _integers.contains(key)
+          ? (row[key] as num?)?.toInt() ?? 0
           : _jsonFields.contains(key)
           ? jsonDecode(row[key] as String? ?? '[]')
           : _dates.contains(key) && row[key] != null
@@ -381,6 +387,8 @@ class BoardPersonalStore extends ChangeNotifier {
     'account_ai_model': '',
     'account_ai_reasoning_effort': 'low',
     'account_ai_response_speed': 'standard',
+    'activity_read_catalog_revision': 0,
+    'activity_read_at': null,
   };
   Map<String, dynamic> _mergePreferenceDefaults(Map<String, dynamic>? row) => {
     ...preferenceDefaults,
@@ -408,6 +416,45 @@ class BoardPersonalStore extends ChangeNotifier {
         ...values,
       };
       await _put(tx, 'preferences', r, changedFields: values.keys.toList());
+    });
+  }
+
+  /// Monotonically advances cross-device system activity read watermarks.
+  /// No-ops if neither watermark moves forward.
+  Future<void> advanceActivityReadWatermark({
+    int? catalogRevision,
+    DateTime? readAt,
+  }) async {
+    if (_closed) return;
+    if (catalogRevision == null && readAt == null) return;
+    await database.writeTransaction((tx) async {
+      final oldRow = await tx.getOptional(
+        "SELECT * FROM preferences WHERE id='profile' AND deleted_at IS NULL",
+      );
+      final merged = _mergePreferenceDefaults(
+        oldRow == null ? null : _record('preferences', oldRow),
+      );
+      final currentRev =
+          (merged['activity_read_catalog_revision'] as num?)?.toInt() ?? 0;
+      final currentAtRaw = merged['activity_read_at'] as String?;
+      final currentAt = currentAtRaw == null
+          ? null
+          : DateTime.tryParse(currentAtRaw)?.toUtc();
+      final changed = <String>[];
+      final next = Map<String, dynamic>.of(merged);
+      if (catalogRevision != null && catalogRevision > currentRev) {
+        next['activity_read_catalog_revision'] = catalogRevision;
+        changed.add('activity_read_catalog_revision');
+      }
+      if (readAt != null) {
+        final targetAt = readAt.toUtc();
+        if (currentAt == null || targetAt.isAfter(currentAt)) {
+          next['activity_read_at'] = targetAt.toIso8601String();
+          changed.add('activity_read_at');
+        }
+      }
+      if (changed.isEmpty) return;
+      await _put(tx, 'preferences', next, changedFields: changed);
     });
   }
 

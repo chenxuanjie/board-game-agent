@@ -573,6 +573,7 @@ class PdfDocumentBody extends ConsumerStatefulWidget {
     this.onBack,
     this.onOutlineLoaded,
     this.onSearchChanged,
+    this.onTvPage,
   });
 
   final String remotePath;
@@ -582,6 +583,7 @@ class PdfDocumentBody extends ConsumerStatefulWidget {
   final DocumentHighlightTarget? target;
   final bool inline;
   final PdfViewerController? controller;
+  final ValueChanged<int>? onTvPage;
   final VoidCallback? onBack;
   final ValueChanged<List<PdfOutlineNode>>? onOutlineLoaded;
   final void Function(int matchCount, int? currentIndex, bool isSearching)?
@@ -1265,6 +1267,7 @@ class PdfDocumentBodyState extends ConsumerState<PdfDocumentBody>
       onPageChanged: (pageNumber) {
         if (!mounted || pageNumber == null) return;
         setState(() => _currentPage = pageNumber);
+        widget.onTvPage?.call(pageNumber);
       },
       errorBannerBuilder: (context, error, stackTrace, documentRef) {
         return DocumentFailureView(

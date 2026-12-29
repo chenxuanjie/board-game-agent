@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:app_ai_assistant/ai_service.dart' show AiServiceError;
 import 'package:app_ai_assistant/model_access.dart';
 
 import '../../../core/localization/app_language.dart';
@@ -12,12 +13,109 @@ class AiErrorPresentation {
   final String code;
   final String message;
 
+  static String describe(
+    Object error, {
+    AppLanguage language = AppLanguage.zhHans,
+  }) {
+    final result = from(error, language: language);
+    final status = RegExp(
+      r'\bHTTP\s+([45]\d\d)\b',
+      caseSensitive: false,
+    ).firstMatch(_flatten(error))?.group(1);
+    if (status == null || result.message.contains('HTTP $status')) {
+      return result.message;
+    }
+    return '${result.message} (HTTP $status)';
+  }
+
   static AiErrorPresentation from(
     Object error, {
     AppLanguage language = AppLanguage.zhHans,
   }) {
     final bool chinese = language == AppLanguage.zhHans;
+    AiErrorPresentation serviceError(AiServiceError failure) =>
+        AiErrorPresentation(
+          code: switch (failure) {
+            AiServiceError.signedOut => 'account_required',
+            AiServiceError.sessionExpired => 'account_expired',
+            AiServiceError.invalidKey => 'authentication',
+            AiServiceError.modelUnavailable => 'model_unavailable',
+            AiServiceError.timeout => 'network_timeout',
+            AiServiceError.accountUnavailable => 'provider_unavailable',
+            AiServiceError.catalogUnavailable => 'catalog_unavailable',
+            AiServiceError.rejected => 'request_rejected',
+            AiServiceError.saveFailed => 'save_failed',
+            AiServiceError.checkFailed => 'check_failed',
+          },
+          message: failure.message((zh, en) => chinese ? zh : en),
+        );
+    if (error is AiServiceError) return serviceError(error);
     final String value = _flatten(error).toLowerCase();
+    final specific = switch (value) {
+      _
+          when value.contains('max_output_tokens') ||
+              value.contains('length_limit') =>
+        ('output_limit', '回答达到模型输出长度上限', 'Model output limit reached'),
+      _ when value.contains('content_filter') => (
+        'content_filter',
+        '回答被模型内容过滤器拦截',
+        'Response blocked by a content filter',
+      ),
+      _ when value.contains('model_overloaded') => (
+        'model_overloaded',
+        '模型当前负载过高',
+        'Model overloaded',
+      ),
+      _ when value.contains('connection reset') => (
+        'connection_reset',
+        '连接被对端重置',
+        'Connection reset by peer',
+      ),
+      _ when value.contains('failed host lookup') || value.contains('dns') => (
+        'dns',
+        '无法解析模型服务域名',
+        'Could not resolve the provider hostname',
+      ),
+      _ when value.contains('certificate_verify_failed') => (
+        'certificate',
+        '模型服务证书验证失败',
+        'Provider certificate verification failed',
+      ),
+      _
+          when value.contains('insufficient_quota') ||
+              value.contains('billing_hard_limit') =>
+        ('insufficient_quota', '模型服务额度不足', 'Provider quota exhausted'),
+      _ when value.contains('context_length_exceeded') => (
+        'context_length_exceeded',
+        '对话超过模型上下文限制',
+        'Context length exceeded',
+      ),
+      _ when value.contains('content_policy_violation') => (
+        'content_policy_violation',
+        '模型服务因内容政策拒绝请求',
+        'Rejected by provider content policy',
+      ),
+      _ when value.contains('invalid_request_error') => (
+        'invalid_request_error',
+        '模型请求参数不正确',
+        'Invalid model request',
+      ),
+      _
+          when value.contains('stream ended') ||
+              value.contains('streaming response was empty') =>
+        (
+          'stream_interrupted',
+          '响应流提前结束，未收到完整回答',
+          'Stream closed before the answer was complete',
+        ),
+      _ => null,
+    };
+    if (specific != null) {
+      return AiErrorPresentation(
+        code: specific.$1,
+        message: chinese ? specific.$2 : specific.$3,
+      );
+    }
     if (value.contains('knowledge_integrity')) {
       return AiErrorPresentation(
         code: 'knowledge_integrity',
@@ -56,12 +154,7 @@ class AiErrorPresentation {
         value.contains('请先登录后使用 默认ai服务') ||
         value.contains('请先登录后使用 loomex') ||
         value.contains('请先登录后使用loomex')) {
-      return AiErrorPresentation(
-        code: 'account_required',
-        message: chinese
-            ? '请登录后使用默认AI服务，或选择自定义模型服务'
-            : 'Sign in to use Default AI Service, or choose a custom model service',
-      );
+      return serviceError(AiServiceError.signedOut);
     }
     if (value.contains('loomex_upstream_auth_failed')) {
       return AiErrorPresentation(
@@ -89,12 +182,7 @@ class AiErrorPresentation {
         (value.contains('/ai/loomex/') ||
                 value.contains('loomex.account.invalid')) &&
             (_hasStatus(value, 401) || _hasStatus(value, 403))) {
-      return AiErrorPresentation(
-        code: 'account_expired',
-        message: chinese
-            ? '登录已过期，请重新登录'
-            : 'Your session expired; sign in again',
-      );
+      return serviceError(AiServiceError.sessionExpired);
     }
     final bool authenticationCode =
         value.contains('invalid_api_key') ||
@@ -146,12 +234,7 @@ class AiErrorPresentation {
         value.contains('model not found') ||
         value.contains('unknown model') ||
         value.contains('does not exist')) {
-      return AiErrorPresentation(
-        code: 'model_unavailable',
-        message: chinese
-            ? '模型不可用，请检查模型名称'
-            : 'The selected model is unavailable',
-      );
+      return serviceError(AiServiceError.modelUnavailable);
     }
     if (rateLimitCode ||
         _hasStatus(value, 429) ||
@@ -192,6 +275,15 @@ class AiErrorPresentation {
         message: chinese ? '网络请求超时' : 'The network request timed out',
       );
     }
+    final status = RegExp(r'\bhttp\s+([45]\d\d)\b').firstMatch(value)?.group(1);
+    if (status != null) {
+      return AiErrorPresentation(
+        code: 'http_$status',
+        message: chinese
+            ? '模型请求失败 (HTTP $status)'
+            : 'Model request failed (HTTP $status)',
+      );
+    }
     if (error is SocketException ||
         error is AiTransportException ||
         value.contains('connection') ||
@@ -205,7 +297,9 @@ class AiErrorPresentation {
     }
     return AiErrorPresentation(
       code: 'unknown',
-      message: chinese ? '服务暂时不可用' : 'The service is temporarily unavailable',
+      message: chinese
+          ? '请求失败，服务未提供可识别的错误原因'
+          : 'Request failed without a recognized error code',
     );
   }
 

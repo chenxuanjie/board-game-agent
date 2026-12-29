@@ -39,7 +39,8 @@ List<({int index, RuleCitation citation})> assistantReferenceEntries(
       a.lineStart == b.lineStart &&
       a.section?.trim().toLowerCase() == b.section?.trim().toLowerCase();
   for (final (index, citation) in citations.indexed) {
-    if (citation.evidenceId != null ||
+    if (citation.page != null ||
+        citation.evidenceId != null ||
         !entries.any(
           (entry) =>
               sameSource(entry.citation, citation) &&
@@ -81,6 +82,25 @@ List<({int index, RuleCitation citation})> assistantReferenceEntries(
 
 typedef AssistantReferenceEntry = ({int index, RuleCitation citation});
 
+// Keep the indexed heading intact for navigation and evidence matching.
+final _englishChapter = RegExp(
+  r'''[（(]\s*(?:\d+(?:\.\d+)*[.)、:]?\s*)?[A-Za-z][A-Za-z0-9 &'’.,:!?/-]*[）)]$''',
+);
+
+String ruleHeading(RuleCitation citation, String heading, AppCopy copy) {
+  if (!copy.isChinese || citation.sourceType != 'rulebook') return heading;
+  final suffix = _englishChapter.firstMatch(heading);
+  if (suffix == null || !RegExp('[a-z]').hasMatch(suffix[0]!)) return heading;
+  final prefix = heading.substring(0, suffix.start).trimRight();
+  return RegExp(r'[\u3400-\u9fff]').hasMatch(prefix) ? prefix : heading;
+}
+
+// Let the complete page label move to the next line as a unit.
+String keepCitationPageTogether(String text) => text.replaceFirstMapped(
+  RegExp(r' · (第 \d+ 页|Page \d+)$'),
+  (m) => ' · ${m[1]!.replaceAll(' ', '\u00a0')}',
+);
+
 /// A display-only group. Keep original indices for precise open and highlight
 /// actions instead of converting page lists into fabricated evidence ranges.
 class AssistantReferenceGroup {
@@ -99,54 +119,171 @@ class AssistantReferenceGroup {
       index != null && entries.any((entry) => entry.index == index);
 
   String? title(AppCopy copy) {
-    if (!isMerged) return null;
-    final citation = entries.first.citation;
-    final sharedTitle = citation.title?.trim();
-    if (sharedTitle != null &&
-        sharedTitle.isNotEmpty &&
-        entries.every((entry) => entry.citation.title?.trim() == sharedTitle)) {
-      return sharedTitle;
+    final c = entries.first.citation;
+    final source = shortSourceTitle(c, copy);
+    if (c.sourceType != 'rulebook' || (source == null && !c.isIndexedPassage)) {
+      return source;
     }
-    if (citation.sourceType == 'faq') {
-      return copy.localized('常见问题 FAQ', 'FAQ');
+    final section = c.section?.split(RegExp(r'\s+[/›>]\s+')).last.trim();
+    if (section != null &&
+        section.isNotEmpty &&
+        !section.contains('整理稿') &&
+        !RegExp(r'(说明书|规则书|英文规则|中文规则)$').hasMatch(section)) {
+      return section;
     }
-    return switch (citation.sourceLanguage?.toLowerCase()) {
-      'en' => copy.localized('英文规则书', 'English rulebook'),
-      'zh' ||
-      'zh-hans' ||
-      'zh-hant' => copy.localized('中文规则书', 'Chinese rulebook'),
-      _ => copy.localized('规则书', 'Rulebook'),
-    };
-  }
-
-  List<String> get pageSpans {
-    final spans = entries.where((entry) => (entry.citation.page ?? 0) > 0).map((
-      entry,
-    ) {
-      final start = entry.citation.page!;
-      final end = entry.citation.pageEnd ?? start;
-      return (start, end < start ? start : end);
-    }).toList()..sort((a, b) => a.$1.compareTo(b.$1));
-    final result = <(int, int)>[];
-    for (final span in spans) {
-      if (result.isEmpty || span.$1 > result.last.$2 + 1) {
-        result.add(span);
-      } else if (span.$2 > result.last.$2) {
-        result[result.length - 1] = (result.last.$1, span.$2);
-      }
+    final title = c.title?.trim();
+    if (title != null &&
+        title.isNotEmpty &&
+        !RegExp(
+          r'说明书|规则书|整理稿|常见问题|rulebook',
+          caseSensitive: false,
+        ).hasMatch(title)) {
+      return title;
     }
-    return [
-      for (final (start, end) in result)
-        if (start == end) '$start' else '$start–$end',
-    ];
+    return source;
   }
 
   String? pageLabel(AppCopy copy) {
-    if (!isMerged) return null;
-    final spans = pageSpans;
-    final pages = spans.join(copy.localized('、', ', '));
-    return copy.localized('第 $pages 页', 'Pages $pages');
+    final page = entries.first.citation.page;
+    return page == null || page < 1
+        ? null
+        : copy.localized('第 $page 页', 'Page $page');
   }
+
+  // Preserve every original index, even when several markers quote one passage.
+  Iterable<AssistantReferenceGroup> get passages {
+    final grouped = <Object, List<AssistantReferenceEntry>>{};
+    for (final entry in entries) {
+      final c = entry.citation;
+      final quote = [c.excerptMatch, c.quote, c.excerptFull]
+          .whereType<String>()
+          .map((s) => s.trim().replaceAll(RegExp(r'\s+'), ' '))
+          .where((s) => s.isNotEmpty)
+          .firstOrNull;
+      // PDF positions distinguish repeated wording at different locations.
+      final Object key;
+      if (c.rects.isNotEmpty) {
+        final boxes =
+            c.rects
+                .map((r) => [r.page, r.x0, r.y0, r.x1, r.y1].join(','))
+                .toList()
+              ..sort();
+        key = ('pdf', boxes.join(';'));
+      } else if (c.lineStart != null) {
+        key = ('lines', c.lineStart, c.lineEnd);
+      } else {
+        key = quote ?? (c.section, c.evidenceId ?? entry.index);
+      }
+      grouped.putIfAbsent(key, () => []).add(entry);
+    }
+    return grouped.values.map(AssistantReferenceGroup.new);
+  }
+}
+
+// The catalogue labels carry the publisher in different places across editions.
+// Accept a publication imprint, never an arbitrary chapter, game name or file ID.
+String? _publisher(RuleCitation c) {
+  final imprint = RegExp(
+    r'^(?:官方)?([\p{L}\d&.‘’\- ]+?(?:Games|Production|Verlag|Press|Studios|Entertainment|出版社|出版公司)|FFG|CMON|AEG|Days of Wonder)(?=\s|[/（(]|英文|中文|日文|官方|说明书|规则书|$)',
+    unicode: true,
+    caseSensitive: false,
+  );
+  for (final value in [c.edition, c.rulesetLabel, c.title, c.section]) {
+    if (value == null) continue;
+    final name = imprint.firstMatch(value.trim())?.group(1)?.trim();
+    if (name != null) return name;
+  }
+  return null;
+}
+
+String? shortSourceTitle(RuleCitation c, AppCopy copy) {
+  final text = [
+    c.title,
+    c.section?.split(' > ').first,
+    c.sourceId,
+  ].whereType<String>().join(' ');
+  final official =
+      c.sourceAuthority == 'official' ||
+      (c.sourceAuthority == null &&
+          ((c.title ?? '').startsWith('官方') || text.contains('设计师官方裁定')));
+  final prefix = official ? copy.localized('官方', 'Official ') : '';
+  final host =
+      Uri.tryParse(
+        c.permalink ?? c.url ?? '',
+      )?.host.replaceFirst(RegExp(r'^www\.'), '') ??
+      '';
+  if (c.sourceType == 'web_search' || c.sourceType == 'web') {
+    return host.isEmpty ? null : '$prefix$host';
+  }
+  if (const {'designer', 'designer_ruling'}.contains(c.sourceAuthority) ||
+      text.contains('设计师官方裁定')) {
+    return prefix + copy.localized('设计师裁定', 'Designer ruling');
+  }
+  if (c.sourceType == 'community' || c.sourceAuthority == 'community') {
+    if (host == 'boardgamegeek.com' ||
+        host.endsWith('.boardgamegeek.com') ||
+        text.contains('BGG')) {
+      return copy.localized('BGG 社区讨论', 'BGG discussion');
+    }
+    return null;
+  }
+  if (c.sourceType == 'faq' ||
+      c.documentType == 'faq' ||
+      text.contains('官方常见问题')) {
+    return official ? copy.localized('官方 FAQ', 'Official FAQ') : null;
+  }
+  final expansion =
+      c.expansionLabel?.trim() ??
+      RegExp(
+        r'^(?:官方)?(.+?扩展)(?:英文|中文)?(?:规则书|说明书)',
+      ).firstMatch(c.title ?? '')?.group(1);
+  if (expansion != null && expansion.isNotEmpty) {
+    return prefix + expansion.replaceFirst(RegExp(r'^官方'), '');
+  }
+  if (c.sourceType != 'rulebook') return null;
+  if (!official && text.contains('中文规则整理稿')) {
+    return copy.localized('中文规则整理稿', 'Chinese rules summary');
+  }
+  if (official && copy.isChinese) {
+    final publisher = _publisher(c);
+    final labels = [
+      c.edition,
+      c.rulesetLabel,
+      c.title,
+      c.section,
+    ].whereType<String>().join(' ');
+    final language = c.sourceLanguage?.trim().toLowerCase();
+    final code = language?.startsWith('zh') == true
+        ? 'zh'
+        : language?.split(RegExp('[-_]')).first;
+    final lang =
+        const {
+          'en': '英文',
+          'zh': '中文',
+          'ja': '日文',
+          'de': '德文',
+          'fr': '法文',
+          'es': '西班牙文',
+          'it': '意大利文',
+          'ko': '韩文',
+        }[code] ??
+        (code == null || code.isEmpty
+            ? RegExp('英文|中文|日文|德文|法文|西班牙文|意大利文|韩文').firstMatch(labels)?.group(0)
+            : null);
+    final name = publisher == null ? '说明书' : '$publisher 说明书';
+    return '官方原件 · $name${lang == null ? '' : '（$lang）'}';
+  }
+  final language =
+      (c.sourceLanguage ?? (text.contains('英文') ? 'en' : c.language) ?? '')
+          .toLowerCase();
+  if (language.startsWith('en') ||
+      (!language.startsWith('zh') && text.contains('英文'))) {
+    return prefix + copy.localized('英文规则书', 'English rulebook');
+  }
+  if (language.startsWith('zh') || text.contains('中文')) {
+    return prefix + copy.localized('中文规则书', 'Chinese rulebook');
+  }
+  return official ? copy.localized('官方规则书', 'Official rulebook') : null;
 }
 
 List<AssistantReferenceGroup> groupAssistantReferenceEntries(
@@ -174,7 +311,9 @@ List<AssistantReferenceGroup> groupAssistantReferenceEntries(
     if (!canMerge ||
         (resource.isEmpty &&
             path.isEmpty &&
-            (source.isEmpty || documentSection.isEmpty))) {
+            (source.isEmpty ||
+                (documentSection.isEmpty &&
+                    citation.publicationRevision == null)))) {
       groups.add([entry]);
       continue;
     }
@@ -186,7 +325,11 @@ List<AssistantReferenceGroup> groupAssistantReferenceEntries(
           : path.isNotEmpty
           ? path
           : source,
-      resource.isEmpty && path.isEmpty ? documentSection : '',
+      resource.isEmpty && path.isEmpty && citation.publicationRevision == null
+          ? documentSection
+          : '',
+      citation.page,
+      citation.knowledgeReleaseId,
       citation.sourceType,
       citation.rulesetId,
       citation.edition,
@@ -207,4 +350,21 @@ List<AssistantReferenceGroup> groupAssistantReferenceEntries(
         .add(entry);
   }
   return groups.map(AssistantReferenceGroup.new).toList(growable: false);
+}
+
+List<AssistantReferenceGroup> referencePassages(
+  List<AssistantReferenceEntry> entries, {
+  int? selected,
+}) {
+  final groups =
+      groupAssistantReferenceEntries(entries).expand((g) => g.passages).toList()
+        ..sort(
+          (a, b) => a.entries.first.index.compareTo(b.entries.first.index),
+        );
+  if (selected != null) {
+    for (final group in groups) {
+      if (group.containsIndex(selected)) return [group];
+    }
+  }
+  return groups;
 }

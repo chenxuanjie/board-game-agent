@@ -262,21 +262,19 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
   test(
     'desktop AI settings service persists and checks all card fields',
     () async {
-      final List<DesktopAiCheckStep> steps = <DesktopAiCheckStep>[];
-      final DesktopAiSettingsResult result =
-          await DesktopAiSettingsService(context.controller.ai).saveAndCheck(
-            const DesktopAiSettingsDraft(
-              provider: 'Desktop Provider',
-              model: 'gpt-5.6-sol',
-              apiKey: 'desktop-secret',
-              baseUrl: 'https://desktop.example/v1',
-              reasoningEffort: AiReasoningEffort.high,
-              responseSpeed: AiResponseSpeed.fast,
-            ),
-            onProgress: steps.add,
-          );
+      final List<AiServiceCheckStep> steps = <AiServiceCheckStep>[];
+      final AiServiceCheckResult result =
+          await DesktopAiSettingsService(context.controller.ai).saveAndCheck((
+            provider: newAiProvider,
+            name: 'Desktop Provider',
+            model: 'gpt-5.6-sol',
+            apiKey: 'desktop-secret',
+            baseUrl: 'https://desktop.example/v1',
+            effort: 'high',
+            tier: 'fast',
+          ), steps.add);
 
-      expect(result.connected, isTrue);
+      expect(result.state, AiServiceCheckState.ready);
       expect(context.controller.ai.aiApiConfig.name, 'Desktop Provider');
       expect(context.controller.ai.aiApiConfig.model, 'gpt-5.6-sol');
       expect(context.controller.ai.aiApiConfig.apiKey, 'desktop-secret');
@@ -288,10 +286,10 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
         context.controller.ai.aiApiConfig.responseSpeed,
         AiResponseSpeed.fast,
       );
-      expect(steps, <DesktopAiCheckStep>[
-        DesktopAiCheckStep.saving,
-        DesktopAiCheckStep.loadingModels,
-        DesktopAiCheckStep.probingChat,
+      expect(steps, <AiServiceCheckStep>[
+        AiServiceCheckStep.saving,
+        AiServiceCheckStep.loadingModels,
+        AiServiceCheckStep.probingChat,
       ]);
       expect(
         context.controller.ai.aiApiConfig.baseUrl,
@@ -425,18 +423,19 @@ void _registerDesktopSettingsTests(_DesktopSettingsTestContext context) {
   });
 
   test('desktop AI settings discovers models before one is selected', () async {
-    final DesktopAiSettingsResult result =
-        await DesktopAiSettingsService(context.controller.ai).saveAndCheck(
-          const DesktopAiSettingsDraft(
-            provider: 'Desktop Provider',
-            model: '',
-            apiKey: 'desktop-secret',
-            baseUrl: 'https://desktop.example/v1',
-          ),
-        );
+    final AiServiceCheckResult result =
+        await DesktopAiSettingsService(context.controller.ai).saveAndCheck((
+          provider: newAiProvider,
+          name: 'Desktop Provider',
+          model: '',
+          apiKey: 'desktop-secret',
+          baseUrl: 'https://desktop.example/v1',
+          effort: null,
+          tier: 'default',
+        ));
 
-    expect(result.connected, isFalse);
-    expect(result.modelCount, 3);
+    expect(result.state, AiServiceCheckState.selectModel);
+    expect(result.models.length, 3);
     expect(
       context.controller.ai.availableAiModels.map((AiModel m) => m.id),
       <String>['gpt-5.5', 'gpt-5.6-sol', 'text-embedding-3-large'],

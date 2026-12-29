@@ -1,3 +1,4 @@
+import '../../../core/platform/update_notifications.dart';
 import 'dart:async';
 import 'package:app_update/service.dart';
 import '../../../core/platform/background_transfer_notifications.dart';
@@ -8,7 +9,11 @@ class AndroidBackgroundUpdateService
   AndroidBackgroundUpdateService({
     required this.inner,
     required this.notifications,
+    this.coordinate = false,
+    this.readyOrigin,
   });
+  final bool coordinate;
+  final Uri Function()? readyOrigin;
   final AppUpdateService inner;
   final BackgroundTransferNotifications notifications;
   Completer<void>? _cancellation;
@@ -31,7 +36,9 @@ class AndroidBackgroundUpdateService
   }
 
   Future<void> beforeInstall(Future<void> Function() prepare) async {
-    await notifications.finish(id: 'apk', message: '安装包已校验，返回应用安装');
+    if (readyOrigin == null) {
+      await notifications.finish(id: 'apk', message: '安装包已校验，返回应用安装');
+    }
     _waitingForForeground = true;
     try {
       await notifications.waitForForeground(
@@ -61,14 +68,34 @@ class AndroidBackgroundUpdateService
     _busy = true;
     _cancellation = Completer<void>();
     var started = false;
+    final lease =
+        '${identityHashCode(this)}-${DateTime.now().microsecondsSinceEpoch}';
     try {
-      await notifications.start(
-        id: 'apk',
-        title: '应用更新',
-        message: '正在下载安装包',
-        total: info.artifactSize ?? 0,
-      );
-      started = true;
+      if (coordinate) {
+        try {
+          await WifiUpdates.acquire(lease);
+        } catch (_) {
+          throw AppUpdateFailure('下载任务切换中，请稍后重试');
+        }
+        if (_disposed) throw AppUpdateFailure('更新已取消');
+      }
+      final source = readyOrigin?.call();
+      if (source != null) {
+        final package = await WifiUpdates.status(source);
+        if (!package.ready ||
+            package.build != info.latestBuild ||
+            source != readyOrigin!()) {
+          throw AppUpdateFailure('安装包状态已变化，请重新检查');
+        }
+      } else {
+        await notifications.start(
+          id: 'apk',
+          title: '应用更新',
+          message: '正在下载安装包',
+          total: info.artifactSize ?? 0,
+        );
+        started = true;
+      }
       if (_disposed) throw AppUpdateFailure('更新已取消');
       await inner.install(
         info,
@@ -82,12 +109,14 @@ class AndroidBackgroundUpdateService
             AppUpdatePhase.preparing => '安装包已下载，正在准备',
             AppUpdatePhase.installing => '正在打开系统安装界面',
           };
-          notifications.progress(
-            id: 'apk',
-            message: message,
-            completed: progress.receivedBytes,
-            total: progress.totalBytes,
-          );
+          if (started) {
+            notifications.progress(
+              id: 'apk',
+              message: message,
+              completed: progress.receivedBytes,
+              total: progress.totalBytes,
+            );
+          }
           onProgress?.call(progress);
         },
       );
@@ -104,6 +133,7 @@ class AndroidBackgroundUpdateService
       }
       rethrow;
     } finally {
+      if (coordinate) await WifiUpdates.release(lease);
       _busy = false;
       _cancellation = null;
     }

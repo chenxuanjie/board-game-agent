@@ -56,11 +56,8 @@ void main() {
         findsOneWidget,
         reason: 'size=$size',
       );
-      await tester.tap(find.byKey(const ValueKey('account-menu-button')));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('account-menu-notifications')),
-      );
+
+      await tester.tap(find.byKey(const ValueKey('system-activity-button')));
       await tester.pumpAndSettle();
 
       final Finder panel = find.byKey(
@@ -68,7 +65,7 @@ void main() {
       );
       expect(panel, findsOneWidget, reason: 'size=$size');
       expect(
-        find.descendant(of: panel, matching: find.text('暂无消息')),
+        find.descendant(of: panel, matching: find.text('暂无动态')),
         findsOneWidget,
         reason: 'size=$size',
       );

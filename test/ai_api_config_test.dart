@@ -119,11 +119,8 @@ void main() {
       expect(restored.toMap()['reasoningEffort'], 'automatic');
       expect(restored.toMap()['responseSpeed'], 'standard');
       expect(restored.responseSpeed.serviceTier, 'default');
-      expect(
-        AiResponseSpeedX.fromStored('automatic'),
-        AiResponseSpeed.standard,
-      );
-      expect(AiResponseSpeedX.fromStored('fast'), AiResponseSpeed.fast);
+      expect(AiResponseSpeed.fromStored('automatic'), AiResponseSpeed.standard);
+      expect(AiResponseSpeed.fromStored('fast'), AiResponseSpeed.fast);
       expect(AiApiConfig.defaultOpenAi.responseSpeed, AiResponseSpeed.standard);
     },
   );

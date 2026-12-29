@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -19,6 +20,8 @@ import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../features/assistant/models/chat_message.dart';
 import '../../../features/assistant/models/rule_document_title.dart';
+import '../../../features/assistant/models/rule_citation.dart';
+import '../../../features/assistant/services/citation_passage.dart';
 import '../../../features/assistant/state/ai_config_provider.dart';
 import '../../../features/assistant/state/ai_run_provider.dart';
 import '../../../features/assistant/state/assistant_session_provider.dart';
@@ -36,6 +39,7 @@ import 'assistant_presentation.dart';
 import 'assistant_reference.dart';
 import 'assistant_theme.dart';
 import 'citation_reference_card.dart';
+import 'rule_source_location.dart';
 
 typedef AssistantDocumentReference = ({
   ResolvedDocument document,
@@ -908,6 +912,29 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         citation?.permalink ?? citation?.url,
       );
       final bool structuredFaq = citation?.isStructuredFaqCitation ?? false;
+      if (citation != null && citation.isIndexedPassage) {
+        final game = _history.selectedConversation?.gameId;
+        if (game != null) {
+          final passage = await resolveCitationPassage(
+            remote: assistantContainer
+                .read(documentResolverProvider)
+                .source
+                .remote,
+            editionId: game,
+            citation: citation,
+            companionExpansions: message.citations
+                .map((item) => item.expansionId)
+                .whereType<String>(),
+            abort: abort,
+          );
+          if (!mounted || !current() || abort.isCompleted) return;
+          if (passage != null) {
+            setState(_clearReferenceLoading);
+            await _showPassage(citation, passage, current);
+            return;
+          }
+        }
+      }
       if (!structuredFaq &&
           (citation?.permalink != null ||
               citation?.sourceType == 'web_search' ||
@@ -962,7 +989,11 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         StructuredFaqDocument? faq;
         if (detected.type == DocumentRenderType.faqJson) {
           faq = StructuredFaqDocument.tryParseBytes(bytes);
-          if (faq == null || item.resourceId != '${faq.gameId}:derived:faq') {
+          if (faq == null ||
+              item.resourceId !=
+                  '${faq.gameId}:derived:faq${item.expansionId == null ? '' : ':${item.expansionId}'}' ||
+              (item.faqItemId != null &&
+                  !faq.items.any((entry) => entry.id == item.faqItemId))) {
             throw const FormatException('invalid_structured_faq');
           }
         }
@@ -1017,27 +1048,113 @@ mixin AssistantWorkspace<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       await presentDocument(reference);
     } catch (_) {
       if (abort.isCompleted) return;
-      if (mounted && current()) {
+      if (!mounted || !current()) return;
+      setState(_clearReferenceLoading);
+      if (citation != null &&
+          (citation.isIndexedPassage ||
+              citation.hasExcerpt ||
+              citation.quote != null)) {
+        await _showPassage(citation, null, current);
+      } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              citation?.resourceId == null
-                  ? _history.copy.localized(
-                      '无法打开规则资料，请重试。',
-                      'Could not open the source. Try again.',
-                    )
-                  : _history.copy.localized(
-                      '无法打开原文，资料可能已撤回或该版本暂不可用。',
-                      'Source withdrawn or referenced version unavailable.',
-                    ),
+              _history.copy.localized(
+                '无法打开规则资料，请重试。',
+                'Could not open the source. Try again.',
+              ),
             ),
           ),
         );
       }
     } finally {
-      if (mounted && (openingReference || _referenceAbort == abort)) {
+      if (mounted && _referenceAbort == abort) {
         setState(_clearReferenceLoading);
       }
+    }
+  }
+
+  Future<void> _showPassage(
+    RuleCitation citation,
+    CitationPassage? passage,
+    bool Function() current,
+  ) async {
+    final copy = _history.copy;
+    final uri = AssistantCitationLink.parse(citation.permalink ?? citation.url);
+    final title =
+        passage?.title ??
+        citation.displaySectionTitle ??
+        citation.title ??
+        citation.sourceId;
+    final location = formatRuleSourceLocation(
+      citation,
+      copy,
+      title: title,
+      compact: true,
+    );
+    final excerpt = [
+      citation.excerptFull,
+      [
+        citation.excerptBefore,
+        citation.excerptMatch,
+        citation.excerptAfter,
+      ].whereType<String>().join(),
+      citation.quote,
+    ].whereType<String>().where((value) => value.trim().isNotEmpty).firstOrNull;
+    final text = (passage?.content ?? excerpt)
+        ?.replaceAll('**问**', '问')
+        .replaceAll('**答**', '答');
+    final match = text == null ? null : citationHighlight(text, citation);
+    final open = await showAppDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: Text(title),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (location != null)
+              Text(location, style: Theme.of(dialog).textTheme.bodySmall),
+            const SizedBox(height: 14),
+            Text(
+              passage != null
+                  ? copy.localized('规则库整理内容', 'Published rule passage')
+                  : copy.localized(
+                      '暂时无法读取该版本的原文',
+                      'This edition is currently unavailable',
+                    ),
+              style: Theme.of(dialog).textTheme.labelLarge,
+            ),
+            const SizedBox(height: 6),
+            if (text != null && match != null)
+              CitationHighlightText(text, match)
+            else if (text != null)
+              SelectableText(text)
+            else
+              Text(
+                copy.localized(
+                  '该引用没有可用摘录，请检查资料版本或稍后重试。',
+                  'No excerpt is available. Check the edition or try again later.',
+                ),
+              ),
+          ],
+        ),
+        actions: [
+          if (uri != null)
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(copy.localized('打开来源网页', 'Open source website')),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(copy.localized('关闭', 'Close')),
+          ),
+        ],
+      ),
+    );
+    if (open == true && uri != null && mounted && current()) {
+      await _openReferenceLink(uri, current);
     }
   }
 
@@ -1220,4 +1337,91 @@ Widget assistantMessageRow({
       return builder(draft);
     },
   );
+}
+
+TextRange? citationHighlight(String text, RuleCitation citation) {
+  for (final candidate in [citation.excerptMatch, citation.quote]) {
+    final value = candidate?.trim();
+    if (value == null || value.isEmpty) continue;
+    final exact = text.indexOf(value);
+    if (exact >= 0) return TextRange(start: exact, end: exact + value.length);
+    final pattern = value.split(RegExp(r'\s+')).map(RegExp.escape).join(r'\s+');
+    final found = RegExp(pattern, caseSensitive: false).firstMatch(text);
+    if (found != null) return TextRange(start: found.start, end: found.end);
+  }
+  return null;
+}
+
+class CitationHighlightText extends StatefulWidget {
+  const CitationHighlightText(this.text, this.range, {super.key});
+  final String text;
+  final TextRange range;
+  @override
+  State<CitationHighlightText> createState() => _CitationHighlightTextState();
+}
+
+class _CitationHighlightTextState extends State<CitationHighlightText> {
+  final _paragraph = GlobalKey();
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final render = _paragraph.currentContext?.findRenderObject();
+      if (render is! RenderParagraph || !render.hasSize) return;
+      final boxes = render.getBoxesForSelection(
+        TextSelection(
+          baseOffset: widget.range.start,
+          extentOffset: widget.range.end,
+        ),
+      );
+      if (boxes.isEmpty) return;
+      final position = Scrollable.maybeOf(context)?.position;
+      final viewport = RenderAbstractViewport.maybeOf(render);
+      if (position == null ||
+          viewport == null ||
+          !position.hasContentDimensions) {
+        return;
+      }
+      final target = viewport
+          .getOffsetToReveal(render, .25, rect: boxes.first.toRect())
+          .offset;
+      position.jumpTo(
+        target.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final range = widget.range;
+    return SelectionArea(
+      child: Builder(
+        builder: (context) => RichText(
+          key: _paragraph,
+          selectionRegistrar: SelectionContainer.maybeOf(context),
+          selectionColor:
+              DefaultSelectionStyle.of(context).selectionColor ??
+              colors.primaryContainer,
+          textScaler: MediaQuery.textScalerOf(context),
+          text: TextSpan(
+            style: DefaultTextStyle.of(context).style,
+            children: [
+              TextSpan(text: range.textBefore(widget.text)),
+              TextSpan(
+                text: range.textInside(widget.text),
+                style: TextStyle(
+                  backgroundColor: colors.primaryContainer,
+                  color: colors.onPrimaryContainer,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              TextSpan(text: range.textAfter(widget.text)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

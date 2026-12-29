@@ -1,3 +1,6 @@
+import 'connect_tv_screen.dart';
+import '../../features/television/tv_controller.dart';
+import 'connected_tv_card.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -27,7 +30,7 @@ class MobileHomeContent extends ConsumerStatefulWidget {
     required this.onOpenGame,
     required this.onOpenConversation,
     required this.onOpenAi,
-    required this.onRankings,
+    required this.onSkinShop,
     required this.onFavorites,
     required this.onRules,
     required this.onOpenNationalDay,
@@ -37,7 +40,7 @@ class MobileHomeContent extends ConsumerStatefulWidget {
   final ValueChanged<GameInfo> onOpenGame;
   final ValueChanged<AiConversation> onOpenConversation;
   final VoidCallback onOpenAi;
-  final VoidCallback onRankings;
+  final VoidCallback onSkinShop;
   final VoidCallback onFavorites;
   final VoidCallback onRules;
   final VoidCallback onOpenNationalDay;
@@ -101,6 +104,7 @@ class _MobileHomeContentState extends ConsumerState<MobileHomeContent> {
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
           children: [
             _header(copy),
+            const ConnectedTvCard(),
             const SizedBox(height: 18),
             LibraryCatalogStatus(home: true),
             _carousel(copy),
@@ -194,6 +198,16 @@ class _MobileHomeContentState extends ConsumerState<MobileHomeContent> {
               style: const TextStyle(fontSize: 12, color: Color(0xFFB89176)),
             ),
           ],
+        ),
+      ),
+      IconButton(
+        tooltip: copy.localized('连接电视', 'Connect TV'),
+        icon: const Icon(Icons.cast),
+        onPressed: () => Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) =>
+                ConnectTvScreen(account: ref.read(tvControllerProvider)),
+          ),
         ),
       ),
       IconButton(
@@ -439,26 +453,30 @@ class _MobileHomeContentState extends ConsumerState<MobileHomeContent> {
   }
 
   Widget _shortcuts(AppCopy copy) {
-    final entries = <(IconData, String, Color, VoidCallback)>[
+    final entries = <(Key?, IconData, String, Color, VoidCallback)>[
       (
+        null,
         Icons.search_rounded,
         copy.localized('搜索游戏', 'Search'),
         const Color(0xFFFFEDE2),
         widget.onSearch,
       ),
       (
+        null,
         Icons.menu_book_rounded,
         copy.localized('规则资料库', 'Rules'),
         const Color(0xFFFFF3D9),
         widget.onRules,
       ),
       (
-        Icons.emoji_events_rounded,
-        copy.localized('排行榜', 'Rankings'),
+        const ValueKey('mobile-home-skin-shop'),
+        Icons.storefront_rounded,
+        copy.localized('皮肤商店', 'Skin Shop'),
         const Color(0xFFFFEBE6),
-        widget.onRankings,
+        widget.onSkinShop,
       ),
       (
+        null,
         Icons.favorite_rounded,
         copy.localized('我的喜欢', 'Favorites'),
         const Color(0xFFFFE9EC),
@@ -489,7 +507,8 @@ class _MobileHomeContentState extends ConsumerState<MobileHomeContent> {
                   SizedBox(
                     width: itemWidth,
                     child: InkWell(
-                      onTap: entry.$4,
+                      key: entry.$1,
+                      onTap: entry.$5,
                       borderRadius: BorderRadius.circular(borderRadius),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -502,7 +521,7 @@ class _MobileHomeContentState extends ConsumerState<MobileHomeContent> {
                                   Theme.of(context).brightness ==
                                       Brightness.dark
                                   ? AppPalette.of(context).surfaceContainer
-                                  : entry.$3,
+                                  : entry.$4,
                               borderRadius: BorderRadius.circular(borderRadius),
                               border: Border.all(
                                 color: AppPalette.of(context).outline,
@@ -510,14 +529,14 @@ class _MobileHomeContentState extends ConsumerState<MobileHomeContent> {
                             ),
                             alignment: Alignment.center,
                             child: Icon(
-                              entry.$1,
+                              entry.$2,
                               size: iconSize,
                               color: AppPalette.of(context).primary,
                             ),
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            entry.$2,
+                            entry.$3,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,

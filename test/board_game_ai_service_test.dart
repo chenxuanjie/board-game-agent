@@ -63,7 +63,7 @@ void main() {
         final step = scenario.value[index];
         final other = step == 'other';
         final edition = other ? 'other' : game.id;
-        final change = step == 'enable' || step == 'disable';
+
         if (body['resume'] == null) {
           final options = body['options'] as Map;
           expect(options['edition_id'], edition);
@@ -72,60 +72,22 @@ void main() {
             active && !other ? ['A'] : [],
           );
           expect(options['configuration_version'] ?? 0, other ? 0 : version);
-          if (change) {
-            const name = 'set_game_expansions';
-            final raw = {
-              'tool': name,
-              'arguments': {
-                'session_id': body['threadId'],
-                'edition_id': edition,
-                'enabled_expansion_ids': step == 'enable' ? ['A'] : [],
-                'configuration_version': version,
-              },
-            };
-            return frames.sse(
-              body,
-              [
-                {
-                  'type': 'TOOL_CALL_START',
-                  'toolCallId': 'save',
-                  'toolCallName': name,
-                },
-                {'type': 'TOOL_CALL_END', 'toolCallId': 'save'},
-              ],
-              outcome: {
-                'type': 'interrupt',
-                'interrupts': [
-                  {
-                    'id': 'pending',
-                    'toolCallId': 'save',
-                    'reason': 'client_tool',
-                    'metadata': {
-                      'langgraph': {'raw': raw},
-                    },
-                  },
-                ],
-              },
-            );
-          }
+          expect(
+            jsonEncode(body['tools']),
+            isNot(contains('set_game_expansions')),
+          );
         } else {
-          expect(change, isTrue);
-          final receipt = body['resume'][0]['payload'];
-          expect(receipt['status'], 'succeeded');
-          expect(receipt['data']['configuration_version'], ++version);
-          active = step == 'enable';
+          fail('No client tool may change the configuration');
         }
-        final ids = step == 'compare'
-            ? ['base', 'A']
-            : [
-                other
-                    ? 'other'
-                    : step == 'reprint'
-                    ? 'second'
-                    : active && step != 'exclude'
-                    ? 'A'
-                    : 'base',
-              ];
+        final ids = [
+          other
+              ? 'other'
+              : step == 'reprint'
+              ? 'second'
+              : active
+              ? 'A'
+              : 'base',
+        ];
         final refs = [
           for (final id in ids)
             {
@@ -172,6 +134,18 @@ void main() {
       addTearDown(agent.close);
       for (final step in scenario.value) {
         final selected = step == 'other' ? _gameInfo(id: 'other') : game;
+        if (step == 'enable' || step == 'disable') {
+          final config = GameExpansions(game, 'chat');
+          active = step == 'enable';
+          final saved = await config.save({
+            'session_id': config.session,
+            'edition_id': game.id,
+            'configuration_version': version,
+            'enabled_expansion_ids': active ? ['A'] : [],
+          });
+          expect(saved['status'], 'succeeded');
+          version++;
+        }
         final result = await agent
             .stream(
               conversation: 'chat',
@@ -188,8 +162,7 @@ void main() {
             .last;
         expect(result.answer?.text, step);
         expect(result.answer!.citations.map((r) => r.sourceId), switch (step) {
-          'compare' => ['base', 'A'],
-          'enable' || 'active' => ['A'],
+          'exclude' || 'enable' || 'active' => ['A'],
           'other' => ['other'],
           'reprint' => ['second'],
           _ => ['base'],

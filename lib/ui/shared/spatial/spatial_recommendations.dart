@@ -1,3 +1,4 @@
+import '../new_game_badge.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -33,10 +34,13 @@ class SpatialGamePoster extends ConsumerWidget {
       badge: '桌游',
       imageUrl: '',
       isCompact: compact,
-      image: DesktopResolvedImage(
-        assetPath: game.coverAssetPath,
-        palette: ref.read(appPaletteProvider),
-        fit: BoxFit.cover,
+      image: NewGameBadge(
+        id: game.id,
+        child: DesktopResolvedImage(
+          assetPath: game.coverAssetPath,
+          palette: ref.read(appPaletteProvider),
+          fit: BoxFit.cover,
+        ),
       ),
       fallbackGradient: const [
         Color(0xFF192523),

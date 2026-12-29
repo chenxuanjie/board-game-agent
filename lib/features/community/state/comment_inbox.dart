@@ -2,19 +2,44 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/state/workspace_lifecycle.dart';
 import '../../identity/services/board_personal_store.dart';
 
+enum CommentNoticeKind {
+  reply,
+  mention,
+  like,
+  dislike;
+
+  static CommentNoticeKind parse(Object? raw) => switch (raw) {
+    'reply' => CommentNoticeKind.reply,
+    'mention' => CommentNoticeKind.mention,
+    'like' => CommentNoticeKind.like,
+    'dislike' => CommentNoticeKind.dislike,
+    _ => CommentNoticeKind.mention,
+  };
+
+  bool get isDiscussion =>
+      this == CommentNoticeKind.reply || this == CommentNoticeKind.mention;
+  bool get isReaction =>
+      this == CommentNoticeKind.like || this == CommentNoticeKind.dislike;
+}
+
 class CommentNotice {
   CommentNotice(Map<String, dynamic> row)
     : id = row['id'] as String,
       comment = row['comment_id'] as String,
       game = row['game_slug'] as String,
       actor = row['actor_name'] as String,
-      excerpt = row['excerpt'] as String,
-      reply = row['kind'] == 'reply',
+      excerpt = (row['excerpt'] as String?) ?? '',
+      parentExcerpt = (row['parent_excerpt'] as String?) ?? '',
+      kind = CommentNoticeKind.parse(row['kind']),
       created = DateTime.parse(row['created_at'] as String),
       unread = row['read_at'] == null;
-  final String id, comment, game, actor, excerpt;
-  final bool reply, unread;
+
+  final String id, comment, game, actor, excerpt, parentExcerpt;
+  final CommentNoticeKind kind;
+  final bool unread;
   final DateTime created;
+
+  bool get reply => kind == CommentNoticeKind.reply;
 }
 
 // Key by database identity so switching accounts cannot retain the last stream value.

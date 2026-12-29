@@ -1,3 +1,11 @@
+import 'package:app_client/app_client.dart';
+import 'package:board_game_agent/features/community/services/android_realtime_reminders.dart';
+import 'package:board_game_agent/ui/shared/publication_banner.dart';
+import 'package:board_game_agent/features/activities/state/activities_provider.dart';
+import 'package:board_game_agent/features/library/models/remote_library_update.dart';
+import 'package:board_game_agent/ui/shared/new_game_badge.dart';
+import 'package:board_game_agent/core/platform/update_notifications.dart';
+import 'package:board_game_agent/features/library/state/update_history.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -27,6 +35,57 @@ import 'support/voice_fakes.dart';
 import 'support/workspace_fixture.dart';
 
 void main() {
+  test('catalog notification accepts only the requested revision', () async {
+    final client = _NoticeClient();
+    final summary = await catalogNotification(client, 4);
+    expect(summary['title'], '上新 1 款，更新 1 款');
+    expect((summary['children'] as List).first['id'], 'a');
+    expect(await catalogNotification(client, 3), isEmpty);
+  });
+
+  test('publication counts and scoped catalog deep links', () {
+    expect(
+      publicationTitle({'added': 2, 'modified': 3}, null),
+      '上新 2 款，更新 3 款',
+    );
+    expect(publicationTitle({'disabled': 1}, null), '1 款桌游已下架');
+    expect(publicationTitle({'modified': 3}, null), '3 款桌游资料已更新');
+    expect(publicationTitle({'added': 1}, '卡波'), '上新桌游《卡波》');
+    expect(
+      UpdateTap.parse(
+        '{"target":"catalog","origin":"https://example.org","revision":3,"editionId":"cabo"}',
+      )?.editionId,
+      'cabo',
+    );
+    expect(
+      UpdateTap.parse(
+        '{"target":"catalog","origin":"https://example.org","revision":3,"editionId":"a/b"}',
+      ),
+      isNull,
+    );
+  });
+  test('changes only report sections with different published content', () {
+    Map version(
+      String hash, {
+      String summary = 'old',
+      String cover = 'a.jpg',
+    }) => {
+      'summary': summary,
+      'cover_asset': cover,
+      'resources': [
+        {'id': 'r', 'document_type': 'rulebook', 'file_sha256': hash},
+        {'id': 'q', 'document_type': 'faq', 'file_sha256': 'same'},
+      ],
+    };
+    expect(changedSections(version('a'), version('b')), ['规则书']);
+    expect(changedSections(version('a'), version('a', summary: 'new')), [
+      '基础信息',
+    ]);
+    expect(changedSections(version('a'), version('a', cover: 'b.jpg')), [
+      '封面与图集',
+    ]);
+    expect(changedSections(version('a'), version('a')), isEmpty);
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory directory;
   late CatalogHttpFixture fixture;
@@ -48,6 +107,396 @@ void main() {
     controller.dispose();
     await directory.delete(recursive: true);
   });
+  testWidgets(
+    'new banners have no controls; revisions align all scenarios and dismiss via 知道了',
+    (tester) async {
+      final game = controller.games.single;
+      Widget banner(
+        RemoteLibraryChangeKind kind, {
+        List<String> fields = const ['规则书'],
+      }) => MaterialApp(
+        home: Scaffold(
+          body: PublicationBanner(
+            key: ValueKey('$kind-${fields.join(',')}'),
+            game: game,
+            batch: UpdateBatch(3, DateTime(2026, 12, 29), [
+              RemoteLibraryChange(
+                path: 'editions/${game.id}',
+                title: game.title,
+                kind: kind,
+                fields: fields,
+              ),
+            ]),
+            rules: () {},
+            expansions: () {},
+          ),
+        ),
+      );
+      // Scenario 3: New game — compact static row, no expand or dismiss.
+      await tester.pumpWidget(banner(RemoteLibraryChangeKind.added));
+      await tester.pumpAndSettle();
+      expect(find.text('NEW'), findsOneWidget);
+      expect(find.text('新上架桌游'), findsOneWidget);
+      expect(find.text('12 月 29 日入库'), findsOneWidget);
+      expect(find.byType(IconButton), findsNothing);
+      expect(find.byIcon(Icons.expand_more_rounded), findsNothing);
+
+      // Scenario 1: Rulebook + FAQ revision — expands to item cards & 知道了.
+      await tester.pumpWidget(
+        banner(RemoteLibraryChangeKind.modified, fields: const ['规则书', '常见问题']),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('资料版本 3'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('publication-banner-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.text('12 月 29 日 · 资料版本 3'), findsOneWidget);
+      expect(find.text('共 2 项更新'), findsOneWidget);
+      expect(find.text('规则书已更新'), findsOneWidget);
+      expect(find.text('常见问题（FAQ）已更新'), findsOneWidget);
+      expect(find.text('仅本次从通知进入展示'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('publication-banner-dismiss')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('规则书已更新'), findsNothing);
+
+      // Scenario 2: Expansion + Cover revision.
+      await tester.pumpWidget(
+        banner(RemoteLibraryChangeKind.modified, fields: const ['扩展', '封面与图集']),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('publication-banner-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.text('扩展资料已更新'), findsOneWidget);
+      expect(find.text('封面与图集已更新'), findsOneWidget);
+
+      // Fallback when fields are empty: shows 基础信息已更新 instead of bare date.
+      await tester.pumpWidget(
+        banner(RemoteLibraryChangeKind.modified, fields: const []),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('publication-banner-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.text('基础信息已更新'), findsOneWidget);
+      expect(find.text('知道了'), findsOneWidget);
+    },
+  );
+
+  test(
+    'cold-start library check restores cached catalog before diffing NEW games',
+    () async {
+      // Seed an on-disk snapshot from the initial reload, then construct a fresh
+      // un-restored RemoteAssetService simulating an app cold start.
+      final coldRemote = RemoteAssetService(
+        client: fixture.client,
+        cacheDirectory: directory,
+        serviceOrigin: () => Uri.parse('https://api.test'),
+      );
+      final coldController = createController(coldRemote);
+      addTearDown(coldController.dispose);
+      expect(coldRemote.catalog, isNull);
+
+      fixture.put('ghost-town', title: '鬼镇奇谈', bump: true);
+      await coldController
+          .read(libraryUpdatesProvider.notifier)
+          .checkForLibraryUpdatesQuick();
+
+      expect(
+        isNewGame(
+          coldController.read(updateHistoryProvider),
+          'ghost-town',
+          DateTime.now(),
+        ),
+        isTrue,
+      );
+    },
+  );
+  testWidgets(
+    'system page keeps the time and activity action at narrow width with large text',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      controller
+          .read(activitiesProvider.notifier)
+          .record(
+            kind: AppActivityKind.aiCompleted,
+            title: 'AI 回答已完成',
+            message: '规则解答',
+            createdAt: DateTime.now().subtract(const Duration(minutes: 15)),
+          );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(2)),
+              child: child!,
+            ),
+            home: const Scaffold(body: Text('start')),
+          ),
+        ),
+      );
+      AppActivity? selected;
+      final route = openSystemActivityPage(
+        tester.element(find.text('start')),
+        onGame: (_, _) {},
+        onActivity: (activity) => selected = activity,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('mobile-system-activity-page')),
+        findsOneWidget,
+      );
+      expect(find.text('15 分钟前'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('AI 回答已完成'));
+      await tester.pumpAndSettle();
+      await route;
+      expect(selected?.kind, AppActivityKind.aiCompleted);
+      expect(find.text('start'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'summary opens the system page with its batch expanded and returns to the caller',
+    (tester) async {
+      final key = '${catalogScope("https://api.test")}:4';
+      final log = controller.read(activitiesProvider.notifier);
+      log.record(
+        kind: AppActivityKind.libraryUpdate,
+        targetKey: key,
+        title: '发布',
+        message: '',
+      );
+      log.record(kind: AppActivityKind.info, title: '其他消息', message: '');
+      final today = DateTime.now();
+      final yesterday = DateTime(today.year, today.month, today.day - 1, 12);
+      await controller.read(updateHistoryProvider.notifier).add([
+        UpdateBatch(4, yesterday, const [
+          RemoteLibraryChange(path: 'editions/cabo', title: '卡波'),
+          RemoteLibraryChange(
+            path: 'editions/missing',
+            title: '下架条目',
+            kind: RemoteLibraryChangeKind.disabled,
+          ),
+        ]),
+      ]);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: controller,
+          child: const MaterialApp(home: Scaffold(body: Text('start'))),
+        ),
+      );
+      final route = showLibraryUpdateReview(
+        tester.element(find.text('start')),
+        targetKey: key,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('mobile-system-activity-page')),
+        findsOneWidget,
+      );
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text('昨天'), findsOneWidget);
+      expect(find.text('下架条目'), findsOneWidget);
+      expect(log.unreadActivityCount, 1);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await route;
+      expect(find.text('start'), findsOneWidget);
+      controller.invalidate(updateHistoryProvider);
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'opening or filtering keeps unread, summary expands only its publication',
+    (tester) async {
+      final key = '${catalogScope("https://api.test")}:4';
+      final log = controller.read(activitiesProvider.notifier);
+      log.record(
+        kind: AppActivityKind.libraryUpdate,
+        targetKey: key,
+        title: '发布',
+        message: '',
+      );
+      final stamp = DateTime.now().subtract(const Duration(minutes: 3));
+      log.record(
+        kind: AppActivityKind.info,
+        title: '独立消息',
+        message: '',
+        createdAt: stamp,
+      );
+      final b = UpdateBatch(4, DateTime.now(), const [
+        RemoteLibraryChange(
+          path: 'editions/cabo',
+          title: '卡波',
+          kind: RemoteLibraryChangeKind.added,
+        ),
+        RemoteLibraryChange(
+          path: 'editions/missing',
+          title: '已下架',
+          kind: RemoteLibraryChangeKind.disabled,
+        ),
+      ]);
+      await controller.read(updateHistoryProvider.notifier).add([b]);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            home: Scaffold(body: SystemPanel(onGame: (_, _) {})),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(log.unreadActivityCount, 2);
+      expect(find.text('3 分钟前'), findsOneWidget);
+      expect(
+        find.byTooltip(
+          stamp.toIso8601String().substring(0, 16).replaceFirst('T', ' '),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('刚刚'), findsOneWidget);
+      await tester.tap(find.text('更新历史'));
+      await tester.pumpAndSettle();
+      expect(log.unreadActivityCount, 2);
+      await tester.tap(find.text('上新 1 款，下架 1 款'));
+      await tester.pumpAndSettle();
+      expect(log.unreadActivityCount, 1);
+      expect(find.text('已下架'), findsWidgets);
+      await tester.tap(find.text('全部已读'));
+      await tester.pumpAndSettle();
+      expect(log.unreadActivityCount, 0);
+      expect(
+        isNewGame(
+          controller.read(updateHistoryProvider),
+          'cabo',
+          DateTime.now(),
+        ),
+        isTrue,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.invalidate(updateHistoryProvider);
+      await tester.pump(Duration.zero);
+    },
+  );
+  testWidgets(
+    'native children cannot open unrelated games or clear siblings',
+    (tester) async {
+      fixture.put('other', title: '另一款', bump: true);
+      await tester.runAsync(() async {
+        await remote.refreshCatalog();
+        await controller.catalog.reloadGames();
+      });
+      expect(controller.games.map((g) => g.id), contains('other'));
+      final key = '${catalogScope("https://api.test")}:5';
+      final log = controller.read(activitiesProvider.notifier);
+      log.record(
+        kind: AppActivityKind.libraryUpdate,
+        targetKey: key,
+        title: '发布',
+        message: '',
+      );
+      await controller.read(updateHistoryProvider.notifier).add([
+        UpdateBatch(5, DateTime.now(), [
+          for (final id in ['cabo', 'other'])
+            RemoteLibraryChange(path: 'editions/$id', title: id),
+        ]),
+      ]);
+      final opened = <String>[];
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: controller,
+          child: const MaterialApp(home: Scaffold(body: Text('start'))),
+        ),
+      );
+      final context = tester.element(find.text('start'));
+      Future<void> tap(String id) async {
+        await showLibraryUpdateReview(
+          context,
+          targetKey: key,
+          editionId: id,
+          onGame: (g) => opened.add(g.id),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await tap('unrelated');
+      expect(opened, isEmpty);
+      await tap('cabo');
+      expect(
+        log.activities.singleWhere((a) => a.targetKey == key).isRead,
+        isFalse,
+      );
+      await tap('other');
+      expect(opened, ['cabo', 'other']);
+      expect(
+        log.activities.singleWhere((a) => a.targetKey == key).isRead,
+        isTrue,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.invalidate(updateHistoryProvider);
+      await tester.pump(Duration.zero);
+    },
+    timeout: const Timeout(Duration(seconds: 20)),
+  );
+  test('pagination preserves revision history and visited NEW state', () async {
+    expect(controller.read(updateHistoryProvider), isEmpty);
+    fixture.pageSize = 1;
+    fixture.put('newgame', title: '新桌游', bump: true);
+    fixture.put('cabo', title: '修改', bump: true);
+    await controller.updates.checkForLibraryUpdates();
+    final history = controller.read(updateHistoryProvider);
+    expect(history.map((b) => b.revision), [3, 2]);
+    expect(history.first.changes.single.kind, RemoteLibraryChangeKind.modified);
+    expect(history.last.changes.single.path, 'editions/newgame');
+    expect(history.last.changes.single.kind, RemoteLibraryChangeKind.added);
+    expect(isNewGame(history, 'newgame', DateTime.now()), isTrue);
+    expect(
+      isNewGame(
+        history,
+        'newgame',
+        history.last.date.add(const Duration(days: 7)),
+      ),
+      isFalse,
+    );
+    expect(isNewGame(history, 'cabo', DateTime.now()), isFalse);
+    expect((await remote.recoverChanges(2)).keys, contains('newgame'));
+    await controller.read(updateHistoryProvider.notifier).viewed('newgame');
+    controller.invalidate(updateHistoryProvider);
+    await controller.read(updateHistoryProvider.notifier).loaded;
+    final restored = controller.read(updateHistoryProvider);
+    expect(restored, hasLength(2));
+    expect(isNewGame(restored, 'newgame', DateTime.now()), isFalse);
+    fixture.remove('newgame');
+    await controller.updates.checkForLibraryUpdates();
+    expect(
+      controller.read(updateHistoryProvider).first.changes.single.kind.name,
+      'disabled',
+    );
+  });
+  test(
+    'notification routes reject missing revision, invalid JSON and unknown targets',
+    () {
+      for (final raw in [
+        '{',
+        '{"target":"interaction"}',
+        '{"target":"catalog"}',
+        '{"target":"other"}',
+        '{"target":"catalog","revision":0,"origin":"x"}',
+      ]) {
+        expect(UpdateTap.parse(raw), isNull);
+      }
+      expect(
+        UpdateTap.parse(
+          '{"target":"catalog","revision":2,"origin":"https://api.test"}',
+        )?.revision,
+        2,
+      );
+    },
+  );
   test(
     'published metadata updates games and document lists without downloading documents',
     () async {
@@ -331,6 +780,72 @@ void main() {
   );
 
   testWidgets(
+    'one new game opens directly and clears its badge, history keeps the batch',
+    (tester) async {
+      await controller.read(updateHistoryProvider.notifier).add([
+        UpdateBatch(2, DateTime.now(), [
+          RemoteLibraryChange(
+            path: 'editions/cabo',
+            title: 'cabo',
+            kind: RemoteLibraryChangeKind.added,
+          ),
+        ]),
+      ]);
+      final scope = catalogScope('https://api.test');
+      String? opened;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Column(
+                  children: [
+                    const NewGameBadge(
+                      id: 'cabo',
+                      child: SizedBox.square(dimension: 80),
+                    ),
+                    TextButton(
+                      onPressed: () => showLibraryUpdateReview(
+                        context,
+                        targetKey: '$scope:2',
+                        onGame: (game) => opened = game.id,
+                      ),
+                      child: const Text('打开'),
+                    ),
+                    TextButton(
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (_) =>
+                            Dialog(child: SystemPanel(onGame: (_, _) {})),
+                      ),
+                      child: const Text('记录'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('NEW'), findsOneWidget);
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      expect(opened, 'cabo');
+      expect(find.text('NEW'), findsNothing);
+      await tester.tap(find.text('记录'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('更新历史'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('上新桌游'), findsOneWidget);
+      expect(find.textContaining('#2'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.invalidate(updateHistoryProvider);
+      await tester.pump(Duration.zero);
+    },
+  );
+  testWidgets(
     'update review reports applied metadata and stays usable on a narrow large-text screen',
     (tester) async {
       fixture.put('cabo', title: '新的卡波', bump: true);
@@ -344,15 +859,15 @@ void main() {
                 size: Size(320, 640),
                 textScaler: TextScaler.linear(2),
               ),
-              child: LibraryUpdateReview(fullPage: true),
+              child: Scaffold(body: SystemPanel(onGame: (_, _) {})),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('当前资料已是最新。'), findsOneWidget);
-      expect(find.text('新的卡波'), findsOneWidget);
-      expect(find.text('关闭'), findsOneWidget);
+      await tester.tap(find.text('更新历史'));
+      await tester.pumpAndSettle();
+      expect(find.text('《新的卡波》资料已更新'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -428,5 +943,28 @@ class _DelayedAssets extends RemoteAssetService {
       exists: true,
       fromRemote: true,
     );
+  }
+}
+
+class _NoticeClient extends Fake implements AppJsonClient {
+  @override
+  Future<Map<String, dynamic>> request(
+    String path, {
+    Map<String, dynamic>? body,
+    String? token,
+    bool get = false,
+    Map<String, String> headers = const {},
+    Duration? timeout,
+  }) async {
+    expect(get, isTrue);
+    expect(timeout, const Duration(seconds: 6));
+    return {
+      'revision': 4,
+      'counts': {'added': 1, 'modified': 1},
+      'items': [
+        {'id': 'a', 'title': '卡波', 'kind': 'added'},
+        {'id': 'b', 'title': '星探', 'kind': 'modified'},
+      ],
+    };
   }
 }

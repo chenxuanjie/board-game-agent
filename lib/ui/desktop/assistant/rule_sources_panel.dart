@@ -150,8 +150,9 @@ class _DesktopRuleSourcesPanelState
               .toList();
     final citations = widget.message?.citations ?? const <RuleCitation>[];
     final evidence = widget.message?.evidence;
-    final references = groupAssistantReferenceEntries(
+    final references = referencePassages(
       assistantReferenceEntries(citations, evidence ?? const []),
+      selected: widget.sourceIndex,
     );
 
     return AssistantReferenceFrame(
@@ -328,7 +329,7 @@ class _DesktopRuleSourcesPanelState
       sourceId: citation.resourceId ?? citation.sourceId,
     );
     final title =
-        group.title(copy) ??
+        (isWebRuleCitation(citation) ? null : group.title(copy)) ??
         resolveRuleCitationTitle(
           citation,
           copy,
@@ -337,11 +338,10 @@ class _DesktopRuleSourcesPanelState
         );
     final selected = widget.sourceIndex == index;
     final VoidCallback? onOpenDocument;
-    if (citation.isStructuredFaqCitation ||
+    if (citation.isIndexedPassage ||
         citation.resourceId != null ||
-        (resource != null &&
-            !isWebRuleCitation(citation) &&
-            citation.evidenceId == null)) {
+        !isWebRuleCitation(citation) ||
+        (citation.permalink ?? citation.url) == null) {
       onOpenDocument = () => widget.openReference(index);
     } else {
       onOpenDocument = null;
@@ -351,7 +351,7 @@ class _DesktopRuleSourcesPanelState
       cardKey: ValueKey('desktop-rule-source-$index'),
       citation: citation,
       title: title,
-      mergedPages: group.pageLabel(copy),
+      mergedPages: group.title(copy) == null ? null : group.pageLabel(copy),
       palette: palette,
       copy: copy,
       selected: selected,

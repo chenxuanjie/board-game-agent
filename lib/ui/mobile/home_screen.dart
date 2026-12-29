@@ -1,4 +1,4 @@
-import '../shared/comments/interaction_panel.dart';
+import '../../features/library/state/update_history.dart';
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
@@ -21,12 +21,11 @@ import '../../features/library/state/document_resolver_provider.dart';
 import '../../features/library/state/library_updates_provider.dart';
 import '../../features/settings/state/app_settings_provider.dart';
 import '../shared/app_failure_notice.dart';
-import '../shared/app_modals.dart';
 import '../shared/app_page_transition.dart';
 import '../shared/assistant/conversation_drawer.dart';
 import '../shared/game_cover_motion.dart';
-import '../shared/game_ranking_screen.dart';
 import '../shared/library_update_review.dart';
+import '../shared/skin_shop_screen.dart';
 import 'assistant_chat_screen.dart';
 import 'game_detail_screen.dart';
 import 'game_search_screen.dart';
@@ -59,7 +58,6 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _tab = 0;
   CoverOrigin? _coverOrigin;
-  bool _showingLibraryUpdateDialog = false;
 
   @override
   void initState() {
@@ -105,9 +103,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     onOpenGame: _openGame,
                     onOpenConversation: _openConversation,
                     onOpenAi: _openAi,
-                    onRankings: () => Navigator.of(
-                      context,
-                    ).pushNamed(GameRankingScreen.routeName),
+                    onSkinShop: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SkinShopScreen(),
+                      ),
+                    ),
                     onFavorites: () => _openSearch(favoritesOnly: true),
                     onRules: _openRuleMaterials,
                     onOpenNationalDay: _openNationalDay,
@@ -178,7 +178,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  void _openGame(GameInfo game, {bool recordVisit = true}) {
+  void _openGame(
+    GameInfo game, {
+    bool recordVisit = true,
+    UpdateBatch? publication,
+  }) {
     final source = _coverOrigin;
     _coverOrigin = null;
     if (recordVisit) {
@@ -197,6 +201,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       GameDetailRoute<void>(
         builder: (_) => GameDetailScreen(
           game: game,
+          publication: publication,
           coverOrigin: source?.matches(game.coverAssetPath) == true
               ? source
               : null,
@@ -262,78 +267,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _openActivities() async {
     final copy = ref.read(appSettingsProvider.notifier).copy;
     AppActivity? selected;
-    final sheet = showAppBottomSheet<void>(
-      context: context,
-      sheetAnimationStyle: AppMotion.panelStyle(context),
-      showDragHandle: true,
-      builder: (sheetContext) => Consumer(
-        builder: (_, ref, _) {
-          final activities = ref.watch(activitiesProvider).items;
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    copy.localized('消息', 'Notifications'),
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Flexible(
-                    child: InteractionPanel(
-                      system: activities.isEmpty
-                          ? Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 30),
-                              child: Center(
-                                child: Text(
-                                  copy.localized('暂无消息', 'No notifications'),
-                                ),
-                              ),
-                            )
-                          : ListView.builder(
-                              shrinkWrap: true,
-                              itemCount: activities.length,
-                              itemBuilder: (_, index) => ListTile(
-                                title: Text(activities[index].title),
-                                subtitle: Text(activities[index].message),
-                                trailing: _activityHasAction(activities[index])
-                                    ? const Icon(Icons.chevron_right_rounded)
-                                    : null,
-                                onTap: _activityHasAction(activities[index])
-                                    ? () {
-                                        selected = activities[index];
-                                        Navigator.of(sheetContext).pop();
-                                      }
-                                    : null,
-                              ),
-                            ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
+    await openSystemActivityPage(
+      context,
+      onGame: (g, b) => _openGame(g, publication: b),
+      onActivity: (a) => selected = a,
     );
-    unawaited(ref.read(activitiesProvider.notifier).markActivitiesRead());
-    await sheet;
     if (!mounted || selected == null) return;
+
     final activity = ref
         .read(conversationListProvider)
         .resolveActivityTarget(selected!);
     if (activity.kind == AppActivityKind.appUpdate) {
       (widget.onCheckUpdates ?? widget.onOpenAbout)();
-    } else if (activity.kind == AppActivityKind.libraryUpdate) {
-      await _showLibraryUpdateDialog(fromNotification: true);
+      unawaited(
+        ref.read(activitiesProvider.notifier).markActivityRead(selected!.id),
+      );
     } else if (activity.kind == AppActivityKind.libraryLoadFailed) {
       setState(() => _tab = 1);
       ref.read(browseSessionProvider).destination = 'games';
+      unawaited(
+        ref.read(activitiesProvider.notifier).markActivityRead(selected!.id),
+      );
     } else if (activity.kind == AppActivityKind.aiCompleted ||
         activity.kind == AppActivityKind.aiFailed) {
       final conversations = ref
@@ -353,35 +307,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         );
       } else {
         _openConversation(conversations.first);
+        unawaited(
+          ref.read(activitiesProvider.notifier).markActivityRead(selected!.id),
+        );
       }
-    }
-  }
-
-  bool _activityHasAction(AppActivity activity) => switch (activity.kind) {
-    AppActivityKind.appUpdate ||
-    AppActivityKind.libraryUpdate ||
-    AppActivityKind.libraryLoadFailed ||
-    AppActivityKind.aiCompleted ||
-    AppActivityKind.aiFailed => true,
-    _ => false,
-  };
-
-  Future<void> _showLibraryUpdateDialog({bool fromNotification = false}) async {
-    if (!mounted ||
-        _showingLibraryUpdateDialog ||
-        ref.read(libraryUpdatesProvider.notifier).appUpdateInProgress ||
-        (!fromNotification &&
-            WidgetsBinding.instance.lifecycleState != null &&
-            WidgetsBinding.instance.lifecycleState !=
-                AppLifecycleState.resumed) ||
-        (!fromNotification && ModalRoute.of(context)?.isCurrent != true)) {
-      return;
-    }
-    _showingLibraryUpdateDialog = true;
-    try {
-      await showLibraryUpdateReview(context);
-    } finally {
-      _showingLibraryUpdateDialog = false;
     }
   }
 }

@@ -2,6 +2,8 @@ import 'structured_faq.dart';
 
 enum DocumentRenderType { pdf, markdown, faqJson, html, text, image }
 
+typedef DocumentReadingPosition = ({int? page, double? offset});
+
 class ResolvedDocument {
   const ResolvedDocument({
     required this.remotePath,

@@ -11,6 +11,7 @@ import '../../features/settings/state/app_settings_provider.dart';
 import '../shared/catalog_empty_state.dart';
 import '../shared/documents/document_viewer_launcher.dart';
 import '../shared/library_catalog_status.dart';
+import 'keyboard_first_back.dart';
 import 'game_cover.dart';
 
 /// A document index, rather than another filtered game search.
@@ -130,7 +131,7 @@ class _MobileRuleMaterialsScreenState
         )
         .toList(growable: false);
 
-    return Scaffold(
+    final page = Scaffold(
       key: const ValueKey('mobile-rule-materials-root'),
       backgroundColor: palette.pageBackground,
       appBar: AppBar(title: Text(copy.localized('规则资料', 'Rule materials'))),
@@ -253,6 +254,7 @@ class _MobileRuleMaterialsScreenState
         ),
       ),
     );
+    return KeyboardFirstBack(child: page);
   }
 }
 

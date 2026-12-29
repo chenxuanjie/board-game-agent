@@ -1,3 +1,5 @@
+import 'package:app_ai_assistant/app_ai_assistant.dart'
+    show defaultAccountAiService, AiServiceCheckState;
 import 'package:app_ai_assistant/model_access.dart';
 import 'package:board_game_agent/app/state/workspace_lifecycle.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';
@@ -170,12 +172,21 @@ void main() {
       expect(alicePrefs.stored.reasoningEffort, AiReasoningEffort.high);
       expect((await devicePrefs.loadAiApiConfig()).model, isEmpty);
 
+      final aliceDraft = ai.aiApiConfig;
+      await ai.saveAiApiConfig(aliceDraft.copyWith(model: ''));
+      expect(ai.aiApiConfig.model, 'gpt-second');
+      expect(alicePrefs.stored.model, 'gpt-second');
+
       // Switching to Bob does not leak Alice's preferred model.
       await switchTo('bob', bobPrefs);
       await ai.refreshAiModels();
       expect(ai.aiApiConfig.model, 'gpt-first');
       expect(ai.aiApiConfig.reasoningEffort, AiReasoningEffort.low);
       expect(bobPrefs.saveCount, 0);
+
+      await expectLater(ai.saveAiApiConfig(aliceDraft), throwsStateError);
+      expect(bobPrefs.saveCount, 0);
+      expect(ai.aiApiConfig.model, 'gpt-first');
 
       // Remote sync updates Bob's preferred model on another device.
       bobPrefs.stored = (
@@ -234,19 +245,11 @@ void main() {
       final ai = container.read(aiConfigProvider.notifier);
       ai.configureAccountAi('scope-user');
       final service = DesktopAiSettingsService(ai);
-      final result = await service.saveAndCheck(
-        const DesktopAiSettingsDraft(
-          provider: '默认AI服务',
-          model: '',
-          apiKey: '',
-          baseUrl: '',
-          accountService: true,
-        ),
-      );
-      expect(result.connected, isTrue);
-      expect(result.config.baseUrl, isEmpty);
-      expect(result.config.apiKey, isEmpty);
-      expect(result.config.model, 'gpt-first');
+      final result = await service.saveAndCheck(defaultAccountAiService);
+      expect(result.state, AiServiceCheckState.ready);
+      expect(result.draft.baseUrl, isEmpty);
+      expect(result.draft.apiKey, isEmpty);
+      expect(result.draft.model, 'gpt-first');
       expect(aiService.checked.single.model, 'gpt-first');
     },
   );

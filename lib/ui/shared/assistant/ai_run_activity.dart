@@ -593,8 +593,23 @@ class _AiRunActivityState extends State<AiRunActivity> {
     required bool isActive,
     required String summaryLabel,
   }) {
-    if (!isActive) return steps;
-    return steps
+    final visible = <_ActivityStep>[];
+    for (final step in steps) {
+      if (step.stageId == 'search_game_rules' &&
+          visible.lastOrNull?.stageId == step.stageId &&
+          step.status == _ActivityStepStatus.completed) {
+        while (visible.lastOrNull?.stageId == step.stageId &&
+            const {
+              _ActivityStepStatus.completed,
+              _ActivityStepStatus.failed,
+            }.contains(visible.last.status)) {
+          visible.removeLast();
+        }
+      }
+      visible.add(step);
+    }
+    if (!isActive) return visible;
+    return visible
         .where(
           (_ActivityStep step) =>
               !(step.status == _ActivityStepStatus.running &&
@@ -753,7 +768,13 @@ class _AiRunActivityState extends State<AiRunActivity> {
           ),
           _ => _text('正在重连', 'Reconnecting'),
         };
-        step.detail = connectionLabel;
+        step.detail =
+            status == _ActivityStepStatus.running &&
+                event.status == 'reconnecting' &&
+                event.attempt != null &&
+                event.maxAttempts != null
+            ? '$connectionLabel ${event.attempt}/${event.maxAttempts}'
+            : connectionLabel;
       }
     }
 
@@ -1628,6 +1649,16 @@ class _AiRunActivityState extends State<AiRunActivity> {
   String _readableError(String? code, String? message) {
     final String normalized = '${code ?? ''} ${message ?? ''}'.toLowerCase();
     if (normalized.trim().isEmpty) return '';
+    if (normalized.contains('insufficient_quota') ||
+        normalized.contains('额度不足')) {
+      return _text('模型服务额度不足', 'Provider quota exhausted');
+    }
+    final status = RegExp(
+      r'\bhttp[ _]([45]\d\d)\b',
+    ).firstMatch(normalized)?.group(1);
+    if (status != null) {
+      return _text('请求失败 (HTTP $status)', 'Request failed (HTTP $status)');
+    }
     if (normalized.contains('401') ||
         normalized.contains('403') ||
         normalized.contains('unauthorized') ||

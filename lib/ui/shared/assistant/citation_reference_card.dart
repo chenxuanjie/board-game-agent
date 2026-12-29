@@ -26,6 +26,9 @@ String resolveRuleCitationTitle(
   String? fallbackPath,
   String? resourceTitle,
 }) {
+  if (citation.isIndexedPassage && citation.displaySectionTitle != null) {
+    return citation.displaySectionTitle!;
+  }
   if (isWebRuleCitation(citation)) {
     final String? trimmed = citation.title?.trim();
     return trimmed != null && trimmed.isNotEmpty
@@ -147,14 +150,17 @@ class _CitationReferenceCardState extends State<CitationReferenceCard>
     final bool hasPassage =
         citation.hasExcerpt || (citation.quote?.trim().isNotEmpty ?? false);
     final String openLabel =
-        widget.openDocumentLabel ?? copy.localized('打开原文', 'Open source');
+        widget.openDocumentLabel ??
+        (citation.isIndexedPassage
+            ? copy.localized('查看对应规则', 'View cited passage')
+            : copy.localized('打开原文', 'Open source'));
 
     final Widget content = Column(
       key: widget.cardKey,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Text(
-          widget.title,
+          ruleHeading(citation, widget.title, copy),
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
@@ -164,7 +170,7 @@ class _CitationReferenceCardState extends State<CitationReferenceCard>
         if (meta != null && meta.trim().isNotEmpty) ...<Widget>[
           const SizedBox(height: 4),
           SelectableText(
-            meta,
+            keepCitationPageTogether(meta),
             style: TextStyle(
               fontSize: 13,
               height: 1.5,
@@ -247,7 +253,15 @@ class _CitationReferenceCardState extends State<CitationReferenceCard>
                     ]
                   : null,
             ),
-            child: child,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap:
+                  widget.onOpenDocument ??
+                  (publicUri == null || widget.onOpenUrl == null
+                      ? null
+                      : () => widget.onOpenUrl!(publicUri)),
+              child: child,
+            ),
           );
         },
       ),
@@ -528,7 +542,10 @@ class _CitationReferencesSheetBodyState
   Widget build(BuildContext context) {
     final AppPalette palette = widget.palette;
     final AppCopy copy = widget.copy;
-    final groups = groupAssistantReferenceEntries(widget.references);
+    final groups = referencePassages(
+      widget.references,
+      selected: widget.initialIndex,
+    );
     final Set<int> disambiguate = disambiguatedCitationIndices(
       groups
           .map((group) => group.entryFor(widget.initialIndex).citation)
@@ -579,54 +596,66 @@ class _CitationReferencesSheetBodyState
             ),
             Divider(height: 1, color: palette.outline),
             Expanded(
-              child: ListView(
+              child: SingleChildScrollView(
                 controller: scrollController,
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-                children: <Widget>[
-                  for (int i = 0; i < groups.length; i++)
-                    Builder(
-                      builder: (BuildContext _) {
-                        final group = groups[i];
-                        final entry = group.entryFor(widget.initialIndex);
-                        final bool isTarget = group.containsIndex(
-                          widget.initialIndex,
-                        );
-                        return CitationReferenceCard(
-                          key: isTarget ? _targetKey : null,
-                          cardKey: ValueKey('sheet-rule-source-${entry.index}'),
-                          citation: entry.citation,
-                          title:
-                              group.title(copy) ??
-                              widget.resolveTitle(entry.citation),
-                          mergedPages: group.pageLabel(copy),
-                          palette: palette,
-                          copy: copy,
-                          selected: isTarget,
-                          pulseRequest: isTarget ? 1 : 0,
-                          disambiguateEdition: disambiguate.contains(i),
-                          compact: false,
-                          onOpenDocument:
-                              entry.citation.isStructuredFaqCitation ||
-                                  entry.citation.resourceId != null ||
-                                  (!isWebRuleCitation(entry.citation) &&
-                                      entry.citation.evidenceId == null)
-                              ? () {
-                                  widget.onClose();
-                                  widget.onOpenReference(entry.index);
-                                }
-                              : null,
-                          openDocumentLabel:
-                              entry.citation.isStructuredFaqCitation
-                              ? copy.localized('查看 FAQ 条目', 'View FAQ entry')
-                              : null,
-                          onOpenUrl: (_) {
-                            widget.onClose();
-                            widget.onOpenReference(entry.index);
-                          },
-                        );
-                      },
-                    ),
-                ],
+                child: Column(
+                  children: <Widget>[
+                    for (int i = 0; i < groups.length; i++)
+                      Builder(
+                        builder: (BuildContext _) {
+                          final group = groups[i];
+                          final entry = group.entryFor(widget.initialIndex);
+                          final bool isTarget = group.containsIndex(
+                            widget.initialIndex,
+                          );
+                          return CitationReferenceCard(
+                            key: isTarget ? _targetKey : null,
+                            cardKey: ValueKey(
+                              'sheet-rule-source-${entry.index}',
+                            ),
+                            citation: entry.citation,
+                            title:
+                                (isWebRuleCitation(entry.citation)
+                                    ? null
+                                    : group.title(copy)) ??
+                                widget.resolveTitle(entry.citation),
+                            mergedPages: group.title(copy) == null
+                                ? null
+                                : group.pageLabel(copy),
+                            palette: palette,
+                            copy: copy,
+                            selected: isTarget,
+                            pulseRequest: isTarget ? 1 : 0,
+                            disambiguateEdition: disambiguate.contains(i),
+                            compact: false,
+                            onOpenDocument:
+                                entry.citation.isIndexedPassage ||
+                                    entry.citation.resourceId != null ||
+                                    !isWebRuleCitation(entry.citation) ||
+                                    AssistantCitationLink.parse(
+                                          entry.citation.permalink ??
+                                              entry.citation.url,
+                                        ) ==
+                                        null
+                                ? () {
+                                    widget.onClose();
+                                    widget.onOpenReference(entry.index);
+                                  }
+                                : null,
+                            openDocumentLabel:
+                                entry.citation.isStructuredFaqCitation
+                                ? copy.localized('查看 FAQ 条目', 'View FAQ entry')
+                                : null,
+                            onOpenUrl: (_) {
+                              widget.onClose();
+                              widget.onOpenReference(entry.index);
+                            },
+                          );
+                        },
+                      ),
+                  ],
+                ),
               ),
             ),
           ],

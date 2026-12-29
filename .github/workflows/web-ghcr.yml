@@ -84,6 +84,10 @@ jobs:
           flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --no-pub --base-href=/
           test -s build/web/index.html
           test -s build/web/main.dart.js
+          npm --prefix tv-web ci --no-audit --no-fund
+          npm --prefix tv-web run build
+          test -s build/web/tv/index.html
+          test ! -e build/web/tv/preview.json
           git restore --worktree -- \
             android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java \
             windows/flutter/generated_plugin_registrant.cc \

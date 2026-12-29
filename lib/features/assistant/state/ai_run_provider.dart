@@ -481,7 +481,6 @@ class AiRunController extends AssistantDomain {
       final String notice = switch (modelResolution.issue!) {
         AiModelIssue.modelRequired => copy.aiApiModelRequired,
         AiModelIssue.modelNotAllowed => copy.aiApiModelNotAllowed,
-        AiModelIssue.unsupportedEffort => copy.aiApiReasoningUnsupported,
       };
       ai.reportStatus(
         ConnectivityStatus(

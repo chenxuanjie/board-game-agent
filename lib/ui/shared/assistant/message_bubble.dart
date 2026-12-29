@@ -101,7 +101,7 @@ class MessageBubble extends StatelessWidget {
         !message.isStreaming && (!hideProvenance || message.evidence.isNotEmpty)
         ? message.evidence
         : const <EvidenceChunk>[];
-    final referenceCount = groupAssistantReferenceEntries(
+    final referenceCount = referencePassages(
       assistantReferenceEntries(visibleCitations, visibleEvidence),
     ).length;
     final String? interruptedStatusLabel = _interruptedStatusLabel(displayText);
@@ -151,7 +151,7 @@ class MessageBubble extends StatelessWidget {
       onCitationTap:
           !isUser && onReferenceTap != null && visibleCitations.isNotEmpty
           ? (int index) {
-              if (index >= 0 && index < referenceCount) {
+              if (index >= 0 && index < visibleCitations.length) {
                 onReferenceTap!(index);
               }
             }
@@ -391,7 +391,7 @@ class _AssistantReferenceSection extends StatelessWidget {
   }
 }
 
-class _CitationList extends StatelessWidget {
+class _CitationList extends StatefulWidget {
   const _CitationList({
     required this.citations,
     required this.palette,
@@ -407,8 +407,23 @@ class _CitationList extends StatelessWidget {
   final ValueChanged<int>? onCitationTap;
 
   @override
+  State<_CitationList> createState() => _CitationListState();
+}
+
+class _CitationListState extends State<_CitationList> {
+  bool expanded = false;
+  @override
   Widget build(BuildContext context) {
-    final groups = groupAssistantReferenceEntries(citations);
+    final groups = referencePassages(widget.citations);
+    final copy = widget.copy,
+        palette = widget.palette,
+        onCitationTap = widget.onCitationTap;
+    final limit = groups.length <= 4
+        ? groups.length
+        : groups.length < 8
+        ? 3
+        : 4;
+    final visible = expanded ? groups.length : limit;
     final Set<int> disambiguate = disambiguatedCitationIndices(
       groups
           .map((group) => group.entryFor(null).citation)
@@ -426,7 +441,7 @@ class _CitationList extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        for (int i = 0; i < groups.length; i++)
+        for (int i = 0; i < visible; i++)
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
             child: _CitationItem(
@@ -436,10 +451,26 @@ class _CitationList extends StatelessWidget {
               palette: palette,
               copy: copy,
               disambiguateEdition: disambiguate.contains(i),
-              desktopLayout: desktopLayout,
+              desktopLayout: widget.desktopLayout,
               onTap: onCitationTap == null
                   ? null
-                  : () => onCitationTap!(groups[i].entryFor(null).index),
+                  : () => onCitationTap(groups[i].entryFor(null).index),
+            ),
+          ),
+        if (groups.length > limit)
+          TextButton.icon(
+            onPressed: () => setState(() => expanded = !expanded),
+            icon: Icon(
+              expanded ? Icons.expand_less : Icons.expand_more,
+              size: 18,
+            ),
+            label: Text(
+              expanded
+                  ? copy.localized('收起引用', 'Show fewer sources')
+                  : copy.localized(
+                      '查看其余 ${groups.length - limit} 条引用',
+                      'Show ${groups.length - limit} more sources',
+                    ),
             ),
           ),
       ],
@@ -474,13 +505,12 @@ class _CitationItem extends StatelessWidget {
         citation.sourceType == 'web' ||
         citation.sourceType == 'web_search' ||
         citation.permalink != null;
-    final bool unavailable =
-        !isWeb && citation.evidenceId != null && citation.resourceId == null;
-    final VoidCallback? effectiveTap = unavailable ? null : onTap;
+    final effectiveTap = onTap;
     final path = citation.path ?? citation.sourceId;
     final rawName = path.replaceAll('\\', '/').split('/').last;
     final title =
         documentTitle ??
+        (citation.isIndexedPassage ? citation.displaySectionTitle : null) ??
         (isWeb
             ? citation.title ?? copy.localized('联网网页', 'Web page')
             : ruleDocumentTitle(
@@ -510,7 +540,7 @@ class _CitationItem extends StatelessWidget {
                 includePage: mergedPages == null,
                 includePassageLocation: mergedPages == null,
               ) ??
-              (quote == null || mergedPages != null
+              (quote == null || documentTitle != null || mergedPages != null
                   ? null
                   : String.fromCharCodes(quote.runes.take(60)));
     final detail = mergedPages == null
@@ -521,16 +551,10 @@ class _CitationItem extends StatelessWidget {
             detail.trim().isNotEmpty &&
             detail.toLowerCase() != title.toLowerCase() &&
             detail.toLowerCase() != rawName.toLowerCase()
-        ? (unavailable
-              ? '$detail · ${copy.localized('原文不可打开', 'Unavailable')}'
-              : detail)
-        : (unavailable ? copy.localized('原文不可打开', 'Unavailable') : null);
-    final Color foreground = unavailable
-        ? palette.textSecondary.withValues(alpha: 0.72)
-        : palette.textPrimary;
-    final Color secondaryForeground = unavailable
-        ? palette.textSecondary.withValues(alpha: 0.65)
-        : palette.textSecondary;
+        ? detail
+        : null;
+    final foreground = palette.textPrimary;
+    final secondaryForeground = palette.textSecondary;
     final item = Container(
       width: double.infinity,
       constraints: BoxConstraints(
@@ -540,9 +564,7 @@ class _CitationItem extends StatelessWidget {
           ? const EdgeInsets.symmetric(horizontal: 11, vertical: 8)
           : const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
       decoration: BoxDecoration(
-        color: unavailable
-            ? palette.surfaceContainer.withValues(alpha: 0.5)
-            : palette.primaryContainer.withValues(alpha: 0.14),
+        color: palette.primaryContainer.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
@@ -551,7 +573,7 @@ class _CitationItem extends StatelessWidget {
           Icon(
             isWeb ? Icons.language_rounded : Icons.menu_book_rounded,
             size: effectiveTap != null ? 16 : 15,
-            color: unavailable ? secondaryForeground : palette.primary,
+            color: palette.primary,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -560,7 +582,7 @@ class _CitationItem extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                  title,
+                  ruleHeading(citation, title, copy),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
@@ -571,9 +593,11 @@ class _CitationItem extends StatelessWidget {
                 ),
                 if (displayDetail != null)
                   Text(
-                    displayDetail,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                    keepCitationPageTogether(displayDetail),
+                    maxLines: mergedPages == null ? 2 : null,
+                    overflow: mergedPages == null
+                        ? TextOverflow.ellipsis
+                        : TextOverflow.clip,
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
                       color: secondaryForeground,
                       fontSize: onTap != null ? 12.5 : null,
@@ -585,7 +609,11 @@ class _CitationItem extends StatelessWidget {
           if (effectiveTap != null) ...<Widget>[
             const SizedBox(width: 6),
             Icon(
-              isWeb ? Icons.open_in_new_rounded : Icons.chevron_right_rounded,
+              isWeb &&
+                      !citation.isIndexedPassage &&
+                      !citation.isStructuredFaqCitation
+                  ? Icons.open_in_new_rounded
+                  : Icons.chevron_right_rounded,
               size: isWeb ? 14 : 16,
               color: palette.textSecondary,
             ),

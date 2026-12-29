@@ -50,7 +50,7 @@ void main() {
   );
 
   test('a changed authentication header invalidates a provider catalog', () {
-    const config = AiApiConfig.defaultOpenAi;
+    final config = AiApiConfig.defaultOpenAi;
     expect(
       AssistantModelCatalog.sameSource(
         config,

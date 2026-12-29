@@ -4,9 +4,17 @@ package com.example.boardgameagent
 internal object PublicReminderPolicy {
     enum class Decision { IGNORE, SAVE, NOTIFY }
 
+    fun shouldAskPermission(foreground: Boolean, granted: Boolean, asked: Boolean, pending: Boolean) =
+        foreground && !granted && !asked && !pending
+
+    fun canPrefetch(wifi: Boolean, internet: Boolean, validated: Boolean, unmetered: Boolean) =
+        wifi && internet && validated && unmetered
+
     fun matchesAndroidRelease(channel: Any?, platform: Any?, architecture: Any?,
         supported: Set<String>): Boolean = channel == "stable" && platform == "android" &&
         architecture is String && (architecture == "any" || architecture in supported)
+
+    fun groupCatalog(total: Int, children: Int) = total in 2..5 && children in 1..total
 
     fun catalog(previous: Long?, current: Long): Decision = when {
         current < 0 -> Decision.IGNORE

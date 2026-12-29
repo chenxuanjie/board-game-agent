@@ -1,3 +1,14 @@
+import '../ui/tv/tv_host.dart';
+import '../ui/tv/web_tv_layer.dart';
+import '../features/television/tv_controller.dart';
+import '../features/television/tv_lan_protocol.dart';
+import '../ui/mobile/connect_tv_screen.dart';
+import '../core/models/app_activity.dart';
+import '../ui/mobile/android_update_page.dart';
+import '../ui/shared/library_update_review.dart';
+import '../features/library/state/update_history.dart';
+import '../core/platform/update_notifications.dart';
+import 'package:app_notifications/app_notifications.dart';
 import 'dart:async';
 import '../features/community/services/android_interactions.dart';
 import '../features/community/state/game_comments_provider.dart';
@@ -8,6 +19,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../core/localization/app_language.dart';
@@ -17,6 +29,7 @@ import '../core/theme/app_theme.dart';
 import '../core/theme/color_scheme_option.dart';
 import '../features/activities/state/activities_provider.dart';
 import '../features/assistant/services/conversation_store.dart';
+import '../features/assistant/state/conversations_provider.dart';
 import '../features/community/state/public_sync_provider.dart';
 import '../features/games/state/browsing_history_provider.dart';
 import '../features/games/state/rankings_provider.dart';
@@ -51,10 +64,12 @@ class BoardGameAgentApp extends StatefulWidget {
   const BoardGameAgentApp({
     super.key,
     required this.providers,
+    this.androidTv = false,
     this.rankingNavigation,
     this.writeConfirmation,
   });
 
+  final bool androidTv;
   final ProviderContainer providers;
   final RankingNavigation? rankingNavigation;
   final AgentWriteConfirmation? writeConfirmation;
@@ -95,13 +110,167 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
             null => null,
           },
     service: _createUpdateService,
-    onAvailable: (info) => _providerContainer
+    onAvailable: _available,
+  );
+
+  StreamSubscription<String>? _notificationTaps;
+  ProviderSubscription<bool>? _wifiSetting;
+  final Map<String, UpdateTap> _queue = {};
+  bool _dispatching = false;
+  bool _aboutVisible = false;
+  bool _updateVisible = false;
+  bool _updateOpened = false;
+  final _apkDownload = AndroidApkDownload();
+  Timer? _retryTap;
+
+  void _available(AppUpdateInfo info) {
+    if (!mounted ||
+        !info.isAvailable ||
+        info.latestBuild == null ||
+        info.latestVersion == null) {
+      return;
+    }
+    final origin = _publicOrigin();
+    if (AndroidPublicReminders.supported) _apkDownload.remember(origin, info);
+    _providerContainer
         .read(activitiesProvider.notifier)
         .recordAppUpdate(
           version: info.latestVersion!,
           build: info.latestBuild!,
-        ),
-  );
+          origin: origin.origin,
+        );
+    if (AndroidPublicReminders.supported &&
+        _providerContainer
+            .read(appSettingsProvider)
+            .autoDownloadAppUpdateOnWifi) {
+      unawaited(WifiUpdates.request(origin, info.latestBuild!));
+    }
+  }
+
+  Future<void> _readyPackage() async {
+    if (!mounted ||
+        !_initializationComplete ||
+        !AndroidPublicReminders.supported) {
+      return;
+    }
+    final origin = _publicOrigin();
+    final status = await WifiUpdates.status(origin);
+    if (!mounted ||
+        _publicOrigin() != origin ||
+        !status.ready ||
+        status.version.isEmpty ||
+        _account?.dataScopeReady == false) {
+      return;
+    }
+    _providerContainer
+        .read(activitiesProvider.notifier)
+        .recordAppUpdate(
+          version: status.version,
+          build: status.build,
+          ready: true,
+          origin: origin.origin,
+        );
+  }
+
+  void _enqueueTap(String value) {
+    final tap = UpdateTap.parse(value);
+    if (tap == null || !mounted) return;
+    if (tap.target == NotificationTarget.update && _updateVisible) return;
+    _queueTap(value, tap);
+  }
+
+  void _queueTap(String value, UpdateTap tap) {
+    if (!mounted) return;
+    _queue[value] = tap;
+    if (_queue.length > 8) _queue.remove(_queue.keys.first);
+    _drainTaps();
+  }
+
+  void _drainTaps() {
+    if (!mounted ||
+        _dispatching ||
+        _queue.isEmpty ||
+        !_initializationComplete) {
+      return;
+    }
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    final nav = _agentRootNavigator();
+    final androidUpdate =
+        AndroidPublicReminders.supported &&
+        _queue.values.first.target == NotificationTarget.update;
+    if (nav == null ||
+        !androidUpdate &&
+            _providerContainer
+                .read(libraryUpdatesProvider.notifier)
+                .appUpdateInProgress) {
+      _retryTap?.cancel();
+      _retryTap = Timer(const Duration(milliseconds: 350), _drainTaps);
+      return;
+    }
+    _dispatching = true;
+    final key = _queue.keys.first, tap = _queue[key]!;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        if (!mounted || nav != _agentRootNavigator() || nav.overlay == null) {
+          return;
+        }
+        final origin = _publicOrigin();
+        if (tap.origin != null && tap.origin != origin.origin) return;
+        final context = nav.overlay!.context;
+        switch (tap.target) {
+          case NotificationTarget.interaction:
+            await openAndroidInteractions(
+              nav,
+              _providerContainer,
+              tap.interaction!,
+            );
+          case NotificationTarget.catalog:
+          case NotificationTarget.library:
+            final revision = tap.revision;
+            if (revision != null) {
+              await _providerContainer
+                  .read(libraryUpdatesProvider.notifier)
+                  .checkForLibraryUpdatesQuick(knownRevision: revision);
+            }
+            if (!context.mounted || !mounted || origin != _publicOrigin()) {
+              return;
+            }
+            final target = revision == null
+                ? null
+                : '${catalogScope(origin.origin)}:$revision';
+            await showLibraryUpdateReview(
+              context,
+              targetKey: target,
+              editionId: tap.editionId,
+            );
+          case NotificationTarget.update:
+            await _readyPackage();
+            if (!mounted || origin != _publicOrigin()) return;
+            _readNotice(AppActivityKind.appUpdate, null);
+            await _openAbout(checkOnOpen: true);
+        }
+      } catch (error) {
+        debugPrint('[notifications] ${error.runtimeType}');
+      } finally {
+        _queue.remove(key);
+        _dispatching = false;
+        _drainTaps();
+      }
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  void _readNotice(AppActivityKind kind, String? key) {
+    final log = _providerContainer.read(activitiesProvider.notifier);
+    for (final a in log.activities) {
+      if (a.kind == kind && (key == null || key == a.targetKey)) {
+        unawaited(log.markActivityRead(a.id));
+        break;
+      }
+    }
+  }
 
   Uri _publicOrigin() =>
       _account?.connection.configuration?.origin ??
@@ -115,6 +284,21 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     WidgetsBinding.instance.addObserver(this);
 
     if (AndroidPublicReminders.supported) {
+      if (boardGameUpdateTarget == AppUpdateTarget.android) {
+        _notificationTaps = AppNotifications.taps.listen(
+          _enqueueTap,
+          onError: (Object _) {},
+        );
+      }
+      WifiUpdates.channel.setMethodCallHandler((call) async {
+        if (call.method == 'ready') await _readyPackage();
+      });
+      _wifiSetting = _providerContainer.listen(
+        appSettingsProvider.select((s) => s.autoDownloadAppUpdateOnWifi),
+        (_, next) {
+          if (_initializationComplete) unawaited(_configurePublicReminders());
+        },
+      );
       _reminderAccount = _providerContainer.listen(commentsControllerProvider, (
         _,
         next,
@@ -185,6 +369,13 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     widget.rankingNavigation?.resolveNavigator = null;
     widget.writeConfirmation?.resolveNavigator = null;
     WidgetsBinding.instance.removeObserver(this);
+    _retryTap?.cancel();
+    _apkDownload.dispose();
+    _wifiSetting?.close();
+    unawaited(_notificationTaps?.cancel());
+    if (AndroidPublicReminders.supported) {
+      WifiUpdates.channel.setMethodCallHandler(null);
+    }
     _reminderAccount?.close();
     _updates.close();
     _libraryOrigin.close();
@@ -214,7 +405,8 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_initializationComplete && state == AppLifecycleState.resumed) {
-      unawaited(_configureInteractionReminders());
+      _drainTaps();
+      unawaited(_configurePublicReminders());
       _providerContainer
           .read(appBootstrapProvider)
           .scheduleDailyRefresh(refreshNow: true);
@@ -284,7 +476,12 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
                   (_showAccountLoginAtRoot && !accounts.isSignedIn)) {
                 return ValueListenableBuilder<bool>(
                   valueListenable: _windowChrome.sidebarVisible,
-                  child: child ?? const SizedBox.shrink(),
+                  child: kIsWeb
+                      ? WebTvLayer(
+                          initialization: _initialization,
+                          child: child ?? const SizedBox.shrink(),
+                        )
+                      : child ?? const SizedBox.shrink(),
                   builder: (context, hasSidebar, child) => DesktopWindowFrame(
                     spatial:
                         _providerContainer.read(colorSchemeProvider) ==
@@ -326,7 +523,16 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
                 ),
               );
             },
+            initialRoute:
+                kIsWeb && TvLanPairing.parse(Uri.base.toString()) != null
+                ? '/connect-tv'
+                : null,
             routes: {
+              if (kIsWeb)
+                '/connect-tv': (_) => ConnectTvScreen(
+                  account: _providerContainer.read(tvControllerProvider),
+                  initialPairing: TvLanPairing.parse(Uri.base.toString()),
+                ),
               GameRankingScreen.routeName: (context) =>
                   RankingPresentation.observe(
                     context,
@@ -410,6 +616,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
                   );
                 }
 
+                if (widget.androidTv) return const TvHost();
                 _scheduleStartupUpdateCheck(context);
                 if (_showAccountLoginAtRoot) {
                   return AccountScreen(onBack: _returnFromAccountLogin);
@@ -457,7 +664,9 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     try {
       await _providerContainer.read(webDavSettingsControllerProvider)?.load();
       await _transferService.recover();
-      await _providerContainer.read(appBootstrapProvider).initialize();
+      await _providerContainer
+          .read(appBootstrapProvider)
+          .initialize(enableVoice: !widget.androidTv);
       await _account?.initialize();
       // Prime statistics even while the ranking entry is hidden. The account
       // coordinator publishes signed-in favorites independently.
@@ -465,6 +674,8 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
         _providerContainer.read(rankingsProvider).refreshFavoriteRankings(),
       );
       _initializationComplete = true;
+      unawaited(_pruneStaleActivities());
+      _drainTaps();
       if (mounted) {
         _providerContainer.read(appBootstrapProvider).scheduleDailyRefresh();
       }
@@ -498,53 +709,169 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     final release = _providerContainer
         .read(libraryUpdatesProvider.notifier)
         .suspendLibraryUpdatePrompts();
+    final service = _createUpdateService();
     try {
+      if (AndroidPublicReminders.supported) {
+        final origin = _publicOrigin();
+        final info = await service.check();
+        if (!mounted ||
+            !context.mounted ||
+            origin != _publicOrigin() ||
+            !info.isAvailable ||
+            !_providerContainer.read(checkForUpdatesProvider)) {
+          return;
+        }
+        final status = await WifiUpdates.status(origin);
+        if (!mounted ||
+            !context.mounted ||
+            origin != _publicOrigin() ||
+            _updateOpened ||
+            !_providerContainer.read(checkForUpdatesProvider)) {
+          return;
+        }
+        if (!status.ready || status.build != info.latestBuild) {
+          _available(info);
+        } else {
+          _apkDownload.remember(origin, info);
+        }
+        if (shouldPromptOnAndroidStartup(info, status)) {
+          await _showAndroidUpdate(initial: info, initialStatus: status);
+        }
+        return;
+      }
+      if (!context.mounted) return;
       await checkForUpdateOnStartup(
         context: context,
         appId: 'board_game_agent',
-        updateService: _createUpdateService(),
+        updateService: service,
+        disposeUpdateService: false,
       );
+    } catch (_) {
+      // Startup checks are optional when the service is unreachable.
     } finally {
+      service.dispose();
       release();
     }
   }
 
+  Future<void> _showAndroidUpdate({
+    AppUpdateInfo? initial,
+    PackageState? initialStatus,
+  }) async {
+    final context = _navigatorKey.currentState?.overlay?.context;
+    if (context == null || _updateVisible) return;
+    _updateVisible = true;
+    _updateOpened = true;
+    final release = _providerContainer
+        .read(libraryUpdatesProvider.notifier)
+        .suspendLibraryUpdatePrompts();
+    final service = _createUpdateService();
+    final origin = _publicOrigin();
+    final chinese = _providerContainer.read(appCopyProvider).isChinese;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => AndroidUpdateDialog(
+          service: service,
+          origin: origin,
+          chinese: chinese,
+          download: _apkDownload,
+          initial: initial,
+          initialStatus: initialStatus,
+        ),
+      );
+    } finally {
+      _updateVisible = false;
+      release();
+    }
+  }
+
+  Future<void> _pruneStaleActivities() async {
+    if (!mounted) return;
+    int? installedBuild;
+    try {
+      final info = await PackageInfo.fromPlatform();
+      installedBuild = int.tryParse(info.buildNumber);
+    } catch (_) {
+      // Tests and unsupported platforms may omit native package metadata.
+    }
+    if (!mounted) return;
+    final activeIds = _providerContainer
+        .read(conversationListProvider)
+        .records
+        .keys
+        .toSet();
+    _providerContainer
+        .read(activitiesProvider.notifier)
+        .pruneStale(
+          installedBuild: installedBuild,
+          activeConversationIds: activeIds,
+        );
+  }
+
   Future<void> _openAbout({bool checkOnOpen = false}) async {
+    if (checkOnOpen && AndroidPublicReminders.supported) {
+      await _showAndroidUpdate();
+      return;
+    }
     final navigator = _navigatorKey.currentState;
-    if (navigator == null) return;
+    if (navigator == null || _aboutVisible) return;
+    _aboutVisible = true;
     final release = _providerContainer
         .read(libraryUpdatesProvider.notifier)
         .suspendLibraryUpdatePrompts();
     try {
+      final android = AndroidPublicReminders.supported;
+      final chinese = _providerContainer.read(appCopyProvider).isChinese;
       await navigator.push<void>(
         MaterialPageRoute<void>(
-          builder: (_) => AppAboutPage(
-            checkOnOpen: !kIsWeb && checkOnOpen,
-            config: AppAboutConfig(
-              appName: _providerContainer
-                  .read(appSettingsProvider.notifier)
-                  .copy
-                  .appTitle,
-              subtitle: '桌游入口与统一 AI 助手',
-              appIcon: const _BoardGameAppMark(),
-              fallbackVersion: '版本不可用',
-              fallbackBuild: '—',
-              showUpdate: !kIsWeb && boardGameUpdateTarget != null,
-              updateCheckSubtitle:
-                  boardGameUpdateTarget == AppUpdateTarget.windows
-                  ? '检查 Windows 安装包更新'
-                  : '检查 Android 安装包更新',
-            ),
-            updateService: _createUpdateService(),
-          ),
+          builder: (_) {
+            final about = AppAboutPage(
+              checkOnOpen: !kIsWeb && !android && checkOnOpen,
+              config: AppAboutConfig(
+                appName: _providerContainer
+                    .read(appSettingsProvider.notifier)
+                    .copy
+                    .appTitle,
+                subtitle: '桌游入口与统一 AI 助手',
+                appIcon: const _BoardGameAppMark(),
+                fallbackVersion: '版本不可用',
+                fallbackBuild: '—',
+                showUpdate:
+                    !android && !kIsWeb && boardGameUpdateTarget != null,
+                updateCheckSubtitle:
+                    boardGameUpdateTarget == AppUpdateTarget.windows
+                    ? '检查 Windows 安装包更新'
+                    : '检查 Android 安装包更新',
+              ),
+              updateService: _createUpdateService(),
+            );
+            if (!android) return about;
+            return Material(
+              child: Column(
+                children: [
+                  Expanded(child: about),
+                  AndroidUpdateTile(
+                    key: ValueKey(_publicOrigin()),
+                    origin: _publicOrigin(),
+                    chinese: chinese,
+                    download: _apkDownload,
+                    onTap: (info) => _showAndroidUpdate(initial: info),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       );
     } finally {
+      _aboutVisible = false;
       release();
     }
   }
 
-  AppUpdateService _createUpdateService() => WorkspaceUpdateService(
+  WorkspaceUpdateService _createUpdateService() => WorkspaceUpdateService(
     create: (beforeInstall) => createBoardGameUpdateService(
       originProvider: _publicOrigin,
       beforeInstall: beforeInstall,
@@ -579,13 +906,10 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
       if (service != null && !service.readOnly && service.isActive()) {
         final tap = await AndroidInteractions.takeTap();
         if (tap != null && tap['scope'] == service.scope) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            final nav = _navigatorKey.currentState;
-            if (mounted && nav != null && service.isActive()) {
-              unawaited(openAndroidInteractions(nav, _providerContainer, tap));
-            }
-          });
-          WidgetsBinding.instance.scheduleFrame();
+          _queueTap(
+            'interaction:${tap['scope']}:${tap['id']}',
+            UpdateTap.interaction(tap),
+          );
         }
       }
       if (mounted &&
@@ -601,15 +925,25 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   }
 
   Future<void> _configurePublicReminders() async {
+    if (boardGameUpdateTarget != AppUpdateTarget.android || !mounted) return;
     try {
+      await WifiUpdates.configure(
+        _publicOrigin(),
+        _providerContainer
+            .read(appSettingsProvider)
+            .autoDownloadAppUpdateOnWifi,
+      );
+      if (!mounted) return;
       await AndroidPublicReminders.configure(
         _publicOrigin(),
         _providerContainer.read(appSettingsProvider.notifier).checkForUpdates,
       );
-      await _configureInteractionReminders();
     } catch (_) {
-      // Optional reminder setup must not block normal startup or account state.
+      // System notification restrictions must not block in-app updates.
     }
+    if (!mounted) return;
+    unawaited(_readyPackage());
+    await _configureInteractionReminders();
   }
 
   void _handleUpdatePreference(bool? previous, bool enabled) {

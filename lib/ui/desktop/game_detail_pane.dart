@@ -1,3 +1,6 @@
+import '../shared/publication_banner.dart';
+import '../../features/library/state/update_history.dart';
+import '../shared/tv_cast_button.dart';
 import '../shared/game_play_facts.dart';
 import '../shared/game_expansion_details.dart';
 import 'dart:async';
@@ -41,10 +44,12 @@ class DesktopGameDetailPane extends ConsumerStatefulWidget {
     required this.onToggleFavorite,
     required this.onOpenGame,
     this.coverKey,
+    this.publication,
     this.favoriteSaving = false,
     this.favoritePreview,
   });
 
+  final UpdateBatch? publication;
   final GameInfo game;
   final String backTooltip;
   final VoidCallback onBack;
@@ -62,6 +67,7 @@ class DesktopGameDetailPane extends ConsumerStatefulWidget {
 }
 
 class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
+  final _expansionKey = GlobalKey<ExpansionTargetState>();
   int _tab = 0;
   int get _galleryIndex => ref
       .read(gallerySelectionsProvider.notifier)
@@ -133,6 +139,17 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ContentEntrance(key: ValueKey(game.id), child: _hero()),
+        if (widget.publication case final b?)
+          PublicationBanner(
+            key: ValueKey((game.id, b.revision)),
+            game: game,
+            batch: b,
+            rules: widget.onOpenRules,
+            expansions: () {
+              setState(() => _tab = 2);
+              revealExpansion(_expansionKey);
+            },
+          ),
         _gallery(),
         Container(
           margin: EdgeInsets.fromLTRB(14, 14, 14, 0),
@@ -266,6 +283,7 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
                             onTap: widget.onBack,
                           ),
                           const Spacer(),
+                          TvCastButton(game: game),
                           if (heroPath.isNotEmpty &&
                               AppPalette.of(context).scheme ==
                                   ColorSchemeOption.warmwoodStudy)
@@ -779,7 +797,10 @@ class _DesktopGameDetailPaneState extends ConsumerState<DesktopGameDetailPane> {
   Widget _tabBody() => switch (_tab) {
     0 => _introduction(),
     1 => _rules(),
-    2 => GameExpansionDetails(game, onAskAi: widget.onAskAi),
+    2 => ExpansionTarget(
+      key: _expansionKey,
+      child: GameExpansionDetails(game, onAskAi: widget.onAskAi),
+    ),
     _ => SizedBox.shrink(),
   };
 

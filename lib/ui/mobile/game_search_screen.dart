@@ -8,6 +8,7 @@ import '../../features/games/state/favorites_provider.dart';
 import '../../features/settings/state/app_settings_provider.dart';
 import '../shared/catalog_empty_state.dart';
 import '../shared/library_catalog_status.dart';
+import 'keyboard_first_back.dart';
 import 'game_cover.dart';
 
 class MobileGameSearchScreen extends ConsumerStatefulWidget {
@@ -67,7 +68,7 @@ class _MobileGameSearchScreenState
             )
             .toList(growable: false);
 
-    return Scaffold(
+    final page = Scaffold(
       backgroundColor: const Color(0xFFFFFBF7),
       appBar: AppBar(
         backgroundColor: const Color(0xFFFFFBF7),
@@ -193,5 +194,6 @@ class _MobileGameSearchScreenState
         ),
       ),
     );
+    return KeyboardFirstBack(child: page);
   }
 }

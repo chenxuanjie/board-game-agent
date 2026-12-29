@@ -2,27 +2,23 @@ part of 'ai_run_provider.dart';
 
 extension AssistantErrors on AiRunController {
   String _safeStatusError(Object error) {
-    return AiErrorPresentation.from(error, language: language).message;
+    return AiErrorPresentation.describe(error, language: language);
   }
 
   String _streamFailureReason(
     BoardGameAiStreamEvent event, {
     String? fallback,
   }) {
-    final String value = (event.errorMessage ?? fallback ?? '').trim();
+    final value =
+        (event.errorMessage ?? event.runEvent?.errorMessage ?? fallback ?? '')
+            .trim();
     if (value.isEmpty) {
       return language == AppLanguage.zhHans
-          ? '服务暂时不可用'
-          : 'The service is temporarily unavailable';
+          ? '响应结束但未返回错误详情'
+          : 'The response ended without error details';
     }
-    if (value.startsWith('模型不可用') ||
-        value.startsWith('服务商暂时不可用') ||
-        value.startsWith('网络请求超时') ||
-        value.startsWith('网络连接不可用') ||
-        value.startsWith('鉴权失败') ||
-        value.startsWith('服务返回格式无法解析')) {
-      return value;
-    }
+    // These messages have already been localized at the service boundary.
+    if (event.runEvent?.errorMessage == value) return value;
     return AiErrorPresentation.from(value, language: language).message;
   }
 

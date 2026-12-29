@@ -3,10 +3,15 @@ package com.example.boardgameagent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.Manifest
 import android.app.NotificationManager
+import android.app.UiModeManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -18,7 +23,7 @@ class MainActivity : FlutterActivity() {
     private var pendingPermission: Pair<Map<String, Any?>, MethodChannel.Result>? = null
     private val permissionRequest = 4100
     private val reminderPermissionRequest = 4103
-    private var pendingReminder: MethodChannel.Result? = null
+    private var requestingReminderPermission = false
 
     override fun onNewIntent(intent: Intent) {
         InteractionReminder.capture(intent)
@@ -34,15 +39,34 @@ class MainActivity : FlutterActivity() {
         InteractionReminder.foreground = true
         InteractionReminder.capture(intent)
         super.onResume()
-        if (PublicReminder.enabled(this)) {
-            try {
-                PublicReminder.start(this, reconnect = true)
-            } catch (_: Exception) { /* The setting remains available for retry. */ }
+    }
+
+    private fun isTelevision(): Boolean =
+        getSystemService(UiModeManager::class.java)?.currentModeType ==
+            Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+            intent?.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER) == true
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && isTelevision()) {
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
         }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        WifiJobs.attach(applicationContext, flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
+            "board_game_agent/device").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "isTelevision" -> result.success(isTelevision())
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
             "board_game_agent/public_reminders").setMethodCallHandler { call, result ->
             try {
@@ -55,27 +79,14 @@ class MainActivity : FlutterActivity() {
                         result.success(InteractionReminder.settings() != null)
                     }
                     "configure" -> {
-                        PublicReminder.configure(this, call.argument<String>("origin") ?: "",
-                            call.argument<Boolean>("checkUpdates") ?: true)
+                        if (!isTelevision()) {
+                            PublicReminder.configure(this, call.argument<String>("origin") ?: "",
+                                call.argument<Boolean>("checkUpdates") ?: true)
+                            requestReminderPermissionOnce()
+                        }
                         result.success(null)
                     }
                     "state" -> result.success(PublicReminder.state(this))
-                    "disable" -> { PublicReminder.disable(this); result.success(null) }
-                    "enable" -> {
-                        if (!AndroidNotifications.hasPermission(this)) {
-                            if (pendingReminder != null || pendingPermission != null) {
-                                result.error("permission_pending", "Notification permission pending", null)
-                            } else {
-                                pendingReminder = result
-                                try {
-                                    AndroidNotifications.requestPermission(this, reminderPermissionRequest)
-                                } catch (error: Exception) {
-                                    pendingReminder = null
-                                    throw error
-                                }
-                            }
-                        } else enableReminder(result)
-                    }
                     else -> result.notImplemented()
                 }
             } catch (_: Exception) {
@@ -95,7 +106,7 @@ class MainActivity : FlutterActivity() {
                 "start" -> {
                     if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(
                             Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                        if (pendingPermission != null || pendingReminder != null) {
+                        if (pendingPermission != null || requestingReminderPermission) {
                             result.error("permission_pending", "Notification permission pending", null)
                         } else {
                             pendingPermission = args to result
@@ -120,14 +131,22 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun enableReminder(result: MethodChannel.Result) {
+    private fun requestReminderPermissionOnce() {
+        val prefs = getSharedPreferences("notification_permissions", MODE_PRIVATE)
+        val ask = PublicReminderPolicy.shouldAskPermission(
+            foreground = InteractionReminder.foreground,
+            granted = AndroidNotifications.hasPermission(this),
+            asked = prefs.getBoolean("requested", false),
+            pending = requestingReminderPermission || pendingPermission != null
+        )
+        if (!ask) return
+        requestingReminderPermission = true
         try {
-            PublicReminder.enable(this) { success ->
-                if (success) result.success(null)
-                else result.error("reminder_unavailable", "Unable to schedule reminders", null)
-            }
-        } catch (_: Exception) {
-            result.error("reminder_unavailable", "Enable notifications and check the service address", null)
+            AndroidNotifications.requestPermission(this, reminderPermissionRequest)
+            prefs.edit().putBoolean("requested", true).apply()
+        } catch (error: Exception) {
+            requestingReminderPermission = false
+            throw error
         }
     }
 
@@ -161,10 +180,8 @@ class MainActivity : FlutterActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == reminderPermissionRequest) {
-            val pending = pendingReminder ?: return
-            pendingReminder = null
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) enableReminder(pending)
-            else pending.error("permission_denied", "Notification permission denied", null)
+            requestingReminderPermission = false
+            // Flutter reconfigures on resume, including after a system settings change.
             return
         }
         if (requestCode != permissionRequest) return
@@ -177,8 +194,6 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         pendingPermission?.second?.error("activity_closed", "Activity closed", null)
         pendingPermission = null
-        pendingReminder?.error("activity_closed", "Activity closed", null)
-        pendingReminder = null
         super.onDestroy()
     }
 }

@@ -157,6 +157,7 @@ extension _SpatialBusinessPages on _SpatialWorkspaceState {
           child: _desktopScroll(
             'detail-${_detail!.id}',
             DesktopGameDetailPane(
+              publication: _publication,
               game: _detail!,
               backTooltip: '返回',
               onBack: _back,
@@ -171,7 +172,7 @@ extension _SpatialBusinessPages on _SpatialWorkspaceState {
             padding: EdgeInsets.zero,
           ),
         )
-      : GameDetailScreen(game: _detail!);
+      : GameDetailScreen(game: _detail!, publication: _publication);
 
   Widget _collection(List<GameInfo> games, String title) => Scaffold(
     appBar: AppBar(

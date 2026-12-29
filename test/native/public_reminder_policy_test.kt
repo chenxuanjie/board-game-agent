@@ -1,6 +1,26 @@
 package com.example.boardgameagent
 
 fun main() {
+    check(!PublicReminderPolicy.groupCatalog(1,1))
+    check(PublicReminderPolicy.groupCatalog(2,2))
+    check(PublicReminderPolicy.groupCatalog(5,4))
+    check(!PublicReminderPolicy.groupCatalog(6,5))
+    check(!PublicReminderPolicy.groupCatalog(3,0))
+    check(!PublicReminderPolicy.groupCatalog(2,3))
+    check(PublicReminderPolicy.shouldAskPermission(true, false, false, false))
+    check(!PublicReminderPolicy.shouldAskPermission(false, false, false, false))
+    check(!PublicReminderPolicy.shouldAskPermission(true, true, false, false))
+    check(!PublicReminderPolicy.shouldAskPermission(true, false, true, false))
+    check(!PublicReminderPolicy.shouldAskPermission(true, false, false, true))
+    for (mask in 0..15) {
+        val allowed = PublicReminderPolicy.canPrefetch(
+            wifi = mask and 1 != 0,
+            internet = mask and 2 != 0,
+            validated = mask and 4 != 0,
+            unmetered = mask and 8 != 0
+        )
+        check(allowed == (mask == 15))
+    }
     check(InteractionPolicy.decide(0,true,false,false) == InteractionPolicy.Action.CANCEL)
     check(InteractionPolicy.decide(1,false,true,true) == InteractionPolicy.Action.IGNORE)
     check(InteractionPolicy.decide(1,false,false,false) == InteractionPolicy.Action.IGNORE)

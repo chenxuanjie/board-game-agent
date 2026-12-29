@@ -307,6 +307,63 @@ void main() {
     );
 
     test(
+      'retries rejected HTTP requests and keeps sanitized model failures',
+      () async {
+        var posts = 0;
+        final client = MockClient.streaming((request, bodyStream) async {
+          if (request.method != 'POST' ||
+              request.url.path.endsWith('/cancel')) {
+            return http.StreamedResponse(const Stream.empty(), 204);
+          }
+          final payload = jsonDecode(await bodyStream.bytesToString());
+          if (++posts < 3) {
+            return http.StreamedResponse(const Stream.empty(), 503);
+          }
+          return _streamFrames([
+            {
+              'type': 'RUN_STARTED',
+              'threadId': payload['threadId'],
+              'runId': payload['runId'],
+            },
+            {
+              'type': 'CUSTOM',
+              'name': 'model_retry',
+              'value': {'attempt': 1, 'reason': 'http_502'},
+            },
+            {
+              'type': 'RUN_ERROR',
+              'code': 'agent_run_failed',
+              'reason': 'context_length_exceeded',
+              'message': 'private',
+            },
+          ]);
+        });
+        final conversation = AgUiConversation(
+          client,
+          openRankings: (_) async => RankingOpenResult.unavailable,
+        );
+        addTearDown(conversation.close);
+        final events = await conversation
+            .stream(
+              conversation: 'retry',
+              messageId: 'retry-m',
+              prompt: 'hi',
+              language: AppLanguage.zhHans,
+              abortTrigger: null,
+            )
+            .toList();
+        expect(posts, 3);
+        expect(
+          events.where((e) => e.runEvent?.type == AiRunEventType.retry),
+          hasLength(3),
+        );
+        expect(events.last.errorMessage, contains('context_length_exceeded'));
+        expect(events.last.errorMessage, isNot(contains('private')));
+        expect(events.last.runEvent?.attempt, 4);
+      },
+    );
+
+    test(
       'marks RUN_ERROR after partial streamed text as incomplete, while pre-text RUN_ERROR stays failed',
       () async {
         final client = MockClient.streaming((request, bodyStream) async {
@@ -373,7 +430,7 @@ void main() {
         final client = MockClient.streaming((request, bodyStream) async {
           if (request.method == 'GET') {
             gets++;
-            if (gets % 2 == 1) {
+            if (gets == 1 || gets == 3 || gets == 4) {
               return http.StreamedResponse(const Stream.empty(), 404);
             }
             if (serverState == 'waiting') {
@@ -456,6 +513,7 @@ void main() {
             )
             .toList();
         expect(posts, 2);
+        expect(gets, 5);
         expect(recoveredEvents.last.isDone, isTrue);
         expect(recoveredEvents.last.replaceDraft, isTrue);
         expect(recoveredEvents.last.answer?.text, '前半句，后半句完整恢复。');

@@ -1,3 +1,4 @@
+import '../../library/state/update_history.dart';
 import 'dart:async';
 
 import 'package:app_client/app_client.dart';
@@ -63,6 +64,7 @@ Future<void> runAndroidRealtimeReminders() async {
         .timeout(const Duration(seconds: 10));
     final origin = AppJsonClient.parseOrigin(settings?['origin'] as String);
     final generation = settings?['generation'] as int;
+    var lastCatalog = settings?['catalogRevision'] as int?;
     Future<void> listenInbox(AppJsonClient api, Map settings) async {
       final scope = settings['scope'] as String;
       if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(scope)) return;
@@ -134,6 +136,15 @@ Future<void> runAndroidRealtimeReminders() async {
           refresh: (_, _) async {},
           refreshPublications: (publications) async {
             if (!active || publications.isEmpty) return;
+            final catalog = publications
+                .where((p) => p.topic == 'catalog')
+                .firstOrNull;
+            final details =
+                catalog != null &&
+                    catalog.revision > (lastCatalog ?? catalog.revision)
+                ? await catalogNotification(nextClient, catalog.revision)
+                : <String, dynamic>{};
+            if (!active) return;
             await channel
                 .invokeMethod<void>('publications', {
                   'origin': origin.origin,
@@ -142,6 +153,7 @@ Future<void> runAndroidRealtimeReminders() async {
                     for (final item in publications)
                       {
                         'topic': item.topic,
+                        if (item == catalog) ...details,
                         'revision': item.revision,
                         'channel': item.channel,
                         'platform': item.platform,
@@ -150,6 +162,7 @@ Future<void> runAndroidRealtimeReminders() async {
                   ],
                 })
                 .timeout(const Duration(seconds: 10));
+            if (catalog != null) lastCatalog = catalog.revision;
           },
         );
         sync = nextSync;
@@ -179,5 +192,40 @@ Future<void> runAndroidRealtimeReminders() async {
     active = false;
     await closeResources();
     await channel.invokeMethod<void>('failed').catchError((Object _) {});
+  }
+}
+
+Future<Map<String, dynamic>> catalogNotification(
+  AppJsonClient client,
+  int revision,
+) async {
+  try {
+    final data = await client.request(
+      '/v1/catalog/notification?revision=$revision',
+      get: true,
+      timeout: const Duration(seconds: 6),
+    );
+    if (data['revision'] != revision) return {};
+    final counts = data['counts'] as Map;
+    final items = (data['items'] as List).cast<Map>();
+    final total = counts.values.cast<int>().fold(0, (a, b) => a + b);
+    if (total < 1 || items.length > 5 || items.length > total) return {};
+    return {
+      'title': publicationTitle(
+        counts,
+        total == 1 ? (items.singleOrNull?['title'] as String?) : null,
+      ),
+      'children': [
+        for (final item in items)
+          {
+            'id': item['id'] as String,
+            'title': item['title'] as String,
+            'status': item['kind'] == 'added' ? '新上架桌游' : '资料已更新',
+          },
+      ],
+      'total': total,
+    };
+  } catch (_) {
+    return {};
   }
 }

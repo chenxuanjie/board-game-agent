@@ -13,6 +13,7 @@ import 'package:board_game_agent/ui/desktop/business_panes.dart';
 import 'package:board_game_agent/ui/desktop/desktop_responsive.dart';
 import 'package:board_game_agent/ui/desktop/settings_pane.dart';
 import 'package:board_game_agent/ui/mobile/assistant_chat_screen.dart';
+import 'package:board_game_agent/ui/mobile/home_screen.dart';
 import 'package:board_game_agent/ui/mobile/settings_screen.dart';
 import 'package:board_game_agent/ui/shared/assistant/amalfi_composer_surface.dart';
 import 'package:board_game_agent/ui/shared/assistant/assistant_presentation.dart';
@@ -1058,13 +1059,29 @@ void main() {
 
     for (final double width in <double>[320, 390]) {
       testWidgets(
-        'Mobile settings opens Skin Shop cleanly without overflow at $width',
+        'Mobile Home opens Skin Shop cleanly without overflow at $width and keeps it out of Mobile Settings and Mine',
         (WidgetTester tester) async {
           SharedPreferences.setMockInitialValues(<String, Object>{});
           final ProviderContainer controller = _createController();
           addTearDown(controller.dispose);
           addTearDown(() => tester.binding.setSurfaceSize(null));
           await tester.binding.setSurfaceSize(Size(width, 844));
+
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: controller,
+              child: MaterialApp(
+                builder: _reduceMotion,
+                theme: AppTheme.buildTheme(controller.palette),
+                home: MobileSettingsScreen(onOpenAbout: () {}),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey<String>('mobile-settings-skin-shop')),
+            findsNothing,
+          );
 
           await tester.pumpWidget(
             UncontrolledProviderScope(
@@ -1078,7 +1095,7 @@ void main() {
                     child: MaterialApp(
                       builder: _reduceMotion,
                       theme: AppTheme.buildTheme(controller.palette),
-                      home: MobileSettingsScreen(onOpenAbout: () {}),
+                      home: HomeScreen(onOpenAbout: () {}),
                     ),
                   );
                 },
@@ -1087,21 +1104,20 @@ void main() {
           );
           await tester.pumpAndSettle();
 
+          await tester.tap(find.byKey(const ValueKey<String>('mobile-tab-mine')));
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey<String>('mobile-mine-skin-shop')),
+            findsNothing,
+          );
+
+          await tester.tap(find.byKey(const ValueKey<String>('mobile-tab-home')));
+          await tester.pumpAndSettle();
+
           final Finder skinRow = find.byKey(
-            const ValueKey<String>('mobile-settings-skin-shop'),
+            const ValueKey<String>('mobile-home-skin-shop'),
           );
-          await tester.scrollUntilVisible(
-            skinRow,
-            220,
-            scrollable: find
-                .descendant(
-                  of: find.byKey(
-                    const ValueKey<String>('mobile-settings-scroll'),
-                  ),
-                  matching: find.byType(Scrollable),
-                )
-                .first,
-          );
+          await tester.ensureVisible(skinRow);
           await tester.pumpAndSettle();
           expect(skinRow, findsOneWidget);
 

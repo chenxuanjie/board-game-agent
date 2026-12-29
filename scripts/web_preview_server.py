@@ -224,7 +224,8 @@ def create_app(
                 query=request.url.query.encode()
             )
             upstream = await api_client.send(
-                api_client.build_request(
+                # The shared transport must never add a different browser's cookies.
+                httpx.Request(
                     request.method, target, content=bytes(body), headers=headers
                 ),
                 stream=True,

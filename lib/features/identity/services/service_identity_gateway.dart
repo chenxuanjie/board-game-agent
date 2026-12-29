@@ -4,6 +4,7 @@ import 'package:app_client/app_client.dart';
 import 'package:app_identity/app_identity.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/service_configuration.dart';
+import 'tv_pairing_client.dart';
 
 /// Browser storage contains a logout marker only, never session credentials.
 final class BrowserLogoutStore implements RefreshSessionStore {
@@ -49,6 +50,42 @@ final class ServiceIdentityGateway
   final RefreshSessionStore store;
   final bool browser;
   final ServiceSession session;
+  late final tvPairing = TvPairingClient(session.client, browser: browser);
+
+  Future<TvPairingTicket> startTvPairing() async {
+    await initialize();
+    if (_user != null || _authenticating) {
+      throw const IdentityFailure(IdentityFailureCode.sessionRejected);
+    }
+    if (_pendingLogout) await _finishLogout();
+    return tvPairing.start();
+  }
+
+  /// Clears a stuck guest browser cookie so a fresh TV pairing ticket can
+  /// bootstrap once without revoking a signed-in user session.
+  Future<void> resetStaleBrowserPairingSession() async {
+    await initialize();
+    if (!browser || _user != null || _authenticating) {
+      throw const IdentityFailure(IdentityFailureCode.sessionRejected);
+    }
+    if (_pendingLogout) {
+      await _finishLogout();
+      return;
+    }
+    try {
+      await session.logout(null);
+    } on AppClientFailure catch (error) {
+      if (error.status != 401) rethrow;
+    }
+  }
+
+  Future<IdentityUser> acceptTvPairing(Map<String, dynamic> data) {
+    if (_user != null || _authenticating || _pendingLogout) {
+      throw const IdentityFailure(IdentityFailureCode.sessionRejected);
+    }
+    return _signInUsing(() async => data);
+  }
+
   final _events = StreamController<IdentityEvent>.broadcast();
   IdentityUser? _user;
   String? _refresh;
@@ -202,10 +239,16 @@ final class ServiceIdentityGateway
     await initialize();
     if (_user != null) await signOut();
     if (_pendingLogout) await _finishLogout();
+    return _signInUsing(() => session.login(account, password, otp ?? ''));
+  }
+
+  Future<IdentityUser> _signInUsing(
+    Future<Map<String, dynamic>> Function() request,
+  ) async {
     final generation = _generation.current;
     _authenticating = true;
     try {
-      final data = await session.login(account, password, otp ?? '');
+      final data = await request();
       _check(generation);
       _validate(data);
       if (!browser) {

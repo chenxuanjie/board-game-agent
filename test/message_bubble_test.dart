@@ -8,6 +8,7 @@ import 'package:board_game_agent/core/localization/app_copy.dart';
 import 'package:board_game_agent/ui/shared/assistant/message_bubble.dart';
 import 'package:board_game_agent/ui/shared/assistant/rule_source_location.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -435,7 +436,81 @@ void main() {
   );
 
   testWidgets(
-    'citation cards merge repeated PDF pages but preserve other sources and 未标印次',
+    'compact source cards keep the publisher and expand without renumbering',
+    (tester) async {
+      final taps = <int>[];
+      final citations = [
+        for (final i in [1, 1, 2, 3, 4, 5])
+          RuleCitation(
+            sourceType: 'rulebook',
+            sourceId: 'scout',
+            resourceId: 'scout-pdf',
+            sourceAuthority: 'official',
+            sourceLanguage: 'en',
+            edition: 'Oink Games 英文说明书 ver.1.1（2220820222）',
+            section: 'SCOUT 基础版：中文规则整理稿 > 规则 $i (6. Set down a card)',
+            quote: '段落 $i',
+            page: 2,
+          ),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: SizedBox(
+                width: 320,
+                child: MessageBubble(
+                  message: ChatMessage(
+                    id: 'scout',
+                    role: ChatRole.assistant,
+                    text: '回答',
+                    timestamp: DateTime(2026),
+                    source: AnswerSource.rulebook,
+                    citations: citations,
+                  ),
+                  palette: PaletteRegistry.warmwoodStudy,
+                  copy: AppCopy(AppLanguage.zhHans),
+                  onSpeak: () {},
+                  onReferenceTap: taps.add,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('规则 1'), findsOneWidget);
+      const detail = '官方原件 · Oink Games 说明书（英文） · 第\u00a02\u00a0页';
+      expect(find.text(detail), findsNWidgets(3));
+      expect(find.textContaining('Set down a card'), findsNothing);
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.text(detail).first,
+      );
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(
+          baseOffset: detail.indexOf('第'),
+          extentOffset: detail.length,
+        ),
+      );
+      expect(boxes, isNotEmpty);
+      expect(boxes.map((box) => box.top).toSet(), hasLength(1));
+      expect(find.text('规则 5'), findsNothing);
+      await tester.tap(find.text('查看其余 2 条引用'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('规则 5'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('规则 5'));
+      expect(taps, [5]);
+      await tester.ensureVisible(find.text('收起引用'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('收起引用'));
+      await tester.pumpAndSettle();
+      expect(find.text('规则 5'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'citation cards separate distinct passages on one PDF page but preserve other sources and 未标印次',
     (WidgetTester tester) async {
       final List<int> tappedIndices = <int>[];
       final List<RuleCitation> citations = <RuleCitation>[
@@ -505,17 +580,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Same PDF and page are represented by one card; the community source
-      // remains independent, and both raw rule citations remain unchanged.
-      expect(find.text('Exploding Kittens 英文官方规则书'), findsOneWidget);
-      expect(find.textContaining('第 2 页'), findsOneWidget);
-      expect(find.text('BGG 攻击牌叠加讨论'), findsOneWidget);
+      expect(find.text('攻击牌'), findsOneWidget);
+      expect(find.text('跳过牌'), findsOneWidget);
+      expect(find.text('官方原件 · 说明书（英文） · 第\u00a02\u00a0页'), findsNWidgets(2));
+      expect(find.text('BGG 社区讨论'), findsOneWidget);
       expect(citations[1].section, contains('跳过牌（Skip）'));
       // Unknown edition scope MUST keep 未标印次.
       expect(find.textContaining('未标印次'), findsOneWidget);
       // Compact card omits verbose print code when not colliding, and strips duplicate edition prefix.
       expect(find.textContaining('EK-2023-24-r4'), findsNothing);
-      expect(find.textContaining('2019 英文原版'), findsOneWidget);
+      expect(find.textContaining('2019 英文原版'), findsNothing);
 
       // Detail view preserves full printing code.
       final String? detailLocation = formatRuleSourceLocation(
@@ -529,11 +603,10 @@ void main() {
       // Section prefix edition was stripped rather than repeated twice.
       expect('EK-2023-24-r4'.allMatches(detailLocation!).length, 1);
 
-      // The merged card opens its representative original; the unrelated
-      // community citation retains its real index rather than the row index.
-      await tester.tap(find.text('Exploding Kittens 英文官方规则书'));
-      await tester.tap(find.text('BGG 攻击牌叠加讨论'));
-      expect(tappedIndices, <int>[0, 2]);
+      await tester.tap(find.text('攻击牌'));
+      await tester.tap(find.text('跳过牌'));
+      await tester.tap(find.text('BGG 社区讨论'));
+      expect(tappedIndices, <int>[0, 1, 2]);
 
       // Colliding shortened editions automatically disambiguate print codes.
       final Set<int> disambiguate =

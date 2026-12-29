@@ -101,7 +101,7 @@ object InteractionReminder {
             .putExtra(TAP, nonce)
         val tap = PendingIntent.getActivity(context, ID, launch,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val title = if (count == 1) items.first().getValue("title") else "桌游助手 · ${count} 条回复与 @"
+        val title = if (count == 1) items.first().getValue("title") else "桌游助手 · ${count} 条互动消息"
         val style = Notification.InboxStyle()
         for (item in items) style.addLine(listOf(item.getValue("title"), item.getValue("excerpt"))
             .filter { it.isNotEmpty() }.joinToString(" · "))

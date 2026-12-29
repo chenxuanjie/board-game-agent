@@ -56,6 +56,13 @@ const reminderQuery = '''
  ORDER BY created_at DESC,id DESC LIMIT 5
 ''';
 
+String _interactionVerb(Object? kind) => switch (kind) {
+  'reply' => '回复了你',
+  'like' => '赞了你的评论',
+  'dislike' => '给你的评论竖了中指',
+  _ => '提到了你',
+};
+
 Map<String, dynamic> interactionSummary(List<Map<String, dynamic>> rows) => {
   'count': rows.isEmpty ? 0 : rows.first['total'],
   'items': [
@@ -66,7 +73,7 @@ Map<String, dynamic> interactionSummary(List<Map<String, dynamic>> rows) => {
         'game': row['game_slug'],
         'comment': row['comment_id'],
         'title':
-            '${row['actor_name']} ${row['kind'] == 'reply' ? '回复了你' : '提到了你'} · ${row['game_slug']}',
+            '${row['actor_name']} ${_interactionVerb(row['kind'])} · ${row['game_slug']}',
         'excerpt': row['excerpt'] ?? '',
       },
   ],

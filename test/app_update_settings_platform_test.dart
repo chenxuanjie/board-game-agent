@@ -1,3 +1,6 @@
+@TestOn('vm')
+library;
+
 import 'package:board_game_agent/core/theme/app_theme.dart';
 import 'package:board_game_agent/features/assistant/services/ai_service.dart';
 import 'package:board_game_agent/features/assistant/services/speech_service.dart';
@@ -38,6 +41,11 @@ void main() {
         addTearDown(controller.dispose);
         await tester.binding.setSurfaceSize(Size(width, 900));
         addTearDown(() => tester.binding.setSurfaceSize(null));
+        final preferences = PreferencesService();
+        expect(await preferences.loadAutoDownloadOnWifi(), isTrue);
+        await preferences.saveAutoDownloadOnWifi(false);
+        expect(await PreferencesService().loadAutoDownloadOnWifi(), isFalse);
+        await preferences.saveAutoDownloadOnWifi(true);
         var about = 0, updates = 0;
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -76,6 +84,19 @@ void main() {
           );
           await tester.pumpAndSettle();
         }
+        expect(
+          find.byKey(const ValueKey('android-public-reminders')),
+          findsNothing,
+        );
+        expect(find.text('NAS 实时更新提醒'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('mobile-settings-wifi-prefetch')),
+          !kIsWeb &&
+                  width < 700 &&
+                  defaultTargetPlatform == TargetPlatform.android
+              ? findsOneWidget
+              : findsNothing,
+        );
         expect(find.byType(LibraryCheckActions), findsOneWidget);
         if (width >= 700) {
           await tester.tap(

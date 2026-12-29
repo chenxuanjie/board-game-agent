@@ -3,8 +3,11 @@ import 'package:board_game_agent/core/theme/app_palette.dart';
 import 'package:board_game_agent/core/theme/palette_registry.dart';
 import 'package:app_client/app_client.dart';
 import 'package:board_game_agent/features/activities/state/activities_provider.dart';
+import 'package:board_game_agent/features/community/services/interaction_sync.dart';
 import 'package:board_game_agent/features/community/state/comment_inbox.dart';
 import 'package:board_game_agent/features/community/state/game_comments_provider.dart';
+import 'package:board_game_agent/ui/shared/comments/comment_action_feedback.dart';
+import 'package:board_game_agent/ui/shared/comments/comment_composer.dart';
 import 'package:board_game_agent/ui/shared/comments/comment_mentions.dart';
 import 'package:board_game_agent/ui/shared/comments/interaction_panel.dart';
 import 'package:flutter/material.dart';
@@ -42,6 +45,40 @@ void main() {
       expect(c.trimmed.single.start, 6);
       c.text = c.text.replaceFirst('雪', '风');
       expect(c.trimmed, isEmpty);
+    },
+  );
+
+  test(
+    'CommentNoticeKind parses all 4 kinds and interactionSummary formats them',
+    () {
+      expect(CommentNoticeKind.parse('reply'), CommentNoticeKind.reply);
+      expect(CommentNoticeKind.parse('mention'), CommentNoticeKind.mention);
+      expect(CommentNoticeKind.parse('like'), CommentNoticeKind.like);
+      expect(CommentNoticeKind.parse('dislike'), CommentNoticeKind.dislike);
+      expect(CommentNoticeKind.parse('unknown'), CommentNoticeKind.mention);
+
+      for (final entry in const {
+        'reply': '雪 回复了你 · cabo',
+        'mention': '雪 提到了你 · cabo',
+        'like': '雪 赞了你的评论 · cabo',
+        'dislike': '雪 给你的评论竖了中指 · cabo',
+      }.entries) {
+        final summary = interactionSummary([
+          {
+            'id': 'n-${entry.key}',
+            'total': 1,
+            'comment_id': cid,
+            'game_slug': 'cabo',
+            'kind': entry.key,
+            'actor_name': '雪',
+            'excerpt': '测试摘录',
+            'created_at': '2026-12-29T06:00:00Z',
+          },
+        ]);
+        expect(summary['count'], 1);
+        final items = summary['items'] as List;
+        expect(items.single['title'], entry.value);
+      }
     },
   );
 
@@ -143,6 +180,7 @@ void main() {
       'actor_name': '雪',
       'kind': 'reply',
       'excerpt': '',
+      'parent_excerpt': '原评摘录',
       'read_at': read ? '2026-12-18' : null,
     });
     final container = createTestProviderContainer(
@@ -161,7 +199,7 @@ void main() {
       active: () => true,
       displayName: () => 'Alice',
     );
-    expect(container.read(unreadActivityCountProvider), 1);
+    expect(container.read(unreadActivityCountProvider), 0);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -172,21 +210,18 @@ void main() {
             ],
           ),
           home: const Scaffold(
-            body: SizedBox(
-              width: 340,
-              height: 340,
-              child: InteractionPanel(system: Text('系统')),
-            ),
+            body: SizedBox(width: 390, height: 640, child: InteractionPanel()),
           ),
         ),
       ),
     );
-    await tester.tap(find.text('互动提醒 (1)'));
+    expect(find.text('互动消息'), findsOneWidget);
     await tester.pumpAndSettle();
+    expect(find.text('原评摘录'), findsNWidgets(2));
     await tester.tap(find.text('全部已读'));
     await tester.pumpAndSettle();
     expect(ids.single, ['first']);
-    await tester.tap(find.text('雪 回复了你').first);
+    await tester.tap(find.text('雪').first);
     await tester.pumpAndSettle();
     expect(find.text('包含剧透，点击查看'), findsOneWidget);
     expect(find.text('远处的回复'), findsNothing);
@@ -216,12 +251,151 @@ void main() {
 
     final grouped = openAndroidInteractions(nav, container, {'scope': 'test'});
     await tester.pumpAndSettle();
-    expect(find.text('互动提醒'), findsOneWidget);
-    expect(find.text('雪 回复了你'), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('interaction-inbox-page')), findsOneWidget);
+    expect(find.text('互动消息'), findsOneWidget);
+    expect(find.text('原评摘录'), findsNWidgets(2));
     nav.pop();
     await tester.pumpAndSettle();
     await grouped;
     await tester.pumpWidget(const SizedBox.shrink());
     await controller.disconnect();
   });
+
+  testWidgets(
+    'inbox filters discussion vs reactions, supports inline vote and quick reply',
+    (tester) async {
+      final readIds = <List>[];
+      final commands = <Map<String, dynamic>>[];
+      const cidReply = 'c00000000000000000000000000000002';
+      const cidOrig = 'c00000000000000000000000000000003';
+      final client = AppJsonClient(
+        Uri.parse('https://api.test'),
+        applicationId: 'board_game_agent',
+        client: MockClient((req) async {
+          if (req.url.path.endsWith('/notifications/read')) {
+            readIds.add(jsonDecode(req.body)['ids'] as List);
+            return http.Response('{"updated":1}', 200);
+          }
+          if (req.url.path.endsWith('/commands')) {
+            final payload = jsonDecode(req.body) as Map<String, dynamic>;
+            commands.add(payload);
+            return http.Response(
+              jsonEncode({'id': payload['id'], 'status': 'applied'}),
+              200,
+            );
+          }
+          return http.Response('{"comments":[]}', 200);
+        }),
+      );
+      addTearDown(client.close);
+      final notices = [
+        CommentNotice({
+          'id': 'n-reply',
+          'comment_id': cidReply,
+          'game_slug': 'cabo',
+          'kind': 'reply',
+          'actor_name': '雪',
+          'excerpt': '同意你的策略分析',
+          'parent_excerpt': '我觉得前期控分很关键',
+          'created_at': '2026-12-29T06:00:00Z',
+          'read_at': null,
+        }),
+        CommentNotice({
+          'id': 'n-like',
+          'comment_id': cidOrig,
+          'game_slug': 'cabo',
+          'kind': 'like',
+          'actor_name': '阿歪',
+          'excerpt': '我觉得前期控分很关键',
+          'parent_excerpt': '',
+          'created_at': '2026-12-29T05:50:00Z',
+          'read_at': null,
+        }),
+        CommentNotice({
+          'id': 'n-dislike',
+          'comment_id': cidOrig,
+          'game_slug': 'cabo',
+          'kind': 'dislike',
+          'actor_name': '老K',
+          'excerpt': '我觉得前期控分很关键',
+          'parent_excerpt': '',
+          'created_at': '2026-12-29T05:40:00Z',
+          'read_at': null,
+        }),
+      ];
+      final container = createTestProviderContainer(
+        overrides: [
+          commentInboxProvider.overrideWith((ref) => AsyncData(notices)),
+        ],
+      );
+      final controller = container.read(commentsControllerProvider.notifier);
+      controller.bind(
+        client: client,
+        scope: 'test',
+        userId: 'alice',
+        token: () async => 'token',
+        active: () => true,
+        displayName: () => 'Alice',
+      );
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: ThemeData(
+              extensions: const [
+                AppPaletteThemeExtension(PaletteRegistry.warmwoodStudy),
+              ],
+            ),
+            home: const InteractionInboxPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('同意你的策略分析'), findsOneWidget);
+      expect(find.text('阿歪'), findsOneWidget);
+      expect(find.text('老K'), findsOneWidget);
+      expect(find.byType(CommentMiddleFingerIcon), findsAtLeastNWidgets(2));
+      // Inline quick action pills only appear on reply/mention rows.
+      expect(find.text('回复'), findsOneWidget);
+
+      // Filter to reactions only and mark filtered unread as read.
+      await tester.tap(find.byKey(const ValueKey('interaction-filter-reaction')));
+      await tester.pumpAndSettle();
+      expect(find.text('同意你的策略分析'), findsNothing);
+      expect(find.text('阿歪'), findsOneWidget);
+      expect(find.text('老K'), findsOneWidget);
+      await tester.tap(find.text('全部已读'));
+      await tester.pumpAndSettle();
+      expect(readIds.last, ['n-like', 'n-dislike']);
+
+      // Filter to discussion, test inline like vote and quick reply sheet.
+      await tester.tap(
+        find.byKey(const ValueKey('interaction-filter-discussion')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('同意你的策略分析'), findsOneWidget);
+      expect(find.text('阿歪'), findsNothing);
+      await tester.tap(find.text('赞'));
+      await tester.pumpAndSettle();
+      expect(
+        commands.any(
+          (c) =>
+              c['action'] == 'vote' &&
+              c['comment_id'] == cidReply &&
+              c['vote'] == 1,
+        ),
+        isTrue,
+      );
+
+      await tester.tap(find.text('回复'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CommentComposer), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await controller.disconnect();
+    },
+  );
 }

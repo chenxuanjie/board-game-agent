@@ -23,7 +23,20 @@ final class WorkspaceUpdateService
   VoidCallback? _release;
 
   @override
-  Future<AppUpdateInfo> check() => _inner.check();
+  Future<AppUpdateInfo> check() async {
+    final cached = _startupInfo;
+    _startupInfo = null;
+    return cached ?? await _inner.check();
+  }
+
+  // The shared startup dialog asks for the candidate again. Reuse it once,
+  // on this service only, so a forced prompt can't disappear on a second GET.
+  AppUpdateInfo? _startupInfo;
+  Future<AppUpdateInfo> checkForStartup() async {
+    final info = await _inner.check();
+    _startupInfo = info;
+    return info;
+  }
 
   @override
   Future<void> install(

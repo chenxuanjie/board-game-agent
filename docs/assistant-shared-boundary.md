@@ -25,7 +25,7 @@
 │  - 视觉差异：4 套动态输入框皮肤（插画/Shader/粒子）+ 暖木桌面配色           │
 │  - 领域问答：BoardGameAiService / ResponsesRulesWorkflow / 桌游 RAG & 工具 │
 │  - 资料联动：规则书资料库 / PDF 页码跳转 / 桌游详情与规则库入口             │
-│  - 数据身份：Conversations / BoardHistoryStorage / PowerSync / 模型白名单   │
+│  - 数据身份：Conversations / BoardHistoryStorage / PowerSync / 账号偏好   │
 └───────────────────────────────────┬─────────────────────────────────────┘
                                     │ 仅通过公开入口 + 回调/插槽适配
                                     ▼
@@ -70,7 +70,8 @@
   - `rule_sources_panel.dart` 中的游戏资料库加载（`DesktopLibraryResource`）、`assistant_reference.dart` / `rule_source_location.dart` 的资源匹配、`pdfrx` PDF 指定页跳转、“打开规则资料 / 查看桌游详情”跳转。
 - **桌游数据、存储、账号与模型策略**：
   - `conversationListProvider`、`AssistantSessionController`、`BoardHistoryStorage`、`ConversationStore`、PowerSync 个人库表结构、账号排空屏障（`workspace_lifecycle.dart`）；
-  - `AiModelPolicy`（桌游模型白名单与推理档位映射）、`AiApiConfig` / Loomex 与 BYOK 预设管理。
+  - 公共包 `app_ai_assistant/ai_service.dart` 提供默认服务、模型策略、推理与速度、配置编解码和错误分类。Board 将模型校验结果映射到请求提示，保留自定义预设、历史配置迁移、WebDAV 联合导入和凭据存储。
+  - `AccountAiPreferenceController` 通过 Board 的账号存储适配器读写偏好。工作区完成切换后再发布读入的值。桌面和移动设置共用预设和档位控件，保留桌面探测、移动重置和各自的布局。
 - **宿主多壳层导航集成**：
   - Warmwood 桌面（`desktop/workspace.dart`）、空间影院（`spatial_workspace.dart`）、移动端（`mobile/home_screen.dart`、`mobile/game_detail_screen.dart`）统一通过 `ensureAssistantSession()` 返回助手、“询问 AI”调用 `openGameAssistant(gameId)`，浏览桌游 `selectGame()` 保持完全解耦。
 

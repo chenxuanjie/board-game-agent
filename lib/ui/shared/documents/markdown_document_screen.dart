@@ -68,6 +68,7 @@ class MarkdownDocumentBody extends ConsumerStatefulWidget {
     this.verifiedBytes,
     this.onBack,
     this.inline = false,
+    this.scrollController,
   });
 
   final String remotePath, title;
@@ -75,6 +76,7 @@ class MarkdownDocumentBody extends ConsumerStatefulWidget {
   final DocumentHighlightTarget? target;
   final VoidCallback? onBack;
   final bool inline;
+  final ScrollController? scrollController;
 
   @override
   ConsumerState<MarkdownDocumentBody> createState() =>
@@ -294,6 +296,7 @@ class _MarkdownDocumentBodyState extends ConsumerState<MarkdownDocumentBody> {
               ),
             Expanded(
               child: ListView(
+                controller: widget.scrollController,
                 padding: EdgeInsets.all(widget.inline ? 10 : 18),
                 children: [
                   Card(
