@@ -344,7 +344,7 @@ void main() {
     });
   }
   testWidgets(
-    'home ranking shortcut opens the shared ranking and returns from game details',
+    'mine ranking shortcut opens the shared ranking and returns from game details',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       final controller = _controller(ttsService: UnavailableTts());
@@ -376,7 +376,21 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('排行榜'));
+      await tester.tap(find.byKey(const ValueKey('mobile-tab-mine')));
+      await tester.pumpAndSettle();
+      final rankingEntry = find.byKey(const ValueKey('mobile-mine-service-2'));
+      await tester.scrollUntilVisible(
+        rankingEntry,
+        250,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('mobile-mine-scroll')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(rankingEntry);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('game-ranking-screen')), findsOneWidget);
       expect(find.text('排行'), findsOneWidget);
@@ -566,7 +580,8 @@ void main() {
       expect(find.byKey(const ValueKey('mobile-tab-ai')), findsOneWidget);
       expect(find.byKey(const ValueKey('mobile-tab-mine')), findsOneWidget);
       expect(find.text('社区'), findsNothing);
-      expect(find.text('排行榜'), findsOneWidget);
+      expect(find.text('皮肤商店'), findsOneWidget);
+      expect(find.text('排行榜'), findsNothing);
       expect(tester.takeException(), isNull);
 
       if (size.width == 390) {

@@ -24,8 +24,8 @@ import '../shared/app_failure_notice.dart';
 import '../shared/app_page_transition.dart';
 import '../shared/assistant/conversation_drawer.dart';
 import '../shared/game_cover_motion.dart';
-import '../shared/game_ranking_screen.dart';
 import '../shared/library_update_review.dart';
+import '../shared/skin_shop_screen.dart';
 import 'assistant_chat_screen.dart';
 import 'game_detail_screen.dart';
 import 'game_search_screen.dart';
@@ -103,9 +103,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     onOpenGame: _openGame,
                     onOpenConversation: _openConversation,
                     onOpenAi: _openAi,
-                    onRankings: () => Navigator.of(
-                      context,
-                    ).pushNamed(GameRankingScreen.routeName),
+                    onSkinShop: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SkinShopScreen(),
+                      ),
+                    ),
                     onFavorites: () => _openSearch(favoritesOnly: true),
                     onRules: _openRuleMaterials,
                     onOpenNationalDay: _openNationalDay,

@@ -1059,7 +1059,7 @@ void main() {
 
     for (final double width in <double>[320, 390]) {
       testWidgets(
-        'Mobile Mine opens Skin Shop cleanly without overflow at $width and removes it from Mobile Settings',
+        'Mobile Home opens Skin Shop cleanly without overflow at $width and keeps it out of Mobile Settings and Mine',
         (WidgetTester tester) async {
           SharedPreferences.setMockInitialValues(<String, Object>{});
           final ProviderContainer controller = _createController();
@@ -1106,22 +1106,18 @@ void main() {
 
           await tester.tap(find.byKey(const ValueKey<String>('mobile-tab-mine')));
           await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey<String>('mobile-mine-skin-shop')),
+            findsNothing,
+          );
+
+          await tester.tap(find.byKey(const ValueKey<String>('mobile-tab-home')));
+          await tester.pumpAndSettle();
 
           final Finder skinRow = find.byKey(
-            const ValueKey<String>('mobile-mine-skin-shop'),
+            const ValueKey<String>('mobile-home-skin-shop'),
           );
-          await tester.scrollUntilVisible(
-            skinRow,
-            220,
-            scrollable: find
-                .descendant(
-                  of: find.byKey(
-                    const ValueKey<String>('mobile-mine-scroll'),
-                  ),
-                  matching: find.byType(Scrollable),
-                )
-                .first,
-          );
+          await tester.ensureVisible(skinRow);
           await tester.pumpAndSettle();
           expect(skinRow, findsOneWidget);
 

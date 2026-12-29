@@ -18,13 +18,11 @@ import '../../features/games/state/catalog_provider.dart';
 import '../../features/games/state/favorites_provider.dart';
 import '../../features/identity/state/account_runtime.dart';
 import '../../features/settings/state/app_settings_provider.dart';
-import '../../features/skins/state/skin_shop_provider.dart';
 import '../shared/account_screen.dart';
 import '../shared/app_modals.dart';
 import '../shared/content_cards.dart';
 import '../shared/game_ranking_screen.dart';
 import '../shared/hover_horizontal_scrollbar.dart';
-import '../shared/skin_shop_screen.dart';
 import 'game_cover.dart';
 import 'scan_placeholder.dart';
 
@@ -831,36 +829,6 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
     final interactions =
         ref.watch(commentsControllerProvider)?.readOnly == false;
     final replies = interactions ? ref.watch(unreadCommentCountProvider) : 0;
-    ref.watch(skinShopProvider);
-    final skinShop = ref.read(skinShopProvider.notifier);
-    final hasSkinOffer =
-        skinShop.hasActiveSeasonalFreeSkin() || skinShop.canClaimFreeSkin;
-    final skinBadgeLabel = skinShop.hasActiveSeasonalFreeSkin()
-        ? copy.localized('限时免费', 'Limited free')
-        : skinShop.canClaimFreeSkin
-        ? copy.localized('首款免费', 'Free pick')
-        : copy.localized(
-            '${skinShop.skinCoins} 金币',
-            '${skinShop.skinCoins} coins',
-          );
-    final skinBadgeColor = hasSkinOffer ? palette.success : palette.warning;
-    final skinBadge = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: skinBadgeColor.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        skinBadgeLabel,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: skinBadgeColor,
-        ),
-      ),
-    );
     final entries =
         <
           ({
@@ -869,7 +837,6 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
             String title,
             String subtitle,
             int badgeCount,
-            Widget? trailing,
             VoidCallback onTap,
           })
         >[
@@ -883,7 +850,6 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
                 'Replies, mentions and reactions',
               ),
               badgeCount: replies,
-              trailing: null,
               onTap: () => showInteractions(context),
             ),
           (
@@ -895,32 +861,7 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
               'Library, app and AI updates',
             ),
             badgeCount: count,
-            trailing: null,
             onTap: widget.onActivities,
-          ),
-          (
-            key: const ValueKey('mobile-mine-skin-shop'),
-            icon: Icons.storefront_rounded,
-            title: copy.localized('皮肤商店', 'Skin Shop'),
-            subtitle: copy.localized(
-              '外观装扮与限时皮肤',
-              'Cosmetics and seasonal skins',
-            ),
-            badgeCount: 0,
-            trailing: skinBadge,
-            onTap: () => Navigator.of(context).push<void>(
-              MaterialPageRoute<void>(builder: (_) => const SkinShopScreen()),
-            ),
-          ),
-          (
-            key: const ValueKey('mobile-mine-service-2'),
-            icon: Icons.leaderboard_rounded,
-            title: copy.localized('排行榜', 'Rankings'),
-            subtitle: copy.localized('收藏人数排名', 'Ranked by likes'),
-            badgeCount: 0,
-            trailing: null,
-            onTap: () =>
-                Navigator.of(context).pushNamed(GameRankingScreen.routeName),
           ),
           (
             key: const ValueKey('mobile-mine-service-1'),
@@ -928,8 +869,16 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
             title: copy.localized('设置', 'Settings'),
             subtitle: copy.localized('语言、偏好设置', 'Language and preferences'),
             badgeCount: 0,
-            trailing: null,
             onTap: widget.onSettings,
+          ),
+          (
+            key: const ValueKey('mobile-mine-service-2'),
+            icon: Icons.leaderboard_rounded,
+            title: copy.localized('排行榜', 'Rankings'),
+            subtitle: copy.localized('收藏人数排名', 'Ranked by likes'),
+            badgeCount: 0,
+            onTap: () =>
+                Navigator.of(context).pushNamed(GameRankingScreen.routeName),
           ),
         ];
     return Container(
@@ -986,10 +935,6 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
                         ],
                       ),
                     ),
-                    if (entries[index].trailing case final trailing?) ...[
-                      const SizedBox(width: 8),
-                      trailing,
-                    ],
                     Icon(
                       Icons.chevron_right_rounded,
                       color: palette.textSecondary,
