@@ -99,7 +99,30 @@ class AssistantReferenceGroup {
   bool containsIndex(int? index) =>
       index != null && entries.any((entry) => entry.index == index);
 
-  String? title(AppCopy copy) => shortSourceTitle(entries.first.citation, copy);
+  String? title(AppCopy copy) {
+    final c = entries.first.citation;
+    final source = shortSourceTitle(c, copy);
+    if (c.sourceType != 'rulebook' || (source == null && !c.isIndexedPassage)) {
+      return source;
+    }
+    final section = c.section?.split(RegExp(r'\s+[/›>]\s+')).last.trim();
+    if (section != null &&
+        section.isNotEmpty &&
+        !section.contains('整理稿') &&
+        !RegExp(r'(说明书|规则书|英文规则|中文规则)$').hasMatch(section)) {
+      return section;
+    }
+    final title = c.title?.trim();
+    if (title != null &&
+        title.isNotEmpty &&
+        !RegExp(
+          r'说明书|规则书|整理稿|常见问题|rulebook',
+          caseSensitive: false,
+        ).hasMatch(title)) {
+      return title;
+    }
+    return source;
+  }
 
   String? pageLabel(AppCopy copy) {
     final page = entries.first.citation.page;
@@ -118,13 +141,40 @@ class AssistantReferenceGroup {
           .map((s) => s.trim().replaceAll(RegExp(r'\s+'), ' '))
           .where((s) => s.isNotEmpty)
           .firstOrNull;
-      final key =
-          quote ??
-          (c.section, c.lineStart, c.lineEnd, c.evidenceId ?? entry.index);
+      // PDF positions distinguish repeated wording at different locations.
+      final Object key;
+      if (c.rects.isNotEmpty) {
+        final boxes =
+            c.rects
+                .map((r) => [r.page, r.x0, r.y0, r.x1, r.y1].join(','))
+                .toList()
+              ..sort();
+        key = ('pdf', boxes.join(';'));
+      } else if (c.lineStart != null) {
+        key = ('lines', c.lineStart, c.lineEnd);
+      } else {
+        key = quote ?? (c.section, c.evidenceId ?? entry.index);
+      }
       grouped.putIfAbsent(key, () => []).add(entry);
     }
     return grouped.values.map(AssistantReferenceGroup.new);
   }
+}
+
+// The catalogue labels carry the publisher in different places across editions.
+// Accept a publication imprint, never an arbitrary chapter, game name or file ID.
+String? _publisher(RuleCitation c) {
+  final imprint = RegExp(
+    r'^(?:官方)?([\p{L}\d&.‘’\- ]+?(?:Games|Production|Verlag|Press|Studios|Entertainment|出版社|出版公司)|FFG|CMON|AEG|Days of Wonder)(?=\s|[/（(]|英文|中文|日文|官方|说明书|规则书|$)',
+    unicode: true,
+    caseSensitive: false,
+  );
+  for (final value in [c.edition, c.rulesetLabel, c.title, c.section]) {
+    if (value == null) continue;
+    final name = imprint.firstMatch(value.trim())?.group(1)?.trim();
+    if (name != null) return name;
+  }
+  return null;
 }
 
 String? shortSourceTitle(RuleCitation c, AppCopy copy) {
@@ -174,6 +224,35 @@ String? shortSourceTitle(RuleCitation c, AppCopy copy) {
   if (c.sourceType != 'rulebook') return null;
   if (!official && text.contains('中文规则整理稿')) {
     return copy.localized('中文规则整理稿', 'Chinese rules summary');
+  }
+  if (official && copy.isChinese) {
+    final publisher = _publisher(c);
+    final labels = [
+      c.edition,
+      c.rulesetLabel,
+      c.title,
+      c.section,
+    ].whereType<String>().join(' ');
+    final language = c.sourceLanguage?.trim().toLowerCase();
+    final code = language?.startsWith('zh') == true
+        ? 'zh'
+        : language?.split(RegExp('[-_]')).first;
+    final lang =
+        const {
+          'en': '英文',
+          'zh': '中文',
+          'ja': '日文',
+          'de': '德文',
+          'fr': '法文',
+          'es': '西班牙文',
+          'it': '意大利文',
+          'ko': '韩文',
+        }[code] ??
+        (code == null || code.isEmpty
+            ? RegExp('英文|中文|日文|德文|法文|西班牙文|意大利文|韩文').firstMatch(labels)?.group(0)
+            : null);
+    final name = publisher == null ? '说明书' : '$publisher 说明书';
+    return '官方原件 · $name${lang == null ? '' : '（$lang）'}';
   }
   final language =
       (c.sourceLanguage ?? (text.contains('英文') ? 'en' : c.language) ?? '')
@@ -252,4 +331,21 @@ List<AssistantReferenceGroup> groupAssistantReferenceEntries(
         .add(entry);
   }
   return groups.map(AssistantReferenceGroup.new).toList(growable: false);
+}
+
+List<AssistantReferenceGroup> referencePassages(
+  List<AssistantReferenceEntry> entries, {
+  int? selected,
+}) {
+  final groups =
+      groupAssistantReferenceEntries(entries).expand((g) => g.passages).toList()
+        ..sort(
+          (a, b) => a.entries.first.index.compareTo(b.entries.first.index),
+        );
+  if (selected != null) {
+    for (final group in groups) {
+      if (group.containsIndex(selected)) return [group];
+    }
+  }
+  return groups;
 }

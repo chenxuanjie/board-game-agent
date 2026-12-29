@@ -878,7 +878,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
       _preview = null;
       _previewRequest++;
       _inspectedMessageId = message.id;
-      _inspectedSourceIndex = hasSources ? (index ?? 0) : null;
+      _inspectedSourceIndex = hasSources ? index : null;
       _sourceRequest++;
       _sourcePulseRequest = index != null && hasSources ? _sourceRequest : 0;
     });

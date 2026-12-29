@@ -101,7 +101,7 @@ class MessageBubble extends StatelessWidget {
         !message.isStreaming && (!hideProvenance || message.evidence.isNotEmpty)
         ? message.evidence
         : const <EvidenceChunk>[];
-    final referenceCount = groupAssistantReferenceEntries(
+    final referenceCount = referencePassages(
       assistantReferenceEntries(visibleCitations, visibleEvidence),
     ).length;
     final String? interruptedStatusLabel = _interruptedStatusLabel(displayText);
@@ -151,7 +151,7 @@ class MessageBubble extends StatelessWidget {
       onCitationTap:
           !isUser && onReferenceTap != null && visibleCitations.isNotEmpty
           ? (int index) {
-              if (index >= 0 && index < referenceCount) {
+              if (index >= 0 && index < visibleCitations.length) {
                 onReferenceTap!(index);
               }
             }
@@ -391,7 +391,7 @@ class _AssistantReferenceSection extends StatelessWidget {
   }
 }
 
-class _CitationList extends StatelessWidget {
+class _CitationList extends StatefulWidget {
   const _CitationList({
     required this.citations,
     required this.palette,
@@ -407,8 +407,23 @@ class _CitationList extends StatelessWidget {
   final ValueChanged<int>? onCitationTap;
 
   @override
+  State<_CitationList> createState() => _CitationListState();
+}
+
+class _CitationListState extends State<_CitationList> {
+  bool expanded = false;
+  @override
   Widget build(BuildContext context) {
-    final groups = groupAssistantReferenceEntries(citations);
+    final groups = referencePassages(widget.citations);
+    final copy = widget.copy,
+        palette = widget.palette,
+        onCitationTap = widget.onCitationTap;
+    final limit = groups.length <= 4
+        ? groups.length
+        : groups.length < 8
+        ? 3
+        : 4;
+    final visible = expanded ? groups.length : limit;
     final Set<int> disambiguate = disambiguatedCitationIndices(
       groups
           .map((group) => group.entryFor(null).citation)
@@ -426,7 +441,7 @@ class _CitationList extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        for (int i = 0; i < groups.length; i++)
+        for (int i = 0; i < visible; i++)
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
             child: _CitationItem(
@@ -436,10 +451,26 @@ class _CitationList extends StatelessWidget {
               palette: palette,
               copy: copy,
               disambiguateEdition: disambiguate.contains(i),
-              desktopLayout: desktopLayout,
+              desktopLayout: widget.desktopLayout,
               onTap: onCitationTap == null
                   ? null
-                  : () => onCitationTap!(groups[i].entryFor(null).index),
+                  : () => onCitationTap(groups[i].entryFor(null).index),
+            ),
+          ),
+        if (groups.length > limit)
+          TextButton.icon(
+            onPressed: () => setState(() => expanded = !expanded),
+            icon: Icon(
+              expanded ? Icons.expand_less : Icons.expand_more,
+              size: 18,
+            ),
+            label: Text(
+              expanded
+                  ? copy.localized('收起引用', 'Show fewer sources')
+                  : copy.localized(
+                      '查看其余 ${groups.length - limit} 条引用',
+                      'Show ${groups.length - limit} more sources',
+                    ),
             ),
           ),
       ],

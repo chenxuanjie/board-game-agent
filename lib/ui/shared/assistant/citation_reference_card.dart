@@ -542,9 +542,10 @@ class _CitationReferencesSheetBodyState
   Widget build(BuildContext context) {
     final AppPalette palette = widget.palette;
     final AppCopy copy = widget.copy;
-    final groups = groupAssistantReferenceEntries(
+    final groups = referencePassages(
       widget.references,
-    ).expand((g) => g.passages).toList();
+      selected: widget.initialIndex,
+    );
     final Set<int> disambiguate = disambiguatedCitationIndices(
       groups
           .map((group) => group.entryFor(widget.initialIndex).citation)
@@ -615,9 +616,6 @@ class _CitationReferencesSheetBodyState
                             ),
                             citation: entry.citation,
                             title:
-                                (group.title(copy) == null
-                                    ? null
-                                    : entry.citation.displaySectionTitle) ??
                                 (isWebRuleCitation(entry.citation)
                                     ? null
                                     : group.title(copy)) ??

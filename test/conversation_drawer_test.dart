@@ -1871,6 +1871,7 @@ void main() {
       await tester.tap(find.text('Turn order'));
       await tester.pumpAndSettle();
       expect(inspector, findsOneWidget);
+      expect(find.byKey(const ValueKey('desktop-rule-source-0')), findsNothing);
       final jumpedSource = find.byKey(const ValueKey('desktop-rule-source-1'));
       final jumpedSemantics = tester.widget<Semantics>(
         find.ancestor(of: jumpedSource, matching: find.byType(Semantics)).first,

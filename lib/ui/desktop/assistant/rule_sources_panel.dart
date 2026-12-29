@@ -150,9 +150,10 @@ class _DesktopRuleSourcesPanelState
               .toList();
     final citations = widget.message?.citations ?? const <RuleCitation>[];
     final evidence = widget.message?.evidence;
-    final references = groupAssistantReferenceEntries(
+    final references = referencePassages(
       assistantReferenceEntries(citations, evidence ?? const []),
-    ).expand((g) => g.passages).toList();
+      selected: widget.sourceIndex,
+    );
 
     return AssistantReferenceFrame(
       surfaceKey: const ValueKey('desktop-assistant-inspector'),
@@ -328,7 +329,6 @@ class _DesktopRuleSourcesPanelState
       sourceId: citation.resourceId ?? citation.sourceId,
     );
     final title =
-        (group.title(copy) == null ? null : citation.displaySectionTitle) ??
         (isWebRuleCitation(citation) ? null : group.title(copy)) ??
         resolveRuleCitationTitle(
           citation,

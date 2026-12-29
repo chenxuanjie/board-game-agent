@@ -30,6 +30,65 @@ RuleCitation rule(
 
 void main() {
   test(
+    'source imprint and chapter use separate rows and original language',
+    () {
+      final copy = AppCopy(AppLanguage.zhHans);
+      const c = RuleCitation(
+        sourceType: 'rulebook',
+        sourceId: 'scout',
+        sourceAuthority: 'official',
+        edition: 'Oink Games 英文说明书 ver.1.1（2220820222）',
+        sourceLanguage: 'en',
+        language: 'zh',
+        page: 2,
+        section: 'SCOUT 基础版：中文规则整理稿 > 挖角：取哪张、如何插牌',
+      );
+      final group = AssistantReferenceGroup([(index: 0, citation: c)]);
+      expect(group.title(copy), '挖角：取哪张、如何插牌');
+      expect(shortSourceTitle(c, copy), '官方原件 · Oink Games 说明书（英文）');
+      expect(
+        shortSourceTitle(
+          const RuleCitation(
+            sourceType: 'rulebook',
+            sourceId: 'duel',
+            sourceAuthority: 'official',
+            edition: 'Repos Production 英文基础版（2015，官方现行 PDF）',
+            sourceLanguage: 'en',
+          ),
+          copy,
+        ),
+        '官方原件 · Repos Production 说明书（英文）',
+      );
+    },
+  );
+  test(
+    'same highlight merges different extracts, separate positions stay separate',
+    () {
+      RuleCitation at(double y, String quote) => RuleCitation(
+        sourceType: 'rulebook',
+        sourceId: 'book',
+        resourceId: 'pdf',
+        page: 2,
+        quote: quote,
+        rects: [PdfHighlightRect(page: 2, x0: .1, y0: y, x1: .7, y1: y + .1)],
+      );
+      final entries = [
+        (index: 0, citation: at(.2, '挖角')),
+        (index: 1, citation: at(.2, '挖角后插牌')),
+        (index: 2, citation: at(.6, '挖角')),
+      ];
+      expect(referencePassages(entries).length, 2);
+      expect(
+        referencePassages(
+          entries,
+          selected: 1,
+        ).single.entryFor(1).citation.quote,
+        '挖角后插牌',
+      );
+    },
+  );
+
+  test(
     'source titles preserve official attribution and distinguish summaries',
     () {
       final copy = AppCopy(AppLanguage.zhHans);
@@ -44,9 +103,9 @@ void main() {
       );
       expect(
         label('Oink Games 英文说明书 ver.1.1', authority: 'official'),
-        '官方英文规则书',
+        '官方原件 · Oink Games 说明书（英文）',
       );
-      expect(label('官方中文规则说明书'), '官方中文规则书');
+      expect(label('官方中文规则说明书'), '官方原件 · 说明书（中文）');
       expect(label('SCOUT 基础版：中文规则整理稿'), '中文规则整理稿');
       expect(label('东方扩展英文说明书', authority: 'official'), '官方东方扩展');
       expect(label('官方常见问题'), '官方 FAQ');
@@ -161,7 +220,7 @@ void main() {
   });
 
   testWidgets(
-    'reference sheet shows separate pages and opens the requested original citation',
+    'reference sheet focuses the requested passage and opens its original citation',
     (tester) async {
       final refs = [
         (index: 1, citation: rule(1, resource: 'ninja:source:rules-en')),
@@ -190,7 +249,7 @@ void main() {
       );
       await tester.tap(find.text('Sources'));
       await tester.pumpAndSettle();
-      expect(find.byType(CitationReferenceCard), findsNWidgets(2));
+      expect(find.byType(CitationReferenceCard), findsOneWidget);
       expect(find.textContaining('第 3 页'), findsOneWidget);
       await tester.tap(find.text('打开原文').last);
       await tester.pumpAndSettle();
