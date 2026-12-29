@@ -152,7 +152,8 @@ class PublicRealtimeService : Service() {
         val children = (item["children"] as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty()
         PublicReminder.childIds.forEach { manager.cancel(it) }
         if (!PublicReminderPolicy.groupCatalog(count, children.size)) {
-            return notifyUser(PublicReminder.CATALOG_ID, origin, revision, title, if(count==1 && children.isNotEmpty()) "查看详情" else "查看系统动态")
+            val singleEditionId = if (count == 1 && children.isNotEmpty()) children.first()["id"] as? String else null
+            return notifyUser(PublicReminder.CATALOG_ID, origin, revision, title, if(count==1 && children.isNotEmpty()) "查看详情" else "查看系统动态", singleEditionId)
         }
         val group = "board.catalog"
         fun post(id: Int, child: Map<*, *>?) {
@@ -181,10 +182,12 @@ class PublicRealtimeService : Service() {
         }
     }
 
-    private fun notifyUser(id: Int, origin: String, revision: Long, title: String, text: String): Boolean =
-        AndroidNotifications.show(this, PublicReminder.channel, id, R.drawable.ic_stat_download, title, text,
-            org.json.JSONObject().put("target", if (id == PublicReminder.CATALOG_ID) "catalog" else "update")
-                .put("origin", origin).put("revision", revision).toString())
+    private fun notifyUser(id: Int, origin: String, revision: Long, title: String, text: String, editionId: String? = null): Boolean {
+        val payload = org.json.JSONObject().put("target", if (id == PublicReminder.CATALOG_ID) "catalog" else "update")
+            .put("origin", origin).put("revision", revision)
+        if (!editionId.isNullOrEmpty()) payload.put("editionId", editionId)
+        return AndroidNotifications.show(this, PublicReminder.channel, id, R.drawable.ic_stat_download, title, text, payload.toString())
+    }
 
     override fun onDestroy() {
         destroyed = true

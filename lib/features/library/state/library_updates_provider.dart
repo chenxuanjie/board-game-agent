@@ -134,6 +134,8 @@ final class LibraryUpdates extends Notifier<LibraryUpdatesState> {
     final copy = ref.read(appCopyProvider);
     _publish();
     try {
+      await source.remote.restoreCatalog();
+      if (!_current(source)) return;
       final before = source.remote.catalog;
       final changed = await source.remote.refreshCatalog(
         knownRevision: knownRevision,
@@ -178,6 +180,13 @@ final class LibraryUpdates extends Notifier<LibraryUpdatesState> {
                         : before.editions[id] == null
                         ? RemoteLibraryChangeKind.added
                         : RemoteLibraryChangeKind.modified,
+                    fields:
+                        before.editions[id] != null && next.editions[id] != null
+                        ? changedSections(
+                            before.editions[id],
+                            next.editions[id],
+                          )
+                        : const [],
                   ),
               ],
             ),
@@ -185,9 +194,15 @@ final class LibraryUpdates extends Notifier<LibraryUpdatesState> {
 
           final present = before.editions.keys.toSet();
           final groups = <int, List<RemoteLibraryChange>>{};
-          final multiple = <String>{}, encountered = <String>{};
+          final lastRevisionById = <String, int>{};
           for (final d in source.remote.lastDelta) {
-            if (!encountered.add(d.id)) multiple.add(d.id);
+            if (d.revision <= before.revision || d.revision > next.revision) {
+              continue;
+            }
+            final prev = lastRevisionById[d.id];
+            if (prev == null || d.revision > prev) {
+              lastRevisionById[d.id] = d.revision;
+            }
           }
           for (final d in source.remote.lastDelta) {
             if (d.revision <= before.revision || d.revision > next.revision) {
@@ -210,7 +225,7 @@ final class LibraryUpdates extends Notifier<LibraryUpdatesState> {
                 kind: kind,
                 fields:
                     kind == RemoteLibraryChangeKind.modified &&
-                        !multiple.contains(d.id)
+                        lastRevisionById[d.id] == d.revision
                     ? changedSections(
                         before.editions[d.id],
                         next.editions[d.id],
@@ -273,20 +288,32 @@ final class LibraryUpdates extends Notifier<LibraryUpdatesState> {
 
 List<String> changedSections(Map? old, Map? next) {
   if (old == null || next == null) return const [];
-  Map<String, List<Object?>> sections(Map data) {
-    final groups = <String, List<Object?>>{
+  const order = ['规则书', '常见问题', '扩展', '封面与图集', '资料', '基础信息'];
+  const visualKeys = {
+    'cover_asset',
+    'coverAsset',
+    'gallery_assets',
+    'galleryAssets',
+  };
+  Map<String, Object?> sections(Map data) {
+    final resourcesByKey = <String, List<Object?>>{
       '扩展': [data['expansions']],
+      '封面与图集': [
+        for (final key in visualKeys)
+          if (data.containsKey(key)) [key, data[key]],
+      ],
     };
     for (final r in (data['resources'] as List? ?? const []).whereType<Map>()) {
-      final key = r['expansion_id'] != null
+      final docType = r['document_type'] ?? r['documentType'];
+      final key = (r['expansion_id'] ?? r['expansionId']) != null
           ? '扩展'
-          : switch (r['document_type']) {
+          : switch (docType) {
               'faq' => '常见问题',
               'rulebook' || 'rules' => '规则书',
-              'image' => '图片',
+              'image' || 'cover' || 'gallery' => '封面与图集',
               _ => '资料',
             };
-      (groups[key] ??= []).add([
+      (resourcesByKey[key] ??= []).add([
         r['id'],
         r['sha256'],
         r['file_sha256'],
@@ -294,12 +321,28 @@ List<String> changedSections(Map? old, Map? next) {
         r['enabled'],
       ]);
     }
-    return groups;
+    final metadata = <String, Object?>{};
+    for (final entry in data.entries) {
+      final k = entry.key.toString();
+      if (k == 'resources' ||
+          k == 'expansions' ||
+          k == 'updated_at' ||
+          k == 'updatedAt' ||
+          visualKeys.contains(k)) {
+        continue;
+      }
+      metadata[k] = entry.value;
+    }
+    return {...resourcesByKey, '基础信息': metadata};
   }
 
   final a = sections(old), b = sections(next);
-  return [
+  final changed = <String>{
     for (final key in {...a.keys, ...b.keys})
-      if (canonicalJson(a[key] ?? []) != canonicalJson(b[key] ?? [])) key,
+      if (canonicalJson(a[key]) != canonicalJson(b[key])) key,
+  };
+  return [
+    for (final key in order)
+      if (changed.contains(key)) key,
   ];
 }

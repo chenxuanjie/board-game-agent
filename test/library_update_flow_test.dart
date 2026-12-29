@@ -65,13 +65,21 @@ void main() {
     );
   });
   test('changes only report sections with different published content', () {
-    Map version(String hash) => {
+    Map version(String hash, {String summary = 'old', String cover = 'a.jpg'}) => {
+      'summary': summary,
+      'cover_asset': cover,
       'resources': [
         {'id': 'r', 'document_type': 'rulebook', 'file_sha256': hash},
         {'id': 'q', 'document_type': 'faq', 'file_sha256': 'same'},
       ],
     };
     expect(changedSections(version('a'), version('b')), ['规则书']);
+    expect(changedSections(version('a'), version('a', summary: 'new')), [
+      '基础信息',
+    ]);
+    expect(changedSections(version('a'), version('a', cover: 'b.jpg')), [
+      '封面与图集',
+    ]);
     expect(changedSections(version('a'), version('a')), isEmpty);
   });
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -95,39 +103,116 @@ void main() {
     controller.dispose();
     await directory.delete(recursive: true);
   });
-  testWidgets('new banners have no controls and revisions expand only on tap', (
-    tester,
-  ) async {
-    final game = controller.games.single;
-    Widget banner(RemoteLibraryChangeKind kind) => MaterialApp(
-      home: Scaffold(
-        body: PublicationBanner(
-          game: game,
-          batch: UpdateBatch(3, DateTime(2026, 12, 29), [
-            RemoteLibraryChange(
-              path: 'editions/${game.id}',
-              title: game.title,
-              kind: kind,
-              fields: const ['规则书'],
-            ),
-          ]),
-          rules: () {},
-          expansions: () {},
+  testWidgets(
+    'new banners have no controls; revisions align all scenarios and dismiss via 知道了',
+    (tester) async {
+      final game = controller.games.single;
+      Widget banner(
+        RemoteLibraryChangeKind kind, {
+        List<String> fields = const ['规则书'],
+      }) => MaterialApp(
+        home: Scaffold(
+          body: PublicationBanner(
+            key: ValueKey('$kind-${fields.join(',')}'),
+            game: game,
+            batch: UpdateBatch(3, DateTime(2026, 12, 29), [
+              RemoteLibraryChange(
+                path: 'editions/${game.id}',
+                title: game.title,
+                kind: kind,
+                fields: fields,
+              ),
+            ]),
+            rules: () {},
+            expansions: () {},
+          ),
         ),
-      ),
-    );
-    await tester.pumpWidget(banner(RemoteLibraryChangeKind.added));
-    await tester.pumpAndSettle();
-    expect(find.text('NEW'), findsOneWidget);
-    expect(find.text('12 月 29 日入库'), findsOneWidget);
-    expect(find.byType(IconButton), findsNothing);
-    expect(find.byIcon(Icons.expand_more), findsNothing);
-    await tester.pumpWidget(banner(RemoteLibraryChangeKind.modified));
-    expect(find.text('12 月 29 日'), findsNothing);
-    await tester.tap(find.text('已更新 · 规则书'));
-    await tester.pumpAndSettle();
-    expect(find.text('12 月 29 日'), findsOneWidget);
-  });
+      );
+      // Scenario 3: New game — compact static row, no expand or dismiss.
+      await tester.pumpWidget(banner(RemoteLibraryChangeKind.added));
+      await tester.pumpAndSettle();
+      expect(find.text('NEW'), findsOneWidget);
+      expect(find.text('新上架桌游'), findsOneWidget);
+      expect(find.text('12 月 29 日入库'), findsOneWidget);
+      expect(find.byType(IconButton), findsNothing);
+      expect(find.byIcon(Icons.expand_more_rounded), findsNothing);
+
+      // Scenario 1: Rulebook + FAQ revision — expands to item cards & 知道了.
+      await tester.pumpWidget(
+        banner(
+          RemoteLibraryChangeKind.modified,
+          fields: const ['规则书', '常见问题'],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('资料版本 3'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('publication-banner-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.text('12 月 29 日 · 资料版本 3'), findsOneWidget);
+      expect(find.text('共 2 项更新'), findsOneWidget);
+      expect(find.text('规则书已更新'), findsOneWidget);
+      expect(find.text('常见问题（FAQ）已更新'), findsOneWidget);
+      expect(find.text('仅本次从通知进入展示'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('publication-banner-dismiss')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('规则书已更新'), findsNothing);
+
+      // Scenario 2: Expansion + Cover revision.
+      await tester.pumpWidget(
+        banner(
+          RemoteLibraryChangeKind.modified,
+          fields: const ['扩展', '封面与图集'],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('publication-banner-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.text('扩展资料已更新'), findsOneWidget);
+      expect(find.text('封面与图集已更新'), findsOneWidget);
+
+      // Fallback when fields are empty: shows 基础信息已更新 instead of bare date.
+      await tester.pumpWidget(
+        banner(RemoteLibraryChangeKind.modified, fields: const []),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('publication-banner-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.text('基础信息已更新'), findsOneWidget);
+      expect(find.text('知道了'), findsOneWidget);
+    },
+  );
+
+  test(
+    'cold-start library check restores cached catalog before diffing NEW games',
+    () async {
+      // Seed an on-disk snapshot from the initial reload, then construct a fresh
+      // un-restored RemoteAssetService simulating an app cold start.
+      final coldRemote = RemoteAssetService(
+        client: fixture.client,
+        cacheDirectory: directory,
+        serviceOrigin: () => Uri.parse('https://api.test'),
+      );
+      final coldController = createController(coldRemote);
+      addTearDown(coldController.dispose);
+      expect(coldRemote.catalog, isNull);
+
+      fixture.put('ghost-town', title: '鬼镇奇谈', bump: true);
+      await coldController
+          .read(libraryUpdatesProvider.notifier)
+          .checkForLibraryUpdatesQuick();
+
+      expect(
+        isNewGame(
+          coldController.read(updateHistoryProvider),
+          'ghost-town',
+          DateTime.now(),
+        ),
+        isTrue,
+      );
+    },
+  );
   testWidgets(
     'opening or filtering keeps unread, summary expands only its publication',
     (tester) async {
