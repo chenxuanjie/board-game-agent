@@ -1947,24 +1947,17 @@ class _RunSummaryHeader extends StatelessWidget {
     final bool showCompletedDurationOnly =
         isHealthyCompleted && completedDuration != null;
 
-    final Widget rowContent = Row(
-      mainAxisSize: MainAxisSize.min,
+    final Widget rowContent = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
         if (leadingIcon != null) ...<Widget>[
           leadingIcon,
           const SizedBox(width: 7),
         ],
         if (!showCompletedDurationOnly)
-          Flexible(
-            child: Semantics(
-              liveRegion: isActive,
-              child: Text(
-                summary.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: labelStyle,
-              ),
-            ),
+          Semantics(
+            liveRegion: isActive,
+            child: Text(summary.label, style: labelStyle),
           ),
         if (isActive || completedDuration != null)
           _LiveElapsedText(
@@ -2002,13 +1995,31 @@ class _RunSummaryHeader extends StatelessWidget {
         child: Container(
           constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           padding: const EdgeInsets.fromLTRB(0, 6, 8, 4),
-          child: rowContent,
+          child: LayoutBuilder(
+            builder: (context, box) => Row(
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: box.maxWidth),
+                  child: rowContent,
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Divider(
+                      key: const ValueKey('assistant-run-summary-divider'),
+                      color: palette.outline.withValues(alpha: 0.35),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
 
     if (onRetry == null) {
-      return Align(alignment: Alignment.centerLeft, child: headerButton);
+      return headerButton;
     }
 
     final bool touch =
@@ -2016,7 +2027,7 @@ class _RunSummaryHeader extends StatelessWidget {
         defaultTargetPlatform == TargetPlatform.iOS;
     return Row(
       children: <Widget>[
-        Flexible(child: headerButton),
+        Expanded(child: headerButton),
         const SizedBox(width: 6),
         TextButton(
           key: const ValueKey<String>('assistant-run-summary-retry'),
@@ -2158,12 +2169,7 @@ class _LiveElapsedTextState extends State<_LiveElapsedText>
       isChinese: widget.isChinese,
       active: widget.isActive,
     );
-    return Text(
-      '${widget.prefix}$formatted',
-      maxLines: 1,
-      softWrap: false,
-      style: widget.style,
-    );
+    return Text('${widget.prefix}$formatted', style: widget.style);
   }
 }
 
