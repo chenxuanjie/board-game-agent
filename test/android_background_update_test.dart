@@ -576,4 +576,37 @@ void main() {
       expect(calls, ['start', 'finish']);
     },
   );
+  testWidgets(
+    'embedded Android update panel auto-checks inside About without an AlertDialog',
+    (tester) async {
+      final service = _Updater()..candidate = latest;
+      final download = AndroidApkDownload();
+      addTearDown(download.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                const Expanded(child: SizedBox()),
+                AndroidUpdateDialog(
+                  service: service,
+                  origin: Uri.parse('https://nas.test'),
+                  chinese: true,
+                  download: download,
+                  embedded: true,
+                  checkOnOpen: true,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(service.checks, 1);
+      expect(find.text('发现新版本'), findsOneWidget);
+      expect(find.text('立即更新'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

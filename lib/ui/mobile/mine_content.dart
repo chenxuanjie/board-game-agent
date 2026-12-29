@@ -833,13 +833,13 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
         (
           Icons.chat_bubble_outline_rounded,
           copy.localized('互动消息', 'Interactions'),
-          '',
+          copy.localized('回复、@ 提及、赞与踩', 'Replies, mentions and reactions'),
           () => showInteractions(context),
         ),
       (
         Icons.notifications_rounded,
         copy.localized('系统动态', 'System activity'),
-        '',
+        copy.localized('桌游上新、版本更新、AI 动态', 'Library, app and AI updates'),
         widget.onActivities,
       ),
       (

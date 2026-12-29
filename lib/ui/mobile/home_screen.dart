@@ -21,7 +21,6 @@ import '../../features/library/state/document_resolver_provider.dart';
 import '../../features/library/state/library_updates_provider.dart';
 import '../../features/settings/state/app_settings_provider.dart';
 import '../shared/app_failure_notice.dart';
-import '../shared/app_modals.dart';
 import '../shared/app_page_transition.dart';
 import '../shared/assistant/conversation_drawer.dart';
 import '../shared/game_cover_motion.dart';
@@ -266,42 +265,49 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _openActivities() async {
     final copy = ref.read(appSettingsProvider.notifier).copy;
     AppActivity? selected;
-    final sheet = showAppBottomSheet<void>(
-      context: context,
-      sheetAnimationStyle: AppMotion.panelStyle(context),
-      showDragHandle: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetContext) => FractionallySizedBox(
-        heightFactor: .78,
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              children: [
-                Text(
-                  copy.localized('系统动态', 'System activity'),
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                Expanded(
+    final palette = AppPalette.of(context);
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (pageContext) => Scaffold(
+          key: const ValueKey('mobile-system-activity-page'),
+          backgroundColor: palette.pageBackground,
+          appBar: AppBar(
+            centerTitle: true,
+            backgroundColor: palette.pageBackground,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            title: Text(
+              copy.localized('系统动态', 'System activity'),
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: palette.textPrimary,
+              ),
+            ),
+          ),
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: SystemPanel(
                     onGame: (g, b) {
-                      Navigator.pop(sheetContext);
+                      Navigator.pop(pageContext);
                       _openGame(g, publication: b);
                     },
                     onActivity: (a) {
                       selected = a;
-                      Navigator.pop(sheetContext);
+                      Navigator.pop(pageContext);
                     },
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         ),
       ),
     );
-    await sheet;
     if (!mounted || selected == null) return;
 
     final activity = ref

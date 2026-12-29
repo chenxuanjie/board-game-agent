@@ -317,6 +317,7 @@ class Conversations extends AssistantDomain {
       );
       _conversations.remove(id);
       if (replacement != null) _conversations[replacement.id] = replacement;
+      activityLog.pruneStale(activeConversationIds: _conversations.keys.toSet());
       runs.remove(id);
       if (_selectedConversationId == id) {
         _selectedConversationId = nextId;

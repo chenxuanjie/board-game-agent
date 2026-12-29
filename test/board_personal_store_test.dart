@@ -522,4 +522,57 @@ void main() {
       expect(await store.database.getCrudBatch(), isNotNull);
     },
   );
+
+  test(
+    'advanceActivityReadWatermark advances monotonically and skips no-op writes',
+    () async {
+      final firstAt = DateTime.utc(2026, 12, 29, 10, 0);
+      final earlierAt = DateTime.utc(2026, 12, 29, 9, 0);
+      final laterAt = DateTime.utc(2026, 12, 29, 12, 30);
+
+      await store.advanceActivityReadWatermark(
+        catalogRevision: 32,
+        readAt: firstAt,
+      );
+      var prefs = await store.preferences();
+      expect(prefs['activity_read_catalog_revision'], 32);
+      expect(
+        DateTime.parse(prefs['activity_read_at'] as String).toUtc(),
+        firstAt,
+      );
+      final firstBatch = await store.database.getCrudBatch();
+      expect(firstBatch, isNotNull);
+      await firstBatch!.complete();
+
+      // Lower or equal values do not regress or enqueue redundant writes.
+      await store.advanceActivityReadWatermark(
+        catalogRevision: 28,
+        readAt: earlierAt,
+      );
+      await store.advanceActivityReadWatermark(
+        catalogRevision: 32,
+        readAt: firstAt,
+      );
+      expect(await store.database.getCrudBatch(), isNull);
+      prefs = await store.preferences();
+      expect(prefs['activity_read_catalog_revision'], 32);
+      expect(
+        DateTime.parse(prefs['activity_read_at'] as String).toUtc(),
+        firstAt,
+      );
+
+      // Higher values advance cleanly.
+      await store.advanceActivityReadWatermark(
+        catalogRevision: 35,
+        readAt: laterAt,
+      );
+      expect(await store.database.getCrudBatch(), isNotNull);
+      prefs = await store.preferences();
+      expect(prefs['activity_read_catalog_revision'], 35);
+      expect(
+        DateTime.parse(prefs['activity_read_at'] as String).toUtc(),
+        laterAt,
+      );
+    },
+  );
 }

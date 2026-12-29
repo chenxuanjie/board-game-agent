@@ -83,6 +83,8 @@ class AndroidUpdateDialog extends StatefulWidget {
     required this.download,
     this.initial,
     this.initialStatus,
+    this.embedded = false,
+    this.checkOnOpen = true,
   });
   final AppUpdateService service;
   final Uri origin;
@@ -90,6 +92,8 @@ class AndroidUpdateDialog extends StatefulWidget {
   final AndroidApkDownload download;
   final AppUpdateInfo? initial;
   final PackageState? initialStatus;
+  final bool embedded;
+  final bool checkOnOpen;
   @override
   State<AndroidUpdateDialog> createState() => _AndroidUpdateDialogState();
 }
@@ -109,7 +113,9 @@ class _AndroidUpdateDialogState extends State<AndroidUpdateDialog> {
     task.addListener(changed);
     info = manual ? task.info : widget.initial;
     if (info == null) {
-      unawaited(check());
+      if (widget.checkOnOpen || !widget.embedded) {
+        unawaited(check());
+      }
     } else if (!manual) {
       final cached = widget.initialStatus;
       if (cached != null && cached.build == info!.latestBuild) {
@@ -198,7 +204,9 @@ class _AndroidUpdateDialogState extends State<AndroidUpdateDialog> {
         return;
       }
       await widget.service.install(fresh);
-      if (mounted && !fresh.required) Navigator.of(context).pop();
+      if (mounted && !fresh.required && !widget.embedded) {
+        Navigator.of(context).pop();
+      }
     } catch (e) {
       failure = e is AppUpdateFailure
           ? e.message.toString()
@@ -248,6 +256,136 @@ class _AndroidUpdateDialogState extends State<AndroidUpdateDialog> {
         : available
         ? t('发现新版本', 'New version available')
         : t('应用更新', 'App update');
+    if (widget.embedded) {
+      final idle =
+          info == null && !checking && !busy && !downloading && failure == null;
+      return PopScope(
+        canPop: !busy && !required,
+        child: SafeArea(
+          top: false,
+          child: idle
+              ? ListTile(
+                  leading: const Icon(Icons.system_update_rounded),
+                  title: Text(t('检查更新', 'Check for updates')),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: check,
+                )
+              : Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainerLow,
+                    border: Border(
+                      top: BorderSide(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
+                    ),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.system_update_rounded,
+                            size: 20,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              title,
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                          ),
+                          if (!checking && !downloading && !busy)
+                            TextButton(
+                              onPressed: check,
+                              child: Text(t('重新检查', 'Check again')),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (checking || busy)
+                        const LinearProgressIndicator()
+                      else if (available) ...[
+                        Text(
+                          [
+                            'v${update!.latestVersion ?? ''}',
+                            if (size != null && size > 0)
+                              '${(size / 1048576).toStringAsFixed(1)} MB',
+                          ].join(' · '),
+                        ),
+                        if (downloading) ...[
+                          const SizedBox(height: 12),
+                          LinearProgressIndicator(
+                            value: verifying ? null : fraction,
+                          ),
+                          if (!verifying && fraction != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text('${(fraction * 100).floor()}%'),
+                            ),
+                        ] else if (update.releaseNotes.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          for (final note in update.releaseNotes)
+                            Text('· $note'),
+                        ],
+                      ] else if (failure == null)
+                        Text(update?.message ?? t('当前已是最新版本', 'Up to date')),
+                      if (failure != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            failure!,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        ),
+                      if (!busy &&
+                          ((downloading && !checking && !verifying) ||
+                              (!checking && !downloading && available))) ...[
+                        const SizedBox(height: 10),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            if (downloading && !checking && !verifying)
+                              TextButton(
+                                onPressed: task.cancelling
+                                    ? null
+                                    : () async {
+                                        if (manual) {
+                                          task.cancel();
+                                        } else {
+                                          await WifiUpdates.cancel(
+                                            widget.origin,
+                                            status.build,
+                                          );
+                                          if (mounted) await poll();
+                                        }
+                                      },
+                                child: Text(t('取消下载', 'Cancel download')),
+                              ),
+                            if (!checking && !downloading && available)
+                              FilledButton(
+                                onPressed: proceed,
+                                child: Text(
+                                  ready
+                                      ? t('立即安装', 'Install now')
+                                      : t('立即更新', 'Update now'),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+        ),
+      );
+    }
     return PopScope(
       canPop: !busy && !required,
       child: AlertDialog(

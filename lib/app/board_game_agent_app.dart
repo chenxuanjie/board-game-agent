@@ -19,6 +19,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../core/localization/app_language.dart';
@@ -28,6 +29,7 @@ import '../core/theme/app_theme.dart';
 import '../core/theme/color_scheme_option.dart';
 import '../features/activities/state/activities_provider.dart';
 import '../features/assistant/services/conversation_store.dart';
+import '../features/assistant/state/conversations_provider.dart';
 import '../features/community/state/public_sync_provider.dart';
 import '../features/games/state/browsing_history_provider.dart';
 import '../features/games/state/rankings_provider.dart';
@@ -671,6 +673,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
         _providerContainer.read(rankingsProvider).refreshFavoriteRankings(),
       );
       _initializationComplete = true;
+      unawaited(_pruneStaleActivities());
       _drainTaps();
       if (mounted) {
         _providerContainer.read(appBootstrapProvider).scheduleDailyRefresh();
@@ -779,11 +782,30 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     }
   }
 
-  Future<void> _openAbout({bool checkOnOpen = false}) async {
-    if (checkOnOpen && AndroidPublicReminders.supported) {
-      await _showAndroidUpdate();
-      return;
+  Future<void> _pruneStaleActivities() async {
+    if (!mounted) return;
+    int? installedBuild;
+    try {
+      final info = await PackageInfo.fromPlatform();
+      installedBuild = int.tryParse(info.buildNumber);
+    } catch (_) {
+      // Tests and unsupported platforms may omit native package metadata.
     }
+    if (!mounted) return;
+    final activeIds = _providerContainer
+        .read(conversationListProvider)
+        .records
+        .keys
+        .toSet();
+    _providerContainer
+        .read(activitiesProvider.notifier)
+        .pruneStale(
+          installedBuild: installedBuild,
+          activeConversationIds: activeIds,
+        );
+  }
+
+  Future<void> _openAbout({bool checkOnOpen = false}) async {
     final navigator = _navigatorKey.currentState;
     if (navigator == null || _aboutVisible) return;
     _aboutVisible = true;
@@ -797,7 +819,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
         MaterialPageRoute<void>(
           builder: (_) {
             final about = AppAboutPage(
-              checkOnOpen: !kIsWeb && checkOnOpen,
+              checkOnOpen: !kIsWeb && !android && checkOnOpen,
               config: AppAboutConfig(
                 appName: _providerContainer
                     .read(appSettingsProvider.notifier)
@@ -821,14 +843,13 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
               child: Column(
                 children: [
                   Expanded(child: about),
-                  SafeArea(
-                    top: false,
-                    child: ListTile(
-                      leading: const Icon(Icons.system_update_rounded),
-                      title: Text(chinese ? '检查更新' : 'Check for updates'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => _showAndroidUpdate(),
-                    ),
+                  AndroidUpdateDialog(
+                    service: _createUpdateService(),
+                    origin: _publicOrigin(),
+                    chinese: chinese,
+                    download: _apkDownload,
+                    embedded: true,
+                    checkOnOpen: checkOnOpen,
                   ),
                 ],
               ),

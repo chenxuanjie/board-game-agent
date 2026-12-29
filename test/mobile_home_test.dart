@@ -808,6 +808,7 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('系统动态'), findsOneWidget);
+      expect(find.text('桌游上新、版本更新、AI 动态'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('语言、偏好设置'),
         100,

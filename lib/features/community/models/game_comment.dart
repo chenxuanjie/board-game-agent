@@ -399,6 +399,15 @@ final class CommentProjection {
   final Map<String, Map<String, dynamic>> _rows = {};
   final Set<String> deleted = {};
 
+  CommentVote voteFor(String commentId) {
+    final row = _rows[commentId];
+    if (row == null) return CommentVote.none;
+    return CommentVote.fromValue(
+      row['my_vote'],
+      legacyLiked: row['liked_by_me'] == true,
+    );
+  }
+
   GameComment _build(
     CommentOperation op,
     Set<String> pending, {

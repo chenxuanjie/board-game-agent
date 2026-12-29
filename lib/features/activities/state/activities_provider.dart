@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:math' as math;
 import '../../settings/state/app_settings_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,10 +28,14 @@ final class Activities extends Notifier<ActivitiesState>
   int _activitySaveRevision = 0;
   int _sequence = 0;
   bool _activitiesDirty = false;
+  int _cloudCatalogRevision = 0;
+  DateTime? _cloudReadAt;
   @override
   ActivitiesState build() {
     _scope = ref.watch(activeAccountScopeProvider);
     _activitiesDirty = false;
+    _cloudCatalogRevision = 0;
+    _cloudReadAt = null;
     _activitySaveRevision++;
     ref.onDispose(
       ref.read(workspaceLifecycleProvider.notifier).registerParticipant(this),
@@ -59,12 +65,150 @@ final class Activities extends Notifier<ActivitiesState>
     if (_activitiesDirty) throw StateError('消息记录尚未保存，请重试');
   }
 
+  static int? _catalogRevisionOf(AppActivity activity) {
+    if (activity.kind != AppActivityKind.libraryUpdate) return null;
+    final key = activity.targetKey;
+    if (key == null || key.isEmpty) return null;
+    final sep = key.lastIndexOf(':');
+    if (sep < 0 || sep == key.length - 1) return null;
+    return int.tryParse(key.substring(sep + 1));
+  }
+
+  static bool _coveredByWatermark(
+    AppActivity activity,
+    int catalogRevision,
+    DateTime? readAt,
+  ) {
+    if (activity.isRead) return true;
+    switch (activity.kind) {
+      case AppActivityKind.libraryUpdate:
+        final rev = _catalogRevisionOf(activity);
+        if (rev != null && rev <= catalogRevision) return true;
+        if (readAt != null && !activity.createdAt.toUtc().isAfter(readAt)) {
+          return true;
+        }
+        return false;
+      case AppActivityKind.aiCompleted:
+      case AppActivityKind.aiFailed:
+        return readAt != null && !activity.createdAt.toUtc().isAfter(readAt);
+      case AppActivityKind.appUpdate:
+      case AppActivityKind.libraryLoadFailed:
+      case AppActivityKind.serviceRefresh:
+      case AppActivityKind.info:
+        return false;
+    }
+  }
+
+  static List<AppActivity> _applyWatermark(
+    List<AppActivity> items,
+    int catalogRevision,
+    DateTime? readAt,
+  ) {
+    var changed = false;
+    final projected = <AppActivity>[
+      for (final item in items)
+        if (!item.isRead && _coveredByWatermark(item, catalogRevision, readAt))
+          () {
+            changed = true;
+            return item.copyWith(isRead: true);
+          }()
+        else
+          item,
+    ];
+    return changed ? projected : items;
+  }
+
+  Future<({int catalogRevision, DateTime? readAt})> _loadCloudWatermark(
+    ActiveAccountScope scope,
+  ) async {
+    final store = scope.personalStore;
+    if (store == null) return (catalogRevision: 0, readAt: null);
+    try {
+      final prefs = await store.preferences();
+      final rev =
+          (prefs['activity_read_catalog_revision'] as num?)?.toInt() ?? 0;
+      final rawAt = prefs['activity_read_at'] as String?;
+      final parsedAt = rawAt == null ? null : DateTime.tryParse(rawAt)?.toUtc();
+      return (catalogRevision: rev < 0 ? 0 : rev, readAt: parsedAt);
+    } catch (_) {
+      return (catalogRevision: 0, readAt: null);
+    }
+  }
+
+  void _mergeWatermark(int catalogRevision, DateTime? readAt) {
+    if (catalogRevision > _cloudCatalogRevision) {
+      _cloudCatalogRevision = catalogRevision;
+    }
+    if (readAt != null &&
+        (_cloudReadAt == null || readAt.isAfter(_cloudReadAt!))) {
+      _cloudReadAt = readAt;
+    }
+  }
+
+  int? _contiguousCatalogReadFrontier(List<AppActivity> items) {
+    int? minUnreadRev;
+    final readRevs = <int>[];
+    for (final item in items) {
+      final rev = _catalogRevisionOf(item);
+      if (rev == null) continue;
+      if (item.isRead) {
+        readRevs.add(rev);
+      } else {
+        minUnreadRev = minUnreadRev == null ? rev : math.min(minUnreadRev, rev);
+      }
+    }
+    int? frontier;
+    for (final rev in readRevs) {
+      if (minUnreadRev == null || rev < minUnreadRev) {
+        frontier = frontier == null ? rev : math.max(frontier, rev);
+      }
+    }
+    return frontier;
+  }
+
+  void _pushWatermark({int? catalogRevision, DateTime? readAt}) {
+    final nextRev =
+        catalogRevision != null && catalogRevision > _cloudCatalogRevision
+        ? catalogRevision
+        : null;
+    final nextAt =
+        readAt != null &&
+            (_cloudReadAt == null || readAt.toUtc().isAfter(_cloudReadAt!))
+        ? readAt.toUtc()
+        : null;
+    if (nextRev == null && nextAt == null) return;
+    _mergeWatermark(nextRev ?? _cloudCatalogRevision, nextAt);
+    final store = _scope.personalStore;
+    if (store == null) return;
+    unawaited(
+      store
+          .advanceActivityReadWatermark(
+            catalogRevision: nextRev,
+            readAt: nextAt,
+          )
+          .catchError((Object _) {}),
+    );
+  }
+
   Future<void> restore() async {
     final scope = _scope;
     final stored = await scope.preferences.loadActivities();
+    final watermark = await _loadCloudWatermark(scope);
     if (!ref.mounted || scope != _scope || _activitiesDirty) return;
-    _activities = latestActivitiesByKind(stored, maxEntries: _maxActivities);
-    if (_activities.length != stored.length) _queueActivitySave();
+    _mergeWatermark(watermark.catalogRevision, watermark.readAt);
+    final normalized = latestActivitiesByKind(
+      stored,
+      maxEntries: _maxActivities,
+    );
+    final projected = _applyWatermark(
+      normalized,
+      _cloudCatalogRevision,
+      _cloudReadAt,
+    );
+    _activities = projected;
+    if (projected.length != stored.length || !identical(projected, normalized)) {
+      _queueActivitySave();
+    }
   }
 
   @override
@@ -73,9 +217,26 @@ final class Activities extends Notifier<ActivitiesState>
     ScopeReloadHint hint,
   ) async {
     final stored = await scope.preferences.loadActivities();
-    final items = latestActivitiesByKind(stored, maxEntries: _maxActivities);
+    final watermark = await _loadCloudWatermark(scope);
+    final normalized = latestActivitiesByKind(
+      stored,
+      maxEntries: _maxActivities,
+    );
     return () {
-      if (!_activitiesDirty) _activities = items;
+      _mergeWatermark(watermark.catalogRevision, watermark.readAt);
+      final base = _activitiesDirty ? _activities : normalized;
+      final projected = _applyWatermark(
+        base,
+        _cloudCatalogRevision,
+        _cloudReadAt,
+      );
+      if (!_activitiesDirty) {
+        _activities = projected;
+        if (!identical(projected, normalized)) _queueActivitySave();
+      } else if (!identical(projected, base)) {
+        _activities = projected;
+        _queueActivitySave();
+      }
     };
   }
 
@@ -147,7 +308,7 @@ final class Activities extends Notifier<ActivitiesState>
           (AppActivity? activity) => activity != null,
           orElse: () => null,
         );
-    final AppActivity activity = AppActivity(
+    final AppActivity draft = AppActivity(
       id:
           existing?.id ??
           'activity-${DateTime.now().microsecondsSinceEpoch}-${_sequence++}',
@@ -159,6 +320,10 @@ final class Activities extends Notifier<ActivitiesState>
       messageId: messageId,
       targetKey: targetKey,
     );
+    final AppActivity activity =
+        _coveredByWatermark(draft, _cloudCatalogRevision, _cloudReadAt)
+        ? draft.copyWith(isRead: true)
+        : draft;
     _activities = latestActivitiesByKind(<AppActivity>[
       activity,
       ..._activities,
@@ -204,6 +369,17 @@ final class Activities extends Notifier<ActivitiesState>
         .map((AppActivity activity) => activity.copyWith(isRead: true))
         .toList(growable: false);
     _queueActivitySave();
+    final frontier = _contiguousCatalogReadFrontier(_activities);
+    var latestAt = DateTime.now().toUtc();
+    for (final item in _activities) {
+      if ((item.kind == AppActivityKind.libraryUpdate ||
+              item.kind == AppActivityKind.aiCompleted ||
+              item.kind == AppActivityKind.aiFailed) &&
+          item.createdAt.toUtc().isAfter(latestAt)) {
+        latestAt = item.createdAt.toUtc();
+      }
+    }
+    _pushWatermark(catalogRevision: frontier, readAt: latestAt);
   }
 
   /// Marks one notification as read without changing the rest of the center.
@@ -225,6 +401,59 @@ final class Activities extends Notifier<ActivitiesState>
               : activity,
         )
         .toList(growable: false);
+    _queueActivitySave();
+    if (target.kind == AppActivityKind.libraryUpdate) {
+      _pushWatermark(
+        catalogRevision: _contiguousCatalogReadFrontier(_activities),
+      );
+    } else if (target.kind == AppActivityKind.aiCompleted ||
+        target.kind == AppActivityKind.aiFailed) {
+      final hasOlderUnreadAi = _activities.any(
+        (item) =>
+            !item.isRead &&
+            (item.kind == AppActivityKind.aiCompleted ||
+                item.kind == AppActivityKind.aiFailed) &&
+            item.createdAt.toUtc().isBefore(target.createdAt.toUtc()),
+      );
+      if (!hasOlderUnreadAi) {
+        _pushWatermark(readAt: target.createdAt.toUtc());
+      }
+    }
+  }
+
+  /// Clears outdated local `appUpdate` notifications once this device runs
+  /// `currentBuild` or newer, and removes AI activities pointing to deleted sessions.
+  void pruneStale({int? installedBuild, Set<String>? activeConversationIds}) {
+    if (!_allowed) return;
+    final filtered = <AppActivity>[];
+    var changed = false;
+    for (final item in _activities) {
+      var drop = false;
+      if (installedBuild != null && item.kind == AppActivityKind.appUpdate) {
+        final parts = item.targetKey?.split('|');
+        final targetBuild = parts != null && parts.length >= 2
+            ? int.tryParse(parts[1])
+            : null;
+        if (targetBuild != null && installedBuild >= targetBuild) {
+          drop = true;
+        }
+      }
+      if (!drop &&
+          activeConversationIds != null &&
+          (item.kind == AppActivityKind.aiCompleted ||
+              item.kind == AppActivityKind.aiFailed) &&
+          item.conversationId != null &&
+          !activeConversationIds.contains(item.conversationId)) {
+        drop = true;
+      }
+      if (drop) {
+        changed = true;
+      } else {
+        filtered.add(item);
+      }
+    }
+    if (!changed) return;
+    _activities = filtered;
     _queueActivitySave();
   }
 
