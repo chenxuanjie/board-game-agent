@@ -24,6 +24,15 @@ class AndroidApkDownload extends ChangeNotifier {
   bool _disposed = false;
   bool get running => _cancel != null;
   bool get cancelling => _cancel?.isCompleted == true;
+
+  void remember(Uri source, AppUpdateInfo result) {
+    if (_disposed || running || result.status == AppUpdateStatus.failed) return;
+    origin = source;
+    info = result;
+    failure = null;
+    notifyListeners();
+  }
+
   void cancel() {
     if (running && !cancelling) {
       _cancel!.complete();
@@ -69,6 +78,93 @@ class AndroidApkDownload extends ChangeNotifier {
   }
 }
 
+/// Keep About compact. Only query local Android state while the page is open.
+class AndroidUpdateTile extends StatefulWidget {
+  const AndroidUpdateTile({
+    super.key,
+    required this.origin,
+    required this.chinese,
+    required this.download,
+    required this.onTap,
+  });
+  final Uri origin;
+  final bool chinese;
+  final AndroidApkDownload download;
+  final void Function(AppUpdateInfo?) onTap;
+
+  @override
+  State<AndroidUpdateTile> createState() => _AndroidUpdateTileState();
+}
+
+class _AndroidUpdateTileState extends State<AndroidUpdateTile> {
+  PackageState package = const PackageState();
+  Timer? timer;
+  int generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.download.addListener(refresh);
+    refresh();
+  }
+
+  Future<void> refresh() async {
+    timer?.cancel();
+    final ticket = ++generation;
+    if (widget.download.running) return;
+    final state = await WifiUpdates.status(widget.origin);
+    if (!mounted || ticket != generation) return;
+    setState(() => package = state);
+    if (!state.ready &&
+        (state.percent >= 0 ||
+            (widget.download.origin == widget.origin &&
+                widget.download.info?.isAvailable == true))) {
+      timer = Timer(const Duration(seconds: 3), refresh);
+    }
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    widget.download.removeListener(refresh);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.download,
+    builder: (context, _) {
+      final task = widget.download;
+      final same = task.origin == widget.origin;
+      final known = same ? task.info : null;
+      final matches =
+          known == null ||
+          (known.isAvailable && known.latestBuild == package.build);
+      String t(String zh, String en) => widget.chinese ? zh : en;
+      final label =
+          (same && task.running) ||
+              (matches && package.percent >= 0 && !package.ready)
+          ? t('正在下载更新', 'Downloading update')
+          : matches && package.ready
+          ? t('新版本已准备就绪', 'Update ready')
+          : known?.isAvailable == true
+          ? t('发现新版本', 'New version available')
+          : t('检查更新', 'Check for updates');
+      return SafeArea(
+        top: false,
+        child: ListTile(
+          leading: const Icon(Icons.system_update_rounded),
+          title: Text(label),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => widget.onTap(
+            matches && (package.ready || package.percent >= 0) ? known : null,
+          ),
+        ),
+      );
+    },
+  );
+}
+
 // Automatic downloading is a separate preference from prompting at startup.
 bool shouldPromptOnAndroidStartup(AppUpdateInfo info, PackageState status) =>
     info.isAvailable &&
@@ -83,8 +179,6 @@ class AndroidUpdateDialog extends StatefulWidget {
     required this.download,
     this.initial,
     this.initialStatus,
-    this.embedded = false,
-    this.checkOnOpen = true,
   });
   final AppUpdateService service;
   final Uri origin;
@@ -92,8 +186,6 @@ class AndroidUpdateDialog extends StatefulWidget {
   final AndroidApkDownload download;
   final AppUpdateInfo? initial;
   final PackageState? initialStatus;
-  final bool embedded;
-  final bool checkOnOpen;
   @override
   State<AndroidUpdateDialog> createState() => _AndroidUpdateDialogState();
 }
@@ -113,9 +205,7 @@ class _AndroidUpdateDialogState extends State<AndroidUpdateDialog> {
     task.addListener(changed);
     info = manual ? task.info : widget.initial;
     if (info == null) {
-      if (widget.checkOnOpen || !widget.embedded) {
-        unawaited(check());
-      }
+      unawaited(check());
     } else if (!manual) {
       final cached = widget.initialStatus;
       if (cached != null && cached.build == info!.latestBuild) {
@@ -126,7 +216,7 @@ class _AndroidUpdateDialogState extends State<AndroidUpdateDialog> {
   }
 
   void changed() {
-    if (task.origin != widget.origin) return;
+    if (task.origin != widget.origin || checking || busy) return;
     setState(() {
       info = task.info;
       failure = task.failure == ''
@@ -146,6 +236,7 @@ class _AndroidUpdateDialogState extends State<AndroidUpdateDialog> {
       final next = await widget.service.check();
       if (!mounted) return;
       info = next;
+      task.remember(widget.origin, next);
       await poll();
     } catch (_) {
       failure = t('检查失败，请重试', 'Check failed');
@@ -199,14 +290,13 @@ class _AndroidUpdateDialogState extends State<AndroidUpdateDialog> {
       final fresh = await widget.service.check();
       if (!mounted) return;
       info = fresh;
+      task.remember(widget.origin, fresh);
       if (!fresh.isAvailable || fresh.latestBuild != update.latestBuild) {
         status = const PackageState();
         return;
       }
       await widget.service.install(fresh);
-      if (mounted && !fresh.required && !widget.embedded) {
-        Navigator.of(context).pop();
-      }
+      if (mounted && !fresh.required) Navigator.of(context).pop();
     } catch (e) {
       failure = e is AppUpdateFailure
           ? e.message.toString()
@@ -256,136 +346,6 @@ class _AndroidUpdateDialogState extends State<AndroidUpdateDialog> {
         : available
         ? t('发现新版本', 'New version available')
         : t('应用更新', 'App update');
-    if (widget.embedded) {
-      final idle =
-          info == null && !checking && !busy && !downloading && failure == null;
-      return PopScope(
-        canPop: !busy && !required,
-        child: SafeArea(
-          top: false,
-          child: idle
-              ? ListTile(
-                  leading: const Icon(Icons.system_update_rounded),
-                  title: Text(t('检查更新', 'Check for updates')),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: check,
-                )
-              : Container(
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerLow,
-                    border: Border(
-                      top: BorderSide(
-                        color: Theme.of(context).colorScheme.outlineVariant,
-                      ),
-                    ),
-                  ),
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.system_update_rounded,
-                            size: 20,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              title,
-                              style: Theme.of(context).textTheme.titleSmall,
-                            ),
-                          ),
-                          if (!checking && !downloading && !busy)
-                            TextButton(
-                              onPressed: check,
-                              child: Text(t('重新检查', 'Check again')),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      if (checking || busy)
-                        const LinearProgressIndicator()
-                      else if (available) ...[
-                        Text(
-                          [
-                            'v${update!.latestVersion ?? ''}',
-                            if (size != null && size > 0)
-                              '${(size / 1048576).toStringAsFixed(1)} MB',
-                          ].join(' · '),
-                        ),
-                        if (downloading) ...[
-                          const SizedBox(height: 12),
-                          LinearProgressIndicator(
-                            value: verifying ? null : fraction,
-                          ),
-                          if (!verifying && fraction != null)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: Text('${(fraction * 100).floor()}%'),
-                            ),
-                        ] else if (update.releaseNotes.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          for (final note in update.releaseNotes)
-                            Text('· $note'),
-                        ],
-                      ] else if (failure == null)
-                        Text(update?.message ?? t('当前已是最新版本', 'Up to date')),
-                      if (failure != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            failure!,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                          ),
-                        ),
-                      if (!busy &&
-                          ((downloading && !checking && !verifying) ||
-                              (!checking && !downloading && available))) ...[
-                        const SizedBox(height: 10),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            if (downloading && !checking && !verifying)
-                              TextButton(
-                                onPressed: task.cancelling
-                                    ? null
-                                    : () async {
-                                        if (manual) {
-                                          task.cancel();
-                                        } else {
-                                          await WifiUpdates.cancel(
-                                            widget.origin,
-                                            status.build,
-                                          );
-                                          if (mounted) await poll();
-                                        }
-                                      },
-                                child: Text(t('取消下载', 'Cancel download')),
-                              ),
-                            if (!checking && !downloading && available)
-                              FilledButton(
-                                onPressed: proceed,
-                                child: Text(
-                                  ready
-                                      ? t('立即安装', 'Install now')
-                                      : t('立即更新', 'Update now'),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-        ),
-      );
-    }
     return PopScope(
       canPop: !busy && !required,
       child: AlertDialog(

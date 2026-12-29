@@ -131,6 +131,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
       return;
     }
     final origin = _publicOrigin();
+    if (AndroidPublicReminders.supported) _apkDownload.remember(origin, info);
     _providerContainer
         .read(activitiesProvider.notifier)
         .recordAppUpdate(
@@ -728,7 +729,11 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
             !_providerContainer.read(checkForUpdatesProvider)) {
           return;
         }
-        if (!status.ready || status.build != info.latestBuild) _available(info);
+        if (!status.ready || status.build != info.latestBuild) {
+          _available(info);
+        } else {
+          _apkDownload.remember(origin, info);
+        }
         if (shouldPromptOnAndroidStartup(info, status)) {
           await _showAndroidUpdate(initial: info, initialStatus: status);
         }
@@ -806,6 +811,10 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   }
 
   Future<void> _openAbout({bool checkOnOpen = false}) async {
+    if (checkOnOpen && AndroidPublicReminders.supported) {
+      await _showAndroidUpdate();
+      return;
+    }
     final navigator = _navigatorKey.currentState;
     if (navigator == null || _aboutVisible) return;
     _aboutVisible = true;
@@ -843,13 +852,12 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
               child: Column(
                 children: [
                   Expanded(child: about),
-                  AndroidUpdateDialog(
-                    service: _createUpdateService(),
+                  AndroidUpdateTile(
+                    key: ValueKey(_publicOrigin()),
                     origin: _publicOrigin(),
                     chinese: chinese,
                     download: _apkDownload,
-                    embedded: true,
-                    checkOnOpen: checkOnOpen,
+                    onTap: (info) => _showAndroidUpdate(initial: info),
                   ),
                 ],
               ),

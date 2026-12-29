@@ -109,6 +109,67 @@ void main() {
     latestVersion: '3.0',
   );
   const readyPackage = PackageState(build: 3, ready: true, version: '3.0');
+  testWidgets('About restores native progress and opens the original dialog', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var ready = false;
+    messenger.setMockMethodCallHandler(
+      WifiUpdates.channel,
+      (call) async => {'build': 3, 'ready': ready, 'percent': ready ? -1 : 45},
+    );
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(WifiUpdates.channel, null),
+    );
+    final origin = Uri.parse('https://nas.test');
+    final service = _Updater()..candidate = latest;
+    final task = AndroidApkDownload();
+    addTearDown(task.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => AndroidUpdateTile(
+              origin: origin,
+              chinese: true,
+              download: task,
+              onTap: (initial) => showDialog<void>(
+                context: context,
+                builder: (_) => AndroidUpdateDialog(
+                  service: service,
+                  download: task,
+                  origin: origin,
+                  chinese: true,
+                  initial: initial,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('正在下载更新'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+    task.remember(origin, latest);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ListTile));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('45%'), findsOneWidget);
+    await tester.tap(find.text('后台下载'));
+    await tester.pumpAndSettle();
+    ready = true;
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('新版本已准备就绪'), findsOneWidget);
+    await tester.tap(find.byType(ListTile));
+    await tester.pumpAndSettle();
+    expect(find.text('立即安装'), findsOneWidget);
+    expect(service.checks, 0);
+    expect(service.installs, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
   test(
     'optional startup waits for a verified package matching the offered build',
     () {
@@ -574,39 +635,6 @@ void main() {
         throwsA(isA<BackgroundTransferFailure>()),
       );
       expect(calls, ['start', 'finish']);
-    },
-  );
-  testWidgets(
-    'embedded Android update panel auto-checks inside About without an AlertDialog',
-    (tester) async {
-      final service = _Updater()..candidate = latest;
-      final download = AndroidApkDownload();
-      addTearDown(download.dispose);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Column(
-              children: [
-                const Expanded(child: SizedBox()),
-                AndroidUpdateDialog(
-                  service: service,
-                  origin: Uri.parse('https://nas.test'),
-                  chinese: true,
-                  download: download,
-                  embedded: true,
-                  checkOnOpen: true,
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
-      expect(service.checks, 1);
-      expect(find.text('发现新版本'), findsOneWidget);
-      expect(find.text('立即更新'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 }
