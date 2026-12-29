@@ -1,3 +1,5 @@
+import 'package:app_ai_assistant/ai_service.dart'
+    show AiServiceError, accountAiProvider;
 import 'connect_tv_screen.dart';
 import '../../features/television/tv_controller.dart';
 import 'package:app_ai_assistant/model_access.dart';
@@ -26,6 +28,7 @@ import '../../features/settings/models/configuration_transfer.dart';
 import '../../features/settings/state/app_settings_provider.dart';
 import '../../features/settings/state/settings_transfer_provider.dart';
 import '../shared/account_screen.dart';
+import '../shared/ai_service_presets.dart';
 import '../shared/library_check_actions.dart';
 import '../shared/loading_action_button.dart';
 import '../shared/resource_access_summary.dart';
@@ -611,7 +614,7 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
   late final TextEditingController _nameController;
   late final TextEditingController _urlController;
   late final TextEditingController _keyController;
-  late _AiPresetOption _selectedPreset;
+  late AiPresetOption _selectedPreset;
   String? _selectedModel;
   AiReasoningEffort _selectedReasoningEffort = AiReasoningEffort.automatic;
   AiResponseSpeed _selectedResponseSpeed = AiResponseSpeed.standard;
@@ -624,8 +627,8 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
   void initState() {
     super.initState();
     final AiApiConfig config = ref.read(aiConfigProvider.notifier).aiApiConfig;
-    final List<_AiPresetOption> options = _presetOptions();
-    _selectedPreset = _presetForConfig(options, config);
+    final List<AiPresetOption> options = _presetOptions();
+    _selectedPreset = _presetForId(options, config.providerId);
     _nameController = TextEditingController(
       text:
           config.providerPreset == AiProviderPreset.custom &&
@@ -667,6 +670,8 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
     }
     if (_isTesting) return;
 
+    final ai = ref.read(aiConfigProvider.notifier);
+    final epoch = ai.accountEpoch;
     final AiApiConfig draft = _draftConfig();
     setState(() {
       _isTesting = true;
@@ -686,28 +691,43 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
       modelError = error;
     }
 
-    final AiApiConfig next = _draftConfig();
+    if (!mounted) return;
+    if (epoch != ai.accountEpoch) {
+      setState(() => _isTesting = false);
+      return;
+    }
     try {
-      await ref.read(aiConfigProvider.notifier).saveAiApiConfig(next);
+      await ai.saveAiApiConfig(draft);
     } catch (error) {
       if (!mounted) return;
+      final message = AiServiceError.classify(
+        error,
+        managed: draft.accountService,
+      ).message(copy.localized);
       setState(() {
-        _lastTestMessage = '$error';
+        _lastTestMessage = message;
         _lastTestSucceeded = false;
         _isTesting = false;
       });
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('$error')));
+      ).showSnackBar(SnackBar(content: Text(message)));
       return;
     }
     if (!mounted) return;
+    if (epoch != ai.accountEpoch) {
+      setState(() => _isTesting = false);
+      return;
+    }
 
-    final List<_AiPresetOption> options = _presetOptions();
+    final List<AiPresetOption> options = _presetOptions();
     final AiApiConfig persisted = ref
         .read(aiConfigProvider.notifier)
         .aiApiConfig;
-    final _AiPresetOption savedPreset = _presetForConfig(options, persisted);
+    final AiPresetOption savedPreset = _presetForId(
+      options,
+      persisted.providerId,
+    );
     final String resultMessage;
     final bool succeeded;
     if (models != null && models.isNotEmpty) {
@@ -746,11 +766,11 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
   }
 
   Future<void> _resetDefault() async {
-    final _AiPresetOption defaultPreset = _presetOptions().firstWhere(
-      (_AiPresetOption option) =>
+    final AiPresetOption defaultPreset = _presetOptions().firstWhere(
+      (AiPresetOption option) =>
           option.id ==
           (ref.read(aiConfigProvider.notifier).accountAiAvailable
-              ? 'builtin:loomex'
+              ? accountAiProvider
               : 'builtin:openai'),
     );
     _applyPreset(defaultPreset);
@@ -768,29 +788,19 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
     );
   }
 
-  AiApiConfig _draftConfig() {
-    final AiApiConfig current = ref.read(aiConfigProvider.notifier).aiApiConfig;
-    return current.copyWith(
-      accountService: _selectedPreset.config.accountService,
-      accountContext: _selectedPreset.config.accountService
-          ? current.accountContext
-          : '',
-      name: _selectedPreset.isCustom
-          ? _nameController.text.trim()
-          : _selectedPreset.config.name,
-      baseUrl: _selectedPreset.config.accountService
-          ? ''
-          : _urlController.text.trim(),
-      apiKey: _selectedPreset.config.accountService
-          ? ''
-          : _keyController.text.trim(),
-      model: _selectedModel ?? '',
-      reasoningEffort: _selectedReasoningEffort,
-      responseSpeed: _selectedResponseSpeed,
-    );
-  }
+  AiApiConfig _draftConfig() => AiApiConfig.fromDraft((
+    provider: _selectedPreset.id,
+    name: _selectedPreset.isCustom
+        ? _nameController.text
+        : _selectedPreset.config.name,
+    baseUrl: _urlController.text,
+    apiKey: _keyController.text,
+    model: _selectedModel ?? '',
+    effort: _selectedReasoningEffort.requestValue,
+    tier: _selectedResponseSpeed.serviceTier ?? 'default',
+  )).copyWith(accountContext: _selectedPreset.config.accountContext);
 
-  void _applyPreset(_AiPresetOption? preset) {
+  void _applyPreset(AiPresetOption? preset) {
     if (preset == null) return;
     final AiApiConfig config = preset.config;
     setState(() {
@@ -811,85 +821,14 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
     ref.read(aiConfigProvider.notifier).invalidateAiModels();
   }
 
-  List<_AiPresetOption> _presetOptions() {
-    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
-    return <_AiPresetOption>[
-      _AiPresetOption(
-        id: 'builtin:loomex',
-        label: copy.aiProviderPresetName(AiProviderPreset.loomex),
-        config: ref.read(aiConfigProvider.notifier).accountServiceConfig,
-      ),
-      _AiPresetOption(
-        id: 'builtin:openai',
-        label: copy.aiProviderPresetName(AiProviderPreset.openAi),
-        config:
-            ref
-                .read(aiConfigProvider.notifier)
-                .customAiPresets
-                .where(
-                  (AiApiConfig item) =>
-                      item.providerPreset == AiProviderPreset.openAi,
-                )
-                .firstOrNull ??
-            AiApiConfig.defaultOpenAi,
-      ),
-      _AiPresetOption(
-        id: 'builtin:deepseek',
-        label: copy.aiProviderPresetName(AiProviderPreset.deepSeek),
-        config:
-            ref
-                .read(aiConfigProvider.notifier)
-                .customAiPresets
-                .where(
-                  (AiApiConfig item) =>
-                      item.providerPreset == AiProviderPreset.deepSeek,
-                )
-                .firstOrNull ??
-            AiApiConfig.defaultDeepSeek,
-      ),
-      ...ref
-          .read(aiConfigProvider.notifier)
-          .customAiPresets
-          .where(
-            (AiApiConfig config) =>
-                !AiApiConfig.isBuiltInProviderName(config.name),
-          )
-          .map(
-            (AiApiConfig config) => _AiPresetOption(
-              id: 'custom:${config.normalizedName}',
-              label: config.name,
-              config: config,
-            ),
-          ),
-      _AiPresetOption(
-        id: 'custom:new',
-        label: copy.aiProviderPresetName(AiProviderPreset.custom),
-        config: AiApiConfig.defaultCustom,
-        isNewCustom: true,
-      ),
-    ];
-  }
+  List<AiPresetOption> _presetOptions() => aiServicePresets(
+    ref.read(aiConfigProvider.notifier),
+    ref.read(appCopyProvider),
+  );
 
-  _AiPresetOption _presetForConfig(
-    List<_AiPresetOption> options,
-    AiApiConfig config,
-  ) {
-    final String id = switch (config.providerPreset) {
-      AiProviderPreset.loomex => 'builtin:loomex',
-      AiProviderPreset.openAi => 'builtin:openai',
-      AiProviderPreset.deepSeek => 'builtin:deepseek',
-      AiProviderPreset.custom =>
-        config.normalizedName.isEmpty ||
-                AiApiConfig.isBuiltInProviderName(config.name)
-            ? 'custom:new'
-            : 'custom:${config.normalizedName}',
-    };
-    return _presetForId(options, id);
-  }
-
-  _AiPresetOption _presetForId(List<_AiPresetOption> options, String id) {
+  AiPresetOption _presetForId(List<AiPresetOption> options, String id) {
     return options.firstWhere(
-      (_AiPresetOption option) => option.id == id,
+      (AiPresetOption option) => option.id == id,
       orElse: () => options.last,
     );
   }
@@ -935,32 +874,30 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
       previous,
       next,
     ) {
-      if (!mounted || _isTesting) return;
-      if (_selectedPreset.id == 'builtin:loomex' && next.accountService) {
-        final prevModel = previous?.model.trim();
-        final draftMatchesPrev =
-            (_selectedModel ?? '') == (prevModel ?? '') &&
-            (previous == null ||
-                (_selectedReasoningEffort == previous.reasoningEffort &&
-                    _selectedResponseSpeed == previous.responseSpeed));
-        final nextModel = next.model.trim().isEmpty ? null : next.model.trim();
-        if (draftMatchesPrev &&
-            (_selectedModel != nextModel ||
-                _selectedReasoningEffort != next.reasoningEffort ||
-                _selectedResponseSpeed != next.responseSpeed)) {
-          setState(() {
-            _selectedModel = nextModel;
-            _selectedReasoningEffort = next.reasoningEffort;
-            _selectedResponseSpeed = next.responseSpeed;
-          });
-        }
+      if (!mounted || _selectedPreset.id != accountAiProvider) return;
+      if (_isTesting && previous?.accountContext == next.accountContext) return;
+      if (followAccountSelection(
+        previous,
+        next,
+        _selectedModel ?? '',
+        _selectedReasoningEffort,
+        _selectedResponseSpeed,
+      )) {
+        setState(() {
+          _selectedPreset = _presetForId(_presetOptions(), accountAiProvider);
+          _selectedModel = next.model.isEmpty ? null : next.model;
+          _selectedReasoningEffort = next.reasoningEffort;
+          _selectedResponseSpeed = next.responseSpeed;
+          _lastTestMessage = null;
+          _lastTestSucceeded = null;
+        });
       }
     });
     final AppCopy copy = ref.watch(appCopyProvider);
     final AppPalette palette = AppPalette.of(context);
     final SettingsKitStyle style = _mobileSettingsKitStyle(context);
-    final List<_AiPresetOption> presetOptions = _presetOptions();
-    final _AiPresetOption selectedPreset = _presetForId(
+    final List<AiPresetOption> presetOptions = _presetOptions();
+    final AiPresetOption selectedPreset = _presetForId(
       presetOptions,
       _selectedPreset.id,
     );
@@ -1121,7 +1058,7 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
               children: <Widget>[
                 SettingsFormFieldRow(
                   label: copy.aiApiPresetLabel,
-                  child: SettingsDropdownField<_AiPresetOption>(
+                  child: SettingsDropdownField<AiPresetOption>(
                     fieldKey: const ValueKey<String>(
                       'mobile-settings-ai-provider',
                     ),
@@ -1130,7 +1067,7 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
                     ),
                     value: selectedPreset,
                     items: presetOptions,
-                    labelOf: (_AiPresetOption option) => option.label,
+                    labelOf: (AiPresetOption option) => option.label,
                     enabled: !_isTesting,
                     onChanged: _applyPreset,
                   ),
@@ -1275,20 +1212,12 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
                     ),
                   ),
                 ),
-                child: SettingsSegmentedControl<AiResponseSpeed>(
+                child: aiSpeedControl(
                   key: const ValueKey<String>('mobile-settings-ai-speed'),
-                  selectedValue: _selectedResponseSpeed,
+                  copy: copy,
+                  value: _selectedResponseSpeed,
                   enabled: !_isTesting,
                   expand: true,
-                  options: <SettingsSegmentOption<AiResponseSpeed>>[
-                    for (final AiResponseSpeed speed
-                        in AiResponseSpeed.selectableValues)
-                      SettingsSegmentOption<AiResponseSpeed>(
-                        value: speed,
-                        label: copy.aiApiResponseSpeedName(speed),
-                        highlightAccent: speed == AiResponseSpeed.fast,
-                      ),
-                  ],
                   onChanged: (AiResponseSpeed value) =>
                       setState(() => _selectedResponseSpeed = value),
                 ),
@@ -1302,21 +1231,13 @@ class _MobileAiSettingsPageState extends ConsumerState<_MobileAiSettingsPage> {
                       ? copy.aiApiReasoningUnsupported
                       : null,
                   helperTone: SettingsStatusTone.warning,
-                  child: SettingsSegmentedControl<AiReasoningEffort>(
+                  child: aiEffortControl(
                     key: const ValueKey<String>('mobile-settings-ai-reasoning'),
-                    selectedValue:
-                        visibleReasoning.contains(_selectedReasoningEffort)
-                        ? _selectedReasoningEffort
-                        : null,
+                    copy: copy,
+                    value: _selectedReasoningEffort,
+                    choices: visibleReasoning,
                     enabled: !_isTesting,
                     expand: true,
-                    options: <SettingsSegmentOption<AiReasoningEffort>>[
-                      for (final AiReasoningEffort effort in visibleReasoning)
-                        SettingsSegmentOption<AiReasoningEffort>(
-                          value: effort,
-                          label: copy.aiApiReasoningEffortName(effort),
-                        ),
-                    ],
                     onChanged: (AiReasoningEffort value) =>
                         setState(() => _selectedReasoningEffort = value),
                   ),
@@ -1544,29 +1465,6 @@ class _MobileDataConnectionsPageState
       ),
     );
   }
-}
-
-class _AiPresetOption {
-  const _AiPresetOption({
-    required this.id,
-    required this.label,
-    required this.config,
-    this.isNewCustom = false,
-  });
-
-  final String id;
-  final String label;
-  final AiApiConfig config;
-  final bool isNewCustom;
-
-  bool get isCustom =>
-      isNewCustom || config.providerPreset == AiProviderPreset.custom;
-
-  @override
-  bool operator ==(Object other) => other is _AiPresetOption && other.id == id;
-
-  @override
-  int get hashCode => id.hashCode;
 }
 
 ButtonStyle _compactMobileActionStyle(

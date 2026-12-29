@@ -223,16 +223,14 @@ class _AssistantModelSelectorState
           if (efforts != null)
             AssistantModelSetting(
               label: copy.aiApiReasoningEffortLabel,
-              selected: config.reasoningEffort.storageValue,
+              selected: config.reasoningEffort.name,
               useOutlinedButtons: true,
               options: [
                 for (final effort in efforts)
                   AssistantOption(
-                    effort.storageValue,
+                    effort.name,
                     copy.aiApiReasoningEffortName(effort),
-                    key: ValueKey(
-                      'desktop-reasoning-option-${effort.storageValue}',
-                    ),
+                    key: ValueKey('desktop-reasoning-option-${effort.name}'),
                     description: effort.requestValue == null
                         ? copy.localized('使用服务默认强度', 'Use the service default')
                         : copy.localized(
@@ -245,7 +243,7 @@ class _AssistantModelSelectorState
                 await ref
                     .read(aiConfigProvider.notifier)
                     .setAiReasoningEffort(
-                      efforts.firstWhere((e) => e.storageValue == id),
+                      efforts.firstWhere((e) => e.name == id),
                     );
                 return null;
               },
@@ -255,7 +253,7 @@ class _AssistantModelSelectorState
               label: copy.aiApiResponseSpeedLabel,
               selected: config.responseSpeed.name,
               options: [
-                for (final tier in AiResponseSpeed.selectableValues)
+                for (final tier in selectableAiSpeeds)
                   AssistantOption(
                     tier.name,
                     copy.aiApiResponseSpeedName(tier),
@@ -263,7 +261,7 @@ class _AssistantModelSelectorState
                   ),
               ],
               onSelected: (id) async {
-                final tier = AiResponseSpeed.selectableValues.firstWhere(
+                final tier = selectableAiSpeeds.firstWhere(
                   (tier) => tier.name == id,
                 );
                 if (ref

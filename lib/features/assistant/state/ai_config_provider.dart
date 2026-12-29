@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'package:app_ai_assistant/app_ai_assistant.dart' show AiServiceCheckStep;
+import 'package:app_ai_assistant/ai_service.dart' as shared;
+import 'package:app_ai_assistant_services/app_ai_assistant_services.dart'
+    show AccountAiPreferenceController, AccountAiPreferenceStore;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:app_ai_assistant/model_access.dart';
@@ -13,8 +17,6 @@ import '../models/ai_model_policy.dart';
 import '../services/ai_error_presenter.dart';
 import '../services/ai_service.dart';
 import 'assistant_model_catalog.dart';
-
-enum AiServiceCheckStage { models, chatProbe }
 
 typedef AiConfigHooks = ({
   AiService service,
@@ -48,6 +50,27 @@ final aiConnectivityProvider = Provider(
   (ref) => ref.watch(aiConfigProvider.select((s) => s.connectivity)),
 );
 
+typedef _PreferenceScope = ({String key, PreferencesService store});
+
+/// The workspace already binds each store to an application, server and user.
+/// Never re-read the current login from within a queued write.
+final class _BoardAiStore
+    implements AccountAiPreferenceStore<_PreferenceScope> {
+  const _BoardAiStore();
+
+  @override
+  Future<AccountAiPreferences> read(_PreferenceScope scope) => scope.store
+      .loadAccountAiPreferences()
+      .timeout(const Duration(seconds: 8));
+
+  @override
+  Future<void> write(_PreferenceScope scope, AccountAiPreferences value) =>
+      scope.store.saveAccountAiPreferences(
+        value,
+        includeModel: value.model.isNotEmpty,
+      );
+}
+
 final class AiConfig extends Notifier<AiConfigState> {
   AiConfigHooks get _hooks => ref.read(aiConfigHooksProvider);
   AiService get _aiService => _hooks.service;
@@ -58,8 +81,8 @@ final class AiConfig extends Notifier<AiConfigState> {
   AppLanguage get _language => ref.read(appLanguageProvider);
   AiApiConfig _aiApiConfig = AiApiConfig.defaultOpenAi;
   String? _accountAiScope;
-  AccountAiPreferences _accountAiPreferences = defaultAccountAiPreferences;
-  String? _loadedPreferencesScopeKey;
+  var _preferences = AccountAiPreferenceController(const _BoardAiStore());
+  int _accountEpoch = 0;
   List<AiApiConfig> _customAiPresets = const [];
   ConnectivityStatus _aiConnectivityStatus = ConnectivityStatus.unknown('未检测');
   ConnectivityStatus get aiConnectivityStatus => _aiConnectivityStatus;
@@ -89,6 +112,7 @@ final class AiConfig extends Notifier<AiConfigState> {
     final coordinator = ref.read(workspaceLifecycleProvider.notifier);
     ref.onDispose(coordinator.registerParticipant(_AiConfigParticipant(this)));
     ref.onDispose(resetDiscovery);
+    ref.onDispose(() => _preferences.dispose());
     return _snapshot();
   }
 
@@ -123,62 +147,47 @@ final class AiConfig extends Notifier<AiConfigState> {
     ActiveAccountScope scope,
     ScopeReloadHint hint,
   ) async {
-    if (!scope.isSignedIn) {
-      return () {
-        if (!ref.mounted || ref.read(activeAccountScopeProvider) != scope) {
-          return;
-        }
-        _accountAiPreferences = defaultAccountAiPreferences;
-        _loadedPreferencesScopeKey = null;
-        if (_aiApiConfig.accountService) {
-          _aiApiConfig = _buildAccountConfig(scope: null);
-          _notifyListeners();
-        }
-      };
+    // Keep reloads staged until every workspace participant is ready.
+    final staged = AccountAiPreferenceController(const _BoardAiStore());
+    final key = scope.scopeKey;
+    final epoch = _accountEpoch;
+    if (scope.isSignedIn && key != null) {
+      await staged.activate((key: key, store: scope.preferences));
     }
-    final loaded = await scope.preferences.loadAccountAiPreferences().timeout(
-      const Duration(seconds: 8),
-    );
     return () {
-      if (!ref.mounted || ref.read(activeAccountScopeProvider) != scope) {
+      if (!ref.mounted || _activeScope != scope || epoch != _accountEpoch) {
+        staged.dispose();
         return;
       }
-      _accountAiPreferences = loaded;
-      _loadedPreferencesScopeKey = scope.scopeKey;
-      if (_aiApiConfig.accountService) {
-        final previous = _aiApiConfig;
-        final updated = _buildAccountConfig(
-          scope: _accountAiScope ?? scope.scopeKey,
-        );
-        _aiApiConfig = updated;
-        if (_aiRunContextChanged(previous, updated)) {
-          _hooks.clearRuns(true);
-          _hooks.saveHistory();
-        }
-        _notifyListeners();
+      _preferences.dispose();
+      _preferences = staged;
+      if (!_aiApiConfig.accountService) return;
+      final previous = _aiApiConfig;
+      _aiApiConfig = _buildAccountConfig(scope: key);
+      if (_aiRunContextChanged(previous, _aiApiConfig)) {
+        _hooks.clearRuns(true);
+        _hooks.saveHistory();
       }
+      _notifyListeners();
     };
   }
 
-  String _resolvedAccountModel() {
-    final preferred = _accountAiPreferences.model.trim();
-    if (_modelCatalog.hasLoadedCatalog) {
-      if (_modelCatalog.models.isEmpty) return '';
-      if (preferred.isNotEmpty &&
-          _modelCatalog.models.any((item) => item.id == preferred)) {
-        return preferred;
-      }
-      return _modelCatalog.models.first.id;
-    }
-    return preferred;
-  }
+  String _resolvedAccountModel() => shared.AiModelPolicy.resolve(
+    _preferences.value,
+    models:
+        _modelCatalog.hasLoadedCatalog &&
+            _aiApiConfig.accountService &&
+            _aiApiConfig.accountContext == (_preferences.scope?.key ?? '')
+        ? _modelCatalog.models.map((item) => item.id)
+        : null,
+  ).model;
 
   AiApiConfig _buildAccountConfig({String? scope}) =>
       AiApiConfig.defaultLoomex.copyWith(
         accountContext: scope ?? _accountAiScope ?? '',
         model: _resolvedAccountModel(),
-        reasoningEffort: _accountAiPreferences.reasoningEffort,
-        responseSpeed: _accountAiPreferences.responseSpeed,
+        reasoningEffort: _preferences.value.reasoningEffort,
+        responseSpeed: _preferences.value.responseSpeed,
       );
 
   AiApiConfig get accountServiceConfig => _buildAccountConfig();
@@ -192,31 +201,27 @@ final class AiConfig extends Notifier<AiConfigState> {
     }
   }
 
-  PreferencesService? _accountPreferencesFor(String? scope) {
-    final active = _activeScope;
-    if (active.isSignedIn && (scope == null || active.scopeKey == scope)) {
-      return active.preferences;
-    }
-    if (scope != null) {
-      return _preferencesService.forIdentityScope(scope);
-    }
-    return null;
-  }
-
   Future<void> _loadAccountPreferencesForScope(String scope) async {
-    final prefs = _accountPreferencesFor(scope);
-    if (prefs == null) return;
+    final current = _preferences;
+    final active = _activeScope;
+    final store = active.isSignedIn && active.scopeKey == scope
+        ? active.preferences
+        : _preferencesService.forIdentityScope(scope);
+    final epoch = _accountEpoch;
     try {
-      final loaded = await prefs.loadAccountAiPreferences();
-      if (!ref.mounted || _accountAiScope != scope) return;
-      _accountAiPreferences = loaded;
-      _loadedPreferencesScopeKey = scope;
+      await current.activate((key: scope, store: store));
+      if (!ref.mounted || epoch != _accountEpoch || current != _preferences) {
+        return;
+      }
       if (_aiApiConfig.accountService) {
         _aiApiConfig = _buildAccountConfig(scope: scope);
         _notifyListeners();
       }
     } catch (_) {
-      // Keep defaults when preference storage cannot be read.
+      // Permit a retry on the next account notification.
+      if (ref.mounted && epoch == _accountEpoch && current == _preferences) {
+        await current.activate(null);
+      }
     }
   }
 
@@ -228,14 +233,14 @@ final class AiConfig extends Notifier<AiConfigState> {
       await _preferencesService.saveAiCustomPresets(presets);
     }
     if (config.accountService) {
-      if (_activeScope.isSignedIn) {
-        _accountAiPreferences = await _activeScope.preferences
-            .loadAccountAiPreferences();
-        _loadedPreferencesScopeKey = _activeScope.scopeKey;
-      } else {
-        _accountAiPreferences = defaultAccountAiPreferences;
-        _loadedPreferencesScopeKey = null;
-      }
+      final active = _activeScope;
+      final key = active.scopeKey;
+      await _preferences.activate(
+        active.isSignedIn && key != null
+            ? (key: key, store: active.preferences)
+            : null,
+      );
+      if (!ref.mounted || active != _activeScope) return;
       config = _buildAccountConfig(scope: _accountAiScope);
     }
     _customAiPresets = List.unmodifiable(presets);
@@ -252,9 +257,9 @@ final class AiConfig extends Notifier<AiConfigState> {
     if (scopeChanged) {
       _aiServiceStatusGeneration++;
       _aiServiceStatusRefreshFuture = null;
-      if (_loadedPreferencesScopeKey != scope) {
-        _accountAiPreferences = defaultAccountAiPreferences;
-        _loadedPreferencesScopeKey = null;
+      _accountEpoch++;
+      if (_preferences.scope?.key != scope) {
+        unawaited(_preferences.activate(null));
       }
     }
     _accountAiScope = scope;
@@ -271,7 +276,7 @@ final class AiConfig extends Notifier<AiConfigState> {
       );
     }
     _notifyListeners();
-    if (scope != null && _loadedPreferencesScopeKey != scope) {
+    if (scope != null && _preferences.scope?.key != scope) {
       unawaited(_loadAccountPreferencesForScope(scope));
     }
     if (scope != null && _aiApiConfig.accountService) {
@@ -279,6 +284,7 @@ final class AiConfig extends Notifier<AiConfigState> {
     }
   }
 
+  int get accountEpoch => _accountEpoch;
   bool get hasSelectedAiModel => _aiApiConfig.model.trim().isNotEmpty;
   AiModelResolution get selectedAiModelResolution =>
       AiModelPolicy.resolve(_aiApiConfig);
@@ -300,11 +306,18 @@ final class AiConfig extends Notifier<AiConfigState> {
     if (ref.read(workspaceMutationsBlockedProvider)) {
       throw StateError('正在准备安装更新，请稍后重试');
     }
+    if (next.accountService &&
+        next.accountContext.isNotEmpty &&
+        next.accountContext != _accountAiScope) {
+      throw StateError('AI account changed');
+    }
+    final epoch = _accountEpoch;
     _inFlightSaves++;
     final write = (_aiConfigSaveQueue ?? Future<void>.value())
         .then(
           (_) => _saveAiApiConfig(
             next,
+            epoch: epoch,
             forNextRun: forNextRun,
             rememberPreset: rememberPreset,
           ),
@@ -318,34 +331,44 @@ final class AiConfig extends Notifier<AiConfigState> {
 
   Future<void> _saveAiApiConfig(
     AiApiConfig next, {
+    required int epoch,
     required bool forNextRun,
     required bool rememberPreset,
   }) async {
+    void guard() {
+      if (!ref.mounted || epoch != _accountEpoch) {
+        throw StateError('AI account changed');
+      }
+    }
+
+    guard();
     final AiApiConfig previous = _aiApiConfig;
     final String requestedModel = next.model.trim();
     if (next.accountService) {
       final scope = _accountAiScope;
       final bool explicitModel = requestedModel.isNotEmpty;
-      final AccountAiPreferences nextPrefs = (
-        model: explicitModel ? requestedModel : _accountAiPreferences.model,
-        reasoningEffort: next.reasoningEffort,
-        responseSpeed: next.responseSpeed,
-      );
-      final AiApiConfig pointer = AiApiConfig.defaultLoomex.copyWith(
-        model: '',
-        baseUrl: '',
-        apiKey: '',
-      );
-      // Persist pointer without leaking account-specific model into device key.
-      await _preferencesService.saveAiApiConfig(pointer);
-      final accountPrefs = _accountPreferencesFor(scope);
-      if (accountPrefs != null) {
-        await accountPrefs.saveAccountAiPreferences(
-          nextPrefs,
-          includeModel: explicitModel,
-        );
-        _accountAiPreferences = nextPrefs;
-        _loadedPreferencesScopeKey = scope;
+      // Only the service pointer belongs to device-level storage.
+      await _preferencesService.saveAiApiConfig(AiApiConfig.defaultLoomex);
+      guard();
+      if (scope != null) {
+        final current = _preferences;
+        final target = current.scope;
+        if (target == null || target.key != scope) {
+          throw StateError('AI preferences unavailable');
+        }
+        final preserveModel = !explicitModel && current.value.model.isNotEmpty;
+        final prefs = shared.accountPreferencesFromDraft(next.draft);
+        await current.save(prefs);
+        guard();
+        if (current != _preferences) {
+          throw StateError('AI preferences reloaded');
+        }
+        // Empty model is a partial update. Restore the stored selection rather
+        // than writing a catalog fallback into the synced preferences.
+        if (preserveModel) {
+          await current.activate(target);
+          guard();
+        }
       }
       next = _buildAccountConfig(scope: scope);
       if (explicitModel) {
@@ -355,6 +378,7 @@ final class AiConfig extends Notifier<AiConfigState> {
       next = next.copyWith(accountContext: '');
       // Publish config/clear Run state only after the durable write succeeds.
       await _preferencesService.saveAiApiConfig(next);
+      guard();
     }
     ++_aiServiceStatusGeneration;
     _aiServiceStatusRefreshFuture = null;
@@ -547,7 +571,7 @@ final class AiConfig extends Notifier<AiConfigState> {
   /// optional chat-path health check. Platform-specific settings UIs should
   /// call this method instead of rebuilding the provider protocol themselves.
   Future<void> refreshAiServiceStatus({
-    void Function(AiServiceCheckStage stage)? onStage,
+    void Function(AiServiceCheckStep stage)? onStage,
   }) {
     final Future<void>? active = _aiServiceStatusRefreshFuture;
     if (active != null) {
@@ -562,7 +586,7 @@ final class AiConfig extends Notifier<AiConfigState> {
       ),
       checkedAt: DateTime.now(),
     );
-    onStage?.call(AiServiceCheckStage.models);
+    onStage?.call(AiServiceCheckStep.loadingModels);
     _notifyListeners();
     final Future<void> future = _refreshAiServiceStatus(
       generation: generation,
@@ -581,7 +605,7 @@ final class AiConfig extends Notifier<AiConfigState> {
 
   Future<void> _refreshAiServiceStatus({
     required int generation,
-    void Function(AiServiceCheckStage stage)? onStage,
+    void Function(AiServiceCheckStep stage)? onStage,
   }) async {
     final AiApiConfig config = _aiApiConfig;
     if (!config.isConfigured ||
@@ -617,10 +641,7 @@ final class AiConfig extends Notifier<AiConfigState> {
       } else if (!selectedAiModelResolution.isUsable) {
         _aiConnectivityStatus = ConnectivityStatus(
           state: ConnectivityState.failure,
-          message:
-              selectedAiModelResolution.issue == AiModelIssue.unsupportedEffort
-              ? copy.aiApiReasoningUnsupported
-              : copy.aiApiModelNotAllowed,
+          message: copy.aiApiModelNotAllowed,
           checkedAt: DateTime.now(),
         );
       } else {
@@ -632,7 +653,7 @@ final class AiConfig extends Notifier<AiConfigState> {
           ),
           checkedAt: DateTime.now(),
         );
-        onStage?.call(AiServiceCheckStage.chatProbe);
+        onStage?.call(AiServiceCheckStep.probingChat);
         _notifyListeners();
         final AiHealthResult health = await _aiService.checkConnection(
           _aiApiConfig,
@@ -669,7 +690,14 @@ final class AiConfig extends Notifier<AiConfigState> {
   }
 
   String _safeStatusError(Object error) {
-    return AiErrorPresentation.from(error, language: _language).message;
+    final presented = AiErrorPresentation.from(error, language: _language);
+    if (presented.code == 'authentication') {
+      return (_aiApiConfig.accountService
+              ? shared.AiServiceError.accountUnavailable
+              : shared.AiServiceError.invalidKey)
+          .message(copy.localized);
+    }
+    return presented.message;
   }
 }
 

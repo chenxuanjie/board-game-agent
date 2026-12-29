@@ -3,6 +3,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat, PointerDeviceKind;
 
+import 'package:app_ai_assistant/app_ai_assistant.dart'
+    show
+        AiServiceCheckState,
+        AiServiceCheckResult,
+        AiServiceCheckStep,
+        newAiProvider;
 import 'package:app_ai_assistant/model_access.dart';
 import 'package:app_core/settings_ui.dart';
 import 'package:board_game_agent/core/localization/app_language.dart';

@@ -46,8 +46,6 @@ void main() {
       'gpt-7-next',
       'relay-alias',
     ]) {
-      final AiModelCapability capability = AiModelPolicy.capabilityFor(id)!;
-      expect(capability.apiEfforts, standard, reason: id);
       expect(AiModelPolicy.reasoningEfforts(id), <AiReasoningEffort>[
         AiReasoningEffort.automatic,
         ...standard,

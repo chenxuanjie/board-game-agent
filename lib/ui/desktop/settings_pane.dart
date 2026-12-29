@@ -1,5 +1,13 @@
 import 'dart:async';
 
+import 'package:app_ai_assistant/app_ai_assistant.dart'
+    show
+        accountAiProvider,
+        newAiProvider,
+        AiServiceCheckStep,
+        AiServiceCheckState,
+        AiServiceCheckResult;
+import 'package:app_ai_assistant/ai_service.dart' show AiServiceError;
 import 'package:app_ai_assistant/model_access.dart';
 import 'package:app_core/settings_ui.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -27,6 +35,7 @@ import '../../features/settings/state/app_settings_provider.dart';
 import '../../features/settings/state/settings_transfer_provider.dart';
 import '../../features/skins/state/skin_shop_provider.dart';
 import '../shared/account_screen.dart';
+import '../shared/ai_service_presets.dart';
 import '../shared/library_check_actions.dart';
 import '../shared/loading_action_button.dart';
 import '../shared/resource_access_summary.dart';
@@ -76,7 +85,7 @@ class _DesktopSettingsPaneState extends ConsumerState<DesktopSettingsPane> {
       _aiBaseUrl.text = ai.baseUrl;
       _aiReasoningEffort = ai.reasoningEffort;
       _aiResponseSpeed = ai.responseSpeed;
-      _aiProviderOptionId = _providerOptionId(ai);
+      _aiProviderOptionId = ai.providerId;
       _aiFeedback = null;
     });
   }
@@ -125,7 +134,7 @@ class _DesktopSettingsPaneState extends ConsumerState<DesktopSettingsPane> {
   late String _aiProviderOptionId;
   late AiReasoningEffort _aiReasoningEffort;
   late AiResponseSpeed _aiResponseSpeed;
-  DesktopAiCheckStep? _aiCheckStep;
+  AiServiceCheckStep? _aiCheckStep;
   bool _saving = false;
   bool _savingAi = false;
   bool _checkingSources = false;
@@ -148,7 +157,7 @@ class _DesktopSettingsPaneState extends ConsumerState<DesktopSettingsPane> {
     _aiModel = TextEditingController(text: config.model);
     _aiApiKey = TextEditingController(text: config.apiKey);
     _aiBaseUrl = TextEditingController(text: config.baseUrl);
-    _aiProviderOptionId = _providerOptionId(config);
+    _aiProviderOptionId = config.providerId;
     _aiReasoningEffort = config.reasoningEffort;
     _aiResponseSpeed = config.responseSpeed;
   }
@@ -237,50 +246,55 @@ class _DesktopSettingsPaneState extends ConsumerState<DesktopSettingsPane> {
 
   Future<void> _saveAndCheckAi() async {
     if (_savingAi) return;
+    final ai = ref.read(aiConfigProvider.notifier);
+    final epoch = ai.accountEpoch;
+    bool current() => mounted && epoch == ai.accountEpoch;
     setState(() {
       _savingAi = true;
-      _aiCheckStep = DesktopAiCheckStep.saving;
+      _aiCheckStep = AiServiceCheckStep.saving;
       _aiFeedback = null;
       _aiFeedbackSucceeded = null;
     });
     try {
-      final DesktopAiSettingsResult result = await _desktopAiSettings
-          .saveAndCheck(
-            DesktopAiSettingsDraft(
-              accountService: _aiProviderOptionId == 'builtin:loomex',
-              provider: _aiProvider.text,
-              model: _aiModel.text,
-              apiKey: _aiApiKey.text,
-              baseUrl: _aiBaseUrl.text,
-              reasoningEffort: _aiReasoningEffort,
-              responseSpeed: _aiResponseSpeed,
-            ),
-            onProgress: (DesktopAiCheckStep step) {
-              if (mounted) setState(() => _aiCheckStep = step);
-            },
-          );
-      if (!mounted) return;
-      _aiModel.text = result.config.model;
+      final AiServiceCheckResult result = await _desktopAiSettings.saveAndCheck(
+        (
+          provider: _aiProviderOptionId,
+          name: _aiProvider.text,
+          model: _aiModel.text,
+          apiKey: _aiApiKey.text,
+          baseUrl: _aiBaseUrl.text,
+          effort: _aiReasoningEffort.requestValue,
+          tier: _aiResponseSpeed.serviceTier ?? 'default',
+        ),
+        (AiServiceCheckStep step) {
+          if (current()) setState(() => _aiCheckStep = step);
+        },
+      );
+      if (!current()) return;
+      _aiModel.text = result.draft.model;
       setState(() {
-        _aiProviderOptionId = _providerOptionId(result.config);
+        _aiProviderOptionId = result.draft.provider;
         _aiFeedback = result.message;
-        _aiFeedbackSucceeded = result.succeeded;
+        _aiFeedbackSucceeded = result.state != AiServiceCheckState.failed;
       });
     } on DesktopAiSettingsException catch (error) {
-      if (!mounted) return;
+      if (!current()) return;
       setState(() {
         _aiFeedback = error.message;
         _aiFeedbackSucceeded = false;
       });
-    } catch (_) {
-      if (!mounted) return;
+    } catch (error) {
+      if (!current()) return;
       setState(() {
-        _aiFeedback = ref
-            .read(appSettingsProvider.notifier)
-            .copy
-            .localized(
-              'AI 配置未能保存，请重试。',
-              'Could not save the AI configuration. Please try again.',
+        _aiFeedback =
+            AiServiceError.classify(
+              error,
+              managed: _aiProviderOptionId == accountAiProvider,
+              saved: _aiCheckStep != AiServiceCheckStep.saving,
+              loadingModels: _aiCheckStep == AiServiceCheckStep.loadingModels,
+            ).message(
+              ai.copy.localized,
+              saved: _aiCheckStep != AiServiceCheckStep.saving,
             );
         _aiFeedbackSucceeded = false;
       });
@@ -294,85 +308,15 @@ class _DesktopSettingsPaneState extends ConsumerState<DesktopSettingsPane> {
     }
   }
 
-  String _providerOptionId(AiApiConfig config) =>
-      switch (config.providerPreset) {
-        AiProviderPreset.loomex => 'builtin:loomex',
-        AiProviderPreset.openAi => 'builtin:openai',
-        AiProviderPreset.deepSeek => 'builtin:deepseek',
-        AiProviderPreset.custom =>
-          config.normalizedName.isEmpty
-              ? 'custom:new'
-              : 'custom:${config.normalizedName}',
-      };
-
-  List<_DesktopAiProviderOption> _providerOptions() {
-    final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
-    final List<AiApiConfig> custom = <AiApiConfig>[
-      ...ref.read(aiConfigProvider.notifier).customAiPresets,
-    ];
-    final AiApiConfig current = ref.read(aiConfigProvider.notifier).aiApiConfig;
-    if (current.providerPreset == AiProviderPreset.custom &&
-        current.normalizedName.isNotEmpty &&
-        custom.every(
-          (AiApiConfig item) => item.normalizedName != current.normalizedName,
-        )) {
-      custom.insert(0, current);
-    }
-    return <_DesktopAiProviderOption>[
-      _DesktopAiProviderOption(
-        id: 'builtin:loomex',
-        label: copy.aiProviderPresetName(AiProviderPreset.loomex),
-        config: ref.read(aiConfigProvider.notifier).accountServiceConfig,
-      ),
-      _DesktopAiProviderOption(
-        id: 'builtin:openai',
-        label: copy.aiProviderPresetName(AiProviderPreset.openAi),
-        config:
-            custom
-                .where(
-                  (AiApiConfig item) =>
-                      item.providerPreset == AiProviderPreset.openAi,
-                )
-                .firstOrNull ??
-            AiApiConfig.defaultOpenAi,
-      ),
-      _DesktopAiProviderOption(
-        id: 'builtin:deepseek',
-        label: copy.aiProviderPresetName(AiProviderPreset.deepSeek),
-        config:
-            custom
-                .where(
-                  (AiApiConfig item) =>
-                      item.providerPreset == AiProviderPreset.deepSeek,
-                )
-                .firstOrNull ??
-            AiApiConfig.defaultDeepSeek,
-      ),
-      ...custom
-          .where(
-            (AiApiConfig config) =>
-                !AiApiConfig.isBuiltInProviderName(config.name),
-          )
-          .map(
-            (AiApiConfig config) => _DesktopAiProviderOption(
-              id: 'custom:${config.normalizedName}',
-              label: config.name,
-              config: config,
-            ),
-          ),
-      _DesktopAiProviderOption(
-        id: 'custom:new',
-        label: copy.aiProviderPresetName(AiProviderPreset.custom),
-        config: AiApiConfig.defaultCustom,
-        isNewCustom: true,
-      ),
-    ];
-  }
+  List<AiPresetOption> _providerOptions() => aiServicePresets(
+    ref.read(aiConfigProvider.notifier),
+    ref.read(appCopyProvider),
+  );
 
   void _selectAiProvider(String? id) {
     if (id == null || id == _aiProviderOptionId) return;
-    final _DesktopAiProviderOption option = _providerOptions().firstWhere(
-      (_DesktopAiProviderOption item) => item.id == id,
+    final AiPresetOption option = _providerOptions().firstWhere(
+      (AiPresetOption item) => item.id == id,
     );
     setState(() {
       _aiProviderOptionId = option.id;
@@ -426,24 +370,22 @@ class _DesktopSettingsPaneState extends ConsumerState<DesktopSettingsPane> {
       previous,
       next,
     ) {
-      if (!mounted || _savingAi) return;
-      if (_aiProviderOptionId == 'builtin:loomex' && next.accountService) {
-        final prevModel = previous?.model.trim() ?? '';
-        final draftMatchesPrev =
-            _aiModel.text.trim() == prevModel &&
-            (previous == null ||
-                (_aiReasoningEffort == previous.reasoningEffort &&
-                    _aiResponseSpeed == previous.responseSpeed));
-        if (draftMatchesPrev &&
-            (_aiModel.text.trim() != next.model.trim() ||
-                _aiReasoningEffort != next.reasoningEffort ||
-                _aiResponseSpeed != next.responseSpeed)) {
-          setState(() {
-            _aiModel.text = next.model;
-            _aiReasoningEffort = next.reasoningEffort;
-            _aiResponseSpeed = next.responseSpeed;
-          });
-        }
+      if (!mounted || _aiProviderOptionId != accountAiProvider) return;
+      if (_savingAi && previous?.accountContext == next.accountContext) return;
+      if (followAccountSelection(
+        previous,
+        next,
+        _aiModel.text,
+        _aiReasoningEffort,
+        _aiResponseSpeed,
+      )) {
+        setState(() {
+          _aiModel.text = next.model;
+          _aiReasoningEffort = next.reasoningEffort;
+          _aiResponseSpeed = next.responseSpeed;
+          _aiFeedback = null;
+          _aiFeedbackSucceeded = null;
+        });
       }
     });
     ref.watch(aiConfigProvider);

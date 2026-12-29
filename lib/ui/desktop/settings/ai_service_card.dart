@@ -24,7 +24,7 @@ class _AiServiceCard extends ConsumerWidget {
     required this.onSaveAndCheck,
   });
 
-  final List<_DesktopAiProviderOption> providerOptions;
+  final List<AiPresetOption> providerOptions;
   final String selectedProviderId;
   final TextEditingController providerController;
   final TextEditingController modelController;
@@ -32,7 +32,7 @@ class _AiServiceCard extends ConsumerWidget {
   final TextEditingController baseUrlController;
   final bool showApiKey;
   final bool saving;
-  final DesktopAiCheckStep? checkStep;
+  final AiServiceCheckStep? checkStep;
   final AiReasoningEffort reasoningEffort;
   final AiResponseSpeed responseSpeed;
   final String? feedback;
@@ -52,7 +52,7 @@ class _AiServiceCard extends ConsumerWidget {
 
     final AppCopy copy = ref.read(appSettingsProvider.notifier).copy;
     final SettingsKitStyle style = SettingsKitScope.of(context);
-    final bool managed = selectedProviderId == 'builtin:loomex';
+    final bool managed = selectedProviderId == accountAiProvider;
     final bool hasKey = managed || apiKeyController.text.trim().isNotEmpty;
     final List<AiReasoningEffort> visibleEfforts =
         AiModelPolicy.selectableReasoningEfforts(modelController.text) ??
@@ -87,7 +87,7 @@ class _AiServiceCard extends ConsumerWidget {
       _ => copy.localized('保存并检测后选择', 'Save & check first'),
     };
     final Map<String, String> providerLabels = <String, String>{
-      for (final _DesktopAiProviderOption option in providerOptions)
+      for (final AiPresetOption option in providerOptions)
         option.id: option.label,
     };
     final double fieldWidth = style.px(style.rowFieldWidth);
@@ -180,7 +180,7 @@ class _AiServiceCard extends ConsumerWidget {
                 formFieldKey: ValueKey<String>('provider-$selectedProviderId'),
                 value: selectedProviderId,
                 items: providerOptions
-                    .map((_DesktopAiProviderOption option) => option.id)
+                    .map((AiPresetOption option) => option.id)
                     .toList(growable: false),
                 labelOf: (String id) => providerLabels[id] ?? id,
                 enabled: !saving,
@@ -189,7 +189,7 @@ class _AiServiceCard extends ConsumerWidget {
               ),
             ),
             SettingsAnimatedReveal(
-              visible: selectedProviderId == 'custom:new',
+              visible: selectedProviderId == newAiProvider,
               child: SettingsRow(
                 title: copy.aiApiProviderNameLabel,
                 subtitle: copy.localized(
@@ -343,19 +343,11 @@ class _AiServiceCard extends ConsumerWidget {
                   ),
                 ),
               ),
-              trailing: SettingsSegmentedControl<AiResponseSpeed>(
+              trailing: aiSpeedControl(
                 key: const ValueKey<String>('desktop-settings-ai-speed'),
-                selectedValue: responseSpeed,
+                copy: copy,
+                value: responseSpeed,
                 enabled: !saving,
-                options: <SettingsSegmentOption<AiResponseSpeed>>[
-                  for (final AiResponseSpeed speed
-                      in AiResponseSpeed.selectableValues)
-                    SettingsSegmentOption<AiResponseSpeed>(
-                      value: speed,
-                      label: copy.aiApiResponseSpeedName(speed),
-                      highlightAccent: speed == AiResponseSpeed.fast,
-                    ),
-                ],
                 onChanged: onSpeedChanged,
               ),
             ),
@@ -367,19 +359,12 @@ class _AiServiceCard extends ConsumerWidget {
                   '调节当前推理模型的思考深度与响应耗时',
                   'Adjust thinking depth for the selected reasoning model',
                 ),
-                trailing: SettingsSegmentedControl<AiReasoningEffort>(
+                trailing: aiEffortControl(
                   key: const ValueKey<String>('desktop-settings-ai-reasoning'),
-                  selectedValue: visibleEfforts.contains(reasoningEffort)
-                      ? reasoningEffort
-                      : null,
+                  copy: copy,
+                  value: reasoningEffort,
+                  choices: visibleEfforts,
                   enabled: !saving,
-                  options: <SettingsSegmentOption<AiReasoningEffort>>[
-                    for (final AiReasoningEffort effort in visibleEfforts)
-                      SettingsSegmentOption<AiReasoningEffort>(
-                        value: effort,
-                        label: copy.aiApiReasoningEffortName(effort),
-                      ),
-                  ],
                   onChanged: onReasoningChanged,
                 ),
               ),
@@ -407,7 +392,7 @@ class _AiStatusBadge extends StatelessWidget {
   final bool hasKey;
   final AppCopy copy;
   final bool saving;
-  final DesktopAiCheckStep? checkStep;
+  final AiServiceCheckStep? checkStep;
   final bool draftChanged;
   final String? feedback;
   final bool? feedbackSucceeded;
@@ -418,15 +403,15 @@ class _AiStatusBadge extends StatelessWidget {
     final SettingsStatusTone tone;
     if (saving) {
       message = switch (checkStep) {
-        DesktopAiCheckStep.saving => copy.localized(
+        AiServiceCheckStep.saving => copy.localized(
           '正在保存配置…',
           'Saving configuration…',
         ),
-        DesktopAiCheckStep.loadingModels => copy.localized(
+        AiServiceCheckStep.loadingModels => copy.localized(
           '正在获取 /models（最长 15 秒）…',
           'Fetching /models (up to 15 s)…',
         ),
-        DesktopAiCheckStep.probingChat => copy.localized(
+        AiServiceCheckStep.probingChat => copy.localized(
           '正在探测 Chat Completions（最长 20 秒；不验证强度与 Fast）…',
           'Probing Chat Completions (up to 20 s; effort and Fast unverified)…',
         ),
@@ -485,18 +470,4 @@ class _AiStatusBadge extends StatelessWidget {
       liveRegion: true,
     );
   }
-}
-
-class _DesktopAiProviderOption {
-  const _DesktopAiProviderOption({
-    required this.id,
-    required this.label,
-    required this.config,
-    this.isNewCustom = false,
-  });
-
-  final String id;
-  final String label;
-  final AiApiConfig config;
-  final bool isNewCustom;
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:app_ai_assistant/ai_service.dart' show AiServiceError;
 import 'package:app_ai_assistant/model_access.dart';
 
 import '../../../core/localization/app_language.dart';
@@ -32,6 +33,23 @@ class AiErrorPresentation {
     AppLanguage language = AppLanguage.zhHans,
   }) {
     final bool chinese = language == AppLanguage.zhHans;
+    AiErrorPresentation serviceError(AiServiceError failure) =>
+        AiErrorPresentation(
+          code: switch (failure) {
+            AiServiceError.signedOut => 'account_required',
+            AiServiceError.sessionExpired => 'account_expired',
+            AiServiceError.invalidKey => 'authentication',
+            AiServiceError.modelUnavailable => 'model_unavailable',
+            AiServiceError.timeout => 'network_timeout',
+            AiServiceError.accountUnavailable => 'provider_unavailable',
+            AiServiceError.catalogUnavailable => 'catalog_unavailable',
+            AiServiceError.rejected => 'request_rejected',
+            AiServiceError.saveFailed => 'save_failed',
+            AiServiceError.checkFailed => 'check_failed',
+          },
+          message: failure.message((zh, en) => chinese ? zh : en),
+        );
+    if (error is AiServiceError) return serviceError(error);
     final String value = _flatten(error).toLowerCase();
     final specific = switch (value) {
       _
@@ -136,12 +154,7 @@ class AiErrorPresentation {
         value.contains('请先登录后使用 默认ai服务') ||
         value.contains('请先登录后使用 loomex') ||
         value.contains('请先登录后使用loomex')) {
-      return AiErrorPresentation(
-        code: 'account_required',
-        message: chinese
-            ? '请登录后使用默认AI服务，或选择自定义模型服务'
-            : 'Sign in to use Default AI Service, or choose a custom model service',
-      );
+      return serviceError(AiServiceError.signedOut);
     }
     if (value.contains('loomex_upstream_auth_failed')) {
       return AiErrorPresentation(
@@ -169,12 +182,7 @@ class AiErrorPresentation {
         (value.contains('/ai/loomex/') ||
                 value.contains('loomex.account.invalid')) &&
             (_hasStatus(value, 401) || _hasStatus(value, 403))) {
-      return AiErrorPresentation(
-        code: 'account_expired',
-        message: chinese
-            ? '登录已过期，请重新登录'
-            : 'Your session expired; sign in again',
-      );
+      return serviceError(AiServiceError.sessionExpired);
     }
     final bool authenticationCode =
         value.contains('invalid_api_key') ||
@@ -226,12 +234,7 @@ class AiErrorPresentation {
         value.contains('model not found') ||
         value.contains('unknown model') ||
         value.contains('does not exist')) {
-      return AiErrorPresentation(
-        code: 'model_unavailable',
-        message: chinese
-            ? '模型不可用，请检查模型名称'
-            : 'The selected model is unavailable',
-      );
+      return serviceError(AiServiceError.modelUnavailable);
     }
     if (rateLimitCode ||
         _hasStatus(value, 429) ||

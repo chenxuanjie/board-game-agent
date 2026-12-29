@@ -750,7 +750,7 @@ class _SettingsTransferScreenState extends State<SettingsTransferScreen> {
                 effort.name: copy.aiApiReasoningEffortName(effort),
             }
           : {
-              for (final speed in AiResponseSpeed.selectableValues)
+              for (final speed in selectableAiSpeeds)
                 speed.name: copy.aiApiResponseSpeedName(speed),
             };
       final current = _fields['$group.$key']!.text;

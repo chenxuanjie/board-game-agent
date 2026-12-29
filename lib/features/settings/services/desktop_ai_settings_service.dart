@@ -1,61 +1,19 @@
+import 'package:app_ai_assistant/app_ai_assistant.dart'
+    show
+        AiServiceCheckState,
+        AiServiceCheckResult,
+        AiServiceSettingsDraft,
+        AiServiceCheckStep,
+        accountAiProvider;
 import '../../../core/localization/app_copy.dart';
 import '../../../core/models/connectivity_status.dart';
 import '../../assistant/models/ai_api_config.dart';
 import '../../assistant/state/ai_config_provider.dart';
 
-class DesktopAiSettingsDraft {
-  const DesktopAiSettingsDraft({
-    required this.provider,
-    required this.model,
-    required this.apiKey,
-    required this.baseUrl,
-    this.reasoningEffort = AiReasoningEffort.automatic,
-    this.responseSpeed = AiResponseSpeed.standard,
-    this.accountService = false,
-  });
-
-  final String provider;
-  final String model;
-  final String apiKey;
-  final String baseUrl;
-  final AiReasoningEffort reasoningEffort;
-  final AiResponseSpeed responseSpeed;
-  final bool accountService;
-
-  AiApiConfig mergeWith(AiApiConfig current) => current.copyWith(
-    name: provider.trim(),
-    model: model.trim(),
-    apiKey: accountService ? '' : apiKey.trim(),
-    baseUrl: accountService ? '' : baseUrl.trim(),
-    reasoningEffort: reasoningEffort,
-    responseSpeed: responseSpeed,
-    accountService: accountService,
-    accountContext: accountService ? current.accountContext : '',
-  );
-}
-
-enum DesktopAiCheckStep { saving, loadingModels, probingChat }
-
-class DesktopAiSettingsResult {
-  const DesktopAiSettingsResult({
-    required this.config,
-    required this.connected,
-    required this.succeeded,
-    required this.message,
-    required this.modelCount,
-  });
-
-  final AiApiConfig config;
-  final bool connected;
-  final bool succeeded;
-  final String message;
-  final int modelCount;
-}
-
 /// Desktop-specific orchestration for the compact AI settings card.
 ///
 /// The mobile settings sheet and the desktop card intentionally keep separate
-/// presentation flows. Both call the same the workspace API boundary, so
+/// presentation flows. Both call the same workspace API boundary, so
 /// persistence, model discovery, connectivity state, and active-run isolation
 /// remain consistent across platforms.
 class DesktopAiSettingsService {
@@ -63,12 +21,12 @@ class DesktopAiSettingsService {
 
   final AiConfig aiSettings;
 
-  Future<DesktopAiSettingsResult> saveAndCheck(
-    DesktopAiSettingsDraft draft, {
-    void Function(DesktopAiCheckStep step)? onProgress,
-  }) async {
+  Future<AiServiceCheckResult> saveAndCheck(
+    AiServiceSettingsDraft draft, [
+    void Function(AiServiceCheckStep step)? onProgress,
+  ]) async {
     final AppCopy copy = aiSettings.copy;
-    final String provider = draft.provider.trim();
+    final String provider = draft.name.trim();
     final String baseUrl = draft.baseUrl.trim();
     final String apiKey = draft.apiKey.trim();
 
@@ -77,7 +35,7 @@ class DesktopAiSettingsService {
         copy.localized('请输入供应商名称。', 'Enter a provider name.'),
       );
     }
-    if (!draft.accountService) {
+    if (draft.provider != accountAiProvider) {
       final Uri? endpoint = Uri.tryParse(baseUrl);
       if (endpoint == null ||
           !endpoint.hasScheme ||
@@ -97,15 +55,10 @@ class DesktopAiSettingsService {
       }
     }
 
-    final AiApiConfig config = draft.mergeWith(aiSettings.aiApiConfig);
-    onProgress?.call(DesktopAiCheckStep.saving);
+    final AiApiConfig config = AiApiConfig.fromDraft(draft);
+    onProgress?.call(AiServiceCheckStep.saving);
     await aiSettings.saveAiApiConfig(config);
-    await aiSettings.refreshAiServiceStatus(
-      onStage: (AiServiceCheckStage stage) => onProgress?.call(switch (stage) {
-        AiServiceCheckStage.models => DesktopAiCheckStep.loadingModels,
-        AiServiceCheckStage.chatProbe => DesktopAiCheckStep.probingChat,
-      }),
-    );
+    await aiSettings.refreshAiServiceStatus(onStage: onProgress);
 
     final bool connected =
         aiSettings.aiConnectivityStatus.state == ConnectivityState.success;
@@ -133,12 +86,15 @@ class DesktopAiSettingsService {
       );
     }
 
-    return DesktopAiSettingsResult(
-      config: aiSettings.aiApiConfig,
-      connected: connected,
-      succeeded: succeeded,
+    return (
+      draft: aiSettings.aiApiConfig.draft,
+      state: connected
+          ? AiServiceCheckState.ready
+          : succeeded
+          ? AiServiceCheckState.selectModel
+          : AiServiceCheckState.failed,
       message: message,
-      modelCount: modelCount,
+      models: [for (final model in aiSettings.availableAiModels) model.id],
     );
   }
 }

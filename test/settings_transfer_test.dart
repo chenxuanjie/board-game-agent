@@ -293,6 +293,45 @@ void main() {
     expect(f.dav.saved.mode, ExternalStorageMode.webDav);
   });
   group('offline configuration parsing', () {
+    test(
+      'account transfer omits credentials and accepts legacy service names',
+      () {
+        final config = AiApiConfig.defaultLoomex.copyWith(
+          model: 'vendor/next:1',
+          reasoningEffort: AiReasoningEffort.high,
+          responseSpeed: AiResponseSpeed.fast,
+          accountContext: 'private-scope',
+          baseUrl: 'https://legacy.invalid',
+          apiKey: 'never-export',
+        );
+        final payload = ConfigurationTransfer.payload(
+          config,
+          null,
+          ConfigurationScope.ai,
+          includeSecrets: true,
+        );
+        final parsed = ConfigurationTransfer.parse(
+          ConfigurationTransfer.encode(payload),
+        );
+        expect(parsed.ai.keys, isNot(contains('baseUrl')));
+        expect(parsed.ai.keys, isNot(contains('apiKey')));
+        expect(parsed.ai.keys, isNot(contains('accountContext')));
+        for (final name in ['Loomex', '默认AI服务', 'Default AI Service']) {
+          final values = ConfigurationTransfer.prepareAi({
+            ...parsed.ai,
+            'name': name,
+          }, _oldAi);
+          final imported = ConfigurationTransfer.aiConfig(values);
+          expect(imported.accountService, isTrue);
+          expect(imported.apiKey, isEmpty);
+          expect(imported.baseUrl, isEmpty);
+          expect(imported.model, config.model);
+          expect(imported.reasoningEffort, config.reasoningEffort);
+          expect(imported.responseSpeed, config.responseSpeed);
+        }
+      },
+    );
+
     test('three scopes round-trip codes with or without credentials', () {
       for (final scope in ConfigurationScope.values) {
         for (final secrets in [true, false]) {
