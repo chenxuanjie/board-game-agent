@@ -401,10 +401,12 @@ enum CitationKind {
     if (c.documentType == 'faq' || c.sourceType == 'faq') return faq;
     if (const {'designer', 'designer_ruling'}.contains(c.sourceAuthority) ||
         (c.sourceAuthority == null &&
-            [c.title, c.section].any((s) => s?.contains('设计师官方裁定') ?? false)))
+            [c.title, c.section].any((s) => s?.contains('设计师官方裁定') ?? false))) {
       return ruling;
-    if (c.sourceType == 'community' || c.sourceAuthority == 'community')
+    }
+    if (c.sourceType == 'community' || c.sourceAuthority == 'community') {
       return community;
+    }
     if (c.sourceType == 'web' || c.sourceType == 'web_search') return web;
     final local =
         c.sourceType == 'rulebook' ||
@@ -414,8 +416,9 @@ enum CitationKind {
     if (!local && c.permalink != null) return web;
     if ((c.expansionId?.trim().isNotEmpty ?? false) ||
         (c.expansionLabel?.trim().isNotEmpty ?? false) ||
-        RegExp(r'扩展(?:英文|中文)?(?:规则书|说明书)').hasMatch(c.title ?? ''))
+        RegExp(r'扩展(?:英文|中文)?(?:规则书|说明书)').hasMatch(c.title ?? '')) {
       return expansion;
+    }
     return book;
   }
 }
