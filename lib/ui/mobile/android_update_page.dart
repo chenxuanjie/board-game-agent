@@ -69,6 +69,11 @@ class AndroidApkDownload extends ChangeNotifier {
   }
 }
 
+// Automatic downloading is a separate preference from prompting at startup.
+bool shouldPromptOnAndroidStartup(AppUpdateInfo info, PackageState status) =>
+    info.isAvailable &&
+    (info.required || (status.ready && status.build == info.latestBuild));
+
 class AndroidUpdateDialog extends StatefulWidget {
   const AndroidUpdateDialog({
     super.key,
@@ -77,12 +82,14 @@ class AndroidUpdateDialog extends StatefulWidget {
     required this.chinese,
     required this.download,
     this.initial,
+    this.initialStatus,
   });
   final AppUpdateService service;
   final Uri origin;
   final bool chinese;
   final AndroidApkDownload download;
   final AppUpdateInfo? initial;
+  final PackageState? initialStatus;
   @override
   State<AndroidUpdateDialog> createState() => _AndroidUpdateDialogState();
 }
@@ -104,7 +111,11 @@ class _AndroidUpdateDialogState extends State<AndroidUpdateDialog> {
     if (info == null) {
       unawaited(check());
     } else if (!manual) {
-      unawaited(poll());
+      final cached = widget.initialStatus;
+      if (cached != null && cached.build == info!.latestBuild) {
+        status = cached;
+      }
+      if (!status.ready) unawaited(poll());
     }
   }
 

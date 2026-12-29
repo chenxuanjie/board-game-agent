@@ -103,6 +103,71 @@ class _Updater implements AppUpdateService, CancellableAppUpdateService {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  const latest = AppUpdateInfo(
+    status: AppUpdateStatus.available,
+    latestBuild: 3,
+    latestVersion: '3.0',
+  );
+  const readyPackage = PackageState(build: 3, ready: true, version: '3.0');
+  test(
+    'optional startup waits for a verified package matching the offered build',
+    () {
+      for (final state in const [
+        PackageState(),
+        PackageState(build: 3, percent: 100),
+        PackageState(build: 2, ready: true),
+      ]) {
+        expect(shouldPromptOnAndroidStartup(latest, state), isFalse);
+      }
+      expect(shouldPromptOnAndroidStartup(latest, readyPackage), isTrue);
+      expect(
+        shouldPromptOnAndroidStartup(
+          const AppUpdateInfo(status: AppUpdateStatus.upToDate),
+          readyPackage,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldPromptOnAndroidStartup(
+          const AppUpdateInfo(
+            status: AppUpdateStatus.available,
+            required: true,
+            latestBuild: 3,
+          ),
+          const PackageState(),
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
+    'cold start shows Install now on the first frame without starting installation',
+    (tester) async {
+      final inner = _Updater()..candidate = latest;
+      final task = AndroidApkDownload();
+      addTearDown(task.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AndroidUpdateDialog(
+            service: inner,
+            origin: Uri.parse('https://api.test'),
+            chinese: true,
+            download: task,
+            initial: latest,
+            initialStatus: readyPackage,
+          ),
+        ),
+      );
+      expect(find.text('立即安装'), findsOneWidget);
+      expect(find.text('立即更新'), findsNothing);
+      expect(inner.checks, 0);
+      expect(inner.transfers, 0);
+      expect(inner.installs, 0);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   test('startup reuses one candidate once, then rechecks', () async {
     final inner = _Updater();
     final service = WorkspaceUpdateService(

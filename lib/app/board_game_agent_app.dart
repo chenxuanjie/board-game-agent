@@ -718,19 +718,14 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
         if (!mounted ||
             !context.mounted ||
             origin != _publicOrigin() ||
-            _updateOpened) {
+            _updateOpened ||
+            !_providerContainer.read(checkForUpdatesProvider)) {
           return;
         }
-        final ready = status.ready && status.build == info.latestBuild;
-        if (!ready) _available(info);
-        if (!info.required &&
-            !ready &&
-            _providerContainer
-                .read(appSettingsProvider)
-                .autoDownloadAppUpdateOnWifi) {
-          return;
+        if (!status.ready || status.build != info.latestBuild) _available(info);
+        if (shouldPromptOnAndroidStartup(info, status)) {
+          await _showAndroidUpdate(initial: info, initialStatus: status);
         }
-        await _showAndroidUpdate(info);
         return;
       }
       if (!context.mounted) return;
@@ -748,7 +743,10 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
     }
   }
 
-  Future<void> _showAndroidUpdate([AppUpdateInfo? initial]) async {
+  Future<void> _showAndroidUpdate({
+    AppUpdateInfo? initial,
+    PackageState? initialStatus,
+  }) async {
     final context = _navigatorKey.currentState?.overlay?.context;
     if (context == null || _updateVisible) return;
     _updateVisible = true;
@@ -769,6 +767,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
           chinese: chinese,
           download: _apkDownload,
           initial: initial,
+          initialStatus: initialStatus,
         ),
       );
     } finally {
