@@ -582,7 +582,7 @@ class _CitationItem extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                  title,
+                  ruleHeading(citation, title, copy),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
@@ -593,9 +593,11 @@ class _CitationItem extends StatelessWidget {
                 ),
                 if (displayDetail != null)
                   Text(
-                    displayDetail,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                    keepCitationPageTogether(displayDetail),
+                    maxLines: mergedPages == null ? 2 : null,
+                    overflow: mergedPages == null
+                        ? TextOverflow.ellipsis
+                        : TextOverflow.clip,
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
                       color: secondaryForeground,
                       fontSize: onTap != null ? 12.5 : null,

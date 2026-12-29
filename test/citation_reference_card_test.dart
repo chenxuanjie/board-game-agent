@@ -128,11 +128,11 @@ void main() {
         ),
       );
 
+      expect(find.text('喊 CABO 与最后回合'), findsOneWidget);
       expect(
-        find.text('喊 CABO 与最后回合 (Call CABO and round end)'),
+        find.text('官方原件 · Bézier Games 说明书（英文） · 第\u00a01\u00a0页'),
         findsOneWidget,
       );
-      expect(find.text('官方原件 · Bézier Games 说明书（英文） · 第 1 页'), findsOneWidget);
       // No numbered pill or standalone colored page badge.
       expect(find.text('1'), findsNothing);
       expect(find.text('第 1 页'), findsNothing);

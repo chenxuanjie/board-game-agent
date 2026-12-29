@@ -82,6 +82,25 @@ List<({int index, RuleCitation citation})> assistantReferenceEntries(
 
 typedef AssistantReferenceEntry = ({int index, RuleCitation citation});
 
+// Keep the indexed heading intact for navigation and evidence matching.
+final _englishChapter = RegExp(
+  r'''[（(]\s*(?:\d+(?:\.\d+)*[.)、:]?\s*)?[A-Za-z][A-Za-z0-9 &'’.,:!?/-]*[）)]$''',
+);
+
+String ruleHeading(RuleCitation citation, String heading, AppCopy copy) {
+  if (!copy.isChinese || citation.sourceType != 'rulebook') return heading;
+  final suffix = _englishChapter.firstMatch(heading);
+  if (suffix == null || !RegExp('[a-z]').hasMatch(suffix[0]!)) return heading;
+  final prefix = heading.substring(0, suffix.start).trimRight();
+  return RegExp(r'[\u3400-\u9fff]').hasMatch(prefix) ? prefix : heading;
+}
+
+// Let the complete page label move to the next line as a unit.
+String keepCitationPageTogether(String text) => text.replaceFirstMapped(
+  RegExp(r' · (第 \d+ 页|Page \d+)$'),
+  (m) => ' · ${m[1]!.replaceAll(' ', '\u00a0')}',
+);
+
 /// A display-only group. Keep original indices for precise open and highlight
 /// actions instead of converting page lists into fabricated evidence ranges.
 class AssistantReferenceGroup {

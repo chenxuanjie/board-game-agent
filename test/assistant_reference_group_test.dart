@@ -29,6 +29,29 @@ RuleCitation rule(
 );
 
 void main() {
+  test('Chinese rule headings hide only the trailing English chapter', () {
+    final copy = AppCopy(AppLanguage.zhHans);
+    final citation = rule(1);
+    String label(String value) => ruleHeading(citation, value, copy);
+    const original = '放牌：投资区或市场区 (6. Set down a card)';
+    expect(label(original), '放牌：投资区或市场区');
+    expect(label('拿牌：摸牌库付税与拿市场限制（5. Take a card）'), '拿牌：摸牌库付税与拿市场限制');
+    expect(label('计分规则（双人局） (Scoring)'), '计分规则（双人局）');
+    for (final value in [
+      '计分规则（双人局）',
+      '计分（FAQ）',
+      '6. Set down a card',
+      '规则（2-4人）',
+      'Take a card (Draw)',
+    ]) {
+      expect(label(value), value);
+    }
+    expect(ruleHeading(citation, original, AppCopy(AppLanguage.en)), original);
+    expect(
+      keepCitationPageTogether('说明书 · 第 123 页'),
+      '说明书 · 第\u00a0123\u00a0页',
+    );
+  });
   test(
     'source imprint and chapter use separate rows and original language',
     () {
@@ -250,7 +273,7 @@ void main() {
       await tester.tap(find.text('Sources'));
       await tester.pumpAndSettle();
       expect(find.byType(CitationReferenceCard), findsOneWidget);
-      expect(find.textContaining('第 3 页'), findsOneWidget);
+      expect(find.textContaining('第\u00a03\u00a0页'), findsOneWidget);
       await tester.tap(find.text('打开原文').last);
       await tester.pumpAndSettle();
       expect(opened, 7);

@@ -160,7 +160,7 @@ class _CitationReferenceCardState extends State<CitationReferenceCard>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Text(
-          widget.title,
+          ruleHeading(citation, widget.title, copy),
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
@@ -170,7 +170,7 @@ class _CitationReferenceCardState extends State<CitationReferenceCard>
         if (meta != null && meta.trim().isNotEmpty) ...<Widget>[
           const SizedBox(height: 4),
           SelectableText(
-            meta,
+            keepCitationPageTogether(meta),
             style: TextStyle(
               fontSize: 13,
               height: 1.5,

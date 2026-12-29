@@ -8,6 +8,7 @@ import 'package:board_game_agent/core/localization/app_copy.dart';
 import 'package:board_game_agent/ui/shared/assistant/message_bubble.dart';
 import 'package:board_game_agent/ui/shared/assistant/rule_source_location.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -447,7 +448,7 @@ void main() {
             sourceAuthority: 'official',
             sourceLanguage: 'en',
             edition: 'Oink Games 英文说明书 ver.1.1（2220820222）',
-            section: 'SCOUT 基础版：中文规则整理稿 > 规则 $i',
+            section: 'SCOUT 基础版：中文规则整理稿 > 规则 $i (6. Set down a card)',
             quote: '段落 $i',
             page: 2,
           ),
@@ -479,7 +480,20 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('规则 1'), findsOneWidget);
-      expect(find.text('官方原件 · Oink Games 说明书（英文） · 第 2 页'), findsNWidgets(3));
+      const detail = '官方原件 · Oink Games 说明书（英文） · 第\u00a02\u00a0页';
+      expect(find.text(detail), findsNWidgets(3));
+      expect(find.textContaining('Set down a card'), findsNothing);
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.text(detail).first,
+      );
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(
+          baseOffset: detail.indexOf('第'),
+          extentOffset: detail.length,
+        ),
+      );
+      expect(boxes, isNotEmpty);
+      expect(boxes.map((box) => box.top).toSet(), hasLength(1));
       expect(find.text('规则 5'), findsNothing);
       await tester.tap(find.text('查看其余 2 条引用'));
       await tester.pumpAndSettle();
@@ -566,9 +580,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('攻击牌（Attack）'), findsOneWidget);
-      expect(find.text('跳过牌（Skip）'), findsOneWidget);
-      expect(find.text('官方原件 · 说明书（英文） · 第 2 页'), findsNWidgets(2));
+      expect(find.text('攻击牌'), findsOneWidget);
+      expect(find.text('跳过牌'), findsOneWidget);
+      expect(find.text('官方原件 · 说明书（英文） · 第\u00a02\u00a0页'), findsNWidgets(2));
       expect(find.text('BGG 社区讨论'), findsOneWidget);
       expect(citations[1].section, contains('跳过牌（Skip）'));
       // Unknown edition scope MUST keep 未标印次.
@@ -589,8 +603,8 @@ void main() {
       // Section prefix edition was stripped rather than repeated twice.
       expect('EK-2023-24-r4'.allMatches(detailLocation!).length, 1);
 
-      await tester.tap(find.text('攻击牌（Attack）'));
-      await tester.tap(find.text('跳过牌（Skip）'));
+      await tester.tap(find.text('攻击牌'));
+      await tester.tap(find.text('跳过牌'));
       await tester.tap(find.text('BGG 社区讨论'));
       expect(tappedIndices, <int>[0, 1, 2]);
 
