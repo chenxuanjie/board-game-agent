@@ -18,11 +18,13 @@ import '../../features/games/state/catalog_provider.dart';
 import '../../features/games/state/favorites_provider.dart';
 import '../../features/identity/state/account_runtime.dart';
 import '../../features/settings/state/app_settings_provider.dart';
+import '../../features/skins/state/skin_shop_provider.dart';
 import '../shared/account_screen.dart';
 import '../shared/app_modals.dart';
 import '../shared/content_cards.dart';
 import '../shared/game_ranking_screen.dart';
 import '../shared/hover_horizontal_scrollbar.dart';
+import '../shared/skin_shop_screen.dart';
 import 'game_cover.dart';
 import 'scan_placeholder.dart';
 
@@ -824,42 +826,117 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
   }
 
   Widget _services(AppCopy copy) {
+    final palette = AppPalette.of(context);
     final count = ref.watch(unreadActivityCountProvider);
     final interactions =
         ref.watch(commentsControllerProvider)?.readOnly == false;
     final replies = interactions ? ref.watch(unreadCommentCountProvider) : 0;
-    final entries = <(IconData, String, String, VoidCallback)>[
-      if (interactions)
-        (
-          Icons.chat_bubble_outline_rounded,
-          copy.localized('互动消息', 'Interactions'),
-          copy.localized('回复、@ 提及、赞与踩', 'Replies, mentions and reactions'),
-          () => showInteractions(context),
+    ref.watch(skinShopProvider);
+    final skinShop = ref.read(skinShopProvider.notifier);
+    final hasSkinOffer =
+        skinShop.hasActiveSeasonalFreeSkin() || skinShop.canClaimFreeSkin;
+    final skinBadgeLabel = skinShop.hasActiveSeasonalFreeSkin()
+        ? copy.localized('限时免费', 'Limited free')
+        : skinShop.canClaimFreeSkin
+        ? copy.localized('首款免费', 'Free pick')
+        : copy.localized(
+            '${skinShop.skinCoins} 金币',
+            '${skinShop.skinCoins} coins',
+          );
+    final skinBadgeColor = hasSkinOffer ? palette.success : palette.warning;
+    final skinBadge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: skinBadgeColor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        skinBadgeLabel,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: skinBadgeColor,
         ),
-      (
-        Icons.notifications_rounded,
-        copy.localized('系统动态', 'System activity'),
-        copy.localized('桌游上新、版本更新、AI 动态', 'Library, app and AI updates'),
-        widget.onActivities,
       ),
-      (
-        Icons.settings_rounded,
-        copy.localized('设置', 'Settings'),
-        copy.localized('语言、偏好设置', 'Language and preferences'),
-        widget.onSettings,
-      ),
-      (
-        Icons.leaderboard_rounded,
-        copy.localized('排行榜', 'Rankings'),
-        copy.localized('收藏人数排名', 'Ranked by likes'),
-        () => Navigator.of(context).pushNamed(GameRankingScreen.routeName),
-      ),
-    ];
+    );
+    final entries =
+        <
+          ({
+            Key key,
+            IconData icon,
+            String title,
+            String subtitle,
+            int badgeCount,
+            Widget? trailing,
+            VoidCallback onTap,
+          })
+        >[
+          if (interactions)
+            (
+              key: const ValueKey('mobile-mine-service--1'),
+              icon: Icons.chat_bubble_outline_rounded,
+              title: copy.localized('互动消息', 'Interactions'),
+              subtitle: copy.localized(
+                '回复、@ 提及、赞与踩',
+                'Replies, mentions and reactions',
+              ),
+              badgeCount: replies,
+              trailing: null,
+              onTap: () => showInteractions(context),
+            ),
+          (
+            key: const ValueKey('mobile-mine-service-0'),
+            icon: Icons.notifications_rounded,
+            title: copy.localized('系统动态', 'System activity'),
+            subtitle: copy.localized(
+              '桌游上新、版本更新、AI 动态',
+              'Library, app and AI updates',
+            ),
+            badgeCount: count,
+            trailing: null,
+            onTap: widget.onActivities,
+          ),
+          (
+            key: const ValueKey('mobile-mine-skin-shop'),
+            icon: Icons.storefront_rounded,
+            title: copy.localized('皮肤商店', 'Skin Shop'),
+            subtitle: copy.localized(
+              '外观装扮与限时皮肤',
+              'Cosmetics and seasonal skins',
+            ),
+            badgeCount: 0,
+            trailing: skinBadge,
+            onTap: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(builder: (_) => const SkinShopScreen()),
+            ),
+          ),
+          (
+            key: const ValueKey('mobile-mine-service-2'),
+            icon: Icons.leaderboard_rounded,
+            title: copy.localized('排行榜', 'Rankings'),
+            subtitle: copy.localized('收藏人数排名', 'Ranked by likes'),
+            badgeCount: 0,
+            trailing: null,
+            onTap: () =>
+                Navigator.of(context).pushNamed(GameRankingScreen.routeName),
+          ),
+          (
+            key: const ValueKey('mobile-mine-service-1'),
+            icon: Icons.settings_rounded,
+            title: copy.localized('设置', 'Settings'),
+            subtitle: copy.localized('语言、偏好设置', 'Language and preferences'),
+            badgeCount: 0,
+            trailing: null,
+            onTap: widget.onSettings,
+          ),
+        ];
     return Container(
       decoration: BoxDecoration(
-        color: AppPalette.of(context).surface,
+        color: palette.surface,
         borderRadius: BorderRadius.circular(UiTokens.groupRadius),
-        border: Border.all(color: AppPalette.of(context).outline),
+        border: Border.all(color: palette.outline),
       ),
       child: Column(
         children: [
@@ -869,13 +946,11 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
                 height: 1,
                 indent: 50,
                 endIndent: 15,
-                color: AppPalette.of(context).outline,
+                color: palette.outline,
               ),
             InkWell(
-              key: ValueKey(
-                'mobile-mine-service-${interactions ? index - 1 : index}',
-              ),
-              onTap: entries[index].$4,
+              key: entries[index].key,
+              onTap: entries[index].onTap,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
@@ -884,17 +959,12 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
                 child: Row(
                   children: [
                     Badge.count(
-                      count: entries[index].$1 == Icons.notifications_rounded
-                          ? count
-                          : replies,
-                      isLabelVisible:
-                          entries[index].$1 == Icons.notifications_rounded
-                          ? count > 0
-                          : interactions && index == 0 && replies > 0,
+                      count: entries[index].badgeCount,
+                      isLabelVisible: entries[index].badgeCount > 0,
                       child: Icon(
-                        entries[index].$1,
+                        entries[index].icon,
                         size: 22,
-                        color: AppPalette.of(context).primary,
+                        color: palette.primary,
                       ),
                     ),
                     const SizedBox(width: 13),
@@ -903,22 +973,26 @@ class _MobileMineContentState extends ConsumerState<MobileMineContent> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            entries[index].$2,
+                            entries[index].title,
                             style: ContentCardStyle.title(context),
                           ),
-                          if (entries[index].$3.isNotEmpty)
+                          if (entries[index].subtitle.isNotEmpty)
                             const SizedBox(height: 4),
-                          if (entries[index].$3.isNotEmpty)
+                          if (entries[index].subtitle.isNotEmpty)
                             Text(
-                              entries[index].$3,
+                              entries[index].subtitle,
                               style: ContentCardStyle.body(context),
                             ),
                         ],
                       ),
                     ),
+                    if (entries[index].trailing case final trailing?) ...[
+                      const SizedBox(width: 8),
+                      trailing,
+                    ],
                     Icon(
                       Icons.chevron_right_rounded,
-                      color: AppPalette.of(context).textSecondary,
+                      color: palette.textSecondary,
                       size: 19,
                     ),
                   ],

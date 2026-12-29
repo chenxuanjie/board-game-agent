@@ -25,7 +25,6 @@ import '../../features/library/state/service_connectivity_provider.dart';
 import '../../features/settings/models/configuration_transfer.dart';
 import '../../features/settings/state/app_settings_provider.dart';
 import '../../features/settings/state/settings_transfer_provider.dart';
-import '../../features/skins/state/skin_shop_provider.dart';
 import '../shared/account_screen.dart';
 import '../shared/library_check_actions.dart';
 import '../shared/loading_action_button.dart';
@@ -33,7 +32,6 @@ import '../shared/resource_access_summary.dart';
 import '../shared/resource_connection_screen.dart';
 import '../shared/settings_section_focus.dart';
 import '../shared/settings_transfer_screen.dart';
-import '../shared/skin_shop_screen.dart';
 import '../shared/theme_preview_miniature.dart';
 import 'keyboard_first_back.dart';
 import 'android_interaction_reminders_tile.dart';
@@ -87,13 +85,6 @@ class _MobileSettingsScreenState extends ConsumerState<MobileSettingsScreen> {
         builder: (_) => _MobileDataConnectionsPage(onImported: _importApplied),
       ),
     );
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _openSkinShop() async {
-    await Navigator.of(
-      context,
-    ).push<void>(MaterialPageRoute<void>(builder: (_) => SkinShopScreen()));
     if (mounted) setState(() {});
   }
 
@@ -225,7 +216,6 @@ class _MobileSettingsScreenState extends ConsumerState<MobileSettingsScreen> {
     ref.watch(appLanguageProvider);
     ref.watch(colorSchemeProvider);
     ref.watch(serviceConnectivityProvider);
-    ref.watch(skinShopProvider);
     ref.watch(voiceControllerProvider);
 
     final transfer = ref.watch(settingsTransferServiceProvider);
@@ -236,7 +226,6 @@ class _MobileSettingsScreenState extends ConsumerState<MobileSettingsScreen> {
     return Consumer(
       builder: (context, ref, _) {
         ref.watch(appSettingsProvider);
-        ref.watch(skinShopProvider);
         ref.watch(aiConfigProvider.select((s) => s.config));
         ref.watch(aiConnectivityProvider);
 
@@ -389,38 +378,6 @@ class _MobileSettingsScreenState extends ConsumerState<MobileSettingsScreen> {
                   ),
                   SettingsGroupCard(
                     children: <Widget>[
-                      SettingsNavRow(
-                        key: const ValueKey<String>(
-                          'mobile-settings-skin-shop',
-                        ),
-                        title: copy.localized('皮肤商店', 'Skin Shop'),
-                        trailingBadge: SettingsStatusBadge(
-                          label:
-                              ref
-                                  .read(skinShopProvider.notifier)
-                                  .hasActiveSeasonalFreeSkin()
-                              ? copy.localized('限时免费', 'Limited free')
-                              : ref
-                                    .read(skinShopProvider.notifier)
-                                    .canClaimFreeSkin
-                              ? copy.localized('首款免费', 'Free pick')
-                              : copy.localized(
-                                  '${ref.read(skinShopProvider.notifier).skinCoins} 金币',
-                                  '${ref.read(skinShopProvider.notifier).skinCoins} coins',
-                                ),
-                          tone:
-                              ref
-                                      .read(skinShopProvider.notifier)
-                                      .hasActiveSeasonalFreeSkin() ||
-                                  ref
-                                      .read(skinShopProvider.notifier)
-                                      .canClaimFreeSkin
-                              ? SettingsStatusTone.success
-                              : SettingsStatusTone.warning,
-                          compact: true,
-                        ),
-                        onTap: _openSkinShop,
-                      ),
                       SettingsNavRow(
                         key: const ValueKey<String>('mobile-settings-language'),
                         title: copy.languageTitle,
