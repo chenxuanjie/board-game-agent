@@ -65,7 +65,11 @@ void main() {
     );
   });
   test('changes only report sections with different published content', () {
-    Map version(String hash, {String summary = 'old', String cover = 'a.jpg'}) => {
+    Map version(
+      String hash, {
+      String summary = 'old',
+      String cover = 'a.jpg',
+    }) => {
       'summary': summary,
       'cover_asset': cover,
       'resources': [
@@ -139,10 +143,7 @@ void main() {
 
       // Scenario 1: Rulebook + FAQ revision — expands to item cards & 知道了.
       await tester.pumpWidget(
-        banner(
-          RemoteLibraryChangeKind.modified,
-          fields: const ['规则书', '常见问题'],
-        ),
+        banner(RemoteLibraryChangeKind.modified, fields: const ['规则书', '常见问题']),
       );
       await tester.pumpAndSettle();
       expect(find.textContaining('资料版本 3'), findsNothing);
@@ -161,10 +162,7 @@ void main() {
 
       // Scenario 2: Expansion + Cover revision.
       await tester.pumpWidget(
-        banner(
-          RemoteLibraryChangeKind.modified,
-          fields: const ['扩展', '封面与图集'],
-        ),
+        banner(RemoteLibraryChangeKind.modified, fields: const ['扩展', '封面与图集']),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('publication-banner-toggle')));
@@ -214,6 +212,105 @@ void main() {
     },
   );
   testWidgets(
+    'system page keeps the time and activity action at narrow width with large text',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      controller
+          .read(activitiesProvider.notifier)
+          .record(
+            kind: AppActivityKind.aiCompleted,
+            title: 'AI 回答已完成',
+            message: '规则解答',
+            createdAt: DateTime.now().subtract(const Duration(minutes: 15)),
+          );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: controller,
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(2)),
+              child: child!,
+            ),
+            home: const Scaffold(body: Text('start')),
+          ),
+        ),
+      );
+      AppActivity? selected;
+      final route = openSystemActivityPage(
+        tester.element(find.text('start')),
+        onGame: (_, _) {},
+        onActivity: (activity) => selected = activity,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('mobile-system-activity-page')),
+        findsOneWidget,
+      );
+      expect(find.text('15 分钟前'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('AI 回答已完成'));
+      await tester.pumpAndSettle();
+      await route;
+      expect(selected?.kind, AppActivityKind.aiCompleted);
+      expect(find.text('start'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'summary opens the system page with its batch expanded and returns to the caller',
+    (tester) async {
+      final key = '${catalogScope("https://api.test")}:4';
+      final log = controller.read(activitiesProvider.notifier);
+      log.record(
+        kind: AppActivityKind.libraryUpdate,
+        targetKey: key,
+        title: '发布',
+        message: '',
+      );
+      log.record(kind: AppActivityKind.info, title: '其他消息', message: '');
+      final today = DateTime.now();
+      final yesterday = DateTime(today.year, today.month, today.day - 1, 12);
+      await controller.read(updateHistoryProvider.notifier).add([
+        UpdateBatch(4, yesterday, const [
+          RemoteLibraryChange(path: 'editions/cabo', title: '卡波'),
+          RemoteLibraryChange(
+            path: 'editions/missing',
+            title: '下架条目',
+            kind: RemoteLibraryChangeKind.disabled,
+          ),
+        ]),
+      ]);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: controller,
+          child: const MaterialApp(home: Scaffold(body: Text('start'))),
+        ),
+      );
+      final route = showLibraryUpdateReview(
+        tester.element(find.text('start')),
+        targetKey: key,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('mobile-system-activity-page')),
+        findsOneWidget,
+      );
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text('昨天'), findsOneWidget);
+      expect(find.text('下架条目'), findsOneWidget);
+      expect(log.unreadActivityCount, 1);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await route;
+      expect(find.text('start'), findsOneWidget);
+      controller.invalidate(updateHistoryProvider);
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
     'opening or filtering keeps unread, summary expands only its publication',
     (tester) async {
       final key = '${catalogScope("https://api.test")}:4';
@@ -224,7 +321,13 @@ void main() {
         title: '发布',
         message: '',
       );
-      log.record(kind: AppActivityKind.info, title: '独立消息', message: '');
+      final stamp = DateTime.now().subtract(const Duration(minutes: 3));
+      log.record(
+        kind: AppActivityKind.info,
+        title: '独立消息',
+        message: '',
+        createdAt: stamp,
+      );
       final b = UpdateBatch(4, DateTime.now(), const [
         RemoteLibraryChange(
           path: 'editions/cabo',
@@ -248,6 +351,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(log.unreadActivityCount, 2);
+      expect(find.text('3 分钟前'), findsOneWidget);
+      expect(
+        find.byTooltip(
+          stamp.toIso8601String().substring(0, 16).replaceFirst('T', ' '),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('刚刚'), findsOneWidget);
       await tester.tap(find.text('更新历史'));
       await tester.pumpAndSettle();
       expect(log.unreadActivityCount, 2);

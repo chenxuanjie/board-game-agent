@@ -267,48 +267,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _openActivities() async {
     final copy = ref.read(appSettingsProvider.notifier).copy;
     AppActivity? selected;
-    final palette = AppPalette.of(context);
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (pageContext) => Scaffold(
-          key: const ValueKey('mobile-system-activity-page'),
-          backgroundColor: palette.pageBackground,
-          appBar: AppBar(
-            centerTitle: true,
-            backgroundColor: palette.pageBackground,
-            surfaceTintColor: Colors.transparent,
-            elevation: 0,
-            title: Text(
-              copy.localized('系统动态', 'System activity'),
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: palette.textPrimary,
-              ),
-            ),
-          ),
-          body: SafeArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: SystemPanel(
-                    onGame: (g, b) {
-                      Navigator.pop(pageContext);
-                      _openGame(g, publication: b);
-                    },
-                    onActivity: (a) {
-                      selected = a;
-                      Navigator.pop(pageContext);
-                    },
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+    await openSystemActivityPage(
+      context,
+      onGame: (g, b) => _openGame(g, publication: b),
+      onActivity: (a) => selected = a,
     );
     if (!mounted || selected == null) return;
 

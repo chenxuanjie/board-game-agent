@@ -1,3 +1,6 @@
+import '../../core/localization/app_copy.dart';
+import '../../core/theme/app_palette.dart';
+import '../../features/settings/state/app_settings_provider.dart';
 import '../../features/library/state/library_source_provider.dart';
 import '../mobile/game_detail_screen.dart';
 import '../mobile/game_cover.dart';
@@ -139,34 +142,95 @@ Future<void> showLibraryUpdateReview(
     _missing(context);
     return;
   }
-  await showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
-    builder: (sheet) => FractionallySizedBox(
-      heightFactor: .78,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Column(
-          children: [
-            Text('系统动态', style: Theme.of(sheet).textTheme.titleLarge),
-            Expanded(
-              child: SystemPanel(
-                initial: selected,
-                initialKey: targetKey,
-                onGame: (g, b) {
-                  Navigator.pop(sheet);
-                  open(g, b);
-                },
+  await openSystemActivityPage(
+    context,
+    initial: selected,
+    initialKey: targetKey,
+    onGame: open,
+  );
+}
+
+Future<void> openSystemActivityPage(
+  BuildContext context, {
+  required OpenPublication onGame,
+  ValueChanged<AppActivity>? onActivity,
+  UpdateBatch? initial,
+  String? initialKey,
+}) async {
+  final copy = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(appCopyProvider);
+  final palette = Theme.of(
+    context,
+  ).extension<AppPaletteThemeExtension>()?.palette;
+  await Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      builder: (pageContext) => Scaffold(
+        key: const ValueKey('mobile-system-activity-page'),
+        backgroundColor: palette?.pageBackground,
+        appBar: AppBar(
+          centerTitle: true,
+          backgroundColor: palette?.pageBackground,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          title: Text(
+            copy.localized('系统动态', 'System activity'),
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: palette?.textPrimary,
+            ),
+          ),
+        ),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: SystemPanel(
+                  initial: initial,
+                  initialKey: initialKey,
+                  onGame: (g, b) {
+                    Navigator.pop(pageContext);
+                    onGame(g, b);
+                  },
+                  onActivity: onActivity == null
+                      ? null
+                      : (a) {
+                          onActivity(a);
+                          Navigator.pop(pageContext);
+                        },
+                ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     ),
   );
 }
+
+String _relativeTime(AppCopy copy, DateTime local, DateTime now) {
+  final age = now.difference(local);
+  if (age.inMinutes < 1) return copy.activityJustNow;
+  if (age.inMinutes < 60) return copy.activityMinutesAgo(age.inMinutes);
+  if (DateUtils.isSameDay(now, local)) {
+    return copy.activityHoursAgo(age.inHours);
+  }
+  final days = DateTime.utc(
+    now.year,
+    now.month,
+    now.day,
+  ).difference(DateTime.utc(local.year, local.month, local.day)).inDays;
+  if (days == 1) return copy.conversationYesterday;
+  if (days < 7) return copy.activityDaysAgo(days);
+  return '${local.month}/${local.day} ${_clock(local)}';
+}
+
+String _clock(DateTime time) =>
+    "${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}";
 
 class SystemPanel extends ConsumerStatefulWidget {
   const SystemPanel({
@@ -207,6 +271,49 @@ class _SystemPanelState extends ConsumerState<SystemPanel> {
   Widget build(BuildContext context) {
     final batches = ref.watch(updateHistoryProvider);
     final activities = ref.watch(activitiesProvider);
+    final copy = ref.watch(appCopyProvider);
+    final now = DateTime.now();
+    Widget heading(String text, bool unread, DateTime createdAt) {
+      final local = createdAt.toLocal();
+      final title = Text(
+        text,
+        style: TextStyle(
+          fontWeight: unread ? FontWeight.bold : FontWeight.normal,
+        ),
+      );
+      // Recovered batches can lack a publication timestamp.
+      if (createdAt.millisecondsSinceEpoch <= 0) return title;
+      final date = local.toIso8601String().split('T').first;
+      final time = Tooltip(
+        message: '$date ${_clock(local)}',
+        child: Text(
+          _relativeTime(copy, local, now),
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth <
+              MediaQuery.textScalerOf(context).scale(190)) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [title, time],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: title),
+              const SizedBox(width: 8),
+              time,
+            ],
+          );
+        },
+      );
+    }
+
     final prefix = _prefix;
     final byKey = {for (final b in batches) '$prefix${b.revision}': b};
     final initial = widget.initialKey;
@@ -239,20 +346,11 @@ class _SystemPanelState extends ConsumerState<SystemPanel> {
         _read(container, key);
       }
 
-      final date = batch.date.toLocal();
       return Column(
         children: [
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text(
-              batch.title,
-              style: TextStyle(
-                fontWeight: unread ? FontWeight.bold : FontWeight.normal,
-              ),
-            ),
-            subtitle: date.year > 1970
-                ? Text('${date.month} 月 ${date.day} 日')
-                : null,
+            title: heading(batch.title, unread, batch.date),
             trailing:
                 !multi &&
                     batch.changes.first.kind == RemoteLibraryChangeKind.disabled
@@ -325,12 +423,7 @@ class _SystemPanelState extends ConsumerState<SystemPanel> {
         items.add(
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text(
-              a.title,
-              style: TextStyle(
-                fontWeight: a.isRead ? FontWeight.normal : FontWeight.bold,
-              ),
-            ),
+            title: heading(a.title, !a.isRead, a.createdAt),
             subtitle: a.kind == AppActivityKind.libraryUpdate
                 ? null
                 : Text(a.message),

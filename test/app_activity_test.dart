@@ -248,6 +248,13 @@ void main() {
       expect(isRead('app-upd'), isFalse);
       expect(isRead('lib-fail'), isFalse);
 
+      // Another device read a later AI reply, but neither catalog batch.
+      store.readAt = DateTime.utc(2026, 12, 28, 11);
+      final syncAi = await log.readForReload(scope, const ScopeReloadHint());
+      syncAi();
+      expect(isRead('rev-31'), isFalse);
+      expect(isRead('rev-32'), isFalse);
+
       // Skipping rev-31 to read rev-32 must NOT advance cloud watermark past 30.
       await log.markActivityRead('rev-32');
       expect(isRead('rev-32'), isTrue);
@@ -263,6 +270,7 @@ void main() {
         kind: AppActivityKind.libraryUpdate,
         title: '后续上新',
         message: '',
+        createdAt: DateTime.utc(2026, 12, 28, 10, 45),
         targetKey: 'origin:33',
       );
       expect(

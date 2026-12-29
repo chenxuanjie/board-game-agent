@@ -82,12 +82,9 @@ final class Activities extends Notifier<ActivitiesState>
     if (activity.isRead) return true;
     switch (activity.kind) {
       case AppActivityKind.libraryUpdate:
+        // Reading an AI answer advances readAt independently of the catalog.
         final rev = _catalogRevisionOf(activity);
-        if (rev != null && rev <= catalogRevision) return true;
-        if (readAt != null && !activity.createdAt.toUtc().isAfter(readAt)) {
-          return true;
-        }
-        return false;
+        return rev != null && rev <= catalogRevision;
       case AppActivityKind.aiCompleted:
       case AppActivityKind.aiFailed:
         return readAt != null && !activity.createdAt.toUtc().isAfter(readAt);
@@ -206,7 +203,8 @@ final class Activities extends Notifier<ActivitiesState>
       _cloudReadAt,
     );
     _activities = projected;
-    if (projected.length != stored.length || !identical(projected, normalized)) {
+    if (projected.length != stored.length ||
+        !identical(projected, normalized)) {
       _queueActivitySave();
     }
   }
@@ -372,8 +370,7 @@ final class Activities extends Notifier<ActivitiesState>
     final frontier = _contiguousCatalogReadFrontier(_activities);
     var latestAt = DateTime.now().toUtc();
     for (final item in _activities) {
-      if ((item.kind == AppActivityKind.libraryUpdate ||
-              item.kind == AppActivityKind.aiCompleted ||
+      if ((item.kind == AppActivityKind.aiCompleted ||
               item.kind == AppActivityKind.aiFailed) &&
           item.createdAt.toUtc().isAfter(latestAt)) {
         latestAt = item.createdAt.toUtc();
