@@ -187,14 +187,6 @@ class _PublicationBannerState extends State<PublicationBanner> {
     final fresh = change.kind == RemoteLibraryChangeKind.added;
     final d = widget.batch.date.toLocal();
     final date = d.year > 1970 ? '${d.month} 月 ${d.day} 日' : '';
-    final revisionLabel = widget.batch.revision > 0
-        ? '资料版本 ${widget.batch.revision}'
-        : '';
-    final expandedMeta = [
-      if (date.isNotEmpty) date,
-      if (revisionLabel.isNotEmpty) revisionLabel,
-    ].join(' · ');
-
     final newAccent = palette.success;
     final revisionAccent = isDark ? palette.warning : palette.secondary;
     final revisionLeadIconColor = isDark ? palette.warning : palette.primary;
@@ -221,13 +213,16 @@ class _PublicationBannerState extends State<PublicationBanner> {
     final bannerBorder = fresh
         ? newAccent.withValues(alpha: isDark ? 0.30 : 0.24)
         : revisionSurfaceAccent.withValues(alpha: isDark ? 0.28 : 0.22);
-    final summaryText = change.fields.isEmpty
-        ? '基础信息'
-        : change.fields.join('、');
-
+    final fields = change.fields
+        .map((f) => f.trim())
+        .where((f) => f.isNotEmpty)
+        .map((f) => f == '图片' ? '封面与图集' : f)
+        .toSet()
+        .toList();
+    if (fields.isEmpty) fields.add('基础信息');
     final changeItems = fresh
         ? const <_BannerChangeItem>[]
-        : _buildChangeItems(context, game, change.fields);
+        : _buildChangeItems(context, game, fields);
 
     final Widget content = fresh
         ? Container(
@@ -291,7 +286,7 @@ class _PublicationBannerState extends State<PublicationBanner> {
                 key: const ValueKey('publication-banner-toggle'),
                 onTap: () => setState(() => _expanded = !_expanded),
                 child: Container(
-                  constraints: const BoxConstraints(minHeight: 42),
+                  constraints: const BoxConstraints(minHeight: 48),
                   padding: const EdgeInsets.fromLTRB(13, 8, 10, 8),
                   child: Row(
                     children: [
@@ -302,35 +297,30 @@ class _PublicationBannerState extends State<PublicationBanner> {
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text.rich(
-                          TextSpan(
-                            style: TextStyle(
-                              color: palette.textPrimary,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            children: [
-                              TextSpan(
-                                text: '已更新',
-                                style: TextStyle(
-                                  color: revisionAccent,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              TextSpan(
-                                text: ' · ',
-                                style: TextStyle(
-                                  color: palette.textSecondary.withValues(
-                                    alpha: 0.6,
-                                  ),
-                                  fontWeight: FontWeight.w400,
-                                ),
-                              ),
-                              TextSpan(text: summaryText),
-                            ],
+                        child: DefaultTextStyle.merge(
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          child: _expanded
+                              ? Wrap(
+                                  alignment: WrapAlignment.spaceBetween,
+                                  spacing: 8,
+                                  children: [
+                                    Text(
+                                      date.isEmpty ? '本次更新' : '本次更新 · $date',
+                                    ),
+                                    Text(
+                                      '共 ${changeItems.length} 项',
+                                      style: TextStyle(
+                                        color: palette.textSecondary,
+                                        fontSize: 11.5,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : _Summary(fields),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -369,29 +359,6 @@ class _PublicationBannerState extends State<PublicationBanner> {
                               color: palette.outline.withValues(alpha: 0.35),
                             ),
                             const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    expandedMeta,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: palette.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                                Text(
-                                  '共 ${changeItems.length} 项更新',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: palette.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
                             for (var i = 0; i < changeItems.length; i++) ...[
                               if (i > 0) const SizedBox(height: 7),
                               _ChangeItemCard(
@@ -404,17 +371,7 @@ class _PublicationBannerState extends State<PublicationBanner> {
                             const SizedBox(height: 6),
                             Row(
                               children: [
-                                Expanded(
-                                  child: Text(
-                                    '仅本次从通知进入展示',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: palette.textSecondary,
-                                    ),
-                                  ),
-                                ),
+                                const Spacer(),
                                 TextButton(
                                   key: const ValueKey(
                                     'publication-banner-dismiss',
@@ -427,7 +384,7 @@ class _PublicationBannerState extends State<PublicationBanner> {
                                       horizontal: 8,
                                       vertical: 4,
                                     ),
-                                    minimumSize: const Size(48, 30),
+                                    minimumSize: const Size(48, 48),
                                     tapTargetSize:
                                         MaterialTapTargetSize.shrinkWrap,
                                   ),
@@ -605,7 +562,9 @@ class _ChangeItemCard extends StatelessWidget {
                   vertical: 6,
                 ),
                 decoration: BoxDecoration(
-                  color: item.primary ? palette.primary : palette.surfaceVariant,
+                  color: item.primary
+                      ? palette.primary
+                      : palette.surfaceVariant,
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Row(
@@ -678,4 +637,35 @@ void revealExpansion(GlobalKey<ExpansionTargetState> key) {
   WidgetsBinding.instance.addPostFrameCallback((_) {
     key.currentState?.reveal();
   });
+}
+
+class _Summary extends StatelessWidget {
+  const _Summary(this.fields);
+  final List<String> fields;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final count = fields.length;
+      final options = [
+        '已更新 · ${fields.take(2).join('、')}${count > 2 ? ' 等 $count 项' : ''}',
+        if (count > 1) '已更新 · ${fields.first} 等 $count 项',
+        '已更新 · 共 $count 项',
+      ];
+      for (final label in options) {
+        final painter = TextPainter(
+          text: TextSpan(
+            text: label,
+            style: DefaultTextStyle.of(context).style,
+          ),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        )..layout(maxWidth: constraints.maxWidth);
+        final fits = !painter.didExceedMaxLines;
+        painter.dispose();
+        if (fits) return Text(label);
+      }
+      return Text('共 $count 项');
+    },
+  );
 }
