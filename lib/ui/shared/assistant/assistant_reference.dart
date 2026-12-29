@@ -1,3 +1,5 @@
+import 'package:flutter/material.dart';
+import '../../../core/theme/app_palette.dart';
 import '../../../core/localization/app_copy.dart';
 import '../../../features/assistant/models/evidence_chunk.dart';
 import '../../../features/assistant/models/rule_citation.dart';
@@ -367,4 +369,53 @@ List<AssistantReferenceGroup> referencePassages(
     }
   }
   return groups;
+}
+
+/// Content and authority determine the glyph, independently of navigation.
+enum CitationKind {
+  book(Icons.menu_book_rounded),
+  expansion(Icons.extension_rounded),
+  faq(Icons.help_rounded),
+  ruling(Icons.verified_rounded),
+  community(Icons.forum_rounded),
+  web(Icons.language_rounded);
+
+  const CitationKind(this.icon);
+  final IconData icon;
+  Color color(BuildContext context, AppPalette palette) {
+    if (MediaQuery.highContrastOf(context)) return palette.textPrimary;
+    final dark =
+        ThemeData.estimateBrightnessForColor(palette.surface) ==
+        Brightness.dark;
+    return switch (this) {
+      book => palette.primary,
+      faq => dark ? const Color(0xff91c185) : const Color(0xff3b7a62),
+      ruling => dark ? const Color(0xffefc487) : const Color(0xffb07326),
+      community => dark ? const Color(0xff9ebad6) : const Color(0xff566b82),
+      web => dark ? const Color(0xff7cb6eb) : const Color(0xff39729c),
+      expansion => dark ? const Color(0xfff29d63) : const Color(0xffd4652f),
+    };
+  }
+
+  static CitationKind resolve(RuleCitation c) {
+    if (c.documentType == 'faq' || c.sourceType == 'faq') return faq;
+    if (const {'designer', 'designer_ruling'}.contains(c.sourceAuthority) ||
+        (c.sourceAuthority == null &&
+            [c.title, c.section].any((s) => s?.contains('设计师官方裁定') ?? false)))
+      return ruling;
+    if (c.sourceType == 'community' || c.sourceAuthority == 'community')
+      return community;
+    if (c.sourceType == 'web' || c.sourceType == 'web_search') return web;
+    final local =
+        c.sourceType == 'rulebook' ||
+        c.resourceId != null ||
+        c.isIndexedPassage ||
+        c.path != null;
+    if (!local && c.permalink != null) return web;
+    if ((c.expansionId?.trim().isNotEmpty ?? false) ||
+        (c.expansionLabel?.trim().isNotEmpty ?? false) ||
+        RegExp(r'扩展(?:英文|中文)?(?:规则书|说明书)').hasMatch(c.title ?? ''))
+      return expansion;
+    return book;
+  }
 }

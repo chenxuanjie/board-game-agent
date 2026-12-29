@@ -1,3 +1,4 @@
+import 'citation_reference_card.dart' show isWebRuleCitation;
 import 'dart:async';
 
 import 'package:app_ai_assistant/app_ai_assistant.dart' as shared;
@@ -501,10 +502,8 @@ class _CitationItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool isWeb =
-        citation.sourceType == 'web' ||
-        citation.sourceType == 'web_search' ||
-        citation.permalink != null;
+    final isWeb = isWebRuleCitation(citation);
+    final kind = CitationKind.resolve(citation);
     final effectiveTap = onTap;
     final path = citation.path ?? citation.sourceId;
     final rawName = path.replaceAll('\\', '/').split('/').last;
@@ -571,9 +570,9 @@ class _CitationItem extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: <Widget>[
           Icon(
-            isWeb ? Icons.language_rounded : Icons.menu_book_rounded,
+            kind.icon,
             size: effectiveTap != null ? 16 : 15,
-            color: palette.primary,
+            color: kind.color(context, palette),
           ),
           const SizedBox(width: 8),
           Expanded(

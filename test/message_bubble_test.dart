@@ -1,3 +1,4 @@
+import 'package:board_game_agent/ui/shared/assistant/assistant_reference.dart';
 import 'package:board_game_agent/features/assistant/models/answer_source.dart';
 import 'package:board_game_agent/features/assistant/models/chat_message.dart';
 import 'package:board_game_agent/features/assistant/models/evidence_chunk.dart';
@@ -12,6 +13,82 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('classifies content independently of provenance links', () {
+    RuleCitation sample(String type, {String? authority, String? expansion}) =>
+        RuleCitation(
+          sourceId: 'id',
+          sourceType: type,
+          sourceAuthority: authority,
+          expansionId: expansion,
+          permalink: 'https://example.com',
+        );
+    expect(CitationKind.resolve(sample('rulebook')), CitationKind.book);
+    expect(
+      CitationKind.resolve(sample('rulebook', expansion: 'x')),
+      CitationKind.expansion,
+    );
+    expect(
+      CitationKind.resolve(sample('community', authority: 'designer_ruling')),
+      CitationKind.ruling,
+    );
+    expect(CitationKind.resolve(sample('community')), CitationKind.community);
+    expect(CitationKind.resolve(sample('web_search')), CitationKind.web);
+    expect(
+      CitationKind.resolve(
+        sample('faq', authority: 'designer_ruling', expansion: 'x'),
+      ),
+      CitationKind.faq,
+    );
+  });
+  testWidgets('structured FAQ with permalink keeps local arrow', (
+    tester,
+  ) async {
+    final taps = <int>[];
+    const citations = [
+      RuleCitation(
+        sourceId: 'id',
+        sourceType: 'faq',
+        documentType: 'faq',
+        faqItemId: 'q',
+        resourceId: 'r',
+        fileSha256: 'sha',
+        publicationRevision: 1,
+        permalink: 'https://example.com',
+      ),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SizedBox(
+              width: 320,
+              child: MessageBubble(
+                message: ChatMessage(
+                  id: 'scout',
+                  role: ChatRole.assistant,
+                  text: '回答',
+                  timestamp: DateTime(2026),
+                  source: AnswerSource.rulebook,
+                  citations: citations,
+                ),
+                palette: PaletteRegistry.warmwoodStudy,
+                copy: AppCopy(AppLanguage.zhHans),
+                onSpeak: () {},
+                onReferenceTap: taps.add,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.help_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.chevron_right_rounded), findsWidgets);
+    expect(find.byIcon(Icons.open_in_new_rounded), findsNothing);
+    await tester.tap(find.byIcon(Icons.help_rounded));
+    expect(taps, [0]);
+  });
   testWidgets(
     'completed answer reveals actions and references without moving the text',
     (tester) async {
