@@ -210,6 +210,12 @@ class BoardGameAiService implements AiService, AiConversationContextReset {
           'effort': model.reasoningEffort,
           'tier': model.serviceTier,
           'answer_mode': answerMode.code,
+          if (useGlobalMode) 'assistant_scope': 'global',
+          if (useGlobalMode &&
+              answerMode == AiAnswerMode.smartSupplement &&
+              (prompt.trimLeft().startsWith(webSearchPrefixZh) ||
+                  prompt.trimLeft().startsWith(webSearchPrefixEn)))
+            'force_web_search': true,
           if (scoped) 'edition_id': game.id,
         },
       );

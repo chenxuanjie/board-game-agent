@@ -1374,6 +1374,17 @@ class _AiRunActivityState extends State<AiRunActivity> {
         runningDetail: '',
         icon: Icons.article_outlined,
       ),
+      'general_web_search' => _StageMeta(
+        runningTitle: _text('正在联网搜索', 'Searching the web'),
+        completedTitle: _text('已找到网页来源', 'Found web sources'),
+        emptyTitle: _text('未找到网页来源', 'No web sources found'),
+        unavailableTitle: _text('联网搜索不可用', 'Web search unavailable'),
+        failedTitle: _text('联网搜索失败', 'Web search failed'),
+        unknownTitle: _text('联网搜索状态未知', 'Web search status unknown'),
+        cancelledTitle: _text('已停止联网搜索', 'Web search stopped'),
+        runningDetail: '',
+        icon: Icons.public_rounded,
+      ),
       'web_search_rules' => _StageMeta(
         runningTitle: _text('正在联网核实', 'Verifying online'),
         completedTitle: _text('已核实外部资料', 'Verified external sources'),
