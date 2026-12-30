@@ -291,6 +291,19 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                     color: colors.onSurfaceVariant,
                   ),
                 ),
+                if (service != null &&
+                    (signedIn || service.supportsSignIn)) ...[
+                  const SizedBox(height: UiTokens.itemGap),
+                  Text(
+                    _text(
+                      '登录后，其他桌友默认可在评论中搜索并 @ 你。未设置昵称时会显示账号展示名。',
+                      'By default, other signed-in players can find and @mention you in comments. Your account display name is used until you set a nickname.',
+                    ),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: UiTokens.sectionGap),
                 if (signedIn && service != null)
                   TextButton.icon(

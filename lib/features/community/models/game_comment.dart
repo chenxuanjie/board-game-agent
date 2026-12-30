@@ -206,7 +206,7 @@ final class CommentCommandIssue {
   final bool isSpoiler;
   String get message => switch (code) {
     'comment_parent_unavailable' => '原评论已不可回复，内容已保留',
-    'comment_mention_invalid' => '桌友已改名或关闭发现，请重新选择提及对象',
+    'comment_mention_invalid' => '桌友已改名或无法提及，内容已保留，请重新选择桌友',
     'comment_rejected' => '评论未获接受，内容已保留',
     'comment_deleted' || 'comment_unavailable' => '评论已不可用，操作未执行',
     'comment_not_owned' => '无法修改或删除这条评论',
