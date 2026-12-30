@@ -1,5 +1,7 @@
 package com.example.boardgameagent
 
+import com.myproject.app_update.WifiJobs
+import com.myproject.app_update.ApkProgressService
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -93,41 +95,54 @@ class MainActivity : FlutterActivity() {
                 result.error("reminder_unavailable", "Unable to configure reminders", null)
             }
         }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
-            "board_game_agent/download_progress").setMethodCallHandler { call, result ->
-            val args = (call.arguments as? Map<*, *>)?.entries?.associate {
-                it.key.toString() to it.value
-            } ?: emptyMap()
-            if (args["id"] !in listOf("library", "apk")) {
-                result.error("invalid_task", "Unknown download task", null)
-                return@setMethodCallHandler
-            }
-            when (call.method) {
-                "start" -> {
-                    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(
-                            Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                        if (pendingPermission != null || requestingReminderPermission) {
-                            result.error("permission_pending", "Notification permission pending", null)
-                        } else {
-                            pendingPermission = args to result
-                            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), permissionRequest)
-                        }
-                    } else startDownload(args, result)
+        ApkProgressService.attach(flutterEngine, ::requestDownload, ::cancelPermission)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "board_game_agent/download_progress")
+            .setMethodCallHandler { call, result ->
+                val args = (call.arguments as? Map<*, *>)?.entries?.associate {
+                    it.key.toString() to it.value
+                } ?: emptyMap()
+                if (args["id"] != "library") {
+                    result.error("invalid_task", "Unknown download task", null)
+                    return@setMethodCallHandler
                 }
-                "progress" -> {
-                    DownloadProgressService.active?.update(args)
-                    result.success(null)
-                }
-                "finish" -> {
-                    pendingPermission?.takeIf { it.first["id"] == args["id"] }?.let {
-                        pendingPermission = null
-                        it.second.error("cancelled", "Download start cancelled", null)
+                when (call.method) {
+                    "start" -> requestDownload(args, result)
+                    "progress" -> {
+                        DownloadProgressService.active?.update(args)
+                        result.success(null)
                     }
-                    DownloadProgressService.active?.finish(args)
-                    result.success(null)
+                    "finish" -> {
+                        cancelPermission("library")
+                        DownloadProgressService.active?.finish(args)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
                 }
-                else -> result.notImplemented()
             }
+    }
+
+    private fun cancelPermission(id: String) {
+        pendingPermission?.takeIf { it.first["id"] == id }?.let {
+            pendingPermission = null
+            it.second.error("cancelled", "Download start cancelled", null)
+        }
+    }
+
+    private fun requestDownload(args: Map<String, Any?>, result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            return startDownload(args, result)
+        }
+        if (pendingPermission != null || requestingReminderPermission) {
+            result.error("permission_pending", "Notification permission pending", null)
+            return
+        }
+        pendingPermission = args to result
+        try {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), permissionRequest)
+        } catch (_: Exception) {
+            pendingPermission = null
+            result.error("permission_failed", "Unable to request notification permission", null)
         }
     }
 
@@ -151,6 +166,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun startDownload(args: Map<String, Any?>, result: MethodChannel.Result) {
+        if (args["id"] == "apk") return ApkProgressService.start(this, args, result)
         val manager = getSystemService(NotificationManager::class.java)
         DownloadProgressService.createChannel(this)
         if (!manager.areNotificationsEnabled() || (Build.VERSION.SDK_INT >= 26 &&

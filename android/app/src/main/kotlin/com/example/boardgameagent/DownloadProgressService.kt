@@ -20,23 +20,12 @@ import android.os.SystemClock
  * transport, cache commits and APK validation. All mutations run on main looper. */
 class DownloadProgressService : Service() {
     companion object {
-        const val APK = 4101
-        fun wifiProgress(c: Context, version: String, percent: Int) {
-            runCatching {
-                createChannel(c)
-                val manager = c.getSystemService(NotificationManager::class.java)
-                manager.cancel(PublicReminder.RELEASE_ID)
-                val message = if (percent >= 100) "正在校验安装包" else "Wi-Fi 下载中 · $percent%"
-                manager.notify(APK, notification(c, Transfer(APK, "桌游助手 v$version",
-                    message, percent.toLong(), 100)))
-            }
-        }
         @Suppress("DEPRECATION") // API 24/25 have no notification channels.
         private fun notification(context: Context, transfer: Transfer, terminal: Boolean = false): Notification {
             val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             launch.putExtra("${context.packageName}.app_notifications.payload",
-                if (transfer.id == APK) """{"target":"update"}""" else """{"target":"library"}""")
+                """{"target":"library"}""")
             val pending = PendingIntent.getActivity(context, transfer.id, launch,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else Notification.Builder(context)
@@ -60,7 +49,7 @@ class DownloadProgressService : Service() {
         fun createChannel(context: Context) {
             if (Build.VERSION.SDK_INT >= 26) {
                 context.getSystemService(NotificationManager::class.java).createNotificationChannel(
-                    NotificationChannel(CHANNEL, "资料与应用下载", NotificationManager.IMPORTANCE_LOW)
+                    NotificationChannel(CHANNEL, "资料下载", NotificationManager.IMPORTANCE_LOW)
                 )
             }
         }
@@ -87,17 +76,16 @@ class DownloadProgressService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val receiver = intent?.getParcelableExtra<ResultReceiver>("receiver")
         val key = intent?.getStringExtra("id")
-        if (key != "apk" && key != "library") {
+        if (key != "library") {
             receiver?.send(1, null)
             stopSelf()
             return START_NOT_STICKY
         }
         val request = intent ?: return START_NOT_STICKY
-        val transfer = Transfer(if (key == "apk") APK else 4102,
+        val transfer = Transfer(4102,
             request.getStringExtra("title") ?: "下载更新",
             request.getStringExtra("message") ?: "正在下载",
             total = request.getLongExtra("total", 0))
-        if (key == "apk") manager.cancel(PublicReminder.RELEASE_ID)
         transfers[key] = transfer
         try {
             if (foregroundId == null) promote(transfer) else manager.notify(transfer.id, notification(this, transfer))
@@ -145,8 +133,7 @@ class DownloadProgressService : Service() {
             foregroundId = null
             transfers.values.firstOrNull()?.let { promote(it) }
         }
-        if (transfer.id == APK && transfer.message.isEmpty()) manager.cancel(APK)
-        else manager.notify(transfer.id, notification(this, transfer, terminal = true))
+        manager.notify(transfer.id, notification(this, transfer, terminal = true))
         if (transfers.isEmpty()) stopSelf()
     }
 

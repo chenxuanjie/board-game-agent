@@ -7,7 +7,7 @@ import 'package:board_game_agent/features/settings/services/wifi_prefetch.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('board_game_agent/wifi_worker');
+  const channel = MethodChannel('app_update/wifi_worker');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   final bytes = [80, 75, 3, 4, 1, 2, 3];
@@ -29,6 +29,9 @@ void main() {
         case 'config':
           return {
             'origin': 'https://api.test',
+            'appId': 'board_game_agent',
+            'channel': 'stable',
+            'directory': 'board_game_agent_public_updates',
             'arch': 'arm64',
             'version': '1.0',
             'installed': 1,
