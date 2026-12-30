@@ -206,6 +206,7 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen>
             tooltip: copy.assistantContextTitle,
             onTap: () => showBoardAnswerSettings(
               anchorContext,
+              draftController: draftController,
               useGlobalMode: useGlobalMode,
             ),
           ),

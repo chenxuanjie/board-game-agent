@@ -6,6 +6,7 @@ import '../../../core/localization/app_copy.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../features/assistant/models/ai_answer_mode.dart';
 import '../../../features/assistant/services/game_expansions.dart';
+import '../../../features/assistant/state/ai_config_provider.dart';
 import '../../../features/assistant/state/ai_run_provider.dart';
 import '../../../features/assistant/state/conversations_provider.dart';
 import '../../../features/games/models/game_info.dart';
@@ -15,11 +16,15 @@ import 'assistant_theme.dart';
 Future<void> showBoardAnswerSettings(
   BuildContext anchor, {
   required bool useGlobalMode,
+  required TextEditingController draftController,
 }) async {
   final container = ProviderScope.containerOf(anchor, listen: false);
   final copy = container.read(appSettingsProvider.notifier).copy;
   final history = container.read(conversationListProvider);
   final run = container.read(aiRunControllerProvider);
+  final generalSearch =
+      useGlobalMode &&
+      container.read(aiConfigProvider.notifier).aiApiConfig.accountService;
   final available = history.assistantKnowledgeAvailable;
   final reason = available ? null : copy.assistantKnowledgeUnavailable;
   String mode() => container
@@ -72,10 +77,15 @@ Future<void> showBoardAnswerSettings(
           copy.smartSupplementLabel,
           key: const ValueKey('assistant-context-smart'),
           icon: Icons.auto_awesome_outlined,
-          description: copy.localized(
-            '资料不足或有争议时联网核实',
-            'Check online for gaps and disputes',
-          ),
+          description: generalSearch
+              ? copy.localized(
+                  '按需联网搜索，选择桌游后仍可搜索其他话题',
+                  'Search the web on any topic, even with a game selected',
+                )
+              : copy.localized(
+                  '资料不足或有争议时联网核实',
+                  'Check online for gaps and disputes',
+                ),
         ),
       ],
       contextSwitch: useGlobalMode
@@ -90,6 +100,32 @@ Future<void> showBoardAnswerSettings(
           : null,
     ),
     extraSections: [
+      if (generalSearch && mode() == 'smart_supplement')
+        Builder(
+          builder: (menuContext) => ListTile(
+            key: const ValueKey('assistant-context-web-search'),
+            dense: true,
+            leading: const Icon(Icons.language_rounded, size: 20),
+            title: Text(copy.localized('本轮联网搜索', 'Search the web this turn')),
+            enabled: !isRunning,
+            onTap: () {
+              final prefix = copy.localized(
+                webSearchPrefixZh,
+                webSearchPrefixEn,
+              );
+              final text = draftController.text;
+              if (!text.startsWith(webSearchPrefixZh) &&
+                  !text.startsWith(webSearchPrefixEn)) {
+                final next = '$prefix$text';
+                draftController.value = TextEditingValue(
+                  text: next,
+                  selection: TextSelection.collapsed(offset: next.length),
+                );
+              }
+              Navigator.of(menuContext).pop();
+            },
+          ),
+        ),
       if (hasExpansions)
         Builder(
           builder: (BuildContext menuContext) => ListTile(

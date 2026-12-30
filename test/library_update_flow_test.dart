@@ -116,19 +116,21 @@ void main() {
         List<String> fields = const ['规则书'],
       }) => MaterialApp(
         home: Scaffold(
-          body: PublicationBanner(
-            key: ValueKey('$kind-${fields.join(',')}'),
-            game: game,
-            batch: UpdateBatch(3, DateTime(2026, 12, 29), [
-              RemoteLibraryChange(
-                path: 'editions/${game.id}',
-                title: game.title,
-                kind: kind,
-                fields: fields,
-              ),
-            ]),
-            rules: () {},
-            expansions: () {},
+          body: SingleChildScrollView(
+            child: PublicationBanner(
+              key: ValueKey('$kind-${fields.join(',')}'),
+              game: game,
+              batch: UpdateBatch(3, DateTime(2026, 12, 29), [
+                RemoteLibraryChange(
+                  path: 'editions/${game.id}',
+                  title: game.title,
+                  kind: kind,
+                  fields: fields,
+                ),
+              ]),
+              rules: () {},
+              expansions: () {},
+            ),
           ),
         ),
       );
@@ -149,11 +151,11 @@ void main() {
       expect(find.textContaining('资料版本 3'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('publication-banner-toggle')));
       await tester.pumpAndSettle();
-      expect(find.text('12 月 29 日 · 资料版本 3'), findsOneWidget);
-      expect(find.text('共 2 项更新'), findsOneWidget);
+      expect(find.text('本次更新 · 12 月 29 日'), findsOneWidget);
+      expect(find.text('共 2 项'), findsOneWidget);
       expect(find.text('规则书已更新'), findsOneWidget);
       expect(find.text('常见问题（FAQ）已更新'), findsOneWidget);
-      expect(find.text('仅本次从通知进入展示'), findsOneWidget);
+      expect(find.text('仅本次从通知进入展示'), findsNothing);
       await tester.tap(
         find.byKey(const ValueKey('publication-banner-dismiss')),
       );
@@ -170,6 +172,35 @@ void main() {
       expect(find.text('扩展资料已更新'), findsOneWidget);
       expect(find.text('封面与图集已更新'), findsOneWidget);
 
+      await tester.pumpWidget(
+        banner(
+          RemoteLibraryChangeKind.modified,
+          fields: const ['规则书', '常见问题', '扩展', '图片', '封面与图集', '资料', '基础信息'],
+        ),
+      );
+      expect(find.text('已更新 · 规则书、常见问题 等 6 项'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('publication-banner-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.text('共 6 项'), findsOneWidget);
+      expect(find.textContaining('资料版本'), findsNothing);
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        banner(
+          RemoteLibraryChangeKind.modified,
+          fields: const ['封面与图集', '常见问题', '扩展', '资料', '基础信息', '规则书'],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('共 6 项'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('publication-banner-toggle')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      tester.view.reset();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
       // Fallback when fields are empty: shows 基础信息已更新 instead of bare date.
       await tester.pumpWidget(
         banner(RemoteLibraryChangeKind.modified, fields: const []),

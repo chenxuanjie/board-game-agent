@@ -397,6 +397,7 @@ class AssistantComposerState
                   key: const ValueKey('assistant-knowledge-mode'),
                   onPressed: () => showBoardAnswerSettings(
                     anchor,
+                    draftController: draftController,
                     useGlobalMode: widget.useGlobalMode,
                   ),
                   icon: Icon(
@@ -443,6 +444,7 @@ class AssistantComposerState
                       : copy.assistantContextTitle,
                   onPressed: () => showBoardAnswerSettings(
                     buttonContext,
+                    draftController: draftController,
                     useGlobalMode: widget.useGlobalMode,
                   ),
                   icon: Stack(

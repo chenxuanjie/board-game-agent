@@ -1168,6 +1168,14 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(find.text('正在整理回答'), findsOneWidget);
       expect(find.text(' · 已用 40 秒'), findsOneWidget);
+      expect(
+        tester
+            .getSize(
+              find.byKey(const ValueKey('assistant-run-summary-divider')),
+            )
+            .width,
+        greaterThan(0),
+      );
       // Active run is expanded by default and shows completed steps.
       expect(find.text('已找到相关规则'), findsOneWidget);
       expect(find.text('找到 4 条相关规则'), findsOneWidget);

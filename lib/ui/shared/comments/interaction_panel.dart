@@ -29,14 +29,12 @@ AppPalette _paletteOf(BuildContext context) =>
 
 /// Full-page Xiaohongshu-inspired interaction inbox (replies, @ mentions, likes,
 /// and middle-finger reactions) shared by mobile, desktop, and Android deep links.
-class InteractionInboxPage extends ConsumerWidget {
+class InteractionInboxPage extends StatelessWidget {
   const InteractionInboxPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final palette = _paletteOf(context);
-    final service = ref.watch(commentsControllerProvider);
-    final canConfigure = service != null && !service.readOnly;
     return Scaffold(
       key: const ValueKey('interaction-inbox-page'),
       backgroundColor: palette.pageBackground,
@@ -53,20 +51,6 @@ class InteractionInboxPage extends ConsumerWidget {
             color: palette.textPrimary,
           ),
         ),
-        actions: [
-          if (canConfigure)
-            IconButton(
-              tooltip: '桌友发现',
-              icon: Icon(
-                Icons.person_search_outlined,
-                color: palette.textPrimary,
-              ),
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (_) => _DirectorySettings(service),
-              ),
-            ),
-        ],
       ),
       body: SafeArea(
         child: Center(
@@ -156,11 +140,7 @@ class _PanelState extends ConsumerState<InteractionPanel> {
     _markSingleReadSilently(service, n);
     setState(() => _votingButtons[n.comment] = targetVote);
     try {
-      await service.vote(
-        _commentStub(n, current),
-        desired,
-        optimistic: false,
-      );
+      await service.vote(_commentStub(n, current), desired, optimistic: false);
       if (mounted) {
         setState(() {
           _votingButtons.remove(n.comment);
@@ -203,9 +183,9 @@ class _PanelState extends ConsumerState<InteractionPanel> {
             onSent: (_) {
               if (sheetContext.mounted) Navigator.of(sheetContext).pop();
               if (mounted) {
-                ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                  SnackBar(content: Text('已回复 ${n.actor}')),
-                );
+                ScaffoldMessenger.maybeOf(
+                  context,
+                )?.showSnackBar(SnackBar(content: Text('已回复 ${n.actor}')));
               }
             },
           ),
@@ -340,8 +320,9 @@ class _PanelState extends ConsumerState<InteractionPanel> {
                   onTap: () => _openCommentContext(service, n, title),
                   onQuickReply: () =>
                       unawaited(_openQuickReply(service, n, title)),
-                  onQuickLike: () =>
-                      unawaited(_handleInlineVote(service, n, CommentVote.like)),
+                  onQuickLike: () => unawaited(
+                    _handleInlineVote(service, n, CommentVote.like),
+                  ),
                   onQuickDislike: () => unawaited(
                     _handleInlineVote(service, n, CommentVote.dislike),
                   ),
@@ -356,31 +337,14 @@ class _PanelState extends ConsumerState<InteractionPanel> {
       children: [
         if (!widget.embeddedInPage)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 8, 2),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '互动消息',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: palette.textPrimary,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: '桌友发现',
-                  icon: Icon(
-                    Icons.person_search_outlined,
-                    color: palette.textPrimary,
-                  ),
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (_) => _DirectorySettings(service),
-                  ),
-                ),
-              ],
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+            child: Text(
+              '互动消息',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: palette.textPrimary,
+              ),
             ),
           ),
         Container(
@@ -953,93 +917,6 @@ class _QuickActionPill extends StatelessWidget {
         ? pill
         : Semantics(button: true, label: semanticsLabel, child: pill);
   }
-}
-
-class _DirectorySettings extends StatefulWidget {
-  const _DirectorySettings(this.service);
-  final GameCommentsService service;
-  @override
-  State<_DirectorySettings> createState() => _DirectorySettingsState();
-}
-
-class _DirectorySettingsState extends State<_DirectorySettings> {
-  final name = TextEditingController();
-  bool loading = true;
-  String? error;
-  @override
-  void initState() {
-    super.initState();
-    load();
-  }
-
-  Future<void> load() async {
-    try {
-      final result = await widget.service.players();
-      if (mounted) name.text = result['nickname'] as String? ?? '';
-    } catch (_) {
-      error = '读取失败，请稍后重试';
-    }
-    if (mounted) setState(() => loading = false);
-  }
-
-  Future<void> save(String alias) async {
-    setState(() => loading = true);
-    try {
-      await widget.service.setPublicNickname(alias);
-      if (mounted) Navigator.pop(context);
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          loading = false;
-          error = '保存失败，请检查昵称或网络';
-        });
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    name.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('桌友发现'),
-    content: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text('默认关闭。开启后，同一服务器的桌友可以通过公开昵称 @ 你，新评论也会显示这个昵称。关闭后仍会收到直接回复。'),
-          TextField(
-            controller: name,
-            enabled: !loading,
-            maxLength: 40,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(labelText: '公开昵称', errorText: error),
-          ),
-          if (loading) const LinearProgressIndicator(),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: loading ? null : () => save(''),
-        child: const Text('关闭发现'),
-      ),
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
-      ),
-      FilledButton(
-        onPressed:
-            loading || name.text.trim().isEmpty || name.text.contains('@')
-            ? null
-            : () => save(name.text.trim()),
-        child: const Text('开启并保存'),
-      ),
-    ],
-  );
 }
 
 Future<void> openAndroidInteractions(

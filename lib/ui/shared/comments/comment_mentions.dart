@@ -138,13 +138,17 @@ class _PlayersState extends State<_Players> {
     game: widget.game,
     root: widget.root,
   );
-  void search(String q) => setState(
-    () => result = widget.service.players(
+  void search(String q) {
+    final next = widget.service.players(
       game: widget.game,
       root: widget.root,
-      query: q,
-    ),
-  );
+      query: q.trim(),
+    );
+    setState(() {
+      result = next;
+    });
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('提及桌友'),
@@ -158,7 +162,7 @@ class _PlayersState extends State<_Players> {
             onSubmitted: search,
             maxLength: 40,
             decoration: const InputDecoration(
-              hintText: '输入公开昵称，回车搜索',
+              hintText: '输入桌友昵称，回车搜索',
               counterText: '',
             ),
           ),
@@ -175,7 +179,7 @@ class _PlayersState extends State<_Players> {
                 final items = (snapshot.data!['items'] as List)
                     .cast<Map<String, dynamic>>();
                 if (items.isEmpty) {
-                  return const Center(child: Text('暂无匹配的桌友。可在消息的互动提醒中开启桌友发现。'));
+                  return const Center(child: Text('暂无匹配的桌友'));
                 }
                 return ListView.builder(
                   itemCount: items.length,

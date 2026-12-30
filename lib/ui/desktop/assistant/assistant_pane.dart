@@ -509,6 +509,7 @@ class _DesktopAssistantPaneState extends ConsumerState<DesktopAssistantPane>
                         appearance: palette.assistantAppearance,
                         onTap: () => showBoardAnswerSettings(
                           anchor,
+                          draftController: draftController,
                           useGlobalMode: useGlobalMode,
                         ),
                       ),

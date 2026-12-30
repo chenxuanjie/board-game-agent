@@ -1374,6 +1374,17 @@ class _AiRunActivityState extends State<AiRunActivity> {
         runningDetail: '',
         icon: Icons.article_outlined,
       ),
+      'general_web_search' => _StageMeta(
+        runningTitle: _text('正在联网搜索', 'Searching the web'),
+        completedTitle: _text('已找到网页来源', 'Found web sources'),
+        emptyTitle: _text('未找到网页来源', 'No web sources found'),
+        unavailableTitle: _text('联网搜索不可用', 'Web search unavailable'),
+        failedTitle: _text('联网搜索失败', 'Web search failed'),
+        unknownTitle: _text('联网搜索状态未知', 'Web search status unknown'),
+        cancelledTitle: _text('已停止联网搜索', 'Web search stopped'),
+        runningDetail: '',
+        icon: Icons.public_rounded,
+      ),
       'web_search_rules' => _StageMeta(
         runningTitle: _text('正在联网核实', 'Verifying online'),
         completedTitle: _text('已核实外部资料', 'Verified external sources'),
@@ -1947,24 +1958,17 @@ class _RunSummaryHeader extends StatelessWidget {
     final bool showCompletedDurationOnly =
         isHealthyCompleted && completedDuration != null;
 
-    final Widget rowContent = Row(
-      mainAxisSize: MainAxisSize.min,
+    final Widget rowContent = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
         if (leadingIcon != null) ...<Widget>[
           leadingIcon,
           const SizedBox(width: 7),
         ],
         if (!showCompletedDurationOnly)
-          Flexible(
-            child: Semantics(
-              liveRegion: isActive,
-              child: Text(
-                summary.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: labelStyle,
-              ),
-            ),
+          Semantics(
+            liveRegion: isActive,
+            child: Text(summary.label, style: labelStyle),
           ),
         if (isActive || completedDuration != null)
           _LiveElapsedText(
@@ -2002,13 +2006,31 @@ class _RunSummaryHeader extends StatelessWidget {
         child: Container(
           constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           padding: const EdgeInsets.fromLTRB(0, 6, 8, 4),
-          child: rowContent,
+          child: LayoutBuilder(
+            builder: (context, box) => Row(
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: box.maxWidth),
+                  child: rowContent,
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Divider(
+                      key: const ValueKey('assistant-run-summary-divider'),
+                      color: palette.outline.withValues(alpha: 0.35),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
 
     if (onRetry == null) {
-      return Align(alignment: Alignment.centerLeft, child: headerButton);
+      return headerButton;
     }
 
     final bool touch =
@@ -2016,7 +2038,7 @@ class _RunSummaryHeader extends StatelessWidget {
         defaultTargetPlatform == TargetPlatform.iOS;
     return Row(
       children: <Widget>[
-        Flexible(child: headerButton),
+        Expanded(child: headerButton),
         const SizedBox(width: 6),
         TextButton(
           key: const ValueKey<String>('assistant-run-summary-retry'),
@@ -2158,12 +2180,7 @@ class _LiveElapsedTextState extends State<_LiveElapsedText>
       isChinese: widget.isChinese,
       active: widget.isActive,
     );
-    return Text(
-      '${widget.prefix}$formatted',
-      maxLines: 1,
-      softWrap: false,
-      style: widget.style,
-    );
+    return Text('${widget.prefix}$formatted', style: widget.style);
   }
 }
 

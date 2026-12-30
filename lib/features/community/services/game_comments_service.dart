@@ -69,10 +69,6 @@ final class GameCommentsService extends ChangeNotifier {
     ).toString(),
   );
 
-  Future<void> setPublicNickname(String nickname) async {
-    await _community('players/me', body: {'nickname': nickname.trim()});
-  }
-
   Future<void> markRead(List<String> ids) async {
     for (var i = 0; i < ids.length; i += 500) {
       await _community(

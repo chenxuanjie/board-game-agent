@@ -1,5 +1,7 @@
 package com.example.boardgameagent
 
+import com.myproject.app_update.WifiJobs
+
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent

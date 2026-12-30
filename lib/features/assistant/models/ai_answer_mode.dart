@@ -19,3 +19,6 @@ extension AiAnswerModeX on AiAnswerMode {
     _ => fallback,
   };
 }
+
+const webSearchPrefixZh = '联网搜索：';
+const webSearchPrefixEn = 'Web search: ';

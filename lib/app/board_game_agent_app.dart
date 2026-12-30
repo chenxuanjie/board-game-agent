@@ -4,7 +4,7 @@ import '../features/television/tv_controller.dart';
 import '../features/television/tv_lan_protocol.dart';
 import '../ui/mobile/connect_tv_screen.dart';
 import '../core/models/app_activity.dart';
-import '../ui/mobile/android_update_page.dart';
+import 'package:app_update/android_background.dart';
 import '../ui/shared/library_update_review.dart';
 import '../features/library/state/update_history.dart';
 import '../core/platform/update_notifications.dart';
@@ -120,7 +120,7 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
   bool _aboutVisible = false;
   bool _updateVisible = false;
   bool _updateOpened = false;
-  final _apkDownload = AndroidApkDownload();
+  final _apkDownload = AndroidApkDownload(run: downloadAndroidUpdate);
   Timer? _retryTap;
 
   void _available(AppUpdateInfo info) {
@@ -827,7 +827,16 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
       await navigator.push<void>(
         MaterialPageRoute<void>(
           builder: (_) {
-            final about = AppAboutPage(
+            return AppAboutPage(
+              updateTile: android
+                  ? AndroidUpdateTile(
+                      key: ValueKey(_publicOrigin()),
+                      origin: _publicOrigin(),
+                      chinese: chinese,
+                      download: _apkDownload,
+                      onTap: (info) => _showAndroidUpdate(initial: info),
+                    )
+                  : null,
               checkOnOpen: !kIsWeb && !android && checkOnOpen,
               config: AppAboutConfig(
                 appName: _providerContainer
@@ -846,21 +855,6 @@ class _BoardGameAgentAppState extends State<BoardGameAgentApp>
                     : '检查 Android 安装包更新',
               ),
               updateService: _createUpdateService(),
-            );
-            if (!android) return about;
-            return Material(
-              child: Column(
-                children: [
-                  Expanded(child: about),
-                  AndroidUpdateTile(
-                    key: ValueKey(_publicOrigin()),
-                    origin: _publicOrigin(),
-                    chinese: chinese,
-                    download: _apkDownload,
-                    onTap: (info) => _showAndroidUpdate(initial: info),
-                  ),
-                ],
-              ),
             );
           },
         ),

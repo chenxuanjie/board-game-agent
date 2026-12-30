@@ -53,6 +53,39 @@ const interrupted = {
 };
 
 void main() {
+  test('web sources survive recovery without confirming game rules', () {
+    final entries = [
+      for (final url in [
+        'https://example.org/news',
+        'https://example.org/news',
+        'http://invalid.org',
+        'https://user@invalid.org',
+      ])
+        {'url': url},
+    ];
+    final live = RuleConfirmation()
+      ..start('general_web_search')
+      ..complete(
+        'general_web_search',
+        jsonEncode({
+          'status': 'succeeded',
+          'code': 'public_web',
+          'data': {'citations': entries},
+        }),
+      );
+    final restored = RuleConfirmation()
+      ..restore({
+        'state': 'completed',
+        'messageId': 'm',
+        'webSources': entries,
+      }, 'm');
+    for (final value in [live, restored]) {
+      expect(value.webSources.single.permalink, 'https://example.org/news');
+      expect(value.required, isFalse);
+      expect(value.verified, isFalse);
+      expect(value.citations, isEmpty);
+    }
+  });
   for (final chosen in ['B', 'fake', 'empty', 'missing']) {
     test('AG-UI keeps only confirmed evidence ($chosen)', () async {
       Map<String, Object> citation(String id) => {
@@ -575,7 +608,11 @@ void main() {
               'status': 'succeeded',
               'code': 'rule_evidence',
               'data': {
-                'official_matches': [{'id': 1}, {'id': 2}, {'id': 3}],
+                'official_matches': [
+                  {'id': 1},
+                  {'id': 2},
+                  {'id': 3},
+                ],
                 'citations': [c1, c2, c3],
               },
             }),
@@ -596,7 +633,10 @@ void main() {
           },
           // Split PUA and bracket markers across multiple deltas.
           {'type': 'TEXT_MESSAGE_CONTENT', 'delta': '攻击牌效果\uE200ci'},
-          {'type': 'TEXT_MESSAGE_CONTENT', 'delta': 'te\uE202E9a1b2c3d4e01\uE201'},
+          {
+            'type': 'TEXT_MESSAGE_CONTENT',
+            'delta': 'te\uE202E9a1b2c3d4e01\uE201',
+          },
           {'type': 'TEXT_MESSAGE_CONTENT', 'delta': '：立刻结束回合 [[E9a1b2'},
           {'type': 'TEXT_MESSAGE_CONTENT', 'delta': 'c3d4e02]]，并叠加 [E01]。'},
         ]);
@@ -652,7 +692,10 @@ void main() {
           .whereType<AiRunEvent>()
           .where((e) => e.type == AiRunEventType.toolCompleted)
           .toList();
-      expect(toolCompleted.map((e) => e.toolCallId), ['call-search', 'call-fin']);
+      expect(toolCompleted.map((e) => e.toolCallId), [
+        'call-search',
+        'call-fin',
+      ]);
       expect(toolCompleted[0].status, 'succeeded');
       expect(toolCompleted[0].detail, '找到 3 条相关规则');
       expect(toolCompleted[1].status, 'succeeded');
@@ -713,8 +756,11 @@ void main() {
       expect(broken.detail, isNot(contains('{')));
 
       expect(
-        parseAgUiToolOutcome('get_favorite_rankings', null, localized: true)
-            .status,
+        parseAgUiToolOutcome(
+          'get_favorite_rankings',
+          null,
+          localized: true,
+        ).status,
         'unknown',
       );
     },

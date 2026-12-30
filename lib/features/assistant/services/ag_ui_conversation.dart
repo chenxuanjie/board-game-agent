@@ -143,8 +143,12 @@ final class AgUiConversation {
             ? AnswerSource.rulebook
             : evidence.required || error != null
             ? AnswerSource.insufficient
+            : evidence.webSources.isNotEmpty
+            ? AnswerSource.web
             : AnswerSource.generalAdvice,
-        citations: evidence.citations,
+        citations: evidence.required || error != null
+            ? evidence.citations
+            : evidence.webSources,
       );
     }
 
@@ -252,6 +256,9 @@ final class AgUiConversation {
           'read_rule_sections',
           'finalize_rule_evidence',
           if (options?['answer_mode'] == 'smart_supplement') 'web_search_rules',
+          if (options?['assistant_scope'] == 'global' &&
+              options?['answer_mode'] == 'smart_supplement')
+            'general_web_search',
         },
         argumentlessTools: const {_navigation},
         execute: execute,
@@ -517,6 +524,32 @@ final class RuleConfirmation {
     'read_rule_sections',
     'web_search_rules',
   };
+  final _web = <String, RuleCitation>{};
+  List<RuleCitation> get webSources => _web.values.toList(growable: false);
+
+  void _addWeb(Object? entries) {
+    if (entries is! List) return;
+    for (final item in entries.whereType<Map>()) {
+      final url = item['url'];
+      if (url is! String) continue;
+      final uri = Uri.tryParse(url);
+      if (uri == null ||
+          uri.scheme != 'https' ||
+          uri.host.isEmpty ||
+          uri.userInfo.isNotEmpty) {
+        continue;
+      }
+      final title = item['title'];
+      _web[url] = RuleCitation(
+        sourceType: 'web_search',
+        sourceId: url,
+        permalink: url,
+        url: url,
+        title: title is String && title.trim().isNotEmpty ? title : uri.host,
+      );
+    }
+  }
+
   static const _finalize = 'finalize_rule_evidence';
   final _candidates = <String, RuleCitation>{};
   String? _error;
@@ -539,7 +572,8 @@ final class RuleConfirmation {
   void complete(String name, Object? payload, {String? messageId}) {
     if (!_sources.contains(name) &&
         name != _finalize &&
-        name != 'get_rule_toc') {
+        name != 'get_rule_toc' &&
+        name != 'general_web_search') {
       return;
     }
     if (payload is String) {
@@ -551,6 +585,15 @@ final class RuleConfirmation {
     }
     if (payload is! Map) return;
     final code = payload['code'];
+    if (name == 'general_web_search') {
+      final data = payload['data'];
+      if (payload['status'] == 'succeeded' &&
+          code == 'public_web' &&
+          data is Map) {
+        _addWeb(data['citations']);
+      }
+      return;
+    }
     if (code == 'ruleset_unavailable' || code == 'rules_unavailable') {
       _error = code as String;
       return;
@@ -583,6 +626,7 @@ final class RuleConfirmation {
     if (state['state'] != 'completed' || state['messageId'] != messageId) {
       throw const FormatException('invalid_recovered_turn');
     }
+    _addWeb(state['webSources']);
     _error = state['evidenceError'] as String?;
     required = state['answerStatus'] != null || _error != null;
     if (required) _confirm(state, recovering: true);
@@ -872,6 +916,7 @@ AgUiToolOutcome parseAgUiToolOutcome(
           '$count ${count == 1 ? 'section' : 'sections'}',
         ),
       );
+    case 'general_web_search':
     case 'web_search_rules':
       final int count = listLength('citations') > 0
           ? listLength('citations')
@@ -886,10 +931,12 @@ AgUiToolOutcome parseAgUiToolOutcome(
       return (
         status: 'succeeded',
         code: code,
-        detail: text(
-          '核实了 $count 条外部资料',
-          'Verified $count external ${count == 1 ? 'source' : 'sources'}',
-        ),
+        detail: toolName == 'general_web_search'
+            ? text('找到 $count 条网页来源', 'Found $count web sources')
+            : text(
+                '核实了 $count 条外部资料',
+                'Verified $count external ${count == 1 ? 'source' : 'sources'}',
+              ),
       );
     default:
       return (status: 'succeeded', code: code, detail: null);

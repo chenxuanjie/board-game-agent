@@ -210,8 +210,15 @@ class _DesktopRuleSourcesPanelState
                       _link(
                         context,
                         resource.title,
-                        Icons.menu_book_outlined,
+                        resource.type == DesktopLibraryResourceType.faq
+                            ? CitationKind.faq.icon
+                            : CitationKind.book.icon,
                         _opening ? null : () => _open(resource),
+                        iconColor:
+                            (resource.type == DesktopLibraryResourceType.faq
+                                    ? CitationKind.faq
+                                    : CitationKind.book)
+                                .color(context, palette),
                       ),
                   if (rules.length > 3)
                     _link(
@@ -397,8 +404,9 @@ class _DesktopRuleSourcesPanelState
     BuildContext context,
     String title,
     IconData icon,
-    VoidCallback? action,
-  ) => TextButton(
+    VoidCallback? action, {
+    Color? iconColor,
+  }) => TextButton(
     onPressed: action,
     style: TextButton.styleFrom(
       foregroundColor: AppPalette.of(context).textPrimary,
@@ -408,7 +416,7 @@ class _DesktopRuleSourcesPanelState
     ),
     child: Row(
       children: [
-        Icon(icon, size: 16),
+        Icon(icon, size: 16, color: iconColor),
         const SizedBox(width: 8),
         Expanded(child: Text(title, style: const TextStyle(fontSize: 13.5))),
       ],

@@ -1,12 +1,10 @@
-import 'package:board_game_agent/core/platform/update_notifications.dart';
-import 'package:board_game_agent/ui/mobile/android_update_page.dart';
+import 'package:app_update/android_background.dart';
+import 'package:board_game_agent/features/settings/services/board_game_app_update_service.dart';
 import 'dart:async';
 import 'package:app_update/app_update.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:board_game_agent/core/platform/background_transfer_notifications.dart';
-import 'package:board_game_agent/features/settings/services/android_background_update_service.dart';
 import 'package:board_game_agent/features/settings/services/workspace_update_service.dart';
 import 'package:board_game_agent/app/state/workspace_lifecycle.dart';
 import 'support/riverpod_test_harness.dart';
@@ -123,12 +121,21 @@ void main() {
     );
     final origin = Uri.parse('https://nas.test');
     final service = _Updater()..candidate = latest;
-    final task = AndroidApkDownload();
+    final task = AndroidApkDownload(run: downloadAndroidUpdate);
     addTearDown(task.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: Builder(
+        home: AppAboutPage(
+          updateService: service,
+          disposeUpdateService: false,
+          config: const AppAboutConfig(
+            appName: 'demo',
+            subtitle: 'test',
+            appIcon: SizedBox(),
+            fallbackVersion: '1',
+            fallbackBuild: '1',
+          ),
+          updateTile: Builder(
             builder: (context) => AndroidUpdateTile(
               origin: origin,
               chinese: true,
@@ -151,19 +158,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('正在下载更新'), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
+    expect(
+      find.descendant(
+        of: find.ancestor(
+          of: find.byType(AndroidUpdateTile),
+          matching: find.byType(Card),
+        ),
+        matching: find.byType(ListTile),
+      ),
+      findsNWidgets(2),
+    );
     task.remember(origin, latest);
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(ListTile));
+    await tester.tap(find.byType(AndroidUpdateTile));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsOneWidget);
-    expect(find.text('45%'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(AlertDialog), matching: find.text('45%')),
+      findsOneWidget,
+    );
     await tester.tap(find.text('后台下载'));
     await tester.pumpAndSettle();
     ready = true;
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     expect(find.text('新版本已准备就绪'), findsOneWidget);
-    await tester.tap(find.byType(ListTile));
+    await tester.tap(find.byType(AndroidUpdateTile));
     await tester.pumpAndSettle();
     expect(find.text('立即安装'), findsOneWidget);
     expect(service.checks, 0);
@@ -206,7 +226,7 @@ void main() {
     'cold start shows Install now on the first frame without starting installation',
     (tester) async {
       final inner = _Updater()..candidate = latest;
-      final task = AndroidApkDownload();
+      final task = AndroidApkDownload(run: downloadAndroidUpdate);
       addTearDown(task.dispose);
       await tester.pumpWidget(
         MaterialApp(
@@ -358,7 +378,7 @@ void main() {
     addTearDown(
       () => messenger.setMockMethodCallHandler(WifiUpdates.channel, null),
     );
-    final task = AndroidApkDownload();
+    final task = AndroidApkDownload(run: downloadAndroidUpdate);
     addTearDown(task.dispose);
     await tester.pumpWidget(
       MaterialApp(
@@ -422,7 +442,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: AndroidUpdateDialog(
-              download: AndroidApkDownload(),
+              download: AndroidApkDownload(run: downloadAndroidUpdate),
               service: inner,
               origin: Uri.parse('https://api.test'),
               chinese: true,

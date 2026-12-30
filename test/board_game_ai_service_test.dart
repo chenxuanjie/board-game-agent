@@ -323,6 +323,27 @@ void main() {
           final ids = {'threadId': input['threadId'], 'runId': input['runId']};
           final events = [
             {'type': 'RUN_STARTED', ...ids},
+            if (input['options']['force_web_search'] == true) ...[
+              {
+                'type': 'TOOL_CALL_START',
+                'toolCallId': 'web',
+                'toolCallName': 'general_web_search',
+              },
+              {'type': 'TOOL_CALL_END', 'toolCallId': 'web'},
+              {
+                'type': 'TOOL_CALL_RESULT',
+                'toolCallId': 'web',
+                'content': jsonEncode({
+                  'status': 'succeeded',
+                  'code': 'public_web',
+                  'data': {
+                    'citations': [
+                      {'url': 'https://example.org/news', 'title': 'News'},
+                    ],
+                  },
+                }),
+              },
+            ],
             {'type': 'TEXT_MESSAGE_CONTENT', 'delta': 'Agent answer'},
             {'type': 'RUN_FINISHED', ...ids},
           ];
@@ -338,28 +359,47 @@ void main() {
         aiClient: model,
         agentConversation: agent,
       );
-      final answer = await service.generateReply(
-        prompt: 'A prompt',
-        language: AppLanguage.en,
-        game: _gameInfo(),
-        answerMode: AiAnswerMode.smartSupplement,
-        useGlobalMode: true,
-        config: AiApiConfig.defaultLoomex.copyWith(
-          model: 'gpt-6.1-terra',
-          reasoningEffort: AiReasoningEffort.medium,
-          responseSpeed: AiResponseSpeed.fast,
-        ),
-        assetSourceConfigs: [],
-        remoteAssetService: RemoteAssetService(),
-        conversationHistory: [],
-        conversationId: 'account-conversation',
-      );
-      expect(answer.text, 'Agent answer');
+      Future<void> send(bool bound) async {
+        final answer = await service.generateReply(
+          useCurrentGameKnowledge: bound,
+          prompt: bound ? '联网搜索：新动态' : 'A prompt',
+          language: AppLanguage.en,
+          game: _gameInfo(),
+          answerMode: AiAnswerMode.smartSupplement,
+          useGlobalMode: true,
+          config: AiApiConfig.defaultLoomex.copyWith(
+            model: 'gpt-6.1-terra',
+            reasoningEffort: AiReasoningEffort.medium,
+            responseSpeed: AiResponseSpeed.fast,
+          ),
+          assetSourceConfigs: [],
+          remoteAssetService: RemoteAssetService(),
+          conversationHistory: [],
+          conversationId: 'account-conversation',
+        );
+        expect(answer.text, 'Agent answer');
+        expect(
+          answer.source,
+          bound ? AnswerSource.web : AnswerSource.generalAdvice,
+        );
+        if (bound) {
+          expect(answer.citations.single.permalink, 'https://example.org/news');
+        }
+      }
+
+      await send(false);
       expect(calls.single['options'], {
         'model': 'gpt-6.1-terra',
         'effort': 'medium',
         'tier': 'fast',
         'answer_mode': 'smart_supplement',
+        'assistant_scope': 'global',
+      });
+      await send(true);
+      expect(calls.last['options'], {
+        ...calls.first['options'] as Map,
+        'edition_id': _gameInfo().id,
+        'force_web_search': true,
       });
     },
   );

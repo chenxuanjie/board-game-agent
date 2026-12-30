@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:app_client/app_client.dart';
 import 'package:app_identity/app_identity.dart';
+import 'package:board_game_agent/features/community/models/game_comment.dart';
 import 'package:board_game_agent/features/community/services/game_comments_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -286,6 +287,36 @@ void main() {
       expect(service.pending, isFalse);
     },
   );
+
+  test('stale player names keep the rejected message editable', () async {
+    final fixture = QueueFixture()
+      ..failures[parentId] = (422, 'comment_mention_invalid');
+    final service = fixture.service();
+    final author = 'a' * 64;
+    await service.publish(
+      game: 'cabo',
+      text: '😀 @雪',
+      mentions: [CommentMention(author, '雪', 2)],
+      operationId: parentId,
+    );
+    await service.synchronize();
+    expect(service.issues.single.message, contains('重新选择桌友'));
+    await service.withdrawRejected(parentId);
+    final draft = (await service.readDraft('cabo', null))!;
+    expect(draft['text'], '😀 @雪');
+    expect(draft['id'], isNot(parentId));
+    await service.publish(
+      game: 'cabo',
+      text: '😀 @小雪',
+      mentions: [CommentMention(author, '小雪', 2)],
+      operationId: draft['id'] as String,
+    );
+    await service.synchronize();
+    expect(service.issues, isEmpty);
+    expect(fixture.sent.last['mentions'], [
+      {'author_id': author, 'nickname': '小雪', 'start': 2},
+    ]);
+  });
 
   test(
     'withdrawing a failed reply retains editable text and a new ID for root resubmission',

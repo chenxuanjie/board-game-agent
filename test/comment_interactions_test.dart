@@ -82,7 +82,7 @@ void main() {
     },
   );
 
-  testWidgets('pick a public alias and send only its selected span', (
+  testWidgets('search automatic player names and send only the selected span', (
     tester,
   ) async {
     Map? posted;
@@ -91,7 +91,11 @@ void main() {
       applicationId: 'board_game_agent',
       client: MockClient((req) async {
         if (req.url.path.endsWith('/players')) {
+          expect(req.method, 'GET');
           expect(req.url.queryParameters['game'], 'cabo');
+          if (req.url.queryParameters['q'] != '雪') {
+            return http.Response('{"items":[]}', 200);
+          }
           return http.Response.bytes(
             utf8.encode(
               jsonEncode({
@@ -139,7 +143,15 @@ void main() {
     );
     await tester.enterText(find.byType(TextField), '😀 @');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('雪'));
+    expect(find.text('暂无匹配的桌友'), findsOneWidget);
+    final search = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(search, '雪');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, '雪'));
     await tester.pumpAndSettle();
     expect(c.text, '😀 @雪 ');
     await service.publish(game: 'cabo', text: c.text, mentions: c.trimmed);
@@ -216,6 +228,8 @@ void main() {
       ),
     );
     expect(find.text('互动消息'), findsOneWidget);
+    expect(find.byTooltip('桌友发现'), findsNothing);
+    expect(find.byIcon(Icons.person_search_outlined), findsNothing);
     await tester.pumpAndSettle();
     expect(find.text('原评摘录'), findsNWidgets(2));
     await tester.tap(find.text('全部已读'));
@@ -251,8 +265,13 @@ void main() {
 
     final grouped = openAndroidInteractions(nav, container, {'scope': 'test'});
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('interaction-inbox-page')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('interaction-inbox-page')),
+      findsOneWidget,
+    );
     expect(find.text('互动消息'), findsOneWidget);
+    expect(find.byTooltip('桌友发现'), findsNothing);
+    expect(find.byIcon(Icons.person_search_outlined), findsNothing);
     expect(find.text('原评摘录'), findsNWidgets(2));
     nav.pop();
     await tester.pumpAndSettle();
@@ -362,7 +381,9 @@ void main() {
       expect(find.text('回复'), findsOneWidget);
 
       // Filter to reactions only and mark filtered unread as read.
-      await tester.tap(find.byKey(const ValueKey('interaction-filter-reaction')));
+      await tester.tap(
+        find.byKey(const ValueKey('interaction-filter-reaction')),
+      );
       await tester.pumpAndSettle();
       expect(find.text('同意你的策略分析'), findsNothing);
       expect(find.text('阿歪'), findsOneWidget);

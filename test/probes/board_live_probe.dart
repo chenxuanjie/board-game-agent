@@ -270,16 +270,17 @@ void main() {
           Future<List<Map<String, dynamic>>> inbox(BoardPersonalStore store) =>
               store.database.getAll('SELECT * FROM community_notifications');
           expect(await inbox(a), isEmpty);
-          await author.setPublicNickname('小雪');
           final player =
               ((await voter.players(game: 'live-public'))['items'] as List)
-                  .single;
+                  .singleWhere((item) => item['author_id'] == author.uid);
+          final nickname = player['nickname'] as String;
+          expect(nickname, isNotEmpty);
           expect(player['author_id'], author.uid);
           final reply = await voter.publish(
             game: 'live-public',
             parent: commentId,
-            text: '😀 @小雪',
-            mentions: [CommentMention(author.uid, '小雪', 2)],
+            text: '😀 @$nickname',
+            mentions: [CommentMention(author.uid, nickname, 2)],
           );
           await voter.synchronize();
           await until(
@@ -310,8 +311,8 @@ void main() {
           // Leave one private mention for the public-scope check after Flutter exits.
           await voter.publish(
             game: 'inbox-test',
-            text: '@小雪',
-            mentions: [CommentMention(author.uid, '小雪', 0)],
+            text: '@$nickname',
+            mentions: [CommentMention(author.uid, nickname, 0)],
           );
           await voter.synchronize();
           await until(() async => (await inbox(b)).isNotEmpty);

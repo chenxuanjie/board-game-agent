@@ -732,6 +732,28 @@ void _registerAssistantDesignTests(_DesktopWorkspaceTestContext context) {
   }
 
   _assistantDesignTest(
+    'general web search preserves the draft and only adds one prefix',
+    (tester) async {
+      final controller = context.controller;
+      await controller.ai.saveAiApiConfig(AiApiConfig.defaultLoomex);
+      controller.history.openGlobalAssistant();
+      await _mount(tester, controller, const Size(1280, 800));
+      await _navigate(tester, 'AI助手');
+      final draft = find.byKey(const ValueKey('assistant-draft'));
+      await tester.enterText(draft, '最新动态');
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.byKey(const ValueKey('assistant-context-button')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('assistant-context-web-search')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('联网搜索：最新动态'), findsOneWidget);
+      }
+    },
+  );
+
+  _assistantDesignTest(
     'answer choice persists, rolls back failure and allows retry',
     (tester) async {
       final preferences = _ControlledAnswerPreferences();
